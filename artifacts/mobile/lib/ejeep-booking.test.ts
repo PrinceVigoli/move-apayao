@@ -6,6 +6,7 @@ import {
   alongOf,
   bookingPath,
   bookingProblem,
+  closedWord,
   ejeepPin,
   ejeepStart,
   findTrip,
@@ -258,6 +259,15 @@ describe("which trip", () => {
     assert.equal(nextDeparture(runs, running())?.id, 40);
     assert.equal(nextDeparture(runs, run())?.id, 41);
     assert.equal(nextDeparture([run()], run()), null);
+  });
+
+  it("the timetable says that a cancelled departure is cancelled, not only closed", () => {
+    assert.equal(closedWord(run({ status: "cancelled", bookingOpen: false })), "Cancelled");
+    for (const status of ["scheduled", "boarding", "on_route", "completed"] as const) {
+      assert.equal(closedWord(run({ status, bookingOpen: false })), "Closed", status);
+    }
+    const screen = readFileSync(new URL("../components/FixedLoopBookingScreen.tsx", import.meta.url), "utf8");
+    assert.match(screen, /disabled=\{!runOpen\(item\)\}\s*disabledReason=\{closedWord\(item\)\}/);
   });
 
   it("the phone's own place counts only up to an hour before", () => {

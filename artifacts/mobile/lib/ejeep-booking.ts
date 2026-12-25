@@ -51,6 +51,8 @@ export function ejeepStart(params: Params): EjeepStart | null {
 }
 
 export const runOpen = (run: FixedLoopRun): boolean => run.bookingOpen || pickupsOpen(run);
+/** Behind the time of a departure that cannot be chosen. */
+export const closedWord = (run: FixedLoopRun): string => (run.status === "cancelled" ? "Cancelled" : "Closed");
 const onTheRoad = (run: FixedLoopRun): boolean => run.status === "boarding" || run.status === "on_route";
 
 function directionLine(routes: MapRoutesResponse | undefined | null, direction: EjeepDirection): RouteLine | null {

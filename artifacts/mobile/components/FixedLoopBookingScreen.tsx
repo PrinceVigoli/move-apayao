@@ -46,6 +46,7 @@ import {
   bookingProblem,
   CASH_COPY,
   CLOSED_COPY,
+  closedWord,
   ejeepPin,
   findTrip,
   keepPlaces,
@@ -625,7 +626,7 @@ export default function FixedLoopBookingScreen({
                           selected={false}
                           onPress={() => chooseRun(item)}
                           disabled={!runOpen(item)}
-                          disabledReason="Closed"
+                          disabledReason={closedWord(item)}
                         />
                       );
                     })}
