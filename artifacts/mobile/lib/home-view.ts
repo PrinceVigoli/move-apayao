@@ -148,6 +148,17 @@ export function barSheetMaxHeight(windowHeight: number, topHeight: number, barHe
   return Math.max(sheetMaxHeight(windowHeight, topHeight, 0), Math.min(barHeight + LIST_PEEK, underBack));
 }
 
+/** This much of the tracking map stays free between the green bar and the panel. */
+const TRACK_MAP_ROOM = 160;
+
+/**
+ * The panel on the tracking page is no long list: on a tall phone all of it
+ * stays in view. On a small one, or with large text, it scrolls like any sheet.
+ */
+export function trackSheetMaxHeight(pageHeight: number, topHeight: number, barHeight: number): number {
+  return Math.max(barSheetMaxHeight(pageHeight, topHeight, barHeight), pageHeight - topHeight - TRACK_MAP_ROOM);
+}
+
 /** The chips for "Going to:". */
 export const DIRECTIONS: readonly { direction: EjeepDirection; label: string }[] = (
   ["to_asc", "to_pudtol"] as const

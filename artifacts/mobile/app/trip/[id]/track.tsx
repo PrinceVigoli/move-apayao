@@ -5,6 +5,8 @@ import {
   StyleSheet,
   Alert,
   Linking,
+  ScrollView,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -31,6 +33,7 @@ import {
   unreadCount,
 } from "@/lib/chat-core";
 import { pickupEtaSeconds } from "@/lib/ctrike-view";
+import { trackSheetMaxHeight } from "@/lib/home-view";
 import { cleanAddress } from "@/lib/place-label";
 import { rebookParams } from "@/lib/rebook";
 import {
@@ -54,6 +57,10 @@ export default function TrackDriverScreen() {
   // The map shows the vehicle in the part between the title bar and the sheet.
   const [sheetHeight, setSheetHeight] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState(0);
+  // Measured: older phones leave their own bars out of the window height.
+  const { height: windowHeight } = useWindowDimensions();
+  const [pageHeight, setPageHeight] = useState(windowHeight);
   const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
@@ -154,7 +161,10 @@ export default function TrackDriverScreen() {
   const bookAgain = () =>
     router.dismissTo({ pathname: "/ctrike", params: { ...rebookParams(trip, Date.now()) } });
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
+    <View
+      onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}
+      style={[styles.page, { backgroundColor: colors.background }]}
+    >
       {/* The bar is dark green: the phone's clock and signal must be light. */}
       {visible && <StatusBar style="light" />}
       <RouteMap
@@ -208,134 +218,181 @@ export default function TrackDriverScreen() {
           )}
         </View>
       </View>
+      {/* On a small phone or with large text the panel scrolls, so the map stays in
+          view; the three buttons stay under it. */}
       <View
         onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
         style={[
           styles.sheet,
-          { paddingBottom: insets.bottom + 18, backgroundColor: colors.card },
+          { maxHeight: trackSheetMaxHeight(pageHeight, headerHeight, barHeight), backgroundColor: colors.card },
         ]}
       >
-        {!driver && (
-          <View style={{ gap: 8 }}>
-            {view.lines.map((line) => (
-              <Text key={line} style={[styles.line, { color: colors.foreground }]}>
-                {line}
-              </Text>
-            ))}
-            {/* Once the trip itself is here with its reason, not only the stream's word. */}
-            {view.bookAgain && trip.status === status && (
-              <Button
-                title="Book again"
-                size="lg"
-                variant={view.bookAgain === "main" ? "default" : "outline"}
-                onPress={bookAgain}
-              />
-            )}
-            {view.stage === "cancelled" && <Button title="Close" variant="ghost" onPress={close} />}
-          </View>
-        )}
-        {driver && (
-          <>
-            <View style={styles.driverRow}>
-              <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
-                <AppText variant="headline" tone="primary">
-                  {driver.name.charAt(0).toUpperCase()}
-                </AppText>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.driverName, { color: colors.foreground }]}>
-                  {driver.name}
+        <ScrollView contentContainerStyle={styles.content} bounces={false}>
+          {!driver && (
+            <View style={{ gap: 8 }}>
+              {view.lines.map((line) => (
+                <Text key={line} style={[styles.line, { color: colors.foreground }]}>
+                  {line}
                 </Text>
-                <View style={styles.verified}>
-                  <Feather name="shield" size={14} color={colors.successText} />
-                  <Text
-                    style={[styles.verifiedText, { color: colors.mutedForeground }]}
-                  >
-                    Verified · {driver.vehicleText}
+              ))}
+              {/* Once the trip itself is here with its reason, not only the stream's word. */}
+              {view.bookAgain && trip.status === status && (
+                <Button
+                  title="Book again"
+                  size="lg"
+                  variant={view.bookAgain === "main" ? "default" : "outline"}
+                  onPress={bookAgain}
+                />
+              )}
+              {view.stage === "cancelled" && <Button title="Close" variant="ghost" onPress={close} />}
+            </View>
+          )}
+          {driver && (
+            <>
+              <View style={styles.driverRow}>
+                <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
+                  <AppText variant="headline" tone="primary">
+                    {driver.name.charAt(0).toUpperCase()}
+                  </AppText>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.driverName, { color: colors.foreground }]}>
+                    {driver.name}
+                  </Text>
+                  <View style={styles.verified}>
+                    <Feather name="shield" size={14} color={colors.successText} />
+                    <Text
+                      style={[styles.verifiedText, { color: colors.mutedForeground }]}
+                    >
+                      Verified · {driver.vehicleText}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={[styles.fare, { color: colors.foreground }]}>
+                    {view.fare?.value}
+                  </Text>
+                  <Text style={[styles.tripId, { color: colors.mutedForeground }]}>
+                    TRIP #{trip.id}
                   </Text>
                 </View>
               </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={[styles.fare, { color: colors.foreground }]}>
-                  {view.fare?.value}
-                </Text>
-                <Text style={[styles.tripId, { color: colors.mutedForeground }]}>
-                  TRIP #{trip.id}
-                </Text>
+              <View style={styles.progress}>
+                <View
+                  style={[styles.progressLine, { backgroundColor: colors.border }]}
+                />
+                <View
+                  style={[
+                    styles.progressDone,
+                    { backgroundColor: colors.primary },
+                    progress === 100 ? { right: 18 } : { width: `${progress}%` },
+                  ]}
+                />
+                {["Driver confirmed", "Driver arriving", "Drop-off"].map(
+                  (label, index) => (
+                    <View key={label} style={styles.progressStep}>
+                      <View
+                        style={[
+                          styles.progressDot,
+                          {
+                            backgroundColor:
+                              index === 0 ||
+                              (index === 1 && progress >= 45) ||
+                              progress === 100
+                                ? colors.primary
+                                : colors.border,
+                          },
+                        ]}
+                      >
+                        {index === 0 && (
+                          <Feather name="check" size={12} color={colors.primaryForeground} />
+                        )}
+                      </View>
+                      <Text
+                        style={[
+                          styles.progressLabel,
+                          { color: colors.mutedForeground },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </View>
+                  ),
+                )}
               </View>
-            </View>
-            <View style={styles.progress}>
               <View
-                style={[styles.progressLine, { backgroundColor: colors.border }]}
-              />
+                style={[styles.routeCard, { backgroundColor: colors.background }]}
+              >
+                <View style={styles.routeRow}>
+                  <View
+                    style={[styles.routeDot, { backgroundColor: colors.success }]}
+                  />
+                  <Text
+                    style={[styles.routeText, { color: colors.foreground }]}
+                    numberOfLines={2}
+                  >
+                    {cleanAddress(trip.pickupAddress) || "Pickup"}
+                  </Text>
+                </View>
+                <View style={styles.routeRow}>
+                  <View
+                    style={[styles.routeDot, { backgroundColor: colors.destructive }]}
+                  />
+                  <Text
+                    style={[styles.routeText, { color: colors.foreground }]}
+                    numberOfLines={2}
+                  >
+                    {cleanAddress(trip.dropoffAddress) || "Drop-off"}
+                  </Text>
+                </View>
+              </View>
+            </>
+          )}
+          {status === "completed" && (
+            <TapOnce
+              accessibilityRole="button"
+              accessibilityLabel="View receipt"
+              onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
+              hitSlop={2}
+              style={({ pressed }) => [
+                styles.peerAction,
+                { borderColor: colors.borderStrong, marginTop: 10 },
+                pressed && { backgroundColor: colors.secondary },
+              ]}
+            >
+              <Feather name="file-text" size={18} color={colors.primary} />
+              <Text style={[styles.actionText, { color: colors.foreground }]}>
+                View receipt
+              </Text>
+            </TapOnce>
+          )}
+          <TripShareControl
+            tripId={trip.id}
+            passengerId={trip.passengerId}
+            status={status}
+            vehicleClass={trip.vehicleClass ?? trip.requestedClass}
+            tripFresh={tripStatusConfirmed(tripLatched.current, tripStatus)}
+          />
+          {ongoing && (
+            <View style={styles.connection}>
               <View
                 style={[
-                  styles.progressDone,
-                  { backgroundColor: colors.primary },
-                  progress === 100 ? { right: 18 } : { width: `${progress}%` },
+                  styles.connectionDot,
+                  { backgroundColor: connected && look === "live" ? colors.success : colors.warning },
                 ]}
               />
-              {["Driver confirmed", "Driver arriving", "Drop-off"].map(
-                (label, index) => (
-                  <View key={label} style={styles.progressStep}>
-                    <View
-                      style={[
-                        styles.progressDot,
-                        {
-                          backgroundColor:
-                            index === 0 ||
-                            (index === 1 && progress >= 45) ||
-                            progress === 100
-                              ? colors.primary
-                              : colors.border,
-                        },
-                      ]}
-                    >
-                      {index === 0 && (
-                        <Feather name="check" size={12} color={colors.primaryForeground} />
-                      )}
-                    </View>
-                    <Text
-                      style={[
-                        styles.progressLabel,
-                        { color: colors.mutedForeground },
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </View>
-                ),
-              )}
+              <Text
+                style={[styles.connectionText, { color: colors.mutedForeground }]}
+              >
+                {connectionText(tracking.state, age)}
+              </Text>
             </View>
-            <View
-              style={[styles.routeCard, { backgroundColor: colors.background }]}
-            >
-              <View style={styles.routeRow}>
-                <View
-                  style={[styles.routeDot, { backgroundColor: colors.success }]}
-                />
-                <Text
-                  style={[styles.routeText, { color: colors.foreground }]}
-                  numberOfLines={2}
-                >
-                  {cleanAddress(trip.pickupAddress) || "Pickup"}
-                </Text>
-              </View>
-              <View style={styles.routeRow}>
-                <View
-                  style={[styles.routeDot, { backgroundColor: colors.destructive }]}
-                />
-                <Text
-                  style={[styles.routeText, { color: colors.foreground }]}
-                  numberOfLines={2}
-                >
-                  {cleanAddress(trip.dropoffAddress) || "Drop-off"}
-                </Text>
-              </View>
-            </View>
-          </>
-        )}
-        <View style={styles.actions}>
+          )}
+        </ScrollView>
+        <View
+          onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
+          style={[styles.actions, { paddingBottom: insets.bottom + 18 }]}
+        >
           {driver && ongoing && (
             <TapOnce
               onPress={() =>
@@ -403,46 +460,6 @@ export default function TrackDriverScreen() {
             <Text style={styles.emergencyText}>Emergency</Text>
           </TapOnce>
         </View>
-        {status === "completed" && (
-          <TapOnce
-            accessibilityRole="button"
-            accessibilityLabel="View receipt"
-            onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
-            hitSlop={2}
-            style={({ pressed }) => [
-              styles.peerAction,
-              { borderColor: colors.borderStrong, marginTop: 10 },
-              pressed && { backgroundColor: colors.secondary },
-            ]}
-          >
-            <Feather name="file-text" size={18} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.foreground }]}>
-              View receipt
-            </Text>
-          </TapOnce>
-        )}
-        <TripShareControl
-          tripId={trip.id}
-          passengerId={trip.passengerId}
-          status={status}
-          vehicleClass={trip.vehicleClass ?? trip.requestedClass}
-          tripFresh={tripStatusConfirmed(tripLatched.current, tripStatus)}
-        />
-        {ongoing && (
-          <View style={styles.connection}>
-            <View
-              style={[
-                styles.connectionDot,
-                { backgroundColor: connected && look === "live" ? colors.success : colors.warning },
-              ]}
-            />
-            <Text
-              style={[styles.connectionText, { color: colors.mutedForeground }]}
-            >
-              {connectionText(tracking.state, age)}
-            </Text>
-          </View>
-        )}
       </View>
     </View>
   );
@@ -477,9 +494,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 18,
+    overflow: "hidden",
     elevation: 14,
   },
+  content: { paddingHorizontal: 18, paddingTop: 18 },
   driverRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: {
     width: 54,
@@ -537,7 +555,7 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   routeDot: { width: 10, height: 10, borderRadius: 5 },
   routeText: { fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20, flex: 1 },
-  actions: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 18, paddingTop: 14 },
   action: {
     flex: 1,
     height: 46,

@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { MapLiveResponse, MapRoutesResponse } from "@workspace/api-client-react";
-import { barSheetMaxHeight, homeFocus, homeSheet, linesText, servicePress, sheetMaxHeight, type HomeSheet } from "./home-view";
+import {
+  barSheetMaxHeight,
+  homeFocus,
+  homeSheet,
+  linesText,
+  servicePress,
+  sheetMaxHeight,
+  trackSheetMaxHeight,
+  type HomeSheet,
+} from "./home-view";
 import type { HomeView } from "./live-map";
 import { NO_FOCUS, planFocus } from "./map-focus";
 import { tabBarHeight } from "./tabs";
@@ -178,6 +187,19 @@ describe("the sheet's height", () => {
     // The whole bar, and a part of the list to scroll.
     assert.equal(barSheetMaxHeight(640, 90, 430), 502);
     assert.equal(barSheetMaxHeight(640, 90, 600), 542);
+  });
+
+  it("on the tracking page shows the whole panel on a tall phone, and leaves the map room on a small one", () => {
+    // The green bar, and the three buttons above the phone's own three. With
+    // two long places the panel is 507 dp on a phone 360 wide.
+    for (const [page, green] of [[780, 105], [800, 105], [891, 112]] as const) {
+      assert.ok(trackSheetMaxHeight(page, green, 128) >= 507, String(page));
+    }
+    // It was 465 to 509 there: 26 to 70 dp of map.
+    assert.equal(trackSheetMaxHeight(640, 105, 128), 384);
+    // Text twice as large: the green bar with Close stays free.
+    assert.equal(trackSheetMaxHeight(800, 190, 184), 480);
+    assert.equal(trackSheetMaxHeight(640, 230, 330), 402);
   });
 });
 
