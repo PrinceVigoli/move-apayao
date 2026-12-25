@@ -275,6 +275,17 @@ test("a tapped pin comes to the middle of the free part, at the zoom the person 
   assert.equal(booking.match(/setSheetHeight\(/g)!.length, 1);
 });
 
+test("a tapped stop or terminal comes to the middle too, so nothing covers its name, and the same tap still chooses it", () => {
+  const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(map, /const pressPin = \(\{ latitude, longitude \}: LatLng\) => \{\s*markTouched\(\);\s*showTapped\(\{ latitude, longitude \}\);\s*\};/);
+  const pins = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin);
+  assert.match(pins.find((pin) => pin.includes("key={`terminal-"))!, /onPress=\{\(\) => pressPin\(pin\)\}/);
+  assert.match(
+    pins.find((pin) => pin.includes("key={`stop-"))!,
+    /onPress=\{\(\) => \{\s*pressPin\(pin\);\s*onPressStop\?\.\(String\(pin\.id\)\);\s*\}\}/,
+  );
+});
+
 test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {
   const root = join(import.meta.dirname, "..");
   const files = ["app", "components"].flatMap((dir) =>

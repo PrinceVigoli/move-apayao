@@ -137,7 +137,7 @@ export function AppMap({
   const mapRef = useRef<MapView | null>(null);
   const focusMemory = useRef(NO_FOCUS);
   const opened = useRef(false);
-  /** The vehicle that was tapped, and the insets it was shown for: it stays clear of the card that opens. */
+  /** The pin that was tapped, and the insets it was shown for: it stays clear of the card that opens. */
   const tapped = useRef<{ point: LatLng; insets: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -201,6 +201,12 @@ export function AppMap({
       /* the map cannot tell now: just the tapped one */
     }
     onPressVehicle?.(id, together);
+  };
+
+  /** A tapped stop or terminal comes to the middle: at the edge the bars or the sheet would cover its name. */
+  const pressPin = ({ latitude, longitude }: LatLng) => {
+    markTouched();
+    showTapped({ latitude, longitude });
   };
 
   const recenter = () => {
@@ -358,6 +364,7 @@ export function AppMap({
             anchor={{ x: 0.5, y: pinAnchorY(TERMINAL_PIN.size, pin.waitingLabel !== "") }}
             name={pin.name}
             accessibilityLabel={pin.accessibilityLabel}
+            onPress={() => pressPin(pin)}
           >
             <PinBadge text={pin.waitingLabel} />
             <View
@@ -385,7 +392,10 @@ export function AppMap({
               anchor={{ x: 0.5, y: pinAnchorY(disc, pin.badge !== "") }}
               name={pin.name}
               accessibilityLabel={pin.accessibilityLabel}
-              onPress={onPressStop ? () => onPressStop(String(pin.id)) : undefined}
+              onPress={() => {
+                pressPin(pin);
+                onPressStop?.(String(pin.id));
+              }}
             >
               <PinBadge text={pin.badge} />
               <View
