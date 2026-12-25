@@ -28,6 +28,15 @@ test("sign-in: an old error goes away when the person types again", () => {
   assert.match(login, /const typed = [\s\S]{0,160}setError\(null\);/);
 });
 
+test("sign-up: an old error goes away when the person corrects it", () => {
+  const page = read("../app/(auth)/signup.tsx");
+  for (const label of ["Full name", "Email", "Phone (optional)", "Password"]) {
+    assert.match(field(page, label), /onChangeText=\{typed\(set\w+\)\}/, label);
+  }
+  assert.doesNotMatch(page, /onChangeText=\{set/);
+  assert.match(page, /const typed = [\s\S]{0,160}setError\(null\);/);
+});
+
 test("the shared field hands its ref to the box itself", () => {
   const shared = read("../components/ui/FormField.tsx");
   assert.match(shared, /ref\?: React\.Ref<TextInput>;/);

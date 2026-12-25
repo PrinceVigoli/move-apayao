@@ -28,6 +28,17 @@ test("sign-in: an old error goes away when the person types again", () => {
   assert.match(login, /const typed = [\s\S]{0,160}setError\(null\);/);
 });
 
+test("sign-up: an old error goes away when the driver corrects it, and stays off step 1", () => {
+  const page = read("../app/(auth)/signup.tsx");
+  const labels = ["Full name", "Email", "Phone (optional)", "Password", "Plate number", "License number", "Vehicle color (optional)"];
+  for (const label of labels) assert.match(field(page, label), /onChangeText=\{typed\(set\w+\)\}/, label);
+  assert.doesNotMatch(page, /onChangeText=\{set/);
+  assert.match(page, /const typed = [\s\S]{0,160}setError\(null\);/);
+  assert.match(page, /onChange=\{\(town\) => \{\s*setMunicipality\(town\);\s*setError\(null\);/);
+  // "Please tick every box" has no boxes on step 1.
+  assert.match(page, /setError\(null\);\s*setStep\(1\);/);
+});
+
 test("the shared field hands its ref to the box itself", () => {
   const shared = read("../components/PremiumField.tsx");
   assert.match(shared, /ref\?: React\.Ref<TextInput>;/);

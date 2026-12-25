@@ -100,6 +100,11 @@ export default function DriverSignupScreen() {
       setLoading(false);
     }
   };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
   return (
     <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <FormScrollView
@@ -111,7 +116,11 @@ export default function DriverSignupScreen() {
         <SosNotSentCard />
         <View style={styles.top}>
           <Pressable
-            onPress={() => (step === 2 ? setStep(1) : router.back())}
+            onPress={() => {
+              if (step === 1) return router.back();
+              setError(null);
+              setStep(1);
+            }}
             accessibilityRole="button"
             accessibilityLabel={step === 2 ? "Back to step 1" : "Back"}
             style={({ pressed }) => [
@@ -218,14 +227,14 @@ export default function DriverSignupScreen() {
                 icon="user"
                 label="Full name"
                 value={fullName}
-                onChangeText={setFullName}
+                onChangeText={typed(setFullName)}
                 placeholder="e.g. Juan Dela Cruz"
               />
               <PremiumField
                 icon="mail"
                 label="Email"
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={typed(setEmail)}
                 placeholder="name@example.com"
                 autoCapitalize="none"
                 keyboardType="email-address"
@@ -234,7 +243,7 @@ export default function DriverSignupScreen() {
                 icon="phone"
                 label="Phone (optional)"
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={typed(setPhone)}
                 placeholder="09XX XXX XXXX"
                 keyboardType="phone-pad"
               />
@@ -243,7 +252,7 @@ export default function DriverSignupScreen() {
                 label="Password"
                 hint="At least 8 characters."
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={typed(setPassword)}
                 secure
               />
             </View>
@@ -285,7 +294,7 @@ export default function DriverSignupScreen() {
                 icon="credit-card"
                 label="Plate number"
                 value={plateNumber}
-                onChangeText={setPlateNumber}
+                onChangeText={typed(setPlateNumber)}
                 placeholder="e.g. ABC 1234"
                 autoCapitalize="characters"
               />
@@ -293,21 +302,24 @@ export default function DriverSignupScreen() {
                 icon="file-text"
                 label="License number"
                 value={licenseNumber}
-                onChangeText={setLicenseNumber}
+                onChangeText={typed(setLicenseNumber)}
                 autoCapitalize="characters"
               />
               <PremiumField
                 icon="droplet"
                 label="Vehicle color (optional)"
                 value={vehicleColor}
-                onChangeText={setVehicleColor}
+                onChangeText={typed(setVehicleColor)}
                 placeholder="e.g. White"
               />
             </View>
             <View style={{ marginTop: space.xl }}>
               <MunicipalityPicker
                 value={municipality}
-                onChange={setMunicipality}
+                onChange={(town) => {
+                  setMunicipality(town);
+                  setError(null);
+                }}
                 disabled={loading}
               />
             </View>
