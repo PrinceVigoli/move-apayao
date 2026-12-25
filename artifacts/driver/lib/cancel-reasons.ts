@@ -225,6 +225,24 @@ export function cancelTakesDriverOffline(trip: {
   );
 }
 
+/** What the server says about that (its DRIVER_OFFLINE_NOTICE). */
+const SERVER_OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
+
+/**
+ * What the driver reads when a cancel ended the shift. `answer`: the server's
+ * answer to the driver's own cancel, or null when the app found out by itself.
+ */
+export function driverOfflineAlert(answer: { notice?: string } | null): { title: string; message: string } {
+  if (!answer) return { title: "You're offline", message: SERVER_OFFLINE_NOTICE };
+  return {
+    title: "Trip cancelled",
+    message:
+      answer.notice && answer.notice !== SERVER_OFFLINE_NOTICE
+        ? answer.notice
+        : "You're offline now, so no new rides come. Go online when you're ready.",
+  };
+}
+
 /** The e-jeep manifest's label for a passenger's optional reservation reason. */
 export const RESERVATION_REASON_LABELS: Record<ReservationCancelReason, string> = {
   changed_mind: "changed plans",

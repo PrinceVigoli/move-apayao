@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CANCEL_DETAILS_MAX,
   CANCEL_DETAILS_MIN,
@@ -16,6 +17,7 @@ import {
   driverCancelBody,
   driverCancelReady,
   driverCancelReasons,
+  driverOfflineAlert,
   formatCountdown,
   noShowDisplay,
   noShowDistanceHint,
@@ -273,6 +275,28 @@ describe("what the driver sees", () => {
     );
     assert.equal(cancelledTripNotice({ status: "cancelled" }), "This trip was cancelled.");
     assert.equal(cancelledTripNotice({ status: "arrived", cancelReasonLabel: "x" }), null);
+  });
+
+  it("a cancel that ended the shift: the trip is cancelled first, then what being offline means", () => {
+    const title = "Trip cancelled";
+    const ours = { title, message: "You're offline now, so no new rides come. Go online when you're ready." };
+    assert.deepEqual(driverOfflineAlert({ notice: server.DRIVER_OFFLINE_NOTICE }), ours);
+    // A replay carries no sentence.
+    assert.deepEqual(driverOfflineAlert({}), ours);
+    // Anything else the server says is said.
+    const other = "Bring your papers to the MOVE office.";
+    assert.deepEqual(driverOfflineAlert({ notice: other }), { title, message: other });
+  });
+
+  it("the app finds out by itself that the shift ended: You're offline", () => {
+    assert.deepEqual(driverOfflineAlert(null), {
+      title: "You're offline",
+      message: "You're offline. Go online when you're ready.",
+    });
+    const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8");
+    assert.match(page, /await reflectServerOffline\(res\);/);
+    assert.match(page, /void reflectServerOffline\(null\);/);
+    assert.match(page, /const \{ title, message \} = driverOfflineAlert\(answer\);\s*Alert\.alert\(title, message\);/);
   });
 
   it("labels every reservation reason on the manifest", () => {

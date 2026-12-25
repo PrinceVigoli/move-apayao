@@ -109,11 +109,10 @@ import {
   driverCancelBody,
   driverCancelReady,
   distanceMeters,
+  driverOfflineAlert,
   noShowDisplay,
   noShowDistanceHint,
 } from "@/lib/cancel-reasons";
-
-const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
 // The C-trike app navigates in-app only. The LGU build keeps the small arrows
 // that open the phone's map app.
@@ -397,18 +396,19 @@ export default function DriverTripScreen() {
 
   // vehicle_problem / driver_emergency: the server ended the shift and
   // closed any queue entry; reflect it here, once.
-  const reflectServerOffline = async (notice?: string) => {
+  const reflectServerOffline = async (answer: CancelTripResponse | null) => {
     if (offlineReflected.current) return;
     offlineReflected.current = true;
     cancelOutcomeUnknown.current = false;
     await applyServerOffline();
     queryClient.invalidateQueries({ queryKey: getGetMyTerminalQueueQueryKey() });
-    Alert.alert("You're offline", notice ?? OFFLINE_NOTICE);
+    const { title, message } = driverOfflineAlert(answer);
+    Alert.alert(title, message);
   };
 
   useEffect(() => {
     if ((cancelInFlight.current || cancelOutcomeUnknown.current) && sessionTrip && cancelTakesDriverOffline(sessionTrip)) {
-      void reflectServerOffline();
+      void reflectServerOffline(null);
     }
     // reflectServerOffline is recreated each render; the refs make it one-shot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -422,7 +422,7 @@ export default function DriverTripScreen() {
     // A replay carries no driverOffline (the server's replay body is just
     // the trip), so read it from the trip the replay returns (review I1).
     if (res.driverOffline || (res.idempotentReplay && cancelTakesDriverOffline(res.trip))) {
-      await reflectServerOffline(res.notice);
+      await reflectServerOffline(res);
     } else if (res.idempotentReplay) {
       // Already cancelled (Task 57 m12): the server answers with the reason
       // it first recorded, which may differ from this pick.
