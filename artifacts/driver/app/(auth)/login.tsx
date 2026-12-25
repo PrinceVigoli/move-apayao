@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Pressable,
+  type TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -31,13 +32,18 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const passwordField = useRef<TextInput>(null);
+  // Single flight (rule 7): the keyboard's Go and the button together sign in once.
+  const inFlight = useRef(false);
   const [wrongApp, setWrongApp] = useState(false);
   const handleLogin = async () => {
+    if (inFlight.current) return;
     setError(null);
     setInfo(null);
     setWrongApp(false);
     if (!identifier.trim() || !password)
       return setError("Enter your email or phone number and password.");
+    inFlight.current = true;
     setLoading(true);
     try {
       await signInWithPassword(identifier.trim(), password);
@@ -45,8 +51,15 @@ export default function LoginScreen() {
       if (isWrongAppError(err)) setWrongApp(true);
       else setError(err?.message ?? "Could not sign in.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
+  };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+    setWrongApp(false);
   };
   const handleReset = async () => {
     if (!identifier.includes("@"))
@@ -90,17 +103,23 @@ export default function LoginScreen() {
             icon="user"
             label="Email or phone"
             value={identifier}
-            onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
+            onChangeText={typed(setIdentifier)}
             autoCapitalize="none"
             autoComplete="username"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordField.current?.focus()}
           />
           <PremiumField
+            ref={passwordField}
             icon="lock"
             label="Password"
             value={password}
-            onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
+            onChangeText={typed(setPassword)}
             secure
             autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
         </View>
         {wrongApp && <WrongAppGate inline />}

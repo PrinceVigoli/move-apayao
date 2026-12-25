@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   StyleSheet,
   ScrollView,
+  type TextInput,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,20 +30,32 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const passwordField = useRef<TextInput>(null);
+  // Single flight (rule 7): the keyboard's Go and the button together sign in once.
+  const inFlight = useRef(false);
 
   const handleLogin = async () => {
+    if (inFlight.current) return;
     setError(null);
     setInfo(null);
     if (!identifier.trim() || !password)
       return setError("Enter your email or phone number and password.");
+    inFlight.current = true;
     setLoading(true);
     try {
       await signInWithPassword(identifier.trim(), password);
     } catch (err) {
       setError(offlineAwareErrorMessage(err, "Could not sign in. Please try again."));
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
+  };
+
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
   };
 
   const handleReset = async () => {
@@ -83,19 +96,25 @@ export default function LoginScreen() {
             label="Email or phone"
             icon="user"
             value={identifier}
-            onChangeText={setIdentifier}
+            onChangeText={typed(setIdentifier)}
             placeholder="Email or phone"
             autoCapitalize="none"
             autoComplete="username"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordField.current?.focus()}
           />
           <FormField
+            ref={passwordField}
             label="Password"
             icon="lock"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={typed(setPassword)}
             placeholder="Password"
             secure
             autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
         </View>
         <TapOnce

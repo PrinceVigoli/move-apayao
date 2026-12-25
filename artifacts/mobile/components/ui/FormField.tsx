@@ -16,6 +16,8 @@ import { MIN_TARGET, radius, spacing, type as typeScale } from "@/constants/them
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
 export type FormFieldProps = TextInputProps & {
+  /** The box itself, to put the cursor in it. */
+  ref?: React.Ref<TextInput>;
   /** Visible label above the input. Strongly recommended (placeholders vanish). */
   label?: string;
   /** Leading icon (same as PremiumField's `icon`). */
