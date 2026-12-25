@@ -470,6 +470,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           stops={run ? ejeepLguStops(run, tickets) : []}
           line={line}
           me={position.point}
+          near={position.near}
           people={bookedPeople(tickets, pins)}
           onPersonPress={(id) => {
             if (places.some((place) => String(place.booking.id) === id)) card.ask([Number(id)]);

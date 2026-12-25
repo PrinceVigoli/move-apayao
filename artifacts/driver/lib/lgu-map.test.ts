@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { decodeRoutePolyline, type PublicServiceMap } from "@workspace/api-client-react";
 import * as m from "./lgu-map";
 import { etrikeLguStops } from "./etrike-route-map";
+import { regionFor } from "./map-region";
 import { etrikeRoad, mapRoads } from "./map-routes";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -290,6 +291,20 @@ test("LguRouteMap: a pan stops following; two large buttons, follow and whole ro
   assert.match(map, /Follow your \$\{kind === "ejeep" \? "e-jeep" : "e-trike"\} on the map/);
   assert.match(map, /width: minTarget,\s*height: minTarget,/);
   assert.match(read("../constants/theme.ts"), /minTarget = 48/);
+});
+
+test("LguRouteMap: with nothing to show yet it opens at the last known place, not in the hills", () => {
+  // No stops and no line: a driver without a trip.
+  assert.deepEqual(regionFor([], p(A)), { ...p(A), latitudeDelta: 0.05, longitudeDelta: 0.05 });
+  assert.deepEqual(regionFor([p(B)], p(A)), regionFor([p(B)]), "a route is framed as before");
+  const map = read("../components/LguRouteMap.tsx");
+  // Not while the vehicle is on the map: the last known place moves along with it, and the map would too.
+  assert.match(map, /const start = me \? undefined : \(near \?\? undefined\);/);
+  assert.match(map, /const wholeRoute = regionFor\(me \? \[\.\.\.route, me\] : route, start\);/);
+  assert.match(map, /`\$\{regionKey\(regionFor\(route, start\)\)\}\|\$\{me !== null\}`/);
+  for (const panel of ["FixedLoopOperatorPanel", "EtrikeRoutePanel"]) {
+    assert.match(read(`../components/${panel}.tsx`), /<LguRouteMap\b[^>]*\n\s*me=\{position\.point\}\n\s*near=\{position\.near\}\n/, panel);
+  }
 });
 
 test("LguRouteMap: never asks for the location and sends nothing", () => {

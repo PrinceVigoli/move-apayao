@@ -40,6 +40,8 @@ interface LguRouteMapProps {
   /** From lib/lgu-map's `runLine`. */
   line: LguMapLine[];
   me: MapPoint | null;
+  /** Where the map opens while there is no route and no vehicle to show; no pin. Without it: the middle of Apayao. */
+  near?: MapPoint | null;
   people: LguPerson[];
   /** What the map shows until the driver moves it. */
   fit: "route" | "follow";
@@ -66,6 +68,7 @@ export function LguRouteMap({
   stops,
   line,
   me,
+  near,
   people,
   fit,
   padding,
@@ -80,13 +83,15 @@ export function LguRouteMap({
   useEffect(() => setView(fit), [fit]);
 
   const route = [...stops.map((s) => s.coordinate), ...line.flatMap((l) => l.points)];
-  const wholeRoute = regionFor(me ? [...route, me] : route);
+  // Not with the vehicle on the map: `near` moves along with it.
+  const start = me ? undefined : (near ?? undefined);
+  const wholeRoute = regionFor(me ? [...route, me] : route, start);
   const focus = mapFocus(view, me !== null);
   const region = focus === "me" && me ? streetRegion(me) : wholeRoute;
   // The whole route is framed again when the route changes, not at every step of the vehicle.
   const focusKey = [
     focus,
-    focus === "me" ? regionKey(region) : `${regionKey(regionFor(route))}|${me !== null}`,
+    focus === "me" ? regionKey(region) : `${regionKey(regionFor(route, start))}|${me !== null}`,
     padding.top,
     padding.right,
     padding.bottom,

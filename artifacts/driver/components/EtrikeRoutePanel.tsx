@@ -339,6 +339,7 @@ export function EtrikeRoutePanel() {
           stops={etrikeLguStops(stops, lastStopId)}
           line={line}
           me={position.point}
+          near={position.near}
           people={etrikePeople(shown.spots)}
           fit={driver.isOnline ? "follow" : "route"}
           padding={padding}
