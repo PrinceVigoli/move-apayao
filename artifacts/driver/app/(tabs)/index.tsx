@@ -16,7 +16,9 @@ import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
+  getGetCurrentWalkUpTripQueryKey,
   getGetProfileQueryKey,
+  useGetCurrentWalkUpTrip,
   useGetEarnings,
   useGetProfile,
   useListTrips,
@@ -49,6 +51,7 @@ import {
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { OnlineButton } from "@/components/home/OnlineButton";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useNoSignal } from "@/hooks/useTrikeSignal";
 import { useTrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
@@ -57,7 +60,6 @@ import { cleanAddress } from "@/lib/clean-address";
 import { pesoText } from "@/lib/earnings-view";
 import { earningsPill } from "@/lib/home-pill";
 import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
-import { useIsOffline } from "@/lib/network";
 import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
@@ -219,7 +221,6 @@ function OnDemandDriveScreen() {
   const colors = useColors();
   const router = useRouter();
   const window = useWindowDimensions();
-  const noSignal = useIsOffline();
   const { isOnline, duty, toggling: switching, restoring, error, needsAlwaysLocation, goOnline, goOffline } =
     useDriverStatus();
   const on = duty === "on";
@@ -237,7 +238,7 @@ function OnDemandDriveScreen() {
     isFetching: earningsFetching,
     refetch: refetchEarnings,
   } = useGetEarnings({ startDate: today, endDate: today });
-  const { data, dataUpdatedAt } = useListTrips(OFFER_TRIPS_PARAMS, {
+  const offers = useListTrips(OFFER_TRIPS_PARAMS, {
     query: {
       // This poll is how trip offers ("matched" trips) reach the driver, so
       // it is tagged live and never saved to the device. The tag keeps the
@@ -249,6 +250,12 @@ function OnDemandDriveScreen() {
       enabled: isOnline,
     },
   });
+  const { data, dataUpdatedAt } = offers;
+  // useTrikeTerminal asks for this one, on and off duty; here it is only read.
+  const walkUpPoll = useGetCurrentWalkUpTrip({
+    query: { queryKey: getGetCurrentWalkUpTripQueryKey(), enabled: false },
+  });
+  const noSignal = useNoSignal(offers, walkUpPoll);
   const incoming = useMemo(
     () => data?.trips?.find((trip) => trip.status === "matched"),
     [data],
@@ -269,10 +276,11 @@ function OnDemandDriveScreen() {
 
   const todayRow = earnings?.earnings?.[0];
   const trips = todayRow?.tripCount ?? 0;
+  const pillDuty = { online: on, checking: duty === "checking", noSignal };
   const pill = earningsPill(
     earnings
-      ? { online: on, checking: duty === "checking", state: "ready", pesos: todayRow?.totalEarnings ?? 0, trips }
-      : { online: on, checking: duty === "checking", state: isError && !earningsFetching ? "error" : "loading" },
+      ? { ...pillDuty, state: "ready", pesos: todayRow?.totalEarnings ?? 0, trips }
+      : { ...pillDuty, state: isError && !earningsFetching ? "error" : "loading" },
   );
   const openEarnings = () => router.push("/earnings");
   // One trip screen per tap (rule 7): a double tap must not push two.
@@ -394,6 +402,7 @@ function OnDemandDriveScreen() {
         avatarA11y="Your profile"
         pill={{
           dot: pill.dot,
+          tone: pill.tone,
           text: pill.text,
           a11y: pill.a11y,
           onPress: pill.retry ? () => void refetchEarnings() : openEarnings,

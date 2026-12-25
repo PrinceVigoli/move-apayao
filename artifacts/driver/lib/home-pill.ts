@@ -5,6 +5,8 @@ export type EarningsPillInput = {
   online: boolean;
   /** Not known yet whether the driver is online. */
   checking?: boolean;
+  /** The server does not answer: the numbers are the last known ones. */
+  noSignal?: boolean;
 } & (
   | { state: "loading" }
   | { state: "error" }
@@ -14,6 +16,7 @@ export type EarningsPillInput = {
 export interface EarningsPill {
   /** The dot beside the text: the driver's shift. */
   dot: "on" | "off";
+  tone: "normal" | "warning";
   text: string;
   a11y: string;
   /** A tap loads the numbers again. */
@@ -25,24 +28,27 @@ export interface EarningsPill {
  * loading it is "--", and a failed load says so.
  */
 export function earningsPill(input: EarningsPillInput): EarningsPill {
-  const dot = input.online ? "on" : "off";
-  const shift = input.checking ? DUTY_CHECKING : input.online ? "Online" : "Offline";
+  const { noSignal } = input;
+  const look = { dot: input.online ? "on" : "off", tone: noSignal ? "warning" : "normal" } as const;
+  const duty = input.checking ? DUTY_CHECKING : input.online ? "Online" : "Offline";
+  const shift = noSignal ? `No signal. ${duty}` : duty;
   if (input.state === "error") {
     return {
-      dot,
-      text: "Couldn't load. Tap to retry",
+      ...look,
+      text: noSignal ? "No signal · -- today" : "Couldn't load. Tap to retry",
       a11y: `${shift}. Couldn't load today's earnings. Tap to retry.`,
       retry: true,
     };
   }
-  const online = input.online ? "Online · " : "";
+  const first = noSignal ? "No signal · " : input.online ? "Online · " : "";
   if (input.state === "loading") {
-    return { dot, text: `${online}-- today`, a11y: `${shift}. Loading today's earnings.`, retry: false };
+    const when = noSignal ? "Today's earnings show when it's back." : "Loading today's earnings.";
+    return { ...look, text: `${first}-- today`, a11y: `${shift}. ${when}`, retry: false };
   }
   const trips = `${input.trips} ${input.trips === 1 ? "trip" : "trips"}`;
   return {
-    dot,
-    text: `${online}${pesoText(input.pesos)} today${input.online ? "" : ` · ${trips}`}`,
+    ...look,
+    text: `${first}${pesoText(input.pesos)} today${first ? "" : ` · ${trips}`}`,
     a11y: `${shift}. Earned today: ${pesoA11yLabel(input.pesos)}, ${trips}.`,
     retry: false,
   };

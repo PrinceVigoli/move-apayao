@@ -42,6 +42,29 @@ test("pill: a loaded zero is a true ₱0; one trip, two trips", () => {
   assert.match(pill(42, 1, true).a11y, /^Online\. Earned today: 42\.00 pesos, 1 trip/);
 });
 
+test("pill: no signal comes first, in amber, with the last known earnings", () => {
+  const today = { state: "ready", pesos: 134, trips: 3 } as const;
+  const on = earningsPill({ ...today, online: true, noSignal: true });
+  assert.deepEqual([on.text, on.tone, on.dot, on.retry], ["No signal · ₱134 today", "warning", "on", false]);
+  assert.equal(on.a11y, "No signal. Online. Earned today: 134.00 pesos, 3 trips.");
+  const off = earningsPill({ ...today, online: false, noSignal: true });
+  assert.deepEqual([off.text, off.tone, off.dot], ["No signal · ₱134 today", "warning", "off"]);
+  assert.match(off.a11y, /^No signal\. Offline\. /);
+  // Nothing loads without signal, and nobody knows the amount.
+  const unknown = earningsPill({ state: "loading", online: true, noSignal: true });
+  assert.deepEqual([unknown.text, unknown.tone, unknown.retry], ["No signal · -- today", "warning", false]);
+  assert.equal(unknown.a11y, "No signal. Online. Today's earnings show when it's back.");
+  // A tap still tries again.
+  const failed = earningsPill({ state: "error", online: true, noSignal: true });
+  assert.deepEqual([failed.text, failed.tone, failed.retry], ["No signal · -- today", "warning", true]);
+  assert.match(failed.a11y, /^No signal\. Online\. .*Tap to retry\.$/);
+  // With signal nothing is amber.
+  for (const state of [today, { state: "loading" }, { state: "error" }] as const) {
+    assert.equal(earningsPill({ ...state, online: true }).tone, "normal");
+    assert.doesNotMatch(earningsPill({ ...state, online: true }).text, /No signal/);
+  }
+});
+
 test("rating: none yet is not 0.0", () => {
   assert.equal(ratingText(0), "No ratings yet");
   assert.equal(ratingText(null), "No ratings yet");
