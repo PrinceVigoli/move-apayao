@@ -509,6 +509,7 @@ export default function TripChatScreen() {
       visible: layoutMeasurement.height,
     });
     lastOffset.current = contentOffset.y;
+    contentHeight.current = contentSize.height;
   };
   // The end also comes back on the screen when the keyboard closes, and Android
   // reports nothing then, because the list did not move. So look again right

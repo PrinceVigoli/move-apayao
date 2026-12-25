@@ -63,6 +63,16 @@ test("the newest message that is back on the screen without scrolling counts aga
   assert.match(chat, /if \(height < listHeight\.current\) lookForEnd\(\);\s*listHeight\.current = height;\s*followNewHeight\(/);
 });
 
+test("older messages that load while the list still glides do not throw the reader down to the newest one", () => {
+  // 3000 dp of older messages come in above. Android moves the list down by as
+  // much, and tells that before it tells the new height of the chat.
+  const place = { offset: 786 + 3000, visible: 560 };
+  assert.equal(staysAtEnd(false, place.offset, { ...place, content: 3880 }), true, "with the old height it looks like the end");
+  assert.equal(staysAtEnd(false, place.offset, { ...place, content: 3880 + 3000 }), false);
+  // So the page takes the place and the height of the same moment.
+  assert.match(chat, /lastOffset\.current = contentOffset\.y;\s*contentHeight\.current = contentSize\.height;\s*\};/);
+});
+
 test("the chat stays at its end when the keyboard, a notice or a second typed line takes room from it", () => {
   // 1000 long, 600 on the screen: the end is at 400.
   const list = { offset: 400, visible: 600 };
