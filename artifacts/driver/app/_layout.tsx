@@ -16,6 +16,7 @@ import {
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { ReconsentGate } from "@/components/ReconsentGate";
@@ -251,6 +252,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style="light" />
       <ErrorBoundary>
         <PersistQueryClientProvider
           client={queryClient}

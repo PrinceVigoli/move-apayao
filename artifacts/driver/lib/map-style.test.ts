@@ -150,3 +150,11 @@ test("wiring: dark status bar icons while a light map is behind them, only on th
   assert.match(bar, /useFocusEffect/);
   assert.match(bar, /<StatusBar style="dark" \/>/);
 });
+
+test("wiring: every other page, the gates and the loading page have a status bar too", () => {
+  const layout = read("../app/_layout.tsx");
+  // Once, before the pages: the dark one of a map page comes later and wins.
+  assert.match(layout, /<SafeAreaProvider>\s*<StatusBar style="light" \/>\s*<ErrorBoundary>/);
+  assert.match(layout, /import \{ StatusBar \} from "expo-status-bar";/);
+  assert.equal(layout.match(/<StatusBar\b/g)?.length, 1);
+});
