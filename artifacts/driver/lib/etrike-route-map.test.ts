@@ -87,6 +87,20 @@ test("wiring: the e-trike map draws the route's own road, the people, and the dr
   assert.doesNotMatch(panel, /components\/RouteMap"/);
 });
 
+test("wiring: the e-trike map opens with the whole loop, and duty does not change what the driver chose", () => {
+  const panel = read("../components/EtrikeRoutePanel.tsx");
+  // Always the same word: the map sets its view again only when `fit` changes.
+  assert.match(panel, /\bfit="route"/);
+  assert.doesNotMatch(panel, /\bfit=\{/);
+  const map = read("../components/LguRouteMap.tsx");
+  assert.match(map, /useState<LguMapView>\(fit\);\s*useEffect\(\(\) => setView\(fit\), \[fit\]\);/);
+  // The driver's own vehicle is in it.
+  assert.match(map, /const wholeRoute = regionFor\(me \? \[\.\.\.route, me\] : route, start\);/);
+  // The e-jeep's map follows on duty, as before.
+  const ejeep = read("../components/FixedLoopOperatorPanel.tsx");
+  assert.match(ejeep, /fit=\{driver\.isOnline \|\| active \? "follow" : "route"\}/);
+});
+
 test("wiring: the C-trike map has no stops of its own any more", () => {
   const map = read("../components/RouteMap.tsx");
   assert.match(map, /import \{ regionFor, regionKey \} from "@\/lib\/map-region";/);
