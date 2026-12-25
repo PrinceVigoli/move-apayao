@@ -26,6 +26,15 @@ test("the buttons of a long sheet stay in view under the part that scrolls", () 
   assert.match(sheet, /footer: \{\s*borderTopWidth: 1,\s*marginHorizontal: -space\.xl,\s*paddingHorizontal: space\.xl,\s*paddingTop: space\.md,\s*\}/);
 });
 
+test("the sheet keeps its last button above the phone's bar, also with the keyboard open", () => {
+  // The room for the keyboard is one bar less because of it (keyboard-room.test.ts).
+  assert.match(sheet, /const insets = useModalInsets\(\);/);
+  assert.match(
+    sheet,
+    /style=\{\[\s*styles\.sheet,\s*\{[^}]*\bpaddingBottom: insets\.bottom \+ space\.lg,\s*\},\s*\]\}\s*>\s*\{body\}\s*\{footer \?/,
+  );
+});
+
 test("the driver sees the button that cancels the trip while choosing a reason, and right above it why it is grey", () => {
   // Eight reasons fill the sheet on every phone.
   const { foot, rest } = parts(trip, "visible={cancelVisible && !isCancelled}");
