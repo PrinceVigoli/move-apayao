@@ -18,6 +18,7 @@ import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useShowEnd } from "@/hooks/useShowEnd";
+import { useStarNeeded } from "@/hooks/useStarNeeded";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
@@ -127,6 +128,7 @@ export default function TripDetailScreen() {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [ratingTags, setRatingTags] = useState<string[]>([]);
+  const starNeeded = useStarNeeded();
   const [cancelVisible, setCancelVisible] = useState(false);
   const [cancelReason, setCancelReason] = useState<PassengerCancelReason | null>(null);
   const [cancelDetails, setCancelDetails] = useState("");
@@ -283,7 +285,7 @@ export default function TripDetailScreen() {
 
   const submitRating = () => {
     if (rating < 1) {
-      Alert.alert("Select a rating", "Please tap a star from 1 to 5.");
+      starNeeded.ask();
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -728,7 +730,10 @@ export default function TripDetailScreen() {
                   title="Rate trip"
                   variant="default"
                   icon={<Feather name="star" size={18} color={colors.primaryForeground} />}
-                  onPress={() => setRateVisible(true)}
+                  onPress={() => {
+                    starNeeded.clear();
+                    setRateVisible(true);
+                  }}
                 />
               ))}
           </>
@@ -869,6 +874,7 @@ export default function TripDetailScreen() {
           }
         >
           <ScrollView
+            {...starNeeded.scroll}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: spacing.md }}
           >
@@ -883,9 +889,11 @@ export default function TripDetailScreen() {
           </View>
           <StarRating
             value={rating}
+            {...starNeeded.stars}
             onChange={(star) => {
               Haptics.selectionAsync();
               setRating(star);
+              starNeeded.clear();
             }}
             style={styles.starsRow}
           />

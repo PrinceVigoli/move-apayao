@@ -31,6 +31,7 @@ import { InlineNotice } from "@/components/ui/InlineNotice";
 import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
+import { useStarNeeded } from "@/hooks/useStarNeeded";
 import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import { formatReceiptDay } from "@/lib/receipt-view";
 import { alreadyRated, fareText } from "@/lib/trip-view";
@@ -67,6 +68,7 @@ export function RequiredRatingPrompt() {
   const [comment, setComment] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const starNeeded = useStarNeeded();
 
   const itemKey = item ? `${item.kind}:${item.id}` : null;
   useEffect(() => {
@@ -74,6 +76,7 @@ export function RequiredRatingPrompt() {
     setComment("");
     setTags([]);
     setError(null);
+    starNeeded.clear();
   }, [itemKey]);
 
   if (!item) return null;
@@ -96,7 +99,7 @@ export function RequiredRatingPrompt() {
 
   const submit = async () => {
     if (rating < 1) {
-      setError("Please tap a star from 1 to 5.");
+      starNeeded.ask();
       return;
     }
     setError(null);
@@ -142,6 +145,7 @@ export function RequiredRatingPrompt() {
         keyboardVerticalOffset={-insets.bottom}
       >
       <ScrollView
+        {...starNeeded.scroll}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: 32,
@@ -179,10 +183,12 @@ export function RequiredRatingPrompt() {
 
         <StarRating
           value={rating}
+          {...starNeeded.stars}
           onChange={(star) => {
             Haptics.selectionAsync();
             setRating(star);
             setError(null);
+            starNeeded.clear();
           }}
           style={styles.starsRow}
         />

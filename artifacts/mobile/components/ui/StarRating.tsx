@@ -4,6 +4,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -11,6 +12,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { MIN_TARGET, radius } from "@/constants/theme";
+import { starLine } from "@/lib/star-rating";
 
 export interface StarRatingProps {
   /** Current rating 0–5 (0 = nothing chosen yet). */
@@ -23,10 +25,11 @@ export interface StarRatingProps {
   disabled?: boolean;
   /** Show the "4 out of 5" line under the stars. Default true. */
   showSummary?: boolean;
+  /** Sent without a star: that line asks for one, in red (hooks/useStarNeeded.ts). */
+  missing?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
   style?: StyleProp<ViewStyle>;
 }
-
-const WORDS = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
 
 const STAR_GAP = 4;
 const STAR_MAX = MIN_TARGET + 4; // 52dp
@@ -49,6 +52,8 @@ export function StarRating({
   onChange,
   disabled,
   showSummary = true,
+  missing = false,
+  onLayout,
   style,
 }: StarRatingProps) {
   const colors = useColors();
@@ -57,7 +62,7 @@ export function StarRating({
   // width once laid out, so the fifth star never runs off a narrow screen.
   const [rowWidth, setRowWidth] = useState(window.width - 48);
   const starSize = starSizeFor(rowWidth);
-  const summary = value > 0 ? `${value} out of 5 · ${WORDS[value]}` : "Tap a star to rate";
+  const line = starLine(value, missing);
 
   if (!onChange) {
     return (
@@ -87,7 +92,10 @@ export function StarRating({
   return (
     <View
       style={[styles.wrapper, style]}
-      onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}
+      onLayout={(e) => {
+        setRowWidth(e.nativeEvent.layout.width);
+        onLayout?.(e);
+      }}
     >
       <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Rating">
         {[1, 2, 3, 4, 5].map((star) => {
@@ -130,11 +138,12 @@ export function StarRating({
       {showSummary && (
         <AppText
           variant="label"
-          tone={value > 0 ? "primary" : "muted"}
+          tone={line.tone}
           center
-          accessibilityLiveRegion="polite"
+          // What is missing is announced with every tap on the button.
+          accessibilityLiveRegion={missing ? "none" : "polite"}
         >
-          {summary}
+          {line.text}
         </AppText>
       )}
     </View>
