@@ -598,6 +598,19 @@ test("wiring: a box says that the office closed the SOS; after the driver's own 
   );
 });
 
+test("wiring: no window of Google stands between the driver and an SOS while Location is off", () => {
+  // Without this, Android asks "turn on Location?" over the SOS page, and nothing is sent until the driver answers.
+  const asks = (path: string) =>
+    [...readFileSync(new URL(path, import.meta.url), "utf8").matchAll(/getCurrentPositionAsync\(\{([\s\S]*?)\}\)/g)].map((m) => m[1]!);
+  const sos = asks("../contexts/SosContext.tsx");
+  assert.equal(sos.length, 1);
+  assert.match(sos[0]!, /mayShowUserSettingsDialog: false/);
+  // The position sent every 45 s during a ride must not open it over the SOS page either.
+  const ride = asks("../contexts/DriverStatusContext.tsx").filter((options) => /BestForNavigation/.test(options));
+  assert.equal(ride.length, 1);
+  assert.match(ride[0]!, /mayShowUserSettingsDialog: false/);
+});
+
 // --- Restore after restart -----------------------------------------------------------
 
 test("restore: a stored sending SOS raises again at once with the same id", () => {

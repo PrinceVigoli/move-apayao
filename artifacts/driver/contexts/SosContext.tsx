@@ -107,7 +107,8 @@ async function quickFix(): Promise<SosFix | null> {
 /**
  * A fresh fix for a due send. One-off reads, never a watch, so no second
  * watcher runs beside the shift's (the background task covers the rest).
- * Location off sends nothing: the raise then goes without a position.
+ * Location off sends nothing: the raise then goes without a position, and at
+ * once. Android's own "turn on location" question would hold it back.
  */
 async function freshFix(): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
@@ -118,7 +119,10 @@ async function freshFix(): Promise<SosFix | null> {
     timer = setTimeout(() => resolve(null), FRESH_FIX_TIMEOUT_MS);
   });
   const pos = await Promise.race([
-    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+      mayShowUserSettingsDialog: false,
+    }).catch(() => null),
     timeout,
   ]);
   clearTimeout(timer);

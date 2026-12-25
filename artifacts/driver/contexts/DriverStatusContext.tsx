@@ -677,6 +677,8 @@ export function DriverStatusProvider({
       inFlight = true;
       Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.BestForNavigation,
+        // Otherwise Android opens its own "turn on location" question, again and again, also over an SOS.
+        mayShowUserSettingsDialog: false,
       })
         .then((pos) => {
           if (
