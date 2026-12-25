@@ -41,10 +41,14 @@ export default function SignupScreen() {
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
   const page = useRef<ScrollView>(null);
+  // Each press makes its own message, also when the words stay the same.
+  const [press, setPress] = useState(0);
+  const shownFor = useRef(0);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
   const submit = async () => {
     if (inFlight.current) return;
+    setPress((n) => n + 1);
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
       return setError(
@@ -187,8 +191,14 @@ export default function SignupScreen() {
         {error && (
           // Not to the page's end: over an open keyboard "Sign in" would take the message's place on a small phone.
           <View
+            key={press}
             style={styles.notice}
-            onLayout={(e) => page.current?.scrollTo({ y: e.nativeEvent.layout.y - spacing.md, animated: true })}
+            onLayout={(e) => {
+              // Once: with large text it moves a little with every field that is tapped or left.
+              if (shownFor.current === press) return;
+              shownFor.current = press;
+              page.current?.scrollTo({ y: e.nativeEvent.layout.y - spacing.md, animated: true });
+            }}
           >
             <InlineNotice tone="error">{error}</InlineNotice>
           </View>

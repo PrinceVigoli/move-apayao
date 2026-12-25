@@ -30,12 +30,15 @@ test("'Please tick every box' comes with the boxes: the button is in view withou
   assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*page\.current\?\.scrollToEnd\(\{ animated: true \}\);\s*return;/);
 });
 
-test("sign-up moves to its message, with the button right under it", () => {
+test("sign-up moves to its message once for each press, with the button right under it", () => {
   const signUp = read("../app/(auth)/signup.tsx");
   assert.match(signUp, /<ScrollView\s+ref=\{page\}/);
+  // Pressed again with the same thing missing: a new message in the same place, so the page goes to it again.
+  assert.match(signUp, /if \(inFlight\.current\) return;\s*setPress\(\(n\) => n \+ 1\);/);
+  // Only then: with large text the message moves a little with every field that is tapped or left.
   // Not to the page's end: over an open keyboard "Sign in" would take the message's place on a small phone.
   assert.match(
     signUp,
-    /<View\s+style=\{styles\.notice\}\s+onLayout=\{\(e\) => page\.current\?\.scrollTo\(\{ y: e\.nativeEvent\.layout\.y - spacing\.md, animated: true \}\)\}\s*>\s*<InlineNotice tone="error">\{error\}<\/InlineNotice>\s*<\/View>\s*\)\}\s*<Button\s+title="Create account"/,
+    /<View\s+key=\{press\}\s+style=\{styles\.notice\}\s+onLayout=\{\(e\) => \{\s*(\/\/[^\n]*\s+)*if \(shownFor\.current === press\) return;\s*shownFor\.current = press;\s*page\.current\?\.scrollTo\(\{ y: e\.nativeEvent\.layout\.y - spacing\.md, animated: true \}\);\s*\}\}\s*>\s*<InlineNotice tone="error">\{error\}<\/InlineNotice>\s*<\/View>\s*\)\}\s*<Button\s+title="Create account"/,
   );
 });
