@@ -353,6 +353,16 @@ test("wiring: the push hook makes the channel for the trike build and uses the t
   assert.match(native, /AndroidImportance\.MAX/);
 });
 
+test("wiring: in the phone's settings the other notifications are not called ride offers", () => {
+  const hook = read("../hooks/usePushNotifications.ts");
+  const channel = hook.match(/setNotificationChannelAsync\("rides", \{[\s\S]*?\}\);/)?.[0] ?? "";
+  // The LGU app gets no chat, and neither app gets its ride requests here.
+  assert.match(channel, /name: APP_VARIANT === "trike" \? "Messages and updates" : "Updates",/);
+  assert.match(read("./offer-ring.ts"), /name: "Ride requests",/);
+  // Only the name: they ring and buzz as before.
+  assert.match(channel, /importance: Notifications\.AndroidImportance\.MAX,\s*sound: "default",\s*vibrationPattern: \[0, 250, 150, 250\],/);
+});
+
 test("wiring: Home says so while online when no ring can be heard", () => {
   assert.match(read("../app/(tabs)/index.tsx"), /\{isOnline && <RingOffNotice /);
   const notice = read("../components/RingOffNotice.tsx");

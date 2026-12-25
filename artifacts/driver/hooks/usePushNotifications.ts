@@ -69,7 +69,7 @@ export function usePushNotifications(enabled: boolean) {
     void (async () => {
       if (Platform.OS === "android") {
         await Notifications.setNotificationChannelAsync("rides", {
-          name: "Ride offers",
+          name: APP_VARIANT === "trike" ? "Messages and updates" : "Updates",
           importance: Notifications.AndroidImportance.MAX,
           sound: "default",
           vibrationPattern: [0, 250, 150, 250],
