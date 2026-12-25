@@ -40,7 +40,7 @@ export function RouteNotLoadingCard({ place, straight, offline, retrying, onRetr
       </View>
       <Button
         title="Try again"
-        size="lg"
+        variant="outline"
         onPress={onRetry}
         loading={retrying}
         // It loads by itself when signal is back.

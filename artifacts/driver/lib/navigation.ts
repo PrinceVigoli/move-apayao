@@ -667,6 +667,18 @@ export function formatDistance(meters: number): string {
   return `${Number(km.toFixed(1))} km`;
 }
 
+/** The foot of the navigation page: its text may go on a second line before the dot, never inside "1.4 km" or "4 min". */
+export function breakAtDot(text: string): string {
+  return text.replace(/ (?!·)/g, "\u00a0");
+}
+
+/**
+ * What that text needs beside the buttons, in dp at text size 1, so that
+ * "straight line to drop-off" takes two lines at most. With less room the
+ * buttons go under it.
+ */
+export const FOOT_TEXT_WIDTH = 84;
+
 const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"] as const;
 export type Compass = (typeof COMPASS)[number];
 

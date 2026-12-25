@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  FOOT_TEXT_WIDTH,
   INITIAL_NUDGE_STATE,
   INITIAL_REROUTE_STATE,
   INITIAL_VOICE_STATE,
@@ -8,6 +9,7 @@ import {
   REROUTE_MIN_INTERVAL_MS,
   SHOW_FAILURE_AFTER,
   routeFailureStep,
+  breakAtDot,
   noticeRestartWanted,
   resumeDecision,
   classifyRouteError,
@@ -495,6 +497,29 @@ test("formatDistance matches the server's wording", () => {
   assert.equal(formatDistance(196), "200 m");
   assert.equal(formatDistance(1234), "1.2 km");
   assert.equal(formatDistance(12_400), "12 km");
+});
+
+test("the foot's distance goes to a second line only before the dot", () => {
+  assert.equal(breakAtDot("1.4 km · 4 min"), "1.4\u00a0km ·\u00a04\u00a0min");
+  assert.equal(breakAtDot("340 m"), "340\u00a0m");
+  assert.equal(breakAtDot("--"), "--");
+});
+
+test("the foot is one row from 360 dp up to text size 1.3", () => {
+  // Measured in dp at text size 1, in the app's font: the word "Trip", and the widest parts that stay whole.
+  const trip = 31.6;
+  const whole = { "straight line": 78.5, "to drop-off": 73.7, "Drop-off at": 74.6, "120 km": 69.3, "· 25 min": 77.3 };
+  // The page without the foot's edges, the space between, and SOS, sound and Trip with theirs.
+  const free = (width: number, text: number) => width - 2 * 15 - 8 - (52 + 8 + 48 + 8 + (48 + trip * text));
+  const oneRow = (width: number, text: number) => free(width, text) >= FOOT_TEXT_WIDTH * text;
+  for (const text of [1, 1.1, 1.3]) assert.ok(oneRow(360, text), String(text));
+  assert.ok(oneRow(411, 1.3));
+  // Large text on a small phone: the buttons go under it.
+  assert.ok(!oneRow(360, 1.5));
+  assert.ok(!oneRow(411, 2));
+  for (const [words, width] of Object.entries(whole)) assert.ok(width <= FOOT_TEXT_WIDTH, words);
+  // The owner's phone: "straight line to drop-off" on one line, as drawn.
+  assert.ok(free(411, 1.1) > 171.5);
 });
 
 test("maneuverIcon picks an arrow for each maneuver", () => {

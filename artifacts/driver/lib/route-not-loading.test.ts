@@ -130,6 +130,29 @@ test("wiring: one failure message on the navigation screen", () => {
   assert.match(nav, /signal: controller\.signal/);
 });
 
+test("wiring: at the place there is one message and one filled button", () => {
+  const nav = read("../app/trip/[id]/navigate.tsx");
+  // The arrival card is up: the dotted line stays, the card about the route goes.
+  assert.match(nav, /\{routeProblem && !showNudge && \(\s*<RouteNotLoadingCard/);
+  const card = read("../components/RouteNotLoadingCard.tsx");
+  assert.match(card, /title="Try again"\s+variant="outline"/);
+  // At least 48 dp at every size.
+  assert.match(read("../components/ui/Button.tsx"), /const height = size === "lg" \? 56 : minTarget;[\s\S]*minHeight: height,/);
+});
+
+test("wiring: the foot's text takes two lines before the buttons go to a second row, and is never cut", () => {
+  const nav = read("../app/trip/[id]/navigate.tsx");
+  const text = nav.slice(nav.indexOf("style={[styles.left,"), nav.indexOf("<View style={styles.barButtons}>"));
+  assert.match(text, /\[styles\.left, \{ flexBasis: FOOT_TEXT_WIDTH \* fontScale \}\]/);
+  assert.match(text, /\{breakAtDot\(leftText\)\}/);
+  assert.doesNotMatch(text, /numberOfLines|adjustsFontSizeToFit/);
+  assert.match(nav, /const \{ fontScale \} = useWindowDimensions\(\);/);
+  assert.match(nav, /\n {2}left: \{ flexGrow: 1, flexShrink: 1 \},/);
+  // What the sums in lib/navigation.test.ts count with.
+  assert.match(nav, /flexWrap: "wrap",\s*alignItems: "center",\s*rowGap: 10,\s*columnGap: 8,\s*paddingHorizontal: 14,[\s\S]*?borderWidth: 1,/);
+  assert.match(nav, /barButtons: \{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" \}/);
+});
+
 test("wiring: retries through the tested rules, and Try again works off route too", () => {
   const nav = read("../app/trip/[id]/navigate.tsx");
   assert.match(nav, /routeFetchDelayMs\(\{/);

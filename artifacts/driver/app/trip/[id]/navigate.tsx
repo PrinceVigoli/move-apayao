@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -77,10 +78,12 @@ import { CHAT_POLL_MS, CHAT_QUERY_STATUSES } from "@/lib/chat-core";
 import { NAV_CHAT_BANNER_MS, arrivalNotice, chatArrivals, recordSpeedFix } from "@/lib/chat-driving";
 import { classifyChatError } from "@/lib/chat-core";
 import {
+  FOOT_TEXT_WIDTH,
   INITIAL_NUDGE_STATE,
   INITIAL_REROUTE_STATE,
   INITIAL_VOICE_STATE,
   NAV_FIX_MAX_AGE_MS,
+  breakAtDot,
   classifyRouteError,
   directionTo,
   formatDistance,
@@ -145,6 +148,7 @@ export default function NavigateScreen() {
   const tripId = Number(id);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const colors = useColors();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -890,7 +894,8 @@ export default function NavigateScreen() {
           </View>
         )}
 
-        {routeProblem && (
+        {/* At the place itself the arrival card is the one message. */}
+        {routeProblem && !showNudge && (
           <RouteNotLoadingCard
             place={desiredLeg === "to_dropoff" ? "dropoff" : "pickup"}
             straight={straight}
@@ -990,18 +995,20 @@ export default function NavigateScreen() {
           </View>
         )}
 
-        {/* What is left, SOS, mute, back to the trip. The buttons move to a
-            second row before the distance breaks in two. */}
+        {/* What is left, SOS, mute, back to the trip. The text takes a second
+            line first; only with large text the buttons move to a second row. */}
         <View
           style={[
             styles.bottomBar,
             { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: insets.bottom + 12 },
           ]}
         >
-          <View style={styles.left} accessible accessibilityLabel={leftA11y}>
-            <Text numberOfLines={1} style={[styles.remaining, { color: colors.foreground }]}>
-              {leftText}
-            </Text>
+          <View
+            style={[styles.left, { flexBasis: FOOT_TEXT_WIDTH * fontScale }]}
+            accessible
+            accessibilityLabel={leftA11y}
+          >
+            <Text style={[styles.remaining, { color: colors.foreground }]}>{breakAtDot(leftText)}</Text>
             <Text style={[styles.eta, { color: colors.mutedForeground }]}>{leftNote}</Text>
           </View>
           <View style={styles.barButtons}>
@@ -1106,14 +1113,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     rowGap: 10,
     columnGap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingTop: 14,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderWidth: 1,
     ...shadow,
   },
-  left: { flexGrow: 1 },
+  left: { flexGrow: 1, flexShrink: 1 },
   barButtons: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" },
   remaining: { fontSize: 20, lineHeight: 26, fontFamily: "Inter_700Bold" },
   eta: { fontSize: 14, fontFamily: "Inter_500Medium", marginTop: 2 },
