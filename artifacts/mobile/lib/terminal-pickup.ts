@@ -134,6 +134,18 @@ export function terminalAccessibilityLabel(
   return `${terminal.name} terminal, ${waitingLabel(terminal, vehicleClass)}`;
 }
 
+/** The words above a terminal's pin; none when nobody waits there. */
+export function terminalBadge(terminal: TerminalLike, vehicleClass: TerminalClassFilter): string {
+  const n = waitingFor(terminal, vehicleClass);
+  return n > 0 ? `Terminal: ${n} waiting` : "";
+}
+
+/** Said in the booking sheet while the pickup is the terminal it was set to. */
+export function terminalPickupNote(terminal: TerminalLike, vehicleClass: TerminalClassFilter): string {
+  const waiting = waitingFor(terminal, vehicleClass) > 0 ? ` · ${waitingLabel(terminal, vehicleClass)}` : "";
+  return `Pickup set to ${terminal.name} terminal${waiting}. Move the pin to change it.`;
+}
+
 export interface TerminalDefaultGate {
   /** The default was already applied this booking session. */
   alreadyApplied: boolean;

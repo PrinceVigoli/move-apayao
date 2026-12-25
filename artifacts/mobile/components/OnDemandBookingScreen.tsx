@@ -91,7 +91,8 @@ import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
   terminalAccessibilityLabel,
-  waitingLabel,
+  terminalBadge,
+  terminalPickupNote,
   type TerminalLike,
 } from "@/lib/terminal-pickup";
 import {
@@ -1177,7 +1178,7 @@ function BookRideScreen({
     name: t.name,
     latitude: t.lat,
     longitude: t.lon,
-    waitingLabel: waitingLabel(t, "ctrike"),
+    waitingLabel: terminalBadge(t, "ctrike"),
     accessibilityLabel: terminalAccessibilityLabel(t, "ctrike"),
   }));
   // Shown only while the pickup is still the terminal that was defaulted;
@@ -1599,9 +1600,7 @@ function BookRideScreen({
                     accessibilityLiveRegion="polite"
                     style={styles.terminalNote}
                   >
-                    Pickup set to {defaultedLive.name} terminal ·{" "}
-                    {waitingLabel(defaultedLive, "ctrike")}. Move the pin to
-                    change it.
+                    {terminalPickupNote(defaultedLive, "ctrike")}
                   </AppText>
                 )}
 

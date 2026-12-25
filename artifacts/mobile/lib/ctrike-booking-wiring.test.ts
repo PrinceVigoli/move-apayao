@@ -170,6 +170,16 @@ test("no plus code and no numbers as an address, new or stored", () => {
   }
 });
 
+test("the terminal's label, its spoken words and the line in the sheet come from the tested rules", () => {
+  const screen = booking();
+  assert.match(screen, /waitingLabel: terminalBadge\(t, "ctrike"\),\s*accessibilityLabel: terminalAccessibilityLabel\(t, "ctrike"\),/);
+  assert.match(screen, /\{terminalPickupNote\(defaultedLive, "ctrike"\)\}/);
+  // Without a label the map draws none, and the flag stays on its place.
+  const map = read("../components/map/AppMap.tsx");
+  assert.match(map, /anchor=\{\{ x: 0\.5, y: pinAnchorY\(TERMINAL_PIN\.size, pin\.waitingLabel !== ""\) \}\}/);
+  assert.match(map, /function PinBadge\(\{ text \}: \{ text: string \}\) \{\s*if \(text === ""\) return null;/);
+});
+
 test("a ride that is on now shows on the booking screen too", () => {
   assert.match(booking(), /<ActiveRideCards limit=\{1\} \/>/);
 });

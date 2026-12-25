@@ -5,6 +5,8 @@ import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
   terminalAccessibilityLabel,
+  terminalBadge,
+  terminalPickupNote,
   waitingFor,
   waitingLabel,
   type TerminalLike,
@@ -101,6 +103,22 @@ test("waiting counts and labels", () => {
   const noClass = { ...T1, waitingByClass: undefined };
   assert.equal(waitingFor(noClass, "ctrike"), 3);
   assert.equal(terminalAccessibilityLabel(T1, "any"), "Luna Plaza terminal, 3 trikes waiting");
+});
+
+test("a terminal where nobody waits has no label on the map; its pin still says so", () => {
+  assert.equal(terminalBadge(T2, "ctrike"), "");
+  assert.equal(terminalBadge(T1, "ctrike"), "Terminal: 2 waiting");
+  assert.equal(terminalBadge({ ...T1, waitingCount: 5, waitingByClass: undefined }, "ctrike"), "Terminal: 5 waiting");
+  assert.equal(terminalAccessibilityLabel(T2, "ctrike"), "Pudtol Market terminal, 0 c-trikes waiting");
+  assert.equal(terminalAccessibilityLabel(T1, "ctrike"), "Luna Plaza terminal, 2 c-trikes waiting");
+});
+
+test("a pickup at a terminal says how many wait there, but never 0", () => {
+  assert.equal(
+    terminalPickupNote(T1, "ctrike"),
+    "Pickup set to Luna Plaza terminal · 2 c-trikes waiting. Move the pin to change it.",
+  );
+  assert.equal(terminalPickupNote(T2, "ctrike"), "Pickup set to Pudtol Market terminal. Move the pin to change it.");
 });
 
 test("terminal default guards: once-only, touched, committed", () => {
