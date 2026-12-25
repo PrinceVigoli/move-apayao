@@ -32,6 +32,7 @@ import { ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
+import { PlateBoxes } from "@/components/PlateBoxes";
 import { RouteMap } from "@/components/RouteMap";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -81,7 +82,7 @@ import {
 } from "@/lib/ctrike-view";
 import { oldServerCodeText } from "@/lib/old-server";
 import { freshPosition } from "@/lib/tracking-retry";
-import { alreadyRated, spokenPlate, tripPollMs, tripScreenView } from "@/lib/trip-view";
+import { alreadyRated, tripPollMs, tripScreenView } from "@/lib/trip-view";
 import { rebookParams } from "@/lib/rebook";
 import {
   CHAT_ACTIVE_STATUSES,
@@ -474,49 +475,7 @@ export default function TripDetailScreen() {
                     )}
                   </View>
                 </View>
-                {/* At the pickup: big enough to check from a few steps away. */}
-                {view.stage === "arrived" && (
-                  <>
-                    <View
-                      style={[styles.plateBox, { borderColor: colors.foreground }]}
-                      accessible
-                      accessibilityLabel={
-                        driver.plate ? `Plate ${spokenPlate(driver.plate)}` : "Plate not set"
-                      }
-                    >
-                      <AppText variant="overline" tone="muted">
-                        Plate
-                      </AppText>
-                      {driver.plate ? (
-                        <AppText style={styles.plate} numberOfLines={1} adjustsFontSizeToFit>
-                          {driver.plate}
-                        </AppText>
-                      ) : (
-                        <AppText variant="subtitle">Not set</AppText>
-                      )}
-                    </View>
-                    <View
-                      style={[styles.colourBox, { backgroundColor: colors.secondary }]}
-                      accessible
-                      accessibilityLabel={`Colour ${driver.colour ?? "not set"}`}
-                    >
-                      <AppText variant="overline" tone="muted">
-                        Colour
-                      </AppText>
-                      <View style={styles.colourRow}>
-                        <AppText variant="title">{driver.colour ?? "Not set"}</AppText>
-                        {driver.swatch && (
-                          <View
-                            style={[
-                              styles.swatch,
-                              { backgroundColor: driver.swatch, borderColor: colors.borderStrong },
-                            ]}
-                          />
-                        )}
-                      </View>
-                    </View>
-                  </>
-                )}
+                {view.stage === "arrived" && <PlateBoxes driver={driver} />}
               </Card>
             )}
 
@@ -997,23 +956,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  plateBox: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 2,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    alignItems: "center",
-  },
-  plate: { fontFamily: "Inter_700Bold", fontSize: 40, lineHeight: 48, letterSpacing: 2 },
-  colourBox: {
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    alignItems: "center",
-  },
-  colourRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" },
-  swatch: { width: 24, height: 24, borderRadius: radius.pill, borderWidth: 1 },
+
   mapHint: {
     position: "absolute",
     bottom: 10,

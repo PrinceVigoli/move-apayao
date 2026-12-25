@@ -282,6 +282,20 @@ export function progressPercent(status: string): number {
   }
 }
 
+/** The words under the line; the middle one says how the ride is now. */
+export function progressWords(status: string): readonly string[] {
+  switch (status) {
+    case "arrived":
+      return ["Driver confirmed", "Driver is here", "Drop-off"];
+    case "in_progress":
+    case "completing":
+    case "completed":
+      return ["Driver confirmed", "On board", "Drop-off"];
+    default:
+      return ["Driver confirmed", "Driver arriving", "Drop-off"];
+  }
+}
+
 // --- Which status wins -----------------------------------------------------------
 
 export interface StatusMemory {

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { ErrorState, LoadingState } from "@/components/ui/StateView";
 import { TapOnce } from "@/components/ui/TapOnce";
+import { PlateBoxes } from "@/components/PlateBoxes";
 import { RouteMap } from "@/components/RouteMap";
 import { vehicleKind } from "@/lib/vehicle-icon";
 import { useGetTrip, getGetTripQueryKey, type Trip } from "@workspace/api-client-react";
@@ -41,6 +42,7 @@ import {
   fixAgeMs,
   freshPosition,
   progressPercent,
+  progressWords,
   rememberStatus,
   trackPollMs,
   vehicleLook,
@@ -145,9 +147,7 @@ export default function TrackDriverScreen() {
         : null
       : view.stage === "arrived"
         ? "Meet at pickup"
-        : view.stage === "riding"
-          ? "In progress"
-          : null;
+        : null;
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
     status,
@@ -187,7 +187,8 @@ export default function TrackDriverScreen() {
         onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={[
           styles.top,
-          { paddingTop: insets.top + 8, backgroundColor: colors.primary },
+          // As high with one line of words as with two, so the map does not move.
+          { minHeight: Math.max(105, insets.top + 76), paddingTop: insets.top + 8, backgroundColor: colors.primary },
         ]}
       >
         <IconButton
@@ -277,49 +278,58 @@ export default function TrackDriverScreen() {
                   </Text>
                 </View>
               </View>
-              <View style={styles.progress}>
-                <View
-                  style={[styles.progressLine, { backgroundColor: colors.border }]}
-                />
-                <View
-                  style={[
-                    styles.progressDone,
-                    { backgroundColor: colors.primary },
-                    progress === 100 ? { right: 18 } : { width: `${progress}%` },
-                  ]}
-                />
-                {["Driver confirmed", "Driver arriving", "Drop-off"].map(
-                  (label, index) => (
-                    <View key={label} style={styles.progressStep}>
-                      <View
-                        style={[
-                          styles.progressDot,
-                          {
-                            backgroundColor:
-                              index === 0 ||
-                              (index === 1 && progress >= 45) ||
-                              progress === 100
-                                ? colors.primary
-                                : colors.border,
-                          },
-                        ]}
-                      >
-                        {index === 0 && (
-                          <Feather name="check" size={12} color={colors.primaryForeground} />
-                        )}
+              {view.stage === "arrived" ? (
+                <View style={styles.check}>
+                  <PlateBoxes driver={driver} compact />
+                  <AppText variant="label" center>
+                    {view.lines[0]}
+                  </AppText>
+                </View>
+              ) : (
+                <View style={styles.progress}>
+                  <View
+                    style={[styles.progressLine, { backgroundColor: colors.border }]}
+                  />
+                  <View
+                    style={[
+                      styles.progressDone,
+                      { backgroundColor: colors.primary },
+                      progress === 100 ? { right: 18 } : { width: `${progress}%` },
+                    ]}
+                  />
+                  {progressWords(status).map(
+                    (label, index) => (
+                      <View key={label} style={styles.progressStep}>
+                        <View
+                          style={[
+                            styles.progressDot,
+                            {
+                              backgroundColor:
+                                index === 0 ||
+                                (index === 1 && progress >= 45) ||
+                                progress === 100
+                                  ? colors.primary
+                                  : colors.border,
+                            },
+                          ]}
+                        >
+                          {index === 0 && (
+                            <Feather name="check" size={12} color={colors.primaryForeground} />
+                          )}
+                        </View>
+                        <Text
+                          style={[
+                            styles.progressLabel,
+                            { color: colors.mutedForeground },
+                          ]}
+                        >
+                          {label}
+                        </Text>
                       </View>
-                      <Text
-                        style={[
-                          styles.progressLabel,
-                          { color: colors.mutedForeground },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    </View>
-                  ),
-                )}
-              </View>
+                    ),
+                  )}
+                </View>
+              )}
               <View
                 style={[styles.routeCard, { backgroundColor: colors.background }]}
               >
@@ -472,7 +482,6 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    minHeight: 105,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -521,13 +530,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginTop: 2,
   },
+  // `check` stands in its place at the pickup. Both are equally high, so the map does not move.
   progress: {
     minHeight: 76,
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 16,
+    marginTop: 20,
     position: "relative",
   },
+  check: { minHeight: 86, gap: 3, marginTop: 10, paddingBottom: 4 },
   progressLine: {
     position: "absolute",
     top: 10,

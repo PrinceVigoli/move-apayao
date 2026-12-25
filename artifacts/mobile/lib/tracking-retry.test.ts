@@ -7,6 +7,7 @@ import {
   createTrackingLink,
   freshPosition,
   progressPercent,
+  progressWords,
   rememberStatus,
   trackingRetryMs,
   trackPollMs,
@@ -363,6 +364,14 @@ describe("the words", () => {
       ["requested", "accepted", "arrived", "in_progress", "completed"].map(progressPercent),
       [0, 10, 45, 60, 100],
     );
+  });
+
+  it("the middle word under the line goes with the ride", () => {
+    assert.deepEqual(progressWords("accepted"), ["Driver confirmed", "Driver arriving", "Drop-off"]);
+    assert.deepEqual(progressWords("arrived"), ["Driver confirmed", "Driver is here", "Drop-off"]);
+    for (const status of ["in_progress", "completing", "completed"]) {
+      assert.deepEqual(progressWords(status), ["Driver confirmed", "On board", "Drop-off"], status);
+    }
   });
 
   it("the green line of a finished ride ends where the grey line ends", () => {
