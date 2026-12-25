@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DECLINE_OPTIONS, fareConfirmPollMs, legText, offerPaymentText, offerTiles } from "./offer-view";
+import { DECLINE_OPTIONS, fareConfirmPollMs, legText, offerPaymentText, offerTiles, tripPanelTexts } from "./offer-view";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -51,6 +51,23 @@ test("payment line: cash, and how many people", () => {
   assert.equal(offerPaymentText(undefined), "Cash · 1 passenger");
   assert.equal(offerPaymentText(1), "Cash · 1 passenger");
   assert.equal(offerPaymentText(3), "Cash · 3 passengers");
+});
+
+test("the trip panel says cash with the fare: on its tile and under the passenger's name", () => {
+  assert.deepEqual(tripPanelTexts({ passengerCount: 1, fareAmount: 56 }), {
+    fare: "Cash ₱56",
+    fareA11y: "Fare, cash, 56.00 pesos",
+    passenger: "1 passenger · Cash ₱56",
+    passengerA11y: "1 passenger, cash, 56.00 pesos",
+  });
+  assert.equal(tripPanelTexts({ passengerCount: 3, fareAmount: 67.5 }).passenger, "3 passengers · Cash ₱67.50");
+  // No fare: only the people, and no "Cash --".
+  assert.deepEqual(tripPanelTexts({ fareAmount: null }), {
+    fare: "--",
+    fareA11y: "Fare, not known",
+    passenger: "1 passenger",
+    passengerA11y: "1 passenger",
+  });
 });
 
 test("the trip is read every 2 s while the passenger decides, else every 5 s", () => {

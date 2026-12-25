@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_MAP_CENTER, panelOverMap, regionFor } from "./map-region";
+import { DEFAULT_MAP_CENTER, panelOverMap, regionFor, tripPanelHeight } from "./map-region";
 
 // regionFor moved out of components/RouteMap.tsx unchanged; these pin its
 // math so every existing RouteMap caller keeps the same initial region.
@@ -37,6 +37,38 @@ test("panelOverMap: the part of the trip page's map that lies behind the panel",
   assert.equal(panelOverMap({ pageHeight: 800, panelHeight: 560 }), 176);
   // Not measured yet.
   assert.equal(panelOverMap({ pageHeight: 0, panelHeight: 560 }), 0);
+});
+
+// The owner's phone: 891 dp high; at text size 1.1 the foot is 129 with the phone's own bar.
+const phone = { pageHeight: 891, footHeight: 129 };
+
+test("tripPanelHeight: half of the page, with the passenger, the no-show and a bit of the next card in sight", () => {
+  // At the pickup the no-show ends at 270 and the places at 432.
+  assert.equal(tripPanelHeight({ ...phone, passengerEnd: 270, placesEnd: 432 }), 446);
+  assert.ok(446 - 1 - 129 >= 270 + 14 + 20);
+  // A name on two lines and "You're about 230 m from the pickup": as much higher as they need.
+  assert.equal(tripPanelHeight({ ...phone, passengerEnd: 320, placesEnd: 482 }), 320 + 34 + 129);
+  // 360 x 640.
+  assert.equal(tripPanelHeight({ pageHeight: 640, footHeight: 129, passengerEnd: 259, placesEnd: 421 }), 422);
+  // Large text: 70 % at the most, the rest scrolls.
+  assert.equal(tripPanelHeight({ pageHeight: 640, footHeight: 177, passengerEnd: 739, placesEnd: 980 }), 448);
+});
+
+test("tripPanelHeight: the panel never ends just between two cards, which looks like the end", () => {
+  // On the way the places end at 299: a bit of the tiles under them is in sight.
+  assert.equal(tripPanelHeight({ ...phone, passengerEnd: 135, placesEnd: 299 }), 299 + 34 + 129);
+  // Two long addresses: the edge goes through their card.
+  assert.equal(tripPanelHeight({ ...phone, passengerEnd: 135, placesEnd: 347 }), 446);
+  for (let placesEnd = 200; placesEnd < 600; placesEnd += 1) {
+    const height = tripPanelHeight({ ...phone, passengerEnd: 135, placesEnd }) as number;
+    assert.ok(height >= 446 && height <= 446 + 34, String(placesEnd));
+    assert.ok(height - 129 <= placesEnd || height - 129 >= placesEnd + 34, String(placesEnd));
+  }
+});
+
+test("tripPanelHeight: half of the page until it is measured", () => {
+  assert.equal(tripPanelHeight({ pageHeight: 0, footHeight: 0, passengerEnd: 0, placesEnd: 0 }), "50%");
+  assert.equal(tripPanelHeight({ ...phone, passengerEnd: 0, placesEnd: 0 }), 446);
 });
 
 test("wiring: the offer and the trip page frame the map above the panel", () => {

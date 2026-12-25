@@ -34,6 +34,35 @@ export function panelOverMap({ pageHeight, panelHeight }: { pageHeight: number; 
   return Math.max(0, Math.round(pageHeight * TRIP_MAP_SHARE + panelHeight - pageHeight));
 }
 
+/** So much of what is under a card shows that there is more: the 14 between two cards, and 20 of the next one. */
+const NEXT_CARD_PEEK = 34;
+
+/**
+ * The greatest height of a running trip's panel. Half of the page, so that
+ * the map stays the biggest thing; higher, up to the 70 % of the other
+ * panels, where the passenger (with the no-show at the pickup) needs it, or
+ * where the panel would end just between two cards, which looks like the end.
+ * `passengerEnd` and `placesEnd` are where those cards end in the panel;
+ * `footHeight` is the main button with the phone's own bar.
+ */
+export function tripPanelHeight({
+  pageHeight,
+  footHeight,
+  passengerEnd,
+  placesEnd,
+}: {
+  pageHeight: number;
+  footHeight: number;
+  passengerEnd: number;
+  placesEnd: number;
+}): number | "50%" {
+  if (pageHeight <= 0) return "50%";
+  const withPeek = (cardEnd: number) => cardEnd + NEXT_CARD_PEEK + footHeight;
+  const height = Math.max(Math.round(pageHeight / 2), withPeek(passengerEnd));
+  const betweenCards = height > placesEnd + footHeight && height < withPeek(placesEnd);
+  return Math.min(betweenCards ? withPeek(placesEnd) : height, Math.round(pageHeight * 0.7));
+}
+
 /** Centre of the points' box, 1.6 x its span (at least 0.01); 0.05 round the fallback when empty. */
 export function regionFor(points: readonly MapPoint[], fallback?: MapPoint): MapRegion {
   if (points.length === 0) {

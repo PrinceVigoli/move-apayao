@@ -10,6 +10,8 @@ import {
   Linking,
   TextInput,
   Vibration,
+  useWindowDimensions,
+  type LayoutChangeEvent,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,12 +54,12 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import * as Haptics from "expo-haptics";
 import { cleanAddress } from "@/lib/clean-address";
-import { pesoA11yLabel } from "@/lib/earnings-view";
-import { fareConfirmPollMs, offerTiles } from "@/lib/offer-view";
+import { driverGreeting } from "@/lib/greeting";
+import { fareConfirmPollMs, offerTiles, tripPanelTexts } from "@/lib/offer-view";
 import { startOfferRing, stopOfferRing } from "@/lib/offer-ring";
 import { isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { fareWaiting, startBody, startRefusal, type StartRefusal } from "@/lib/old-server";
-import { NUDGE_RADIUS_M } from "@/lib/navigation";
+import { NUDGE_RADIUS_M, breakAtDot } from "@/lib/navigation";
 import { useIsOffline } from "@/lib/network";
 import {
   FARE_DECLINED_MESSAGE,
@@ -92,7 +94,7 @@ import {
   tripReadFailure,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
-import { TRIP_MAP_SHARE, panelOverMap } from "@/lib/map-region";
+import { TRIP_MAP_SHARE, panelOverMap, tripPanelHeight } from "@/lib/map-region";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
@@ -122,6 +124,9 @@ const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
 
 /** The back button and SOS over the top of the map, below the status bar. */
 const TOP_CONTROLS = 64;
+
+/** Where a part of the panel ends, in the panel's scroll. */
+const bottomOf = (e: LayoutChangeEvent) => e.nativeEvent.layout.y + e.nativeEvent.layout.height;
 
 const PASSENGER_RATING_TAGS = ["Ready at pickup", "Polite", "Clear directions", "Late pickup", "Unsafe behavior"];
 
@@ -196,6 +201,16 @@ export default function DriverTripScreen() {
   // The panel lies over the lower part of the map, more with a long offer.
   const [pageHeight, setPageHeight] = useState(0);
   const [panelHeight, setPanelHeight] = useState(0);
+  // What the height of a running trip's panel follows (tripPanelHeight).
+  const [footHeight, setFootHeight] = useState(0);
+  const [passengerEnd, setPassengerEnd] = useState(0);
+  const [placesEnd, setPlacesEnd] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  // A driver who scrolled down to a button sees the top of the next stage.
+  const panelScroll = useRef<ScrollView>(null);
+  useEffect(() => {
+    panelScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [trip?.status]);
   useEffect(() => {
     if (offerFresh) setWasOffer(true);
   }, [offerFresh]);
@@ -732,6 +747,7 @@ export default function DriverTripScreen() {
   const isAccepted = trip.status === "accepted";
   const isArrived = trip.status === "arrived";
   const isActive = trip.status === "in_progress";
+  const isRunning = isAccepted || isArrived || isActive;
   const isCancelled = trip.status === "cancelled";
   const waitingFare = fareWaiting(trip);
   const near = (lat: number, lon: number) =>
@@ -744,33 +760,45 @@ export default function DriverTripScreen() {
     nearDropoff: !IN_APP_NAVIGATION || near(trip.dropoffLat, trip.dropoffLon),
   });
   const secondAction = tripSecondAction(mainAction);
+  const atPickup = secondAction === "no_show";
   const waitText = fareWaitText(trip, offline);
   const passengerPhone = data?.passenger?.phone ?? null;
+  const passengerName = data?.passenger?.fullName ?? "MOVE passenger";
   const tiles = offerTiles(trip);
+  const texts = tripPanelTexts(trip);
+
+  const sheetHeight = isRunning
+    ? { maxHeight: tripPanelHeight({ pageHeight, footHeight, passengerEnd, placesEnd }) }
+    : styles.endedSheet;
+  const tileStyle = [styles.statTile, { flexBasis: 130 * fontScale }];
+  const roundButton = ({ pressed }: { pressed: boolean }) => [
+    styles.circleAction,
+    { backgroundColor: pressed ? colors.muted : colors.secondary },
+  ];
 
   const chatLive = !!chatStatus && CHAT_ACTIVE_STATUSES.includes(chatStatus);
-  const unreadLabel = chatUnread > 9 ? "9+" : String(chatUnread);
+  const chatTitle = chatLive ? "Message your passenger" : "View chat";
+  const chatLabel =
+    chatUnread > 0 ? `${chatTitle}, ${chatUnread} unread message${chatUnread === 1 ? "" : "s"}` : chatTitle;
+  const unreadBadge = chatUnread > 0 && (
+    <View style={[styles.badge, { backgroundColor: colors.destructive, borderColor: colors.card }]}>
+      <Text maxFontSizeMultiplier={1.2} style={[styles.badgeText, { color: colors.destructiveForeground }]}>
+        {chatUnread > 9 ? "9+" : chatUnread}
+      </Text>
+    </View>
+  );
   const chatButton = showChat ? (
     <Pressable
       onPress={openChat}
       accessibilityRole="button"
-      accessibilityLabel={
-        (chatLive ? "Message your passenger" : "View chat") +
-        (chatUnread > 0 ? `, ${chatUnread} unread message${chatUnread === 1 ? "" : "s"}` : "")
-      }
+      accessibilityLabel={chatLabel}
       style={[styles.chatRow, { backgroundColor: colors.background, borderColor: colors.border }]}
     >
       <View style={[styles.chatIcon, { backgroundColor: colors.secondary }]}>
         <Feather name="message-circle" size={20} color={colors.primaryText} />
-        {chatUnread > 0 && (
-          <View style={[styles.badge, { backgroundColor: colors.destructive, borderColor: colors.card }]}>
-            <Text style={[styles.badgeText, { color: colors.destructiveForeground }]}>{unreadLabel}</Text>
-          </View>
-        )}
+        {unreadBadge}
       </View>
-      <Text style={[styles.chatRowText, { color: colors.foreground }]}>
-        {chatLive ? "Message your passenger" : "View chat"}
-      </Text>
+      <Text style={[styles.chatRowText, { color: colors.foreground }]}>{chatTitle}</Text>
       <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
     </Pressable>
   ) : null;
@@ -844,7 +872,7 @@ export default function DriverTripScreen() {
         driverIcon={driverIcon}
         // Part 24: follow the driver at street level while the trip is
         // active; otherwise frame the whole route.
-        followDriver={isAccepted || isArrived || isActive}
+        followDriver={isRunning}
         // Framed in the part that the buttons and the panel leave free.
         mapPadding={{
           top: insets.top + TOP_CONTROLS,
@@ -894,9 +922,10 @@ export default function DriverTripScreen() {
       ) : (
         <View
           onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
-          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }, sheetHeight]}
         >
           <ScrollView
+            ref={panelScroll}
             style={styles.sheetScroll}
             contentContainerStyle={{
               padding: space.xl,
@@ -942,7 +971,56 @@ export default function DriverTripScreen() {
               </Card>
             )}
 
-            <Card style={styles.detailsCard}>
+            {isRunning && (
+              <View onLayout={(e) => setPassengerEnd(bottomOf(e))} style={styles.passenger}>
+                <View style={styles.passengerRow}>
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                    style={[styles.passengerAvatar, { backgroundColor: colors.secondary }]}
+                  >
+                    <Text maxFontSizeMultiplier={1.2} style={[styles.passengerInitial, { color: colors.accent }]}>
+                      {driverGreeting(passengerName).initial}
+                    </Text>
+                  </View>
+                  <View style={[styles.passengerText, { flexBasis: 100 * fontScale }]}>
+                    <Text style={[styles.passengerName, { color: colors.foreground }]}>{passengerName}</Text>
+                    <Text
+                      accessibilityLabel={texts.passengerA11y}
+                      style={[styles.passengerMeta, { color: colors.mutedForeground }]}
+                    >
+                      {breakAtDot(texts.passenger)}
+                    </Text>
+                  </View>
+                  <View style={styles.passengerActions}>
+                    {showChat && (
+                      <Pressable
+                        onPress={openChat}
+                        accessibilityRole="button"
+                        accessibilityLabel={chatLabel}
+                        style={roundButton}
+                      >
+                        <Feather name="message-circle" size={20} color={colors.primaryText} />
+                        {unreadBadge}
+                      </Pressable>
+                    )}
+                    {!!passengerPhone && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Call passenger"
+                        style={roundButton}
+                        onPress={() => Linking.openURL(`tel:${passengerPhone}`)}
+                      >
+                        <Feather name="phone" size={20} color={colors.primaryText} />
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+                {atPickup && stageButton(secondAction, false)}
+              </View>
+            )}
+
+            <Card onLayout={(e) => setPlacesEnd(bottomOf(e))} style={styles.detailsCard}>
               <View style={styles.locRow}>
                 <Feather name="user" size={20} color={colors.primaryText} />
                 <View style={{ flex: 1 }}>
@@ -1007,96 +1085,44 @@ export default function DriverTripScreen() {
                 label="Trip"
                 value={tiles.trip}
                 variant="flat"
-                style={styles.statTile}
+                style={tileStyle}
               />
               <StatTile
                 label="Fare"
-                value={tiles.fare}
-                accessibilityLabel={`Fare, ${trip.fareAmount != null ? pesoA11yLabel(trip.fareAmount) : "not known"}`}
+                value={texts.fare}
+                accessibilityLabel={texts.fareA11y}
                 variant="flat"
-                style={styles.statTile}
-              />
-              <StatTile
-                icon="briefcase"
-                label="Payment"
-                value="Cash"
-                variant="flat"
-                style={styles.statTile}
+                style={tileStyle}
               />
             </StatRow>
+            {/* The driver says this number when he calls the office. */}
+            <Text style={[styles.tripNumber, { color: colors.mutedForeground }]}>Trip #{trip.id}</Text>
 
             {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
-            {!(isAccepted || isArrived || isActive) && chatButton}
+            {!isRunning && chatButton}
 
-            {(isAccepted || isArrived || isActive) && (
-              <>
-                <View
-                  style={[
-                    styles.passengerCard,
-                    { backgroundColor: colors.background, borderColor: colors.border },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.passengerAvatar,
-                      { backgroundColor: colors.secondary },
-                    ]}
-                  >
-                    <Feather name="user" size={20} color={colors.accent} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[styles.passengerName, { color: colors.foreground }]}
-                    >
-                      {data?.passenger?.fullName ?? "MOVE passenger"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.passengerMeta,
-                        { color: colors.mutedForeground },
-                      ]}
-                    >
-                      {trip.passengerCount ?? 1} passenger
-                      {(trip.passengerCount ?? 1) === 1 ? "" : "s"} · Trip #{trip.id}
-                    </Text>
-                  </View>
-                  {!!data?.passenger?.phone &&
-                    ["accepted", "arrived", "in_progress"].includes(trip.status) && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Call passenger"
-                        style={({ pressed }) => [
-                          styles.circleAction,
-                          { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },
-                        ]}
-                        onPress={() => Linking.openURL(`tel:${data.passenger?.phone}`)}
-                      >
-                        <Feather name="phone" size={20} color={colors.primaryText} />
-                      </Pressable>
-                    )}
-                </View>
-                {chatButton}
-                {secondAction !== "none" && <View style={styles.secondAction}>{stageButton(secondAction, false)}</View>}
-                {(isAccepted || isArrived) && (
-                  <Button
-                    title="Cancel trip"
-                    // Neutral, not red: on this screen red is for SOS only.
-                    variant="outline"
-                    onPress={openCancel}
-                    loading={cancelPending}
-                    // Rule 16: only a trip fetched this session.
-                    disabled={!canCancel}
-                    accessibilityHint="Opens the list of reasons to cancel this trip"
-                    style={{ marginTop: 9 }}
-                  />
-                )}
-              </>
+            {secondAction !== "none" && !atPickup && (
+              <View style={styles.secondAction}>{stageButton(secondAction, false)}</View>
+            )}
+            {(isAccepted || isArrived) && (
+              <Button
+                title="Cancel trip"
+                // Neutral, not red: on this screen red is for SOS only.
+                variant="outline"
+                onPress={openCancel}
+                loading={cancelPending}
+                // Rule 16: only a trip fetched this session.
+                disabled={!canCancel}
+                accessibilityHint="Opens the list of reasons to cancel this trip"
+                style={{ marginTop: 9 }}
+              />
             )}
           </ScrollView>
           {/* The stage's one main button, always in reach and clear of the
               phone's own bar. */}
           {mainAction !== "none" && (
             <View
+              onLayout={(e) => setFootHeight(e.nativeEvent.layout.height)}
               style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + space.md }]}
             >
               {mainAction === "wait_fare" ? (
@@ -1316,6 +1342,8 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: -4 },
   },
+  // The map ends at `TRIP_MAP_SHARE`: a short panel leaves no empty strip under it.
+  endedSheet: { minHeight: "50%" },
   sheetScroll: { flexShrink: 1 },
   footer: { borderTopWidth: 1, paddingHorizontal: space.xl, paddingTop: space.md },
   secondAction: { marginTop: 14 },
@@ -1352,15 +1380,14 @@ const styles = StyleSheet.create({
   },
   divider: { height: 1, marginVertical: 14, marginLeft: 32 },
   statsRow: { marginTop: 14, gap: space.sm },
-  // D9: wide enough that a label ("DISTANCE", "PAYMENT") never breaks inside
-  // the word; the tiles wrap to a second row instead (StatTile's own basis).
   statTile: { padding: space.md },
+  tripNumber: { ...typography.caption, marginTop: space.sm },
   starsRow: { flexDirection: "row", justifyContent: "center", gap: space.xs, marginVertical: space.xs },
   star: { minWidth: 52, minHeight: 52, alignItems: "center", justifyContent: "center" },
   tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   noticeCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14, marginBottom: 14 },
   noticeText: { ...typography.bodyStrong, fontSize: 15, lineHeight: 21, flex: 1 },
-  hintText: { ...typography.caption, fontFamily: font.regular },
+  hintText: { ...typography.caption, fontFamily: font.regular, fontVariant: ["tabular-nums"] },
   sheetBody: { ...typography.body, fontSize: 15, lineHeight: 21 },
   detailsInput: {
     minHeight: 80,
@@ -1371,15 +1398,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     textAlignVertical: "top",
   },
-  passengerCard: {
-    marginTop: 14,
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-  },
+  passenger: { gap: 14, marginBottom: 14 },
+  passengerRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
+  passengerText: { flexGrow: 1, flexShrink: 1 },
+  passengerActions: { flexDirection: "row", gap: space.sm },
   passengerAvatar: {
     width: 44,
     height: 44,
@@ -1387,13 +1409,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  passengerInitial: { ...typography.h3 },
   passengerName: { ...typography.bodyStrong },
   passengerMeta: { ...typography.caption, fontFamily: font.regular, marginTop: 2 },
   circleAction: {
     width: minTarget,
     height: minTarget,
     borderRadius: minTarget / 2,
-    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },

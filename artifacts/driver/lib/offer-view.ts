@@ -38,9 +38,38 @@ export function offerTiles(
   };
 }
 
-export function offerPaymentText(passengerCount: number | undefined): string {
+function peopleText(passengerCount: number | undefined): string {
   const people = passengerCount ?? 1;
-  return `Cash · ${people} ${people === 1 ? "passenger" : "passengers"}`;
+  return `${people} ${people === 1 ? "passenger" : "passengers"}`;
+}
+
+export function offerPaymentText(passengerCount: number | undefined): string {
+  return `Cash · ${peopleText(passengerCount)}`;
+}
+
+export interface TripPanelTexts {
+  /** The FARE tile. */
+  fare: string;
+  fareA11y: string;
+  /** The line under the passenger's name. */
+  passenger: string;
+  passengerA11y: string;
+}
+
+/** Every ride is paid in cash, so the word stands with the fare. */
+export function tripPanelTexts(trip: Pick<Trip, "passengerCount" | "fareAmount">): TripPanelTexts {
+  const people = peopleText(trip.passengerCount);
+  if (trip.fareAmount == null) {
+    return { fare: pesoText(null), fareA11y: "Fare, not known", passenger: people, passengerA11y: people };
+  }
+  const cash = `Cash ${pesoText(trip.fareAmount)}`;
+  const spoken = `cash, ${pesoA11yLabel(trip.fareAmount)}`;
+  return {
+    fare: cash,
+    fareA11y: `Fare, ${spoken}`,
+    passenger: `${people} · ${cash}`,
+    passengerA11y: `${people}, ${spoken}`,
+  };
 }
 
 export const DECLINE_OPTIONS: readonly { reason: DeclineTripBodyReason; label: string }[] = [
