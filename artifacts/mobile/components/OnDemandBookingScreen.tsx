@@ -1228,6 +1228,7 @@ function BookRideScreen({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <RouteMap
         pickup={pickupCoord ?? undefined}
+        pickupMovesByItself={pickupOrigin === "gps" || pickupOrigin === "terminal"}
         dropoff={dropoffCoord ?? undefined}
         routePolyline={farePreview?.route.encodedPolyline}
         userLocation={{ latitude: lat, longitude: lon }}

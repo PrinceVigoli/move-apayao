@@ -201,6 +201,36 @@ test("a driver who is still coming: the map shows driver and pickup together", (
   assert.equal(planFocus({ ...first.memory, touched: true }, riding, free).run, false);
 });
 
+test("a pickup that finds a better position by itself never takes the map back from the person", () => {
+  const better = { latitude: 18.2001, longitude: 121.3002 };
+  const own = (pickup: typeof A, dropoff?: typeof A, road: (typeof A)[] = []): [MapFocus | null, typeof none] => [
+    routeMapFocus({ pickup, pickupMovesByItself: true, dropoff, road, user: pickup }),
+    sheet,
+  ];
+  const chosen = (pickup: typeof A): [MapFocus | null, typeof none] => [routeMapFocus({ pickup, user: A }), sheet];
+  const empty: [MapFocus | null, typeof none] = [routeMapFocus({ user: A }), sheet];
+
+  // The first position is always shown. The map goes along with better ones, until the person moves it or taps a c-trike.
+  assert.deepEqual(replay([[null, none], "pan", own(A), own(better), own(better)]), [false, true, true, false]);
+  assert.deepEqual(replay([own(A), "pan", own(better), own(A)]), [true, false, false]);
+  // Also while the sheet changes size.
+  assert.deepEqual(replay([[own(A)[0], none], own(A), "pan", own(better), [own(better)[0], none]]), [true, true, false, false]);
+  // A destination chosen after that is a new place to show, the pickup that still moves is not.
+  assert.deepEqual(replay([own(A), "pan", own(A, B), own(better, B), "pan", own(A, B)]), [true, true, true, false]);
+  assert.deepEqual(replay([own(A, B), own(A, B, [A, B]), "pan", own(better, B, [better, B])]), [true, true, false]);
+  // 'Use my current location' empties the pickup first: shown again, also at the same place.
+  assert.deepEqual(replay([empty, own(A), "pan", empty, own(A)]), [true, true, false, true]);
+  // A pin the person placed is always shown.
+  assert.deepEqual(replay([own(A), "pan", chosen(A), "pan", chosen(better)]), [true, true, true]);
+});
+
+test("wiring: the booking page says which pickup moves by itself", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const booking = read("../components/OnDemandBookingScreen.tsx").match(/<RouteMap[\s\S]*?\n\s*\/>/)?.[0] ?? "";
+  assert.match(booking, /pickupMovesByItself=\{pickupOrigin === "gps" \|\| pickupOrigin === "terminal"\}/);
+  assert.match(read("../components/RouteMap.tsx"), /focus=\{routeMapFocus\(\{[^}]*\n\s*pickup,\n\s*pickupMovesByItself,\n/);
+});
+
 test("wiring: the tracking page says until when the driver is coming", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(read("../app/trip/[id]/track.tsx"), /followDriver\n\s*driverComing=\{view\.stage === "accepted" \|\| view\.stage === "arrived"\}/);
