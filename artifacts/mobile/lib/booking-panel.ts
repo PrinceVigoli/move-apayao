@@ -30,31 +30,59 @@ export function mapTap({
 
 /** Who has moved the list this short ago is still looking at it. */
 const JUST_MOVED_MS = 3_000;
+/** No finger stays longer: Android does not always say that it is gone (a phone call). */
+const HELD_MS = 60_000;
+/** The card gets its height right after the price. What changes the list later is a notice. */
+const CARD_GROWS_MS = 1_000;
 
 /**
  * The end of the price card can be under the edge of the list: a small phone,
- * large text, a notice. It comes into view when the price for two places is
- * there, once, and stays in view until the person moves the list.
+ * large text, a notice. It comes into view once, when the first price for two
+ * places is there, and never while the person moves the list or just did.
  */
 export function showPriceEnd(scrollToEnd: () => void) {
-  let priced: string | null = null;
-  let keep = false;
-  let movedAt = -Infinity;
+  let answered: string | null = null;
+  let hadFare = false;
+  let growsUntil = -Infinity;
+  let theirsUntil = -Infinity;
+  let finger: "down" | "glides" | null = null;
+  const leaveIt = (ms: number) => {
+    theirsUntil = Date.now() + ms;
+    growsUntil = -Infinity;
+  };
   return {
-    /** The two places whose price is on the card; null while there is none. */
-    price(places: string | null) {
-      if (places === priced) return;
-      priced = places;
-      keep = places !== null && Date.now() - movedAt > JUST_MOVED_MS;
-      if (keep) scrollToEnd();
+    /** The two places that have an answer, null while there is none. `fare`: it is a price, not a reason why there is none. */
+    price(places: string | null, fare: boolean) {
+      if (places === answered && (hadFare || !fare)) return;
+      answered = places;
+      hadFare = fare;
+      growsUntil = -Infinity;
+      if (places === null || Date.now() < theirsUntil) return;
+      growsUntil = Date.now() + CARD_GROWS_MS;
+      // It stands still by now, also when Android did not say so (a tap right after a drag).
+      finger = null;
+      scrollToEnd();
     },
-    /** The card got its height, or a notice came: the end is somewhere else. */
+    /** The list or what is in it got another height. */
     resized() {
-      if (keep) scrollToEnd();
+      if (Date.now() < growsUntil) scrollToEnd();
     },
+    /** A finger moves the list. Not said of search results in it: who picked one is done with them. */
     moved() {
-      movedAt = Date.now();
-      keep = false;
+      finger = "down";
+      leaveIt(HELD_MS);
+    },
+    /** It let go; the list can glide on. */
+    letGo() {
+      if (finger !== "down") return;
+      finger = "glides";
+      leaveIt(JUST_MOVED_MS);
+    },
+    /** The list stands still. Said after its own run to the end as well: that was not the person. */
+    still() {
+      if (finger !== "glides") return;
+      finger = null;
+      leaveIt(JUST_MOVED_MS);
     },
   };
 }

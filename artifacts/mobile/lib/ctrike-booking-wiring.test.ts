@@ -288,11 +288,14 @@ test("a price that is under the edge of the list comes into view by itself, once
   assert.match(screen, /const routeKey = `\$\{placesKey\}\|\$\{passengerCount\}`;/);
   assert.match(screen, /if \(controller\.signal\.aborted\) return;\s*setFarePreviewing\(false\);\s*setAnsweredFor\(placesKey\);/);
   assert.match(screen, /const priceFor = bothSet && !typingIn && answeredFor === placesKey \? placesKey : null;/);
-  assert.match(screen, /<PanelList priceFor=\{priceFor\}>/);
+  // The first price after an answer without one counts too, a drag of the search results does not.
+  assert.match(screen, /<PanelList results=\{!!shownSearch\} priceFor=\{priceFor\} fare=\{!!farePreview\}>/);
   const list = block(screen, /function PanelList\([\s\S]*?\n\}\n/, "PanelList");
   assert.match(list, /showPriceEnd\(\(\) => ref\.current\?\.scrollToEnd\(\{ animated: true \}\)\)/);
-  assert.match(list, /useEffect\(\(\) => end\.price\(priceFor\), \[end, priceFor\]\);/);
-  assert.match(list, /onScrollBeginDrag=\{end\.moved\}/);
+  assert.match(list, /useEffect\(\(\) => end\.price\(priceFor, fare\), \[end, priceFor, fare\]\);/);
+  assert.match(list, /onScrollBeginDrag=\{results \? undefined : end\.moved\}/);
+  assert.match(list, /onScrollEndDrag=\{end\.letGo\}/);
+  assert.match(list, /onMomentumScrollEnd=\{end\.still\}/);
   assert.match(list, /onContentSizeChange=\{end\.resized\}/);
   assert.match(list, /onLayout=\{end\.resized\}/);
 });

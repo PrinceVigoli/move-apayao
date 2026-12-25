@@ -206,11 +206,24 @@ export default function OnDemandBookingScreen() {
   );
 }
 
-/** The part of the panel that scrolls. `priceFor`: the two places whose price is on the card. */
-function PanelList({ priceFor, children }: { priceFor: string | null; children: React.ReactNode }) {
+/**
+ * The part of the panel that scrolls. `results`: search results are in it.
+ * `priceFor`: the two places that have an answer, `fare`: it is a price.
+ */
+function PanelList({
+  results,
+  priceFor,
+  fare,
+  children,
+}: {
+  results: boolean;
+  priceFor: string | null;
+  fare: boolean;
+  children: React.ReactNode;
+}) {
   const ref = useRef<ScrollView>(null);
   const [end] = useState(() => showPriceEnd(() => ref.current?.scrollToEnd({ animated: true })));
-  useEffect(() => end.price(priceFor), [end, priceFor]);
+  useEffect(() => end.price(priceFor, fare), [end, priceFor, fare]);
   return (
     <ScrollView
       ref={ref}
@@ -218,7 +231,9 @@ function PanelList({ priceFor, children }: { priceFor: string | null; children: 
       contentContainerStyle={styles.list}
       keyboardShouldPersistTaps="handled"
       bounces={false}
-      onScrollBeginDrag={end.moved}
+      onScrollBeginDrag={results ? undefined : end.moved}
+      onScrollEndDrag={end.letGo}
+      onMomentumScrollEnd={end.still}
       onContentSizeChange={end.resized}
       onLayout={end.resized}
     >
@@ -1493,7 +1508,7 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <PanelList priceFor={priceFor}>
+              <PanelList results={!!shownSearch} priceFor={priceFor} fare={!!farePreview}>
                 {!typingIn && <ActiveRideCards limit={1} />}
                 <View style={styles.inputWrapper}>
                   <View style={styles.dotLine}>
