@@ -1,13 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ejeepPill } from "./ejeep-home";
 import { statusLabel, statusTone } from "./status-label";
 
 test("statusLabel: known statuses get friendly words", () => {
   assert.equal(statusLabel("in_progress"), "In progress");
   assert.equal(statusLabel("arrived"), "At pickup");
   assert.equal(statusLabel("no_show"), "No-show");
-  assert.equal(statusLabel("on_route"), "On route");
+  assert.equal(statusLabel("on_route"), "Running");
   assert.equal(statusLabel("matched"), "New request");
+});
+
+test("a trip under way has the same word in the details as at the top of the page", () => {
+  for (const state of ["boarding", "on_route"] as const) {
+    const top = ejeepPill({ state, onDuty: true, noSignal: false, direction: "to_asc" }).text;
+    assert.equal(top.split(" · ")[0], statusLabel(state));
+  }
 });
 
 test("statusLabel: unknown statuses replace every underscore, not just the first", () => {

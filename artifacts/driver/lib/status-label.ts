@@ -21,7 +21,7 @@ const STATUS: Readonly<Record<string, { label: string; tone: StatusTone }>> = {
   // E-Jeep runs
   scheduled: { label: "Scheduled", tone: "neutral" },
   boarding: { label: "Boarding", tone: "info" },
-  on_route: { label: "On route", tone: "info" },
+  on_route: { label: "Running", tone: "info" },
   // E-Jeep tickets
   pending: { label: "Pending", tone: "neutral" },
   confirmed: { label: "Confirmed", tone: "neutral" },
