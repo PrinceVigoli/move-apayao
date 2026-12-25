@@ -67,12 +67,34 @@ test("the card shows only while there is no road to follow", () => {
 });
 
 test("at the place the arrival card is the one message; who drove past it has the way back", () => {
-  assert.equal(arrivalCardOnly(true, 63), true, "at the pickup");
-  assert.equal(arrivalCardOnly(true, 2 * NUDGE_RADIUS_M), true);
+  assert.equal(arrivalCardOnly(true, 63, false), true, "at the pickup");
+  assert.equal(arrivalCardOnly(true, 2 * NUDGE_RADIUS_M, true), true);
   // The arrival card stays up for the rest of the way once it came.
-  for (const m of [2 * NUDGE_RADIUS_M + 1, 500, 2000]) assert.equal(arrivalCardOnly(true, m), false, `${m} m past`);
+  for (const m of [2 * NUDGE_RADIUS_M + 1, 500, 2000]) assert.equal(arrivalCardOnly(true, m, true), false, `${m} m past`);
   // On the way there, also close by: no arrival card, so the card about the route stays.
-  for (const m of [80, 2000, undefined]) assert.equal(arrivalCardOnly(false, m), false);
+  for (const m of [80, 2000, undefined]) assert.equal(arrivalCardOnly(false, m, false), false);
+});
+
+test("past the place the two cards do not take turns: the way back stays until the vehicle is there again", () => {
+  const walk = [
+    [63, "arrival"],
+    [140, "arrival"],
+    [149, "arrival"],
+    [151, "route"],
+    // A GPS that wanders at 150 m.
+    [149, "route"],
+    [151, "route"],
+    [100, "route"],
+    [76, "route"],
+    [74, "arrival"],
+  ] as const;
+  let only = arrivalCardOnly(false, 80, false);
+  for (const [m, card] of walk) {
+    only = arrivalCardOnly(true, m, only);
+    assert.equal(only ? "arrival" : "route", card, `${m} m`);
+    // Drawn again at the same place, the page keeps its card.
+    assert.equal(arrivalCardOnly(true, m, only), only, `${m} m, again`);
+  }
 });
 
 test("a failed route is asked again every 30 s, and only while visible and online", () => {
@@ -144,7 +166,11 @@ test("wiring: one failure message on the navigation screen", () => {
 test("wiring: at the place there is one message and one filled button", () => {
   const nav = read("../app/trip/[id]/navigate.tsx");
   // The dotted line stays, the card about the route goes.
-  assert.match(nav, /\{routeProblem && !arrivalCardOnly\(showNudge, straight\?\.distanceM\) && \(\s*<RouteNotLoadingCard/);
+  assert.match(nav, /const cardOnly = arrivalCardOnly\(showNudge, straight\?\.distanceM, cardOnlyRef\.current\);\s*cardOnlyRef\.current = cardOnly;/);
+  assert.match(nav, /\{routeProblem && !cardOnly && \(\s*<RouteNotLoadingCard/);
+  // Further on it is the other way round. Never both: with large text the arrival card lay over "Try again".
+  assert.match(nav, /\{showNudge && \(!routeProblem \|\| cardOnly\) && \(\s*<View style=\{\[styles\.card,/);
+  assert.equal(nav.match(/\{showNudge &&/g)?.length, 1);
   const card = read("../components/RouteNotLoadingCard.tsx");
   assert.match(card, /title="Try again"\s+variant="outline"/);
   // At least 48 dp at every size.

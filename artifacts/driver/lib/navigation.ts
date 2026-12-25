@@ -657,10 +657,12 @@ export function routeProblemShown(input: {
 
 /**
  * Near the place the arrival card is the one message. It stays up once it came,
- * so who drove past the place gets the direction and "Try again" back.
+ * so who drove past the place gets the direction and "Try again" instead, until
+ * the vehicle is at the place again. `before` is the last answer: with the same
+ * distance both ways the cards take turns at every wobble of the GPS.
  */
-export function arrivalCardOnly(arrivalCard: boolean, awayM: number | undefined): boolean {
-  return arrivalCard && (awayM === undefined || awayM <= 2 * NUDGE_RADIUS_M);
+export function arrivalCardOnly(arrivalCard: boolean, awayM: number | undefined, before: boolean): boolean {
+  return arrivalCard && (awayM === undefined || awayM <= (before ? 2 : 1) * NUDGE_RADIUS_M);
 }
 
 // ── Display helpers ──────────────────────────────────────────────────────────

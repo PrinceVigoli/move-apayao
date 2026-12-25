@@ -765,6 +765,10 @@ export default function NavigateScreen() {
       ? new Date(Date.now() + etaS * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
       : null;
   const straight = fix && destination ? directionTo(fix, destination) : null;
+  // One card at a time: at the place the arrival card, further on the one about the route.
+  const cardOnlyRef = useRef(false);
+  const cardOnly = arrivalCardOnly(showNudge, straight?.distanceM, cardOnlyRef.current);
+  cardOnlyRef.current = cardOnly;
 
   let bannerIcon: React.ComponentProps<typeof Feather>["name"] = "map-pin";
   let bannerDistance: string | null = null;
@@ -941,7 +945,7 @@ export default function NavigateScreen() {
           </View>
         )}
 
-        {routeProblem && !arrivalCardOnly(showNudge, straight?.distanceM) && (
+        {routeProblem && !cardOnly && (
           <RouteNotLoadingCard
             place={desiredLeg === "to_dropoff" ? "dropoff" : "pickup"}
             straight={straight}
@@ -1018,7 +1022,7 @@ export default function NavigateScreen() {
           )}
         </View>
 
-        {showNudge && (
+        {showNudge && (!routeProblem || cardOnly) && (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent }]}>
             <Text accessibilityRole="header" style={[styles.nudgeTitle, { color: colors.foreground }]}>
               {nudgeText(nudge!, "en")}
