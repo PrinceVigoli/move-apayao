@@ -3,9 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
-  ScrollView,
   Pressable,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +10,7 @@ import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { PremiumField } from "@/components/PremiumField";
 import { Notice } from "@/components/ui/Notice";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
@@ -102,16 +100,12 @@ export default function DriverSignupScreen() {
     }
   };
   return (
-    <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <FormScrollView
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 30 },
         ]}
-        keyboardShouldPersistTaps="handled"
       >
         <SosNotSentCard />
         <View style={styles.top}>
@@ -342,8 +336,8 @@ export default function DriverSignupScreen() {
             />
           </>
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </FormScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({

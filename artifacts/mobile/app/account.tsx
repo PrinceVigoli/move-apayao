@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -113,7 +114,8 @@ export default function AccountScreen() {
   };
 
   return (
-    <Screen gap={spacing.md}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+    <Screen gap={spacing.md} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
       <ScreenHeader title="Account & security" onBack={() => router.back()} />
       <SectionHeader title="Personal information" />
       <Card style={styles.card}>
@@ -229,6 +231,7 @@ export default function AccountScreen() {
         />
       </Card>
     </Screen>
+    </KeyboardAvoidingView>
   );
 }
 

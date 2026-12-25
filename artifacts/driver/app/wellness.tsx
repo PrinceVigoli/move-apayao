@@ -28,6 +28,7 @@ import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { font, minTarget, space, typography } from "@/constants/theme";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -536,12 +537,9 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
   );
 
   const scroll = (children: React.ReactNode) => (
-    <ScrollView
-      contentContainerStyle={[styles.body, { paddingBottom: bottomInset + 40 }]}
-      keyboardShouldPersistTaps="handled"
-    >
+    <FormScrollView contentContainerStyle={[styles.body, { paddingBottom: bottomInset + 40 }]}>
       {children}
-    </ScrollView>
+    </FormScrollView>
   );
 
   if (deleted) {

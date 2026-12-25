@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -15,4 +16,30 @@ test("a sheet goes up above the keyboard, on Android too", () => {
   // What does not fit in the room that is left is reached by scrolling.
   assert.match(sheet, /scroll = true/);
   assert.match(sheet, /maxHeight: "92%"/);
+});
+
+test("the pages with a text field make room for the keyboard, on Android too", () => {
+  const scroll = read("../components/ui/FormScrollView.tsx");
+  assert.match(scroll, /import \{ KeyboardAwareScrollView \} from "react-native-keyboard-controller";/);
+  assert.match(scroll, /bottomOffset=\{ROOM_BELOW_FIELD\}/);
+  assert.match(scroll, /keyboardShouldPersistTaps="handled"/);
+});
+
+test("no text field is left without room for the keyboard", () => {
+  const root = join(import.meta.dirname, "..");
+  const files = ["app", "components"].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).map((name) => join(root, dir, name)),
+  );
+  const pages = files.filter((file) => {
+    if (!file.endsWith(".tsx") || file.endsWith("PremiumField.tsx")) return false;
+    return /<(TextInput|PremiumField)\b/.test(readFileSync(file, "utf8"));
+  });
+  assert.ok(pages.length >= 7, `${pages.length} files`);
+  for (const file of pages) {
+    const source = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    assert.match(source, /<(BottomSheet|FormScrollView)\b|<KeyboardAvoidingView style=\{\{ flex: 1 \}\} behavior="padding">/, file);
+    // React Native's own view does nothing on Android without a behaviour.
+    assert.doesNotMatch(source, /KeyboardAvoidingView,[\s\S]*from "react-native";/, file);
+    assert.doesNotMatch(source, /behavior=\{Platform\.OS/, file);
+  }
 });

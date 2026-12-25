@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -15,6 +15,7 @@ import { useColors } from "@/hooks/useColors";
 import { PremiumField } from "@/components/PremiumField";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SectionTitle } from "@/components/ui/TabScreen";
 import { space, typography } from "@/constants/theme";
@@ -122,9 +123,8 @@ export default function AccountScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <ScreenHeader title="Account & security" onBack={() => router.back()} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.screenX, paddingBottom: insets.bottom + space.xxxl }}
-        keyboardShouldPersistTaps="handled"
       >
         <SectionTitle title="Personal information" style={styles.firstSection} />
         <Card style={styles.card}>
@@ -163,7 +163,7 @@ export default function AccountScreen() {
           <PremiumField icon="lock" label="Your password" value={deactivatePassword} onChangeText={setDeactivatePassword} secure />
           <Button title="Deactivate account" variant="destructive" onPress={confirmDeactivate} loading={deactivate.isPending} />
         </Card>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

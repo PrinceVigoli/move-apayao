@@ -3,9 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
-  ScrollView,
   Pressable,
   type TextInput,
 } from "react-native";
@@ -13,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { PremiumField } from "@/components/PremiumField";
 import { Notice } from "@/components/ui/Notice";
 import { minTarget, space, typography } from "@/constants/theme";
@@ -72,20 +70,16 @@ export default function LoginScreen() {
     }
   };
   return (
-    <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
       <View
         pointerEvents="none"
         style={[styles.glow, { backgroundColor: colors.primary + "18" }]}
       />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 },
         ]}
-        keyboardShouldPersistTaps="handled"
       >
         <SosNotSentCard />
         <BrandHero />
@@ -166,8 +160,8 @@ export default function LoginScreen() {
             wrap
           />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </FormScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({
