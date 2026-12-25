@@ -26,6 +26,8 @@ import {
   sheetPassengers,
   shownTripId,
   timeHint,
+  tooEarlyText,
+  boardingRefusal,
   undoText,
   unmarkedBookings,
   type EjeepBarInput,
@@ -627,6 +629,35 @@ test("cancelTripQuestion: names the trip, because Details can show another one",
 });
 
 // --- Boarding, start and cancel --------------------------------------------------------------------
+
+test("tooEarlyText: the phone answers itself while its hint says that boarding is not open yet", () => {
+  assert.equal(tooEarlyText(DAY[1], at("15:10")), "Too early. Boarding opens 3:30 PM.");
+  assert.equal(tooEarlyText(DAY[1], at("15:30")), null);
+  assert.equal(tooEarlyText({ ...DAY[1], status: "boarding" }, at("15:10")), null);
+});
+
+test("boardingRefusal: the server's 'too early' in the same words, everything else as it is", () => {
+  const server = "Open boarding within 30 minutes of this departure on its scheduled date.";
+  // The clock of this phone is ahead of the server's.
+  assert.equal(boardingRefusal(DAY[1], "2026-12-28", server), "Too early. Boarding opens 3:30 PM.");
+  // A trip of an earlier day is not too early.
+  assert.equal(boardingRefusal(DAY[1], "2026-12-29", server), server);
+  assert.equal(boardingRefusal(DAY[1], "2026-12-28", "This trip is unavailable."), "This trip is unavailable.");
+  // The app knows the sentence by its start: the server must still say it.
+  const api = readFileSync(new URL("../../api-server/src/routes/fixed-loop.ts", import.meta.url), "utf8");
+  assert.ok(api.includes(`"${server}"`));
+});
+
+test("wiring: 'Open boarding' before its time asks no server, and the answer goes when it is time", () => {
+  const panel = readFileSync(new URL("../components/FixedLoopOperatorPanel.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const act = panel.slice(panel.indexOf("const act = async"), panel.indexOf("const askCancel"));
+  const early = act.indexOf("tooEarlyText(run, Date.now())");
+  assert.ok(early > 0 && early < act.indexOf("sendTripControl("), "answered before anything is sent");
+  assert.match(act, /setRefusal\(\{ text: early, early: true \}\)/);
+  assert.match(act, /action === "boarding" \? boardingRefusal\(run, today, result\.refused\) : result\.refused/);
+  assert.match(panel, /const stillEarly = !!run && tooEarlyText\(run, nowMs\) !== null;/);
+  assert.match(panel, /setRefusal\(\(shown\) => \(shown\?\.early \? null : shown\)\)/);
+});
 
 const control = (over: Partial<Parameters<typeof sendTripControl>[0]> = {}) => {
   const calls: string[] = [];

@@ -110,12 +110,13 @@ export function ejeepTripState(i: { onDuty: boolean; status: Status | null }): E
   return i.status === null ? "no_run" : "scheduled";
 }
 
+const opensMs = (run: Pick<EjeepRun, "departureAt">) => departure(run) - BOARDING_OPENS_MS;
+const boardingOpens = (run: Pick<EjeepRun, "departureAt">) =>
+  `Boarding opens ${formatManilaTime(new Date(opensMs(run)).toISOString())}`;
+
 /** By the phone's clock, so only a hint: the server decides. */
 export function timeHint(run: Pick<EjeepRun, "status" | "departureAt">, nowMs: number): string | null {
-  const opens = departure(run) - BOARDING_OPENS_MS;
-  if (run.status === "scheduled" && nowMs < opens) {
-    return `Boarding opens ${formatManilaTime(new Date(opens).toISOString())}`;
-  }
+  if (run.status === "scheduled" && nowMs < opensMs(run)) return boardingOpens(run);
   if (run.status === "boarding" && nowMs < departure(run)) return `You can leave at ${formatManilaTime(run.departureAt)}`;
   return null;
 }
@@ -630,6 +631,21 @@ export function endTripQuestion(i: { load: FixedLoopRunLoad | null; openBookings
 }
 
 // --- Boarding, start and cancel ----------------------------------------------------------------------
+
+/** The answer to "Open boarding" while the hint says that it is not open yet: the server is not asked. */
+export const tooEarlyText = (run: Pick<EjeepRun, "status" | "departureAt">, nowMs: number): string | null =>
+  run.status === "scheduled" && nowMs < opensMs(run) ? `Too early. ${boardingOpens(run)}.` : null;
+
+/**
+ * Why boarding was refused. The server's "too early" (this phone's clock is
+ * ahead) in the same words; it says it for a trip of an earlier day too.
+ */
+export const boardingRefusal = (
+  run: Pick<FixedLoopRun, "departureAt" | "serviceDate">,
+  today: string,
+  refused: string,
+): string =>
+  refused.startsWith("Open boarding within") && run.serviceDate >= today ? `Too early. ${boardingOpens(run)}.` : refused;
 
 export const SAVING_LAST_TRIP = "Saving the last trip first. Try again when the signal is back.";
 const CONTROL_TIMEOUT_MS = 12_000;

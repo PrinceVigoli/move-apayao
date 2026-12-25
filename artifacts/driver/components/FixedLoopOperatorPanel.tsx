@@ -40,6 +40,7 @@ import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { startDuty } from "@/lib/driver-mode";
 import {
   barKey,
+  boardingRefusal,
   cancelTripQuestion,
   ejeepBar,
   ejeepHomeNotice,
@@ -61,6 +62,7 @@ import {
   sendTripControl,
   sheetPassengers,
   shownTripId,
+  tooEarlyText,
   tripName,
   unmarkedBookings,
   type EjeepMainAction,
@@ -201,9 +203,16 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
 
   // --- What the driver does ------------------------------------------------------------------
 
-  /** Why the last step was refused. It goes when the trip or the duty changes. `atEnd`: next to the buttons that end a trip. */
-  const [refusal, setRefusal] = useState<{ text: string; atEnd?: boolean } | null>(null);
+  /**
+   * Why the last step was refused. It goes when the trip or the duty changes.
+   * `atEnd`: next to the buttons that end a trip. `early`: until it is time.
+   */
+  const [refusal, setRefusal] = useState<{ text: string; atEnd?: boolean; early?: boolean } | null>(null);
   useEffect(() => setRefusal(null), [runId, status, driver.isOnline]);
+  const stillEarly = !!run && tooEarlyText(run, nowMs) !== null;
+  useEffect(() => {
+    if (!stillEarly) setRefusal((shown) => (shown?.early ? null : shown));
+  }, [stillEarly]);
 
   const tap = async (action: TapAction) => {
     if (runId === null) return;
@@ -234,6 +243,11 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         setRefusal({ text: blocked });
         return;
       }
+      const early = tooEarlyText(run, Date.now());
+      if (early) {
+        setRefusal({ text: early, early: true });
+        return;
+      }
     }
     acting.current = true;
     setBusy(action);
@@ -254,7 +268,12 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         trips.keepRun(result.run);
         // Home says how the trip went and has the next one.
         if (action === "finish") setDetails(false);
-      } else setRefusal({ text: result.refused, atEnd: action === "cancel" || action === "finish" });
+      } else {
+        setRefusal({
+          text: action === "boarding" ? boardingRefusal(run, today, result.refused) : result.refused,
+          atEnd: action === "cancel" || action === "finish",
+        });
+      }
       // Every list of trips too: a run starting or ending switches the precise
       // location mode now, not at the next poll (Part 24).
       trips.refresh(run.id, true);
