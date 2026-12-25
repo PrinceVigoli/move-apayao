@@ -157,7 +157,10 @@ export function Coverage() {
                   <span
                     aria-hidden="true"
                     className="h-1.5 w-6 rounded-full"
-                    style={{ backgroundColor: COVERAGE_LINE_STYLE.ejeep.color }}
+                    style={{
+                      backgroundColor: COVERAGE_LINE_STYLE.ejeep.color,
+                      boxShadow: `0 0 0 1px ${COVERAGE_LINE_STYLE.ejeep.edge}`,
+                    }}
                   />
                   E-jeep
                 </li>
