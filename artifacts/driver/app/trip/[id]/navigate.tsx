@@ -45,6 +45,7 @@ import { MapRoadLine, MapStraightLine } from "@/components/RouteMap";
 import { RouteNotLoadingCard } from "@/components/RouteNotLoadingCard";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { cameraForBoth, type NorthUpCamera } from "@/lib/both-in-view";
 import { useIsOffline } from "@/lib/network";
 import { isDeviceOffline } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
@@ -669,13 +670,19 @@ export default function NavigateScreen() {
     onFinished: exitScreen,
   });
 
-  // ── Map camera: heading-up, following the driver ──────────────────────────
+  // ── Map camera: heading-up, following the driver; north up without a road ──
   const mapRef = useRef<MapView | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [following, setFollowing] = useState(true);
   const headingRef = useRef(0);
   // The first time at once: the map opens far out.
   const cameraMoved = useRef(false);
+  // The page, and how much of it the cards at the top and at the bottom cover.
+  const [page, setPage] = useState<{ width: number; height: number } | null>(null);
+  const [topCovered, setTopCovered] = useState(0);
+  const [bottomCovered, setBottomCovered] = useState(0);
+  /** What the map shows while there is no road to follow; it stays as long as it will do. */
+  const bothView = useRef<NorthUpCamera | null>(null);
   const goodFix = isGoodFix(fix, Date.now()) ? fix : null;
   const onRoute = progress !== null && !offRoute && active !== null;
   const destination =
@@ -684,26 +691,63 @@ export default function NavigateScreen() {
         ? { lat: sessionTrip.pickupLat, lon: sessionTrip.pickupLon }
         : { lat: sessionTrip.dropoffLat, lon: sessionTrip.dropoffLon }
       : null;
+  const hasRoute = active !== null && active.route.leg === desiredLeg;
+  // Its card takes the banner's place: one message, not two.
+  const routeProblem = routeProblemShown({
+    navigating: desiredLeg !== null,
+    hasRoute,
+    offRoute,
+    offline,
+    failed: failedLeg !== null && failedLeg === desiredLeg,
+  });
   // Without a position yet, the map shows where to go.
   const cameraCenter = onRoute && progress ? progress.snapped : goodFix ?? fix ?? destination;
   useEffect(() => {
+    if (!following) bothView.current = null;
     if (!following || !mapReady || !mapRef.current || !cameraCenter) return;
     let heading = headingRef.current;
     const routeHeading = onRoute && active && progress ? routeBearingAt(active.prepared, progress.alongM) : null;
     if (routeHeading !== null) heading = routeHeading;
     else if (fix?.headingDeg != null && fix.headingDeg >= 0 && (fix.speedMps ?? 0) > 1) heading = fix.headingDeg;
     headingRef.current = heading;
-    const camera = {
-      center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
-      heading,
-      pitch: 0,
-      zoom: NAV_ZOOM,
-    };
+    // No road to follow: the vehicle and the place, between the cards.
+    const both =
+      destination && page?.width && (!hasRoute || routeProblem)
+        ? cameraForBoth({
+            vehicle: fix && { latitude: fix.lat, longitude: fix.lon },
+            place: { latitude: destination.lat, longitude: destination.lon },
+            map: { ...page, top: topCovered, bottom: bottomCovered },
+            closestZoom: NAV_ZOOM,
+            shown: bothView.current,
+          })
+        : null;
+    if (both && both === bothView.current) return;
+    bothView.current = both;
+    const camera = both
+      ? { ...both, heading: 0, pitch: 0 }
+      : {
+          center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
+          heading,
+          pitch: 0,
+          zoom: NAV_ZOOM,
+        };
     if (cameraMoved.current) mapRef.current.animateCamera(camera, { duration: 800 });
     else mapRef.current.setCamera(camera);
     cameraMoved.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraCenter?.lat, cameraCenter?.lon, following, mapReady]);
+  }, [
+    cameraCenter?.lat,
+    cameraCenter?.lon,
+    destination?.lat,
+    destination?.lon,
+    hasRoute,
+    routeProblem,
+    page,
+    topCovered,
+    bottomCovered,
+    following,
+    mapReady,
+  ]);
   const recenter = () => setFollowing(true);
 
   const routeLine = useMemo(
@@ -721,14 +765,6 @@ export default function NavigateScreen() {
       ? new Date(Date.now() + etaS * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
       : null;
   const straight = fix && destination ? directionTo(fix, destination) : null;
-  // Its card takes the banner's place: one message, not two.
-  const routeProblem = routeProblemShown({
-    navigating: desiredLeg !== null,
-    hasRoute: active !== null && active.route.leg === desiredLeg,
-    offRoute,
-    offline,
-    failed: failedLeg !== null && failedLeg === desiredLeg,
-  });
 
   let bannerIcon: React.ComponentProps<typeof Feather>["name"] = "map-pin";
   let bannerDistance: string | null = null;
@@ -797,7 +833,10 @@ export default function NavigateScreen() {
   const destPin = desiredLeg === "to_dropoff" ? mapStyle.dropoffPin : mapStyle.pickupPin;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      onLayout={(e) => setPage(e.nativeEvent.layout)}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
       <MapStatusBar />
       <MapView
         ref={mapRef}
@@ -814,6 +853,10 @@ export default function NavigateScreen() {
         }}
         onMapReady={() => setMapReady(true)}
         onPanDrag={following ? () => setFollowing(false) : undefined}
+        // A pinch is no drag, and the view with both is not set again at every position.
+        onRegionChangeStart={(e) => {
+          if (e.nativeEvent.isGesture && bothView.current) setFollowing(false);
+        }}
         showsMyLocationButton={false}
         showsCompass={false}
         toolbarEnabled={false}
@@ -862,7 +905,11 @@ export default function NavigateScreen() {
       </MapView>
 
       {/* Top banner: maneuver, distance to it, instruction. */}
-      <View style={[styles.topWrap, { top: insets.top + 8 }]} pointerEvents="box-none">
+      <View
+        onLayout={(e) => setTopCovered(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+        style={[styles.topWrap, { top: insets.top + 8 }]}
+        pointerEvents="box-none"
+      >
         {(!routeProblem || gpsDenied) && (
           <View style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View
@@ -950,7 +997,11 @@ export default function NavigateScreen() {
 
       {/* From the bottom up: the bar, the arrival card, the recenter button.
           In one column, so large text covers none of them. */}
-      <View style={styles.bottomWrap} pointerEvents="box-none">
+      <View
+        onLayout={(e) => setBottomCovered(e.nativeEvent.layout.height)}
+        style={styles.bottomWrap}
+        pointerEvents="box-none"
+      >
         <View style={styles.aboveBar} pointerEvents="box-none">
           {/* Task 41 (I1): nothing unless location is off during active work. */}
           <View style={styles.chipSlot} pointerEvents="box-none">

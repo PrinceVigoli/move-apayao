@@ -13,6 +13,7 @@ import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { PinMarker } from "@/components/PinMarker";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
+import { regionForBoth } from "@/lib/both-in-view";
 import { regionFor, regionKey } from "@/lib/map-region";
 import { mapFramePoints, mapPlacesKey, tripLine } from "@/lib/map-trip";
 import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
@@ -50,10 +51,11 @@ interface RouteMapProps {
   /** Where the map opens while there is nothing to show yet; no pin. Without it: the middle of Apayao. */
   near?: LatLng | null;
   /**
-   * Follow the driver at street level as they move (Part 24). Panning the
-   * map pauses following; the recenter button resumes it.
+   * Follow the driver at street level as they move (Part 24);
+   * "with_pickup" keeps the pickup in view too. Panning the map pauses
+   * following; the recenter button resumes it.
    */
-  followDriver?: boolean;
+  followDriver?: boolean | "with_pickup";
   /**
    * A dotted line between two points: a direction, not a road (the route did
    * not load). Its ends join the frame.
@@ -156,6 +158,7 @@ export function RouteMap({
   const mapRef = useRef<MapView | null>(null);
   const camera = useMapCamera(mapRef, mapPadding);
   const [mapReady, setMapReady] = useState(false);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   // Following pauses when the driver pans, so it never fights them.
   const [following, setFollowing] = useState(true);
 
@@ -168,19 +171,32 @@ export function RouteMap({
       longitude: d.longitude,
     })),
   ];
+  // The same region as long as it shows both well: the map does not move with every position.
+  const bothFrame = useRef<Region | null>(null);
+  bothFrame.current =
+    followDriver === "with_pickup" && driver && pickup && size?.width
+      ? regionForBoth({
+          vehicle: driver,
+          place: pickup,
+          map: { ...size, top: mapPadding?.top ?? 0, bottom: mapPadding?.bottom ?? 0 },
+          closest: streetRegion(pickup),
+          shown: bothFrame.current,
+        })
+      : null;
   const initialRegion =
-    followDriver && driver
+    bothFrame.current ??
+    (followDriver && driver
       ? streetRegion(driver)
       : regionFor(
           mapFramePoints({ pickup, dropoff, straightLine, others: otherPoints }),
           userLocation ?? near ?? undefined,
-        );
+        ));
 
   // D2/D3: the frame is set again once the map is ready and whenever what
   // it shows moves (a new offer's pickup and drop-off, the driver's first or
   // newer position). Android can drop `initialRegion` when the map is laid
   // out late, which left an embedded map showing forest far from anything.
-  const frame = followDriver && driver ? null : initialRegion;
+  const frame = followDriver && driver && !bothFrame.current ? null : initialRegion;
   // New padding counts as a move: the frame must fit in what is still visible.
   const paddingKey = mapPadding
     ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
@@ -190,6 +206,10 @@ export function RouteMap({
   // vehicle's next position.
   const places = mapPlacesKey([pickup, dropoff, place?.point]);
   const movedFrom = useRef<string | null>(null);
+  // An accepted ride shows the way to the pickup, also when a finger moved the offer's map.
+  useEffect(() => {
+    movedFrom.current = null;
+  }, [followDriver]);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
     if (movedFrom.current === places) return;
@@ -200,7 +220,7 @@ export function RouteMap({
   }, [mapReady, frameKey]);
 
   useEffect(() => {
-    if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
+    if (!followDriver || frame || !following || !driver || !mapRef.current || !mapReady)
       return;
     camera.animateToRegion(streetRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +229,8 @@ export function RouteMap({
   const recenter = () => {
     if (!driver || !mapRef.current) return;
     setFollowing(true);
-    camera.animateToRegion(streetRegion(driver), 400);
+    movedFrom.current = null;
+    camera.animateToRegion(frame ?? streetRegion(driver), 400);
   };
 
   const line = tripLine(pickup, dropoff, routePolyline ? decodeRoutePolyline(routePolyline) : null);
@@ -222,7 +243,10 @@ export function RouteMap({
         fill && StyleSheet.absoluteFill,
         style,
       ]}
-      onLayout={camera.onLayout}
+      onLayout={(e) => {
+        camera.onLayout(e);
+        setSize(e.nativeEvent.layout);
+      }}
     >
       <MapView
         ref={mapRef}
@@ -238,6 +262,7 @@ export function RouteMap({
           if (!e.nativeEvent.isGesture) return;
           camera.stop();
           movedFrom.current = frame && places;
+          if (followDriver && frame) setFollowing(false);
         }}
         onPanDrag={
           followDriver && following ? () => setFollowing(false) : undefined

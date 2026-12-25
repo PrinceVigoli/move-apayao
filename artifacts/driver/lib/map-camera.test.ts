@@ -253,7 +253,7 @@ test("wiring: both maps move their camera only this way, and know their size and
   for (const [file, padding] of [["RouteMap", "mapPadding"], ["LguRouteMap", "padding"]] as const) {
     const src = read(`../components/${file}.tsx`);
     assert.match(src, new RegExp(`const camera = useMapCamera\\(\\w+, ${padding}\\);`), file);
-    assert.match(src, /onLayout=\{camera\.onLayout\}/, file);
+    assert.match(src, /onLayout=\{(camera\.onLayout\}|\(e\) => \{\s*camera\.onLayout\(e\);)/, file);
     // A pinch is not a drag, but it is the driver's own view too.
     assert.match(src, /onRegionChangeStart=\{\(e\) => \{\s*if \((e\.nativeEvent\.isGesture\) camera\.stop\(\);|!e\.nativeEvent\.isGesture\) return;\s*camera\.stop\(\);)/, file);
     assert.match(src, new RegExp(`mapPadding=\\{${padding}\\}`), file);

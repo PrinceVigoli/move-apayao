@@ -871,8 +871,9 @@ export default function DriverTripScreen() {
         driver={driverCoord}
         driverIcon={driverIcon}
         // Part 24: follow the driver at street level while the trip is
-        // active; otherwise frame the whole route.
-        followDriver={isRunning}
+        // active, with the pickup in view until he is there; otherwise frame
+        // the whole route.
+        followDriver={isAccepted ? "with_pickup" : isRunning}
         // Framed in the part that the buttons and the panel leave free.
         mapPadding={{
           top: insets.top + TOP_CONTROLS,
