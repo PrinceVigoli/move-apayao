@@ -91,6 +91,7 @@ import {
   tripReadFailure,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { TRIP_MAP_SHARE, panelOverMap } from "@/lib/map-region";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
@@ -118,6 +119,9 @@ const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 const IN_APP_NAVIGATION = APP_VARIANT === "trike";
 // Part 26: driver-passenger chat is for trike trips only.
 const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
+
+/** The back button and SOS over the top of the map, below the status bar. */
+const TOP_CONTROLS = 64;
 
 const PASSENGER_RATING_TAGS = ["Ready at pickup", "Polite", "Clear directions", "Late pickup", "Unsafe behavior"];
 
@@ -189,6 +193,9 @@ export default function DriverTripScreen() {
   // server let it go) closes with a plain message and goes back to Home,
   // instead of leaving an Accept button that can only fail.
   const [wasOffer, setWasOffer] = useState(false);
+  // The panel lies over the lower part of the map, more with a long offer.
+  const [pageHeight, setPageHeight] = useState(0);
+  const [panelHeight, setPanelHeight] = useState(0);
   useEffect(() => {
     if (offerFresh) setWasOffer(true);
   }, [offerFresh]);
@@ -823,7 +830,10 @@ export default function DriverTripScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
       <MapStatusBar />
       <RouteMap
         pickup={{ latitude: trip.pickupLat, longitude: trip.pickupLon }}
@@ -834,6 +844,13 @@ export default function DriverTripScreen() {
         // Part 24: follow the driver at street level while the trip is
         // active; otherwise frame the whole route.
         followDriver={isAccepted || isArrived || isActive}
+        // Framed in the part that the buttons and the panel leave free.
+        mapPadding={{
+          top: insets.top + TOP_CONTROLS,
+          right: 0,
+          bottom: panelOverMap({ pageHeight, panelHeight }),
+          left: 0,
+        }}
         recenterTop={insets.top + 12}
         interactive
         style={styles.map}
@@ -858,7 +875,10 @@ export default function DriverTripScreen() {
       <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
 
       {isMatched ? (
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View
+          onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
+          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
           <LocationSettingsChip style={{ marginTop: space.md, marginHorizontal: space.xl }} />
           <RideOfferPanel
             trip={trip}
@@ -871,7 +891,10 @@ export default function DriverTripScreen() {
           />
         </View>
       ) : (
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View
+          onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
+          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
           <ScrollView
             style={styles.sheetScroll}
             contentContainerStyle={{
@@ -1252,7 +1275,7 @@ export default function DriverTripScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1 },
-  map: { height: "52%", width: "100%" },
+  map: { height: `${TRIP_MAP_SHARE * 100}%`, width: "100%" },
   backBtn: {
     position: "absolute",
     left: 16,

@@ -25,6 +25,15 @@ export function regionKey(r: MapRegion): string {
   return [r.latitude, r.longitude, r.latitudeDelta, r.longitudeDelta].map((n) => n.toFixed(5)).join(",");
 }
 
+/** The trip page: the map is this much of the page, from the top. The panel comes up from the bottom. */
+export const TRIP_MAP_SHARE = 0.52;
+
+/** How much of the trip page's map lies behind the panel. Zero until both are measured. */
+export function panelOverMap({ pageHeight, panelHeight }: { pageHeight: number; panelHeight: number }): number {
+  if (pageHeight <= 0) return 0;
+  return Math.max(0, Math.round(pageHeight * TRIP_MAP_SHARE + panelHeight - pageHeight));
+}
+
 /** Centre of the points' box, 1.6 x its span (at least 0.01); 0.05 round the fallback when empty. */
 export function regionFor(points: readonly MapPoint[], fallback?: MapPoint): MapRegion {
   if (points.length === 0) {
