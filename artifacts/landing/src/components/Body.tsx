@@ -80,7 +80,7 @@ const PARTNER_METRICS = [
  * Screen readers get the app name through the button's aria-label.
  */
 function appCtaLabel(link: AppLink): string {
-  if (!link.direct) return "Request pilot access";
+  if (!link.direct) return "Ask for this app";
   return storesAreLive ? "Get the app" : "Download APK";
 }
 
@@ -576,7 +576,7 @@ export function Contact() {
                 A DOST project for Apayao.
               </h2>
               <p className="mt-5 max-w-xl leading-7 text-muted-foreground">
-                Ask about pilot access, driver accounts, reservations, trike
+                Ask about the apps, driver accounts, reservations, trike
                 trips, incidents, or your personal data. Never send a password
                 or one-time code by email.
               </p>
@@ -602,7 +602,7 @@ export function Contact() {
                   <span aria-hidden="true">
                     <Building2 size={20} />
                   </span>
-                  <small>Pilot area</small>
+                  <small>Service area</small>
                   <strong>{publicContact.address}</strong>
                 </div>
               )}

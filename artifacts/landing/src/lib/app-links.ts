@@ -23,12 +23,12 @@ export function emailLink(email: string, subject?: string): string {
     : "#contact";
 }
 
-/** The email subject used to ask for pilot access to an app. */
-export function pilotAccessSubject(appName: string): string {
-  return `${appName} pilot access`;
+/** The email subject used to ask for an app that has no download link. */
+export function accessSubject(appName: string): string {
+  return `${appName} app access`;
 }
 
-/** The configured download URL, or a pilot-access email when none is set. */
+/** The configured download URL, or an email asking for the app when none is set. */
 export function appLink(
   url: string | undefined,
   supportEmail: string,
