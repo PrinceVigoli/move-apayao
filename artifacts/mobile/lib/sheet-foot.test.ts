@@ -62,8 +62,8 @@ test("the text field for another reason moves into view when it appears", () => 
 test("why the ride cannot be cancelled yet stands right above the grey button, and is spoken with it", () => {
   const { foot, rest } = parts(trip, SHEETS[0].mark);
   // Under the text field it is behind the foot while the keyboard is open.
-  // The limit leaves room for the typed line on a short phone with large text.
-  assert.match(foot, /maxFontSizeMultiplier=\{1\.3\}[^>]*>\s*\{cancelReady\.message\}\s*<\/AppText>\s*\)\}\s*<Button\s+title=\{view\?\.cancelLabel \?\? "Cancel ride"\}/);
+  // The limit keeps it on one line, so a short phone has room for the typed line.
+  assert.match(foot, /maxFontSizeMultiplier=\{1\.1\}[^>]*>\s*\{cancelReady\.message\}\s*<\/AppText>\s*\)\}\s*<Button\s+title=\{view\?\.cancelLabel \?\? "Cancel ride"\}/);
   assert.doesNotMatch(rest, /cancelReady/);
   assert.match(foot, /accessibilityHint=\{cancelReady\.ok \? undefined : \(cancelReady\.message \?\? "Choose a reason first"\)\}/);
 });

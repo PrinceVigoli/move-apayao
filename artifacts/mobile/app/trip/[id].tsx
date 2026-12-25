@@ -714,13 +714,13 @@ export default function TripDetailScreen() {
             onBackdropPress={closeCancel}
             footer={
               <>
-                {/* Here, not under the text field: the keyboard hides that place.
-                    Large text grows less, so a short phone keeps room for the typed line. */}
+                {/* Here, not under the text field: the keyboard hides that place. Large text
+                    hardly grows: on one line, a short phone keeps room for the typed line. */}
                 {!cancelReady.ok && cancelReady.message && cancelReason && (
                   <AppText
                     variant="bodySm"
                     tone="destructive"
-                    maxFontSizeMultiplier={1.3}
+                    maxFontSizeMultiplier={1.1}
                     accessibilityLiveRegion="polite"
                   >
                     {cancelReady.message}
