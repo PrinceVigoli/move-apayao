@@ -35,8 +35,14 @@ test("the shared map is always light", () => {
 test("the shared map frames inside the visible part and stops redrawing pins", () => {
   const map = read("components/map/AppMap.tsx");
   assert.match(map, /mapPadding=\{/);
-  assert.match(map, /tracksViewChanges=\{drawnLook !== look\}/);
   assert.match(map, /The map did not load\./);
+});
+
+test("a new look of a pin is drawn from the same render on, for the times of lib/pin-draw.ts", () => {
+  const map = read("components/map/AppMap.tsx");
+  assert.match(map, /useEffect\(\(\) => drawPin\(\(draws\) => setDrawn\(\{ look, draws \}\)\), \[look\]\);/);
+  // Not one render later: the picture would then be of the old look.
+  assert.match(map, /tracksViewChanges=\{drawn\?\.look !== look \|\| drawn\.draws\}/);
 });
 
 test("the icon fonts of the pins are loaded before the first screen, and a font that fails does not hold it back", () => {

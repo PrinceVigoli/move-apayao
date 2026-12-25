@@ -46,6 +46,7 @@ import {
   type MapLineKind,
   type MapPointId,
 } from "@/lib/map-tokens";
+import { drawPin } from "@/lib/pin-draw";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
 export type { LatLng, MapFocus, MapInsets } from "@/lib/map-focus";
@@ -108,8 +109,6 @@ const MAP_CREDIT = "© OpenStreetMap contributors";
 const CREDIT = { bottom: 26, height: 20 };
 const RECENTER = { bottom: 16, size: 48 };
 const MAP_LOAD_LIMIT_MS = 8_000;
-/** Android copies a pin's view into a picture; after this it is kept. */
-const PIN_DRAW_MS = 500;
 /** The `identifier` that makes a pin open a bubble with its title when tapped (see patches/react-native-maps). */
 const NAME_BUBBLE = "bubble";
 
@@ -556,27 +555,24 @@ export function AppMap({
 /**
  * A marker with our own picture. Android redraws such a picture on every
  * frame while `tracksViewChanges` is on, so it goes off shortly after the
- * look last changed. A screen reader reads a marker's title and description,
- * so together they are always its accessibilityLabel. With a `name` a tap also
- * shows them in a bubble; without one nothing opens.
+ * look last changed (lib/pin-draw.ts). A screen reader reads a marker's title
+ * and description, so together they are always its accessibilityLabel. With a
+ * `name` a tap also shows them in a bubble; without one nothing opens.
  */
 function PinMarker({
   look,
   name,
   ...marker
 }: Omit<MapMarkerProps, "title" | "description" | "identifier"> & { look: string; name?: string }) {
-  const [drawnLook, setDrawnLook] = useState<string | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setDrawnLook(look), PIN_DRAW_MS);
-    return () => clearTimeout(timer);
-  }, [look]);
+  const [drawn, setDrawn] = useState<{ look: string; draws: boolean } | null>(null);
+  useEffect(() => drawPin((draws) => setDrawn({ look, draws })), [look]);
   return (
     <Marker
       {...marker}
       title={name ?? marker.accessibilityLabel}
       description={name && besidesName(marker.accessibilityLabel, name)}
       identifier={name && NAME_BUBBLE}
-      tracksViewChanges={drawnLook !== look}
+      tracksViewChanges={drawn?.look !== look || drawn.draws}
     />
   );
 }
