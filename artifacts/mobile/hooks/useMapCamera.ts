@@ -27,20 +27,22 @@ export function useMapCamera(
   map: RefObject<CameraView | null>,
   size: MapSize | null,
   insets: MapInsets,
+  /** How high the credit and the round button stand in there. */
+  foot: number,
 ): MapCamera<CameraTarget> {
   // The sheet may have another size by the time the camera moves.
-  const latest = useRef({ size, insets });
+  const latest = useRef({ size, insets, foot });
   useEffect(() => {
-    latest.current = { size, insets };
+    latest.current = { size, insets, foot };
   });
   const [camera] = useState(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const plan = (focus: CameraTarget) => {
-      const { size, insets } = latest.current;
+      const { size, insets, foot } = latest.current;
       if (!size) return null;
       const free = usableInsets(insets, size);
-      const move = cameraMove(focus, size, free);
-      return move && { move, size, free };
+      const move = cameraMove(focus, size, free, foot);
+      return move && { move, size, free, foot };
     };
     return createMapCamera<CameraTarget>({
       move: (focus, glide) => {
@@ -66,7 +68,10 @@ export function useMapCamera(
         const edge = now.move.type === "fit" ? now.move.edge : 0;
         const { top, right, bottom, left } = now.free;
         const covered = { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge };
-        return ifCovered ? isUncovered(corners[0], now.size, covered) : isFramed(corners, now.size, covered);
+        return (
+          isFramed(corners, now.size, covered) ||
+          (ifCovered && isUncovered(corners[0], now.size, { ...covered, bottom: covered.bottom + now.foot }))
+        );
       },
       setTimer: (run, ms) => {
         timer = setTimeout(run, ms);

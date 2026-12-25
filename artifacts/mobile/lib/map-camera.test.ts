@@ -352,7 +352,24 @@ test("a tapped place on the map stays where it is, until the sheet that grows wi
   assert.match(map, /if \(plan\.run \|\| \(tapped\.current\?\.ifCovered && points\.length === 0\)\) tapped\.current = null;/);
   assert.match(map, /if \(e\.nativeEvent\.action !== "marker-press"\) pressMap\(e\.nativeEvent\.coordinate\);/);
   assert.match(map, /onPoiClick=\{\s*onPressMap\s*\? \(e\) => pressMap\(/);
-  assert.match(read("../hooks/useMapCamera.ts"), /return ifCovered \? isUncovered\(corners\[0\], now\.size, covered\) : isFramed\(corners, now\.size, covered\);/);
+  // Behind the credit or the round button it cannot be seen either. In the middle it is always good.
+  assert.match(
+    read("../hooks/useMapCamera.ts"),
+    /isFramed\(corners, now\.size, covered\) \|\|\s*\(ifCovered && isUncovered\(corners\[0\], now\.size, \{ \.\.\.covered, bottom: covered\.bottom \+ now\.foot \}\)\)/,
+  );
+});
+
+test("wiring: a line is framed above what really stands on the sheet", () => {
+  const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8").replace(/\r\n/g, "\n");
+  const map = read("../components/map/AppMap.tsx");
+  assert.match(
+    map,
+    /const foot = onRecenter \? RECENTER\.bottom \+ RECENTER\.size : showCredit \? CREDIT\.bottom \+ CREDIT\.height : 0;\s*const camera = useMapCamera\(mapRef, size, insets, foot\);/,
+  );
+  assert.match(map, /left: insets\.left \+ 8, bottom: insets\.bottom \+ CREDIT\.bottom/);
+  assert.match(map, /right: insets\.right \+ 16, bottom: insets\.bottom \+ RECENTER\.bottom/);
+  assert.match(map, /recenter: \{\s*position: "absolute",\s*width: RECENTER\.size,\s*height: RECENTER\.size,/);
+  assert.match(read("../hooks/useMapCamera.ts"), /cameraMove\(focus, size, free, foot\)/);
 });
 
 test("the round button while the map is still loading moves nothing and is no touch: the first place is still to come", () => {

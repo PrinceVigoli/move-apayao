@@ -144,6 +144,8 @@ export function boundsCorners(points: readonly LatLng[]): [LatLng, LatLng] | nul
 const MIN_VISIBLE = 96;
 const FIT_EDGE = 32;
 const MIN_FIT = 48;
+/** Half a pin and a gap: the lowest pin of a line stands this far above the credit and the round button. */
+const PIN_ROOM = 20;
 
 function shrinkPair(a: number, b: number, total: number): [number, number] {
   const from = Math.max(0, a);
@@ -184,8 +186,31 @@ const around = (point: LatLng, delta: number): MapRegion => ({
   longitudeDelta: delta,
 });
 
-/** The camera move for a focus. `insets` must already be usable ones. */
-export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets): CameraMove | null {
+/** Google's map is a Mercator map. */
+const mercator = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
+const latitudeAt = (y: number) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
+
+/**
+ * The corners with `lift` dp more to the south, so that a fit into `room`
+ * leaves what they frame that much higher. A bigger padding at the bottom would
+ * not hold: Android's map goes back to its own padding right after the move,
+ * and that has another middle.
+ */
+function lifted([sw, ne]: [LatLng, LatLng], room: MapSize, lift: number): [LatLng, LatLng] {
+  const south = mercator(sw.latitude);
+  const perDp = Math.max(
+    ((ne.longitude - sw.longitude) * Math.PI) / 180 / room.width,
+    (mercator(ne.latitude) - south) / (room.height - lift),
+  );
+  return [{ latitude: latitudeAt(south - lift * perDp), longitude: sw.longitude }, ne];
+}
+
+/**
+ * The camera move for a focus. `insets` must already be usable ones. `foot`:
+ * how high the credit and the round button stand in the part they leave free.
+ * Lines end above those, as long as the map is high enough for it.
+ */
+export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets, foot = 0): CameraMove | null {
   if (focus.type === "center") {
     return { type: "region", region: around(focus.point, focus.delta ?? STREET_ZOOM_DELTA) };
   }
@@ -207,10 +232,10 @@ export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets
     };
     return { type: "region", region: around(middle, closest) };
   }
-  const visible = Math.min(
-    size.width - insets.left - insets.right,
-    size.height - insets.top - insets.bottom,
-  );
-  const edge = Math.max(0, Math.min(FIT_EDGE, Math.floor((visible - MIN_FIT) / 2)));
-  return { type: "fit", corners, edge };
+  const width = size.width - insets.left - insets.right;
+  const height = size.height - insets.top - insets.bottom;
+  const edge = Math.max(0, Math.min(FIT_EDGE, Math.floor((Math.min(width, height) - MIN_FIT) / 2)));
+  const room = { width: width - 2 * edge, height: height - 2 * edge };
+  const lift = foot > 0 ? Math.min(foot + PIN_ROOM - edge, room.height - MIN_VISIBLE) : 0;
+  return { type: "fit", corners: lift > 0 ? lifted(corners, room, lift) : corners, edge };
 }
