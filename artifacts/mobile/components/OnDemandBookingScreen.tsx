@@ -1199,6 +1199,8 @@ function BookRideScreen({
     // routeKey represents every input that changes the preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
+  // The same two places can come back: they then wait for a new answer.
+  useEffect(() => setAnsweredFor(null), [placesKey]);
   // Another place, count or price is another booking, not a repeat.
   useEffect(() => {
     bookingRequestIdRef.current = null;

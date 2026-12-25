@@ -319,10 +319,13 @@ test("while an address is typed the panel stands right above the keyboard", () =
 });
 
 test("while the fare loads the card has its lines already, also in the first moment", () => {
+  const screen = booking();
   assert.match(
-    booking(),
+    screen,
     /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyLoading \|\| availableCount > 0\)\s*: null;/,
   );
+  // Also when the same two places come back: their old answer is gone.
+  assert.match(screen, /useEffect\(\(\) => setAnsweredFor\(null\), \[placesKey\]\);/);
 });
 
 test("when the fare did not come, the main button asks again", () => {
