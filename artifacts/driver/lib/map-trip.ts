@@ -13,6 +13,14 @@ export function tripLine<P extends MapPoint>(
   return road && road.length > 1 ? { road, straight: null } : { road: [], straight: [pickup, dropoff] };
 }
 
+/**
+ * The places a map is about, as a short string (to about a metre). The vehicle
+ * is not one of them: it moves all the time.
+ */
+export function mapPlacesKey(places: readonly (MapPoint | undefined)[]): string {
+  return places.map((p) => (p ? `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}` : "")).join("|");
+}
+
 /** What the map is framed on: the trip when there is one, else every point. A dotted line's ends always join. */
 export function mapFramePoints(input: {
   pickup?: MapPoint;

@@ -14,7 +14,7 @@ import { PinMarker } from "@/components/PinMarker";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 import { regionFor, regionKey } from "@/lib/map-region";
-import { mapFramePoints, tripLine } from "@/lib/map-trip";
+import { mapFramePoints, mapPlacesKey, tripLine } from "@/lib/map-trip";
 import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
 
 type LatLng = { latitude: number; longitude: number };
@@ -186,11 +186,13 @@ export function RouteMap({
     ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
     : "";
   const frameKey = frame ? `${regionKey(frame)}|${paddingKey}` : null;
-  // The frame the driver moved the map away from: other padding alone does not bring it back.
+  // The places the driver moved the map away from: only another place brings it back, not other padding or the
+  // vehicle's next position.
+  const places = mapPlacesKey([pickup, dropoff, place?.point]);
   const movedFrom = useRef<string | null>(null);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
-    if (movedFrom.current === regionKey(frame)) return;
+    if (movedFrom.current === places) return;
     movedFrom.current = null;
     camera.animateToRegion(frame, 400);
     // frameKey stands for the frame (rounded); a new object each render is not a change.
@@ -235,7 +237,7 @@ export function RouteMap({
         onRegionChangeStart={(e) => {
           if (!e.nativeEvent.isGesture) return;
           camera.stop();
-          movedFrom.current = frame && regionKey(frame);
+          movedFrom.current = frame && places;
         }}
         onPanDrag={
           followDriver && following ? () => setFollowing(false) : undefined
