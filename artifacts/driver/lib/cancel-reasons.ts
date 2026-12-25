@@ -75,7 +75,7 @@ export function driverCancelReady(
   if (reason !== "other") return { ok: true };
   const length = details.trim().length;
   if (length < CANCEL_DETAILS_MIN) {
-    return { ok: false, message: `Describe the reason (at least ${CANCEL_DETAILS_MIN} characters).` };
+    return { ok: false, message: `At least ${CANCEL_DETAILS_MIN} characters.` };
   }
   if (length > CANCEL_DETAILS_MAX) {
     return { ok: false, message: `Keep it under ${CANCEL_DETAILS_MAX} characters.` };

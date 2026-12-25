@@ -200,6 +200,10 @@ describe("driverCancelReady", () => {
     }
   });
 
+  it("says in one short line what Other still needs: two lines take the room of the text field", () => {
+    assert.deepEqual(driverCancelReady("accepted", "other", "abcd", ready), { ok: false, message: "At least 5 characters." });
+  });
+
   it("driverCancelBody always carries the clientRequestId; details only with Other", () => {
     assert.deepEqual(driverCancelBody("vehicle_problem", "flat", "k"), { reason: "vehicle_problem", clientRequestId: "k" });
     assert.deepEqual(driverCancelBody("other", " Road closed by police ", "k"), {
