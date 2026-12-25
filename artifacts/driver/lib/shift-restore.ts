@@ -59,6 +59,37 @@ export function restoreStartFailedAction(activeWork: boolean | "unknown"): "offl
 }
 
 /**
+ * The restore's go-online on the server: the fresh position first, because
+ * the server refuses stale coordinates. On a weak signal either request can
+ * hang for minutes and the shift can end meanwhile. Then nothing more is
+ * sent, and an "available" already on its way is taken back once it has
+ * settled, answered or not: it may reach the server after the go-offline.
+ */
+export async function bringBackOnServer(i: {
+  sendPosition: () => Promise<unknown>;
+  sendAvailable: () => Promise<unknown>;
+  /** False once the saved shift should not be brought back now. */
+  wanted: () => boolean;
+  /** The shift was ended for good since the restore began. */
+  ended: () => boolean;
+  takeBack: () => Promise<unknown>;
+}): Promise<{ stale: boolean; error: unknown }> {
+  let error: unknown = null;
+  try {
+    await i.sendPosition();
+    if (!i.wanted()) return { stale: true, error };
+    try {
+      await i.sendAvailable();
+    } finally {
+      if (i.ended()) await i.takeBack().catch(() => undefined);
+    }
+  } catch (e) {
+    error = e;
+  }
+  return { stale: !i.wanted(), error };
+}
+
+/**
  * The server's answer to the restore's go-online, for restoreDecision. Any
  * other definite answer (an older server's 409 SHIFT_CHECK_REQUIRED
  * included) is a plain refusal.

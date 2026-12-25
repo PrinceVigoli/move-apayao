@@ -25,6 +25,14 @@ export function shownDuty(i: {
   return i.savedShift && !i.locationOff ? "on" : "off";
 }
 
+/**
+ * Whether the duty button waits. A restore locks only starting: on a weak
+ * signal it can hang for minutes, and a driver shown on duty can always end it.
+ */
+export function dutyBusy(i: { duty: ShownDuty; toggling: boolean; restoring: boolean }): boolean {
+  return i.toggling || (i.restoring && i.duty !== "on");
+}
+
 export function dutyWord(duty: ShownDuty, words: Pick<ShiftWords, "on" | "off">): string {
   return duty === "checking" ? DUTY_CHECKING : words[duty];
 }

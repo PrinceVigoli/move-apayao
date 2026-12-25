@@ -16,6 +16,7 @@ import { checkNow, notAssignedView } from "@/lib/not-assigned";
 import { useOfficePhone } from "@/lib/office-phone";
 import { OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import { shiftWords } from "@/lib/shift-words";
+import { dutyBusy } from "@/lib/shown-duty";
 
 const WORDS = shiftWords(APP_VARIANT);
 /** "Checked just now" is only true for a while. */
@@ -104,7 +105,7 @@ export function NotAssignedView({
               variant="outline"
               size="lg"
               onPress={() => void driver.goOffline()}
-              loading={driver.toggling || driver.restoring}
+              loading={dutyBusy(driver)}
             />
           )}
         </View>

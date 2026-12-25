@@ -31,6 +31,7 @@ import { ejeepHomeState, lguHomeView } from "@/lib/driver-mode";
 import { shouldRefetchProfileAfter } from "@/lib/etrike-route-view";
 import { noAnswerRetryMs } from "@/lib/lgu-signal";
 import { shiftWords } from "@/lib/shift-words";
+import { dutyBusy } from "@/lib/shown-duty";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -79,7 +80,7 @@ export default function DriveScreen() {
 function useEndDuty(): StateAction | undefined {
   const driver = useDriverStatus();
   if (driver.duty !== "on") return undefined;
-  return { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring };
+  return { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: dutyBusy(driver) };
 }
 
 /** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
@@ -222,8 +223,8 @@ function OnDemandDriveScreen() {
   const { isOnline, duty, toggling: switching, restoring, error, needsAlwaysLocation, goOnline, goOffline } =
     useDriverStatus();
   const on = duty === "on";
-  // No tap while a saved shift is being restored either (review M2).
-  const toggling = switching || restoring;
+  // No "Go online" while a saved shift is being restored either (review M2).
+  const toggling = dutyBusy({ duty, toggling: switching, restoring });
   const position = useHomePosition();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Manila day (final review B minor 4): the UTC date is yesterday before 08:00.
