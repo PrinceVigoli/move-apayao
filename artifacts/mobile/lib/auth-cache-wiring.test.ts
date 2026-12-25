@@ -18,6 +18,9 @@ test("opening the app with no signal keeps the passenger signed in", () => {
   assert.doesNotMatch(auth, /setAuthed\(!!token\)/);
 });
 
-test("Book stays disabled while the location reloads", () => {
-  assert.match(read("../components/OnDemandBookingScreen.tsx"), /disabled=\{!bothSet \|\| estimatedFare == null \|\| locLoading\}/);
+test("Book stays disabled while the location reloads, unless the pickup was set by hand", () => {
+  assert.match(
+    read("../components/OnDemandBookingScreen.tsx"),
+    /disabled=\{!bothSet \|\| estimatedFare == null \|\| \(locLoading && pickupOrigin !== "manual"\)\}/,
+  );
 });

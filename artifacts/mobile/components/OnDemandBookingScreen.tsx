@@ -1892,9 +1892,9 @@ function BookRideScreen({
                     title={bookButtonTitle(farePreview, farePreviewing)}
                     onPress={handleBook}
                     loading={createTrip.isPending || checkingFare}
-                    // Final review C minor 6 (Task 42): not while the location
-                    // is reloading after the gate clears.
-                    disabled={!bothSet || estimatedFare == null || locLoading}
+                    // Not while the location reloads: the pickup may still
+                    // move. One that was set by hand stays where it is.
+                    disabled={!bothSet || estimatedFare == null || (locLoading && pickupOrigin !== "manual")}
                     icon={
                       estimatedFare == null ? undefined : (
                         <Feather

@@ -427,7 +427,20 @@ test("back on the screen or in the app, an old pickup is taken again; until then
   assert.match(screen, /const firstOfNew = gpsPickupKeyRef\.current === "";/);
   assert.match(screen, /setPickupLabel\(\(label\) => \(firstOfNew \? LOCATING : label \|\| LOCATING\)\);/);
   assert.match(screen, /\{!typingIn && !locLoading && pinConfirmNeeded && pinKey && \(/);
-  assert.match(screen, /disabled=\{!bothSet \|\| estimatedFare == null \|\| locLoading\}/);
+  assert.match(screen, /disabled=\{!bothSet \|\| estimatedFare == null \|\| \(locLoading && pickupOrigin !== "manual"\)\}/);
+});
+
+test("a pickup that was set by hand is booked while the phone still looks for its position", () => {
+  const screen = booking();
+  // The button is on then (above). Nothing after the tap waits for the position, and the pin is not asked about (lib/pickup-precision.test.ts).
+  for (const step of ["handleBook", "submitBooking", "sendBooking"]) {
+    const body = block(screen, new RegExp(`const ${step} = [\\s\\S]*?\\n  \\};`), step);
+    assert.doesNotMatch(body, /locLoading|locationView|fixedAtMs/, step);
+  }
+  const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.match(send, /pickupLat: pickupAt\.latitude,\s*pickupLon: pickupAt\.longitude,/);
+  // No position yet: how good it is goes along as unknown.
+  assert.match(send, /pickupAccuracyForRequest\(\s*isFallback\s*\? null/);
 });
 
 test("back at another place, the map is told that the pickup taken again there is a new one", () => {
