@@ -35,7 +35,7 @@ export default function ReservationsScreen() {
   const pull = usePullToRefresh(() => query.refetch());
   return (
     <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
-      <ScreenHeader title="My reservations" onBack={() => router.back()} />
+      <ScreenHeader title="E-jeep tickets" onBack={() => router.back()} />
       {/* Without signal the banner says so. */}
       {query.data && query.isError && !offline && (
         <InlineNotice tone="warning">{`Can't update right now. ${updatedText(query.dataUpdatedAt, Date.now())}`}</InlineNotice>

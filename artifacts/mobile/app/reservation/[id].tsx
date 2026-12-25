@@ -267,7 +267,7 @@ export default function ReservationScreen() {
               />
             )}
             <Button
-              title="My reservations"
+              title="E-jeep tickets"
               variant="outline"
               onPress={() => router.push("/reservations" as never)}
             />

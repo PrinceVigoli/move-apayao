@@ -37,7 +37,7 @@ export default function HistoryScreen() {
 
   return (
     <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
-      <ScreenHeader title="Trip history" onBack={() => router.back()} />
+      <ScreenHeader title="C-trike trips" onBack={() => router.back()} />
       {isLoading ? (
         <View style={{ gap: spacing.sm }} accessibilityLabel="Loading your trips" accessible>
           {[0, 1, 2].map((key) => (

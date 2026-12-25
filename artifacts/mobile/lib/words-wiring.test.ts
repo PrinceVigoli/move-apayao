@@ -58,6 +58,25 @@ test("the report page: 911 first, plain words, and the truth about what was sent
   assert.match(report, /onPress=\{contactSupport\}/);
 });
 
+test("the two lists have the names of their rows in My rides, on the page and on every way to it", () => {
+  const rides = read("../app/(tabs)/rides.tsx");
+  assert.match(rides, /title="E-jeep tickets"[^/]*router\.push\("\/reservations"/);
+  assert.match(rides, /title="C-trike trips"[^/]*router\.push\("\/history"/);
+  assert.match(read("../app/reservations.tsx"), /<ScreenHeader title="E-jeep tickets" /);
+  assert.match(read("../app/history.tsx"), /<ScreenHeader title="C-trike trips" /);
+  assert.match(
+    read("../app/reservation/[id].tsx"),
+    /<Button\s+title="E-jeep tickets"\s+variant="outline"\s+onPress=\{\(\) => router\.push\("\/reservations" as never\)\}/,
+  );
+  assert.match(
+    read("../components/OnDemandBookingScreen.tsx"),
+    /accessibilityLabel="C-trike trips"\s+onPress=\{\(\) => router\.push\("\/history"/,
+  );
+  for (const { file, text } of SOURCES) {
+    assert.doesNotMatch(text, /My reservations|(title|Label)="Trip history"/, file);
+  }
+});
+
 test("the keyboard does not cover a box to write in or its button", () => {
   // Android draws the app behind the keyboard too (edge to edge).
   for (const path of ["../app/report.tsx", "../app/feedback.tsx"]) {

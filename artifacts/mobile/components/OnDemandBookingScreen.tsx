@@ -1374,7 +1374,7 @@ function BookRideScreen({
 
         <IconButton
           icon="clock"
-          accessibilityLabel="Trip history"
+          accessibilityLabel="C-trike trips"
           onPress={() => router.push("/history")}
           iconSize={20}
           style={[styles.iconBtn, { backgroundColor: colors.card }]}

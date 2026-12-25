@@ -26,7 +26,7 @@ test("in a sentence it is e-jeep, e-trike and c-trike; a capital only begins one
   const wrong = all.filter(
     ({ line }) =>
       // The names on a button of Home and of a part of My rides stay as they are written there.
-      /[a-z,] (E-jeep|E-trike|C-trike)\b/.test(line.replace(/\b([Tt]ap E-(jeep|trike)|then E-jeep tickets)\b/g, "")) ||
+      /[a-z,] (E-jeep|E-trike|C-trike)\b/.test(line.replace(/\b([Tt]ap E-(jeep|trike)|(then|under) E-jeep tickets)\b/g, "")) ||
       /\b[CE]-(Jeep|Trike)s?\b/.test(line),
   );
   assert.deepEqual(wrong.map(({ at, line }) => `${at} ${line.trim()}`), []);

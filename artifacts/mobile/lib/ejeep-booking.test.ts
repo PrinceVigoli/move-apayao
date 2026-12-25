@@ -413,8 +413,8 @@ describe("the server says no", () => {
     const lost = new TypeError("Network request failed");
     assert.deepEqual(problem(lost, { unanswered: true }), {
       title: "No answer yet",
-      message: "The signal may be weak. If your place is booked, it is in My reservations. If not, try again.",
-      buttons: [{ label: "My reservations", step: "tickets" }],
+      message: "The signal may be weak. If your place is booked, it is in My rides, under E-jeep tickets. If not, try again.",
+      buttons: [{ label: "E-jeep tickets", step: "tickets" }],
       dot: null,
     });
     assert.deepEqual(problem(lost), {

@@ -379,10 +379,10 @@ export function bookingProblem(
     buttons,
     dot: null,
   });
-  const myReservations = { label: "My reservations", step: "tickets" } as const;
+  const myReservations = { label: "E-jeep tickets", step: "tickets" } as const;
   if (gotNoReply(error)) {
     if (!unanswered) return say(OFFLINE_ACTION_MESSAGE);
-    const words = "The signal may be weak. If your place is booked, it is in My reservations. If not, try again.";
+    const words = "The signal may be weak. If your place is booked, it is in My rides, under E-jeep tickets. If not, try again.";
     return { ...say(words, myReservations), title: NO_ANSWER_TITLE };
   }
 
