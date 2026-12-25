@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CAMERA_CHECK_MS, CAMERA_SETTLE_MS, CAMERA_TRIES, createMapCamera, isFramed } from "./map-camera";
+import { cameraMove, moveCorners } from "./map-focus";
 
 const MOVE_MS = 500;
 
@@ -244,8 +245,34 @@ test("isFramed: the asked corners fill the part that the bars and the sheet leav
   // Framed for the whole map: the pickup lies behind the sheet.
   assert.equal(isFramed([{ x: 60, y: 560 }, { x: 300, y: 140 }], size, covered), false);
   assert.equal(isFramed([{ x: 100, y: 443 }, { x: 260, y: 257 }], size, covered), false, "right size, too low");
+  // One place: it has no size, only its middle counts.
+  assert.equal(isFramed([{ x: 180, y: 225 }, { x: 180, y: 225 }], size, covered), true);
+  assert.equal(isFramed([{ x: 180, y: 350 }, { x: 180, y: 350 }], size, covered), false, "behind the card");
   // Much too far out.
   assert.equal(isFramed([{ x: 170, y: 235 }, { x: 190, y: 215 }], size, covered), false);
+});
+
+test("a tapped pin comes to the middle of the free part, at the zoom the person chose", () => {
+  const point = { latitude: 18.02, longitude: 121.18 };
+  const free = { top: 100, right: 0, bottom: 350, left: 0 };
+  const move = cameraMove({ type: "pan", point }, { width: 360, height: 700 }, free);
+  assert.deepEqual(move, { type: "pan", point });
+  assert.deepEqual(moveCorners(move!), [point, point]);
+
+  const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8").replace(/\r\n/g, "\n");
+  assert.match(read("../hooks/useMapCamera.ts"), /animateCamera\(\{ center: move\.point \}, \{ duration: ms \}\)/);
+  const map = read("../components/map/AppMap.tsx");
+  assert.match(map, /markTouched\(\);\s*const pin = vehicles\.find\(/);
+  // The card opens after the tap, and may grow: the pin moves along.
+  assert.match(map, /else if \(tapped\.current && tapped\.current\.insets !== insetsKey\(insets\)\) showTapped\(tapped\.current\.point\);/);
+  assert.match(map, /const markTouched = \(\) => \{[^}]*\};\s*tapped\.current = null;/);
+  // The booking page's driver card stands on the sheet: both cover the map.
+  const booking = read("../components/OnDemandBookingScreen.tsx");
+  assert.match(
+    booking,
+    /<View pointerEvents="box-none" onLayout=\{\(e\) => setSheetHeight\(e\.nativeEvent\.layout\.height\)\}>\s*\{popupDriver && \(/,
+  );
+  assert.equal(booking.match(/setSheetHeight\(/g)!.length, 1);
 });
 
 test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {
@@ -265,7 +292,7 @@ test("wiring: every map of the app is AppMap, and it moves its camera only this 
   assert.match(map, /else if \(!focus && !opened\.current\) \{\s*camera\.show\(\{ key: "opens", type: "center", point: initialRegion, delta: /);
   // A padding from before the map has its size would be lost.
   assert.match(map, /mapPadding=\{size \? padding : undefined\}/);
-  assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*camera\.stop\(\);\s*\};/);
+  assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*tapped\.current = null;\s*camera\.stop\(\);\s*\};/);
 });
 
 test("every pin has words for a screen reader, which reads a marker's title", () => {

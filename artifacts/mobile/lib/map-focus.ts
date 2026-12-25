@@ -22,6 +22,8 @@ export type MapFocus =
   | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean }
   /** Moves along with the point until the person pans. */
   | { key: string; type: "follow"; point: LatLng };
+/** What AppMap itself can ask for as well: the point in the middle, at the zoom the person chose. */
+export type CameraTarget = MapFocus | { type: "pan"; point: LatLng };
 
 export interface FocusMemory {
   key: string | null;
@@ -36,6 +38,8 @@ export interface FocusMemory {
 
 export const NO_FOCUS: FocusMemory = { key: null, point: "", insets: "", detail: 0, touched: false, doneOnce: [] };
 
+export const insetsKey = ({ top, right, bottom, left }: MapInsets) => [top, right, bottom, left].map(Math.round).join();
+
 /**
  * Whether the camera must move now. Also moves again when the sheet or top
  * bar changes size (the first frame comes before the sheet is measured), as
@@ -47,10 +51,10 @@ export function planFocus(
   insets: MapInsets,
 ): { run: boolean; memory: FocusMemory } {
   if (!focus) return { run: false, memory: { ...memory, key: null } };
-  const insetsKey = [insets.top, insets.right, insets.bottom, insets.left].map(Math.round).join();
+  const covered = insetsKey(insets);
   const point = focus.type === "follow" ? `${focus.point.latitude},${focus.point.longitude}` : "";
   const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
-  const next = { ...memory, key: focus.key, point, insets: insetsKey };
+  const next = { ...memory, key: focus.key, point, insets: covered };
   if (focus.key !== memory.key) {
     const once = focus.type === "center" && focus.once;
     const done = once && memory.doneOnce.includes(focus.key);
@@ -60,7 +64,7 @@ export function planFocus(
     }
     return { run: true, memory: { ...next, detail, touched: false, doneOnce } };
   }
-  const changed = insetsKey !== memory.insets || point !== memory.point || detail > memory.detail;
+  const changed = covered !== memory.insets || point !== memory.point || detail > memory.detail;
   const run = changed && !memory.touched;
   return { run, memory: run ? { ...next, detail } : next };
 }
@@ -144,11 +148,13 @@ export function usableInsets(insets: MapInsets, size: MapSize): MapInsets {
 
 export type CameraMove =
   | { type: "fit"; corners: [LatLng, LatLng]; edge: number }
-  | { type: "region"; region: MapRegion };
+  | { type: "region"; region: MapRegion }
+  | { type: "pan"; point: LatLng };
 
 /** The south-west and north-east corners a move brings into view. */
 export function moveCorners(move: CameraMove): [LatLng, LatLng] {
   if (move.type === "fit") return move.corners;
+  if (move.type === "pan") return [move.point, move.point];
   const { latitude, longitude, latitudeDelta, longitudeDelta } = move.region;
   return [
     { latitude: latitude - latitudeDelta / 2, longitude: longitude - longitudeDelta / 2 },
@@ -164,13 +170,14 @@ const around = (point: LatLng, delta: number): MapRegion => ({
 });
 
 /** The camera move for a focus. `insets` must already be usable ones. */
-export function cameraMove(focus: MapFocus, size: MapSize, insets: MapInsets): CameraMove | null {
+export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets): CameraMove | null {
   if (focus.type === "center") {
     return { type: "region", region: around(focus.point, focus.delta ?? STREET_ZOOM_DELTA) };
   }
   if (focus.type === "follow") {
     return { type: "region", region: around(focus.point, STREET_ZOOM_DELTA) };
   }
+  if (focus.type === "pan") return { type: "pan", point: focus.point };
   const corners = boundsCorners(focus.points);
   if (!corners) return null;
   const [sw, ne] = corners;

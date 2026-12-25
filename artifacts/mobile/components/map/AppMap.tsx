@@ -9,6 +9,7 @@ import { useMapCamera } from "@/hooks/useMapCamera";
 import {
   NO_FOCUS,
   planFocus,
+  insetsKey,
   usableInsets,
   type LatLng,
   type MapFocus,
@@ -132,10 +133,16 @@ export function AppMap({
   const mapRef = useRef<MapView | null>(null);
   const focusMemory = useRef(NO_FOCUS);
   const opened = useRef(false);
+  /** The vehicle that was tapped, and the insets it was shown for: it stays clear of the card that opens. */
+  const tapped = useRef<{ point: LatLng; insets: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
   const camera = useMapCamera(mapRef, size, insets);
+  const showTapped = (point: LatLng) => {
+    tapped.current = { point, insets: insetsKey(insets) };
+    camera.show({ type: "pan", point });
+  };
   // A pin is drawn once, so it must be drawn again when its icon font arrives.
   const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
 
@@ -147,7 +154,9 @@ export function AppMap({
     if (!ready || !size) return;
     const plan = planFocus(focusMemory.current, focus, insets);
     focusMemory.current = plan.memory;
+    if (plan.run) tapped.current = null;
     if (plan.run && focus) camera.show(focus);
+    else if (tapped.current && tapped.current.insets !== insetsKey(insets)) showTapped(tapped.current.point);
     // Nothing to show yet: where the map opens. Android itself leaves that out (lib/map-camera.ts).
     else if (!focus && !opened.current) {
       camera.show({ key: "opens", type: "center", point: initialRegion, delta: initialRegion.latitudeDelta });
@@ -163,12 +172,15 @@ export function AppMap({
 
   const markTouched = () => {
     focusMemory.current = { ...focusMemory.current, touched: true };
+    tapped.current = null;
     camera.stop();
   };
 
   const pressVehicle = async (id: string) => {
     // Someone who taps a vehicle is looking at it: do not frame again.
     markTouched();
+    const pin = vehicles.find((v) => v.id === id);
+    if (pin) showTapped({ latitude: pin.latitude, longitude: pin.longitude });
     let together = [id];
     try {
       const at = await Promise.all(
@@ -185,6 +197,7 @@ export function AppMap({
   };
 
   const recenter = () => {
+    tapped.current = null;
     if (focus?.type === "follow") {
       focusMemory.current = { ...focusMemory.current, touched: false };
       camera.show(focus);

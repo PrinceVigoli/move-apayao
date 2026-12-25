@@ -4,8 +4,8 @@ import {
   cameraMove,
   moveCorners,
   usableInsets,
+  type CameraTarget,
   type LatLng,
-  type MapFocus,
   type MapInsets,
   type MapRegion,
   type MapSize,
@@ -17,6 +17,7 @@ const MOVE_MS = 500;
 interface CameraView {
   animateToRegion: (region: MapRegion, ms: number) => void;
   fitToCoordinates: (points: LatLng[], options: { edgePadding: MapInsets; animated: boolean }) => void;
+  animateCamera: (camera: { center: LatLng }, options: { duration: number }) => void;
   /** Where the map draws a place, from its own top left. */
   pointForCoordinate: (place: LatLng) => Promise<{ x: number; y: number }>;
 }
@@ -26,7 +27,7 @@ export function useMapCamera(
   map: RefObject<CameraView | null>,
   size: MapSize | null,
   insets: MapInsets,
-): MapCamera<MapFocus> {
+): MapCamera<CameraTarget> {
   // The sheet may have another size by the time the camera moves.
   const latest = useRef({ size, insets });
   useEffect(() => {
@@ -34,18 +35,19 @@ export function useMapCamera(
   });
   const [camera] = useState(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const plan = (focus: MapFocus) => {
+    const plan = (focus: CameraTarget) => {
       const { size, insets } = latest.current;
       if (!size) return null;
       const free = usableInsets(insets, size);
       const move = cameraMove(focus, size, free);
       return move && { move, size, free };
     };
-    return createMapCamera<MapFocus>({
+    return createMapCamera<CameraTarget>({
       move: (focus, glide) => {
         const ms = glide ? MOVE_MS : 0;
         const move = plan(focus)?.move;
         if (move?.type === "region") map.current?.animateToRegion(move.region, ms);
+        if (move?.type === "pan") map.current?.animateCamera({ center: move.point }, { duration: ms });
         if (move?.type === "fit") {
           const { edge } = move;
           map.current?.fitToCoordinates(move.corners, {

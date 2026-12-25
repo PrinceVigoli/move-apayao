@@ -86,7 +86,8 @@ type ScreenPoint = { x: number; y: number };
 
 /**
  * Whether the two corners the camera was asked to fit lie where they belong:
- * in the middle of what `covered` leaves free of the map, and filling it.
+ * in the middle of what `covered` leaves free of the map, and filling it. Two
+ * equal corners are one place: only the middle counts.
  * `corners` as the map draws them now, from its own top left.
  */
 export function isFramed(
@@ -96,7 +97,8 @@ export function isFramed(
 ): boolean {
   const width = size.width - covered.left - covered.right;
   const height = size.height - covered.top - covered.bottom;
-  const filled = Math.max(Math.abs(b.x - a.x) / width, Math.abs(b.y - a.y) / height);
+  const place = a.x === b.x && a.y === b.y;
+  const filled = place ? 1 : Math.max(Math.abs(b.x - a.x) / width, Math.abs(b.y - a.y) / height);
   return (
     filled >= 0.7 &&
     filled <= 1.1 &&

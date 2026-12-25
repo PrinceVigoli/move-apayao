@@ -1355,6 +1355,8 @@ function BookRideScreen({
         style={styles.sheetWrap}
         keyboardVerticalOffset={0}
       >
+        {/* The driver card stands on the sheet: both cover the map. */}
+        <View pointerEvents="box-none" onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>
         {popupDriver && (
           <View style={styles.popupWrap}>
             <CtrikeDriverPopup
@@ -1371,7 +1373,6 @@ function BookRideScreen({
           </View>
         )}
         <View
-          onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
           style={[
             styles.sheet,
             {
@@ -1841,6 +1842,7 @@ function BookRideScreen({
               )}
             </>
           )}
+        </View>
         </View>
       </KeyboardAvoidingView>
     </View>
