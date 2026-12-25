@@ -92,7 +92,8 @@ export function EtrikeRoutePanel() {
   const assignment = routeQuery.data?.assignment ?? null;
 
   // Without signal the route comes from the phone, and nobody knows who waits.
-  const userId = useAuth().user?.id;
+  const account = useAuth().user;
+  const userId = account?.id;
   const savedRoute = useSavedEtrikeRoute(userId);
   const view = useDataView(routeQuery);
   const live = view === "fresh" && !routeQuery.isError;
@@ -343,7 +344,7 @@ export function EtrikeRoutePanel() {
           accessibilityLabel={etrikeMapLabel(stops.length)}
         />
       )}
-      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? ""}
+      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? account?.initial ?? ""}
       onAvatar={() => router.push("/profile")}
       avatarA11y="Your profile"
       pill={{ ...pill, onPress: () => setDetailsOpen(true) }}

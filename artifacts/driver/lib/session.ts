@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
+import { driverGreeting } from "@/lib/greeting";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
 import { forgetSignOuts, keepSignOut, sendPendingSignOuts, takePhoneOff } from "@/lib/pending-sign-out";
@@ -33,6 +34,9 @@ const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 const SESSION_USER_KEY = "moveapayao.sessionUserId";
 // The account's role, beside its id (final review B-I2). Removed with the session.
 const SESSION_ROLE_KEY = "moveapayao.sessionUserRole";
+// The first letter of the name, for the round profile button of a start
+// without signal. Never the name itself. Removed with the session.
+const SESSION_INITIAL_KEY = "moveapayao.sessionUserInitial";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
@@ -123,6 +127,7 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   // session knows its account without the network.
   const role = s.user?.role ?? jwtStringClaim(s.accessToken, "role");
   if (role) await AsyncStorage.setItem(SESSION_ROLE_KEY, role);
+  if (s.user) await keepSessionInitial(s.user.id, driverGreeting(s.user.fullName).initial);
   // Signed in again: location points may be recorded once more.
   await AsyncStorage.removeItem(SESSION_ENDED_KEY);
   notify();
@@ -136,6 +141,13 @@ export async function getSessionUserId(): Promise<string | null> {
   return (await AsyncStorage.getItem(SESSION_USER_KEY)) ?? jwtSubject(accessToken);
 }
 
+/** Saves the first letter of this account's name; nothing for an account that is not signed in (any more). */
+export async function keepSessionInitial(userId: string, initial: string | null): Promise<void> {
+  if ((await getSessionUserId()) !== userId) return;
+  if (initial) await AsyncStorage.setItem(SESSION_INITIAL_KEY, initial);
+  else await AsyncStorage.removeItem(SESSION_INITIAL_KEY);
+}
+
 /**
  * The restored session's account id and role (final review B-I2), from
  * stored session data and the access token's claims; no network. Null when
@@ -143,11 +155,12 @@ export async function getSessionUserId(): Promise<string | null> {
  */
 export async function getSessionIdentity(): Promise<SessionIdentity | null> {
   if (!hasSession()) return null;
-  const [storedId, storedRole] = await Promise.all([
+  const [storedId, storedRole, storedInitial] = await Promise.all([
     AsyncStorage.getItem(SESSION_USER_KEY).catch(() => null),
     AsyncStorage.getItem(SESSION_ROLE_KEY).catch(() => null),
+    AsyncStorage.getItem(SESSION_INITIAL_KEY).catch(() => null),
   ]);
-  return restoredSessionIdentity({ storedId, storedRole, accessToken });
+  return restoredSessionIdentity({ storedId, storedRole, accessToken, storedInitial });
 }
 
 /** Per-account cache of the charging-stations list; removed with the session. */
@@ -203,6 +216,7 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     EXPIRY_KEY,
     CHARGING_CACHE_KEY,
     SESSION_ROLE_KEY,
+    SESSION_INITIAL_KEY,
   ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();

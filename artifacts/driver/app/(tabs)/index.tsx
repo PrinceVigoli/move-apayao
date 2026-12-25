@@ -229,6 +229,7 @@ function OnDemandDriveScreen() {
   // Manila day (final review B minor 4): the UTC date is yesterday before 08:00.
   const today = getManilaDate();
   const { data: profile } = useGetProfile();
+  const account = useAuth().user;
   const {
     data: earnings,
     isError,
@@ -386,7 +387,7 @@ function OnDemandDriveScreen() {
             accessibilityLabel={position.point ? "Map of your position" : "Map of Apayao"}
           />
         )}
-        avatarInitials={driverGreeting(profile?.user?.fullName).initial ?? ""}
+        avatarInitials={driverGreeting(profile?.user?.fullName).initial ?? account?.initial ?? ""}
         onAvatar={() => router.push("/profile")}
         avatarA11y="Your profile"
         pill={{

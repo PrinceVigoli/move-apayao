@@ -25,6 +25,7 @@ import { LguRouteMap } from "@/components/LguRouteMap";
 import { LocationSettingsChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
 import { Notice } from "@/components/ui/Notice";
 import { radius, space } from "@/constants/theme";
+import { useAuth } from "@/contexts/AuthContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useBookedCard } from "@/hooks/useBookedCard";
@@ -116,6 +117,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const onDuty = driver.duty === "on";
   const checking = driver.duty === "checking";
   const profile = useGetProfile();
+  const account = useAuth().user;
   // Saved runs can be on screen before this session's profile is.
   const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
   const gate = useDriverGate();
@@ -481,7 +483,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           accessibilityLabel={run ? `Route map: ${tripName(run)}` : "Map"}
         />
       )}
-      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? ""}
+      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? account?.initial ?? ""}
       onAvatar={() => router.push("/profile")}
       avatarA11y="Your profile"
       pill={{ ...pill, onPress: () => setDetails(true) }}

@@ -23,6 +23,7 @@ import {
   type DriverGateDecision,
 } from "@/lib/driver-gates";
 import { driverModeFor, workVariantFor, type DriverMode, type WorkVariant } from "@/lib/driver-mode";
+import { driverGreeting } from "@/lib/greeting";
 import { useLocationGateCheck } from "@/hooks/useLocationGateCheck";
 import {
   locationGateState,
@@ -34,6 +35,7 @@ import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
 import { needsMunicipalityChoice } from "@/lib/municipality";
 import { setOfficePhoneTown } from "@/lib/office-phone";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
+import { keepSessionInitial } from "@/lib/session";
 import { isWrongAppError } from "@/lib/wrong-app";
 
 interface DriverGateValue extends DriverGateDecision {
@@ -175,6 +177,12 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (town !== undefined) setOfficePhoneTown(town);
   }, [town]);
+  // The first letter for the round profile button of a start without signal.
+  const accountId = user?.id;
+  const accountName = user?.fullName;
+  useEffect(() => {
+    if (accountId) void keepSessionInitial(accountId, driverGreeting(accountName).initial).catch(() => undefined);
+  }, [accountId, accountName]);
   // What this account does in this build, from this session's profile (null
   // until it is known; the profile is never read from disk).
   const mode = driverModeFor(APP_VARIANT, profileData?.driverProfile?.serviceClass);

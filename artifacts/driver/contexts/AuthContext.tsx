@@ -25,6 +25,7 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import type { SessionIdentity } from "@/lib/session-identity";
 import { refreshOfficePhone, startOfficePhone } from "@/lib/office-phone";
 import { clearRunTaps, setRunTapsOwner, startRunTaps } from "@/lib/run-taps";
 import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
@@ -43,11 +44,11 @@ type DriverSignUp = Omit<SignUpDetails, "role">;
 
 /**
  * The signed-in account. After an interactive sign-in it is the full login
- * user; after a session restored at app start it is the stored id and role
- * only (final review B-I2: no name, email or photo is persisted). Screens
+ * user; after a session restored at app start it is the stored id, role and
+ * first letter only (final review B-I2: no name, email or photo is persisted). Screens
  * that show profile details read the profile query instead.
  */
-export type AuthContextUser = Pick<AuthUser, "id" | "role"> & Partial<Omit<AuthUser, "id" | "role">>;
+export type AuthContextUser = SessionIdentity & Partial<Omit<AuthUser, "id" | "role">>;
 
 interface AuthContextValue {
   user: AuthContextUser | null;
