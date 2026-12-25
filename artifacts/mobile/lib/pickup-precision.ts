@@ -3,6 +3,7 @@
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
+import { distanceMeters } from "./terminal-pickup";
 
 /** Street-level map zoom: about zoom 17-18, a few hundred metres across. */
 export const STREET_ZOOM_DELTA = 0.003;
@@ -155,6 +156,33 @@ export function pickupIsOld(input: {
   if (input.origin === "manual" || input.origin === "cleared") return false;
   if (input.confirmed && input.awayMs <= CONFIRMED_PIN_AWAY_MS) return false;
   return isOldFix(input.fixAtMs, input.nowMs);
+}
+
+type LatLng = { latitude: number; longitude: number };
+
+/** Taken again farther than this from the old pickup, it is not a better position of the same place. */
+const OTHER_PLACE_M = 100;
+
+/** The place of a pickup that moves by itself, for the map. */
+export interface PickupPlace {
+  /** Another number: another place. */
+  no: number;
+  /** Where the pickup was when it had to be taken again; null when it had not. */
+  before: LatLng | null;
+}
+
+/**
+ * After every move of the pickup: whether the passenger came back at another
+ * place. The first position there may be a rough one, so the next ones count
+ * too, until one is far enough from the old place.
+ */
+export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null): PickupPlace {
+  const { no, before } = place;
+  if (!before) return place;
+  // Emptied: the next pickup is a first one anyway.
+  if (!pickup) return { no, before: null };
+  const at = ({ latitude, longitude }: LatLng) => ({ lat: latitude, lon: longitude });
+  return distanceMeters(at(before), at(pickup)) > OTHER_PLACE_M ? { no: no + 1, before: null } : place;
 }
 
 export type PointField = "pickup" | "dropoff";

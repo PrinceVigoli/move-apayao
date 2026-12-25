@@ -10,20 +10,28 @@ export type MapInsets = { top: number; right: number; bottom: number; left: numb
 export type MapSize = { width: number; height: number };
 export type MapRegion = LatLng & { latitudeDelta: number; longitudeDelta: number };
 
-/** `polite`: passed over when the person already moved the map. */
+/**
+ * `polite`: passed over when the person already moved the map.
+ * `moving`: a place in it that still moves by itself (the phone's own position).
+ * It is not in the key: the map goes along with it, but only until the person
+ * moves the map.
+ */
 export type MapFocus =
   /**
    * Shows all the points. Runs once per key. A higher `detail` under the same
    * key means there is more to show now (the road arrived): that frames again,
    * unless the person moved the map. A lower one never moves the map.
    */
-  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean }
+  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean; moving?: LatLng }
   /** Runs once per key; with `once` never again, even after another focus. */
-  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean }
+  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean; moving?: LatLng }
   /** Moves along with the point until the person pans; with `also` it shows both places. */
   | { key: string; type: "follow"; point: LatLng; also?: LatLng };
-/** What AppMap itself can ask for as well: the point in the middle, at the zoom the person chose. */
-export type CameraTarget = MapFocus | { type: "pan"; point: LatLng };
+/**
+ * What AppMap itself can ask for as well: the point in the middle, at the zoom
+ * the person chose. `also`: a place that must be seen too, or the map moves.
+ */
+export type CameraTarget = MapFocus | { type: "pan"; point: LatLng; also?: LatLng };
 
 export interface FocusMemory {
   key: string | null;
@@ -52,7 +60,8 @@ export function planFocus(
 ): { run: boolean; memory: FocusMemory } {
   if (!focus) return { run: false, memory: { ...memory, key: null } };
   const covered = insetsKey(insets);
-  const point = focus.type === "follow" ? [focus.point, focus.also].map((p) => p && pointKey(p)).join("|") : "";
+  const moving = focus.type === "follow" ? [focus.point, focus.also] : [focus.moving];
+  const point = moving.map((p) => p && pointKey(p)).join("|");
   const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
   const next = { ...memory, key: focus.key, point, insets: covered };
   if (focus.key !== memory.key) {
@@ -71,6 +80,10 @@ export function planFocus(
 
 const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
 
+/** Whether what moves by itself in this focus is the phone's own place, not a terminal around it. */
+export const movesWithUser = (focus: MapFocus | null | undefined, user: LatLng): boolean =>
+  !!focus && focus.type !== "follow" && !!focus.moving && pointKey(focus.moving) === pointKey(user);
+
 /** What RouteMap shows, most important first. */
 export function routeMapFocus(input: {
   followDriver?: boolean;
@@ -78,6 +91,10 @@ export function routeMapFocus(input: {
   coming?: boolean;
   driver?: LatLng | null;
   pickup?: LatLng;
+  /** The person did not choose the pickup: when it moves, that is not a new place to show. */
+  pickupMovesByItself?: boolean;
+  /** Another number: that pickup is at another place now. That is shown like a first one. */
+  pickupPlaceNo?: number;
   dropoff?: LatLng;
   /** The trip's road, once the server sent it. */
   road?: LatLng[];
@@ -92,12 +109,15 @@ export function routeMapFocus(input: {
   if (input.followDriver && driver) {
     return { key: "follow", type: "follow", point: driver, ...(input.coming && pickup ? { also: pickup } : {}) };
   }
+  const own = pickup && input.pickupMovesByItself ? { moving: pickup } : null;
+  const pickupKey = own ? `own:${input.pickupPlaceNo ?? 0}` : pickup && pointKey(pickup);
   if (pickup && dropoff) {
     return {
-      key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}`,
+      key: `trip:${pickupKey}|${pointKey(dropoff)}`,
       type: "fit",
       detail: road.length > 0 ? 1 : 0,
       points: [pickup, dropoff, ...road],
+      ...own,
     };
   }
   if (stops.length > 0) {
@@ -107,8 +127,8 @@ export function routeMapFocus(input: {
       points: [...stops.map(({ latitude, longitude }) => ({ latitude, longitude })), ...path],
     };
   }
-  const point = dropoff ?? pickup;
-  if (point) return { key: `point:${pointKey(point)}`, type: "center", point };
+  if (dropoff) return { key: `point:${pointKey(dropoff)}`, type: "center", point: dropoff };
+  if (pickup) return { key: `point:${pickupKey}`, type: "center", point: pickup, ...own };
   if (user && !input.userIsFallback) return { key: "user", type: "center", point: user, once: true };
   return null;
 }

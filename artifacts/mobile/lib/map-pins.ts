@@ -65,7 +65,8 @@ export function vehicleBadge(pin: Pick<MapVehiclePin, "full">): string {
 /** What a pin says besides its name: the second line of the bubble a tap opens. */
 export function besidesName(label: string | undefined, name: string): string | undefined {
   const rest = (label ?? "")
-    .replace(name, "")
+    // A full vehicle is written "ABC 123 · Full" and said "E-trike ABC 123, full".
+    .replace(name.replace(" · Full", ", full"), "")
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean)

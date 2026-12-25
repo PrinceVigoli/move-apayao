@@ -8,6 +8,7 @@ import { useColors } from "@/hooks/useColors";
 import { useMapCamera } from "@/hooks/useMapCamera";
 import { useMapZoom } from "@/hooks/useMapZoom";
 import {
+  movesWithUser,
   NO_FOCUS,
   planFocus,
   insetsKey,
@@ -63,6 +64,8 @@ export type MapPointPin = LatLng & {
   title?: string;
   draggable?: boolean;
   accessibilityLabel?: string;
+  /** The place the page chose for a tap on the map: it must be seen, not only the tapped one. */
+  keepInView?: boolean;
 };
 
 export interface AppMapProps {
@@ -137,8 +140,11 @@ export function AppMap({
   const mapRef = useRef<MapView | null>(null);
   const focusMemory = useRef(NO_FOCUS);
   const opened = useRef(false);
-  /** The vehicle that was tapped, and the insets it was shown for: it stays clear of the card that opens. */
-  const tapped = useRef<{ point: LatLng; insets: string } | null>(null);
+  /**
+   * What was tapped, and what it was shown for: it stays clear of the card that opens.
+   * `ifCovered`: a place on the map, which only moves when the card would cover it.
+   */
+  const tapped = useRef<{ point: LatLng; ifCovered: boolean; shownFor: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
@@ -146,9 +152,17 @@ export function AppMap({
   const drawnLines = lines.filter((line) => line.coords.length >= 2);
   const hasArrows = drawnLines.some((line) => line.arrows && !line.dimmed);
   const { zoom, measureZoom } = useMapZoom(mapRef, ready && hasArrows);
-  const showTapped = (point: LatLng) => {
-    tapped.current = { point, insets: insetsKey(insets) };
-    camera.show({ type: "pan", point });
+  const chosen = points.find((pin) => pin.keepInView);
+  /** When the sheet or the chosen place changes, the map looks again at what was tapped. */
+  const shownFor = `${insetsKey(insets)}|${chosen?.latitude},${chosen?.longitude}`;
+  const showTapped = (point: LatLng, ifCovered = false) => {
+    tapped.current = { point, ifCovered, shownFor };
+    camera.show(
+      ifCovered && chosen
+        ? { type: "pan", point: { latitude: chosen.latitude, longitude: chosen.longitude }, also: point }
+        : { type: "pan", point },
+      ifCovered,
+    );
   };
   // A pin is drawn once, so it must be drawn again when its icon font arrives.
   const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
@@ -161,9 +175,12 @@ export function AppMap({
     if (!ready || !size) return;
     const plan = planFocus(focusMemory.current, focus, insets);
     focusMemory.current = plan.memory;
-    if (plan.run) tapped.current = null;
+    // A place is kept in view while the page has a pin for it: a tap on the map may also just close a card.
+    if (plan.run || (tapped.current?.ifCovered && points.length === 0)) tapped.current = null;
     if (plan.run && focus) camera.show(focus);
-    else if (tapped.current && tapped.current.insets !== insetsKey(insets)) showTapped(tapped.current.point);
+    else if (tapped.current && tapped.current.shownFor !== shownFor) {
+      showTapped(tapped.current.point, tapped.current.ifCovered);
+    }
     // Nothing to show yet: where the map opens. Android itself leaves that out (lib/map-camera.ts).
     else if (!focus && !opened.current) {
       camera.show({ key: "opens", type: "center", point: initialRegion, delta: initialRegion.latitudeDelta });
@@ -203,7 +220,20 @@ export function AppMap({
     onPressVehicle?.(id, together);
   };
 
+  /** A tapped stop or terminal comes to the middle: at the edge the bars or the sheet would cover its name. */
+  const pressPin = ({ latitude, longitude }: LatLng) => {
+    markTouched();
+    showTapped({ latitude, longitude });
+  };
+
+  const pressMap = (point: LatLng, name?: string) => {
+    tapped.current = { point, ifCovered: true, shownFor };
+    onPressMap?.(point, name);
+  };
+
   const recenter = () => {
+    // The map is still loading: it cannot move, and a touch now would take away its first place.
+    if (!ready || !size) return onRecenter?.();
     tapped.current = null;
     if (focus?.type === "follow") {
       focusMemory.current = { ...focusMemory.current, touched: false };
@@ -211,6 +241,10 @@ export function AppMap({
     } else if (userLocation) {
       markTouched();
       camera.show({ key: "me", type: "center", point: userLocation });
+      // The page shows that place too and it may still get more exact: the map goes along until the next touch.
+      if (movesWithUser(focus, userLocation)) {
+        focusMemory.current = { ...focusMemory.current, touched: false };
+      }
     } else {
       // The screen shows its own place again, also a polite one.
       focusMemory.current = { ...focusMemory.current, touched: false };
@@ -235,6 +269,8 @@ export function AppMap({
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
         zIndex={assigned ? 30 : 20}
         anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
+        // A bubble only where a tap opens no card, and none on the passenger's own vehicle.
+        name={assigned || onPressVehicle ? undefined : pin.label}
         accessibilityLabel={pin.accessibilityLabel}
         onPress={onPressVehicle ? () => void pressVehicle(pin.id) : undefined}
       >
@@ -279,7 +315,7 @@ export function AppMap({
         onPress={
           onPressMap
             ? (e) => {
-                if (e.nativeEvent.action !== "marker-press") onPressMap(e.nativeEvent.coordinate);
+                if (e.nativeEvent.action !== "marker-press") pressMap(e.nativeEvent.coordinate);
               }
             : undefined
         }
@@ -287,7 +323,7 @@ export function AppMap({
         // on the map; without this one those taps would do nothing.
         onPoiClick={
           onPressMap
-            ? (e) => onPressMap(e.nativeEvent.coordinate, e.nativeEvent.name?.replace(/\n/g, ", "))
+            ? (e) => pressMap(e.nativeEvent.coordinate, e.nativeEvent.name?.replace(/\n/g, ", "))
             : undefined
         }
         scrollEnabled={interactive}
@@ -358,6 +394,7 @@ export function AppMap({
             anchor={{ x: 0.5, y: pinAnchorY(TERMINAL_PIN.size, pin.waitingLabel !== "") }}
             name={pin.name}
             accessibilityLabel={pin.accessibilityLabel}
+            onPress={() => pressPin(pin)}
           >
             <PinBadge text={pin.waitingLabel} />
             <View
@@ -385,7 +422,10 @@ export function AppMap({
               anchor={{ x: 0.5, y: pinAnchorY(disc, pin.badge !== "") }}
               name={pin.name}
               accessibilityLabel={pin.accessibilityLabel}
-              onPress={onPressStop ? () => onPressStop(String(pin.id)) : undefined}
+              onPress={() => {
+                pressPin(pin);
+                onPressStop?.(String(pin.id));
+              }}
             >
               <PinBadge text={pin.badge} />
               <View

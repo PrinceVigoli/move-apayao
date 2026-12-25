@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   boundsCorners,
   cameraMove,
+  movesWithUser,
   NO_FOCUS,
   planFocus,
   routeMapFocus,
@@ -11,7 +12,7 @@ import {
   type FocusMemory,
   type MapFocus,
 } from "./map-focus";
-import { STREET_ZOOM_DELTA } from "./pickup-precision";
+import { nextPickupPlace, STREET_ZOOM_DELTA, type PickupPlace } from "./pickup-precision";
 
 const A = { latitude: 18.2, longitude: 121.3 };
 const B = { latitude: 18.3, longitude: 121.4 };
@@ -20,7 +21,7 @@ const sheet = { ...none, bottom: 300 };
 const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
 const size = { width: 360, height: 700 };
 
-/** "recenter": a tap on the button of a map that does not know where the phone is. */
+/** "recenter": a tap on the round button that gives the map back to the page. */
 function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): boolean[] {
   let memory: FocusMemory = NO_FOCUS;
   const runs: boolean[] = [];
@@ -199,6 +200,73 @@ test("a driver who is still coming: the map shows driver and pickup together", (
   assert.deepEqual(riding, { key: "follow", type: "follow", point: far });
   assert.equal(planFocus(first.memory, riding, free).run, true);
   assert.equal(planFocus({ ...first.memory, touched: true }, riding, free).run, false);
+});
+
+test("a pickup that finds a better position by itself never takes the map back from the person", () => {
+  const better = { latitude: 18.2001, longitude: 121.3002 };
+  const own = (pickup: typeof A, dropoff?: typeof A, road: (typeof A)[] = []): [MapFocus | null, typeof none] => [
+    routeMapFocus({ pickup, pickupMovesByItself: true, dropoff, road, user: pickup }),
+    sheet,
+  ];
+  const chosen = (pickup: typeof A): [MapFocus | null, typeof none] => [routeMapFocus({ pickup, user: A }), sheet];
+  const empty: [MapFocus | null, typeof none] = [routeMapFocus({ user: A }), sheet];
+
+  // The first position is always shown. The map goes along with better ones, until the person moves it or taps a c-trike.
+  assert.deepEqual(replay([[null, none], "pan", own(A), own(better), own(better)]), [false, true, true, false]);
+  assert.deepEqual(replay([own(A), "pan", own(better), own(A)]), [true, false, false]);
+  // Also while the sheet changes size.
+  assert.deepEqual(replay([[own(A)[0], none], own(A), "pan", own(better), [own(better)[0], none]]), [true, true, false, false]);
+  // A destination chosen after that is a new place to show, the pickup that still moves is not.
+  assert.deepEqual(replay([own(A), "pan", own(A, B), own(better, B), "pan", own(A, B)]), [true, true, true, false]);
+  assert.deepEqual(replay([own(A, B), own(A, B, [A, B]), "pan", own(better, B, [better, B])]), [true, true, false]);
+  // 'Use my current location' empties the pickup first: shown again, also at the same place.
+  assert.deepEqual(replay([empty, own(A), "pan", empty, own(A)]), [true, true, false, true]);
+  // A pin the person placed is always shown.
+  assert.deepEqual(replay([own(A), "pan", chosen(A), "pan", chosen(better)]), [true, true, true]);
+});
+
+test("after the round button the map goes along with a position that still gets more exact, until the next pan", () => {
+  const better = { latitude: 18.2001, longitude: 121.3002 };
+  const own = (pickup: typeof A, user = pickup) => routeMapFocus({ pickup, pickupMovesByItself: true, user });
+  assert.equal(movesWithUser(own(A), A), true);
+  assert.deepEqual(
+    replay([[own(A), sheet], "pan", "recenter", [own(better), sheet], "pan", [own(A), sheet]]),
+    [true, true, false],
+  );
+  // The button shows the phone's place. Another place of the page must not take the map from there when the sheet changes size.
+  assert.equal(movesWithUser(own(B, A), A), false, "the terminal the person stands at");
+  assert.equal(movesWithUser(routeMapFocus({ pickup: A, user: A }), A), false, "a place the person chose");
+  assert.equal(movesWithUser(routeMapFocus({ user: A }), A), false, "no pickup");
+  assert.equal(movesWithUser(routeMapFocus({ followDriver: true, driver: A }), A), false);
+  assert.equal(movesWithUser(null, A), false);
+});
+
+test("back in the app at another place, the map goes to the pickup there, also after a pan; at the same place it stays", () => {
+  const north = (m: number) => ({ ...A, latitude: A.latitude + m / 111_195 });
+  // With a destination there is no round button to find the pin again.
+  for (const dropoff of [undefined, B]) {
+    const focus = (pickup: typeof A, pickupPlaceNo: number): [MapFocus | null, typeof none] => [
+      routeMapFocus({ pickup, pickupMovesByItself: true, pickupPlaceNo, dropoff, user: pickup }),
+      sheet,
+    ];
+    /** The pickup was at A, and these are the positions since the return. */
+    const back = (...positions: (typeof A)[]) => {
+      let place: PickupPlace = { no: 0, before: A };
+      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup)).no));
+    };
+    const [rough, there, exact] = back(north(60), north(300), north(310));
+    assert.deepEqual(replay([focus(A, 0), "pan", rough!, there!, exact!]), [true, false, true, true]);
+    // Shown once: the next pan counts again.
+    assert.deepEqual(replay([focus(A, 0), "pan", there!, "pan", exact!]), [true, true, false]);
+    assert.deepEqual(replay([focus(A, 0), "pan", ...back(north(60), north(20))]), [true, false, false]);
+  }
+});
+
+test("wiring: the booking page says which pickup moves by itself", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const booking = read("../components/OnDemandBookingScreen.tsx").match(/<RouteMap[\s\S]*?\n\s*\/>/)?.[0] ?? "";
+  assert.match(booking, /pickupMovesByItself=\{pickupOrigin === "gps" \|\| pickupOrigin === "terminal"\}/);
+  assert.match(read("../components/RouteMap.tsx"), /focus=\{routeMapFocus\(\{[^}]*\n\s*pickup,\n\s*pickupMovesByItself,\n/);
 });
 
 test("wiring: the tracking page says until when the driver is coming", () => {

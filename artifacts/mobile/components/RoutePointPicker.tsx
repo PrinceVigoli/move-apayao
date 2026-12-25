@@ -156,8 +156,8 @@ function Picker({
   if (point) {
     pins.push(
       purpose === "on"
-        ? { id: "board", ...latLng(point), title: "Get on here" }
-        : { id: "alight", ...latLng(point), title: "Get off here" },
+        ? { id: "board", ...latLng(point), title: "Get on here", keepInView: true }
+        : { id: "alight", ...latLng(point), title: "Get off here", keepInView: true },
     );
   }
   if (tapped && (beside || !point)) pins.push({ id: "snap", ...latLng(tapped), title: "The place you tapped" });

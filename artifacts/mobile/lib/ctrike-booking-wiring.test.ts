@@ -309,6 +309,23 @@ test("back on the screen or in the app, an old pickup is taken again; until then
   assert.match(screen, /disabled=\{!bothSet \|\| estimatedFare == null \|\| locLoading\}/);
 });
 
+test("back at another place, the map is told that the pickup taken again there is a new one", () => {
+  const screen = booking();
+  const back = block(screen, /backRef\.current = \(awayMs\) => \{[\s\S]*?\n  \};/, "the return");
+  // Only a pickup that is taken again. Back twice before it moved far: still measured from the first place.
+  assert.match(
+    back,
+    /if \(origin !== null\) \{[\s\S]*?setPickupPlace\(\(place\) => \(\{ \.\.\.place, before: place\.before \?\? pickupCoord \}\)\);\s*\}\s*tooOldFixRef/,
+  );
+  // The pin as it is drawn: a terminal that is set again at the same moment is no other place.
+  assert.match(
+    screen,
+    /useEffect\(\(\) => setPickupPlace\(\(place\) => nextPickupPlace\(place, pickupCoord\)\), \[pickupCoord\]\);/,
+  );
+  assert.match(screen, /<RouteMap[^>]*?pickupPlaceNo=\{pickupPlace\.no\}/);
+  assert.match(read("../components/RouteMap.tsx"), /focus=\{routeMapFocus\(\{[^}]*\n\s*pickupMovesByItself,\n\s*pickupPlaceNo,\n/);
+});
+
 test("a new search for the position is not called done because the one before it ends", () => {
   // Book and the question about the pin wait for `loading`. A watch that a
   // refresh stops ends after the new search began.

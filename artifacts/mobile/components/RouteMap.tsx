@@ -16,6 +16,14 @@ import { vehicleKindLabel, type VehicleKind } from "@/lib/vehicle-icon";
 interface RouteMapProps {
   /** Trip mode: draws a pickup->dropoff route line. */
   pickup?: LatLng;
+  /**
+   * The pickup is the phone's own position or the terminal there, not a place
+   * the person chose. A better one moves the pin, but no longer the map once
+   * the person moved the map.
+   */
+  pickupMovesByItself?: boolean;
+  /** Another number: the person came back at another place, so the map shows that pickup again. */
+  pickupPlaceNo?: number;
   dropoff?: LatLng;
   /** Road geometry returned by the server-side Google Routes calculation. */
   routePolyline?: string | null;
@@ -108,6 +116,8 @@ function firstRegion(points: LatLng[]): MapRegion {
  */
 export function RouteMap({
   pickup,
+  pickupMovesByItself = false,
+  pickupPlaceNo,
   dropoff,
   routePolyline,
   driver,
@@ -182,6 +192,8 @@ export function RouteMap({
         coming: driverComing,
         driver,
         pickup,
+        pickupMovesByItself,
+        pickupPlaceNo,
         dropoff,
         road,
         stops,

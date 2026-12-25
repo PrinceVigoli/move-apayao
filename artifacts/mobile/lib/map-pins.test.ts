@@ -78,3 +78,15 @@ test("a bubble has the name first, then what else the pin says", () => {
   assert.equal(besidesName("Luna Plaza", "Luna Plaza"), undefined);
   assert.equal(besidesName(undefined, "Luna Plaza"), undefined);
 });
+
+test("the bubble of an e-trike has its plate first, and says nothing twice", () => {
+  const v = { lat: 18, lon: 121, lastStopId: null, etas: [] };
+  const pins = etrikeVehiclePins([
+    { ...v, id: 1, plateNumber: "ABC 123", full: true }, { ...v, id: 2, plateNumber: "ABC 123", full: false },
+    { ...v, id: 3, plateNumber: null, full: true }, { ...v, id: 4, plateNumber: null, full: false },
+  ]);
+  assert.deepEqual(pins.map((pin) => [pin.label, besidesName(pin.accessibilityLabel, pin.label)]), [
+    ["ABC 123 · Full", "E-trike"], ["ABC 123", "E-trike"], ["E-trike · Full", undefined], ["E-trike", undefined]]);
+  // A stop with such a dot in its name still loses only its name.
+  assert.equal(besidesName("Luna · Plaza, towards Luna, 3 waiting", "Luna · Plaza"), "Towards Luna, 3 waiting");
+});

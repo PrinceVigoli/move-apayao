@@ -11,6 +11,7 @@ import {
   createLookups,
   isOldFix,
   needsPinConfirm,
+  nextPickupPlace,
   pickupIsOld,
   pickupAccuracyForRequest,
   pickupSourceFor,
@@ -141,6 +142,23 @@ test("pickupIsOld: back on the screen, a position of before is taken again; a pi
   // "Pickup spot is correct", and back within a minute.
   assert.equal(pickupIsOld({ ...back, confirmed: true, awayMs: 60_000 }), false);
   assert.equal(pickupIsOld({ ...back, confirmed: true, awayMs: 60_001 }), true);
+});
+
+test("nextPickupPlace: back more than 100 m away the pickup is at another place; a better position is the same one", () => {
+  const home = { latitude: 18.02, longitude: 121.18 };
+  const north = (m: number) => ({ ...home, latitude: home.latitude + m / 111_195 });
+  const staying = { no: 0, before: null };
+  const back = { no: 0, before: home };
+  assert.equal(nextPickupPlace(staying, north(400)), staying, "not away: only a better position, however far");
+  assert.equal(nextPickupPlace(back, home), back);
+  assert.equal(nextPickupPlace(back, north(99)), back);
+  assert.deepEqual(nextPickupPlace(back, north(101)), { no: 1, before: null });
+  // The first position there may be a rough one, near the old place.
+  assert.deepEqual(nextPickupPlace(nextPickupPlace(back, north(60)), north(300)), { no: 1, before: null });
+  // Counted once: after that it only gets more exact again.
+  assert.deepEqual([north(300), north(550)].reduce(nextPickupPlace, back), { no: 1, before: null });
+  // Emptied meanwhile: the next pickup is a first one anyway.
+  assert.deepEqual([null, north(300)].reduce(nextPickupPlace, back), { no: 0, before: null });
 });
 
 test("createLookups: only the last lookup of a field counts", () => {

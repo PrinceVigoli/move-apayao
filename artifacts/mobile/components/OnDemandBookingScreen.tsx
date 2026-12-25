@@ -99,11 +99,13 @@ import {
   createLookups,
   isOldFix,
   needsPinConfirm,
+  nextPickupPlace,
   pickupAccuracyForRequest,
   pickupIsOld,
   pickupSourceFor,
   shouldFollowGpsFix,
   type PickupOrigin,
+  type PickupPlace,
   type PointField,
 } from "@/lib/pickup-precision";
 import {
@@ -432,6 +434,11 @@ function BookRideScreen({
     createTrip.isPending,
     dropoffCoord,
   ]);
+
+  // Back at another place (backRef), the map shows the pickup there like a
+  // first one, also after the passenger moved the map.
+  const [pickupPlace, setPickupPlace] = useState<PickupPlace>({ no: 0, before: null });
+  useEffect(() => setPickupPlace((place) => nextPickupPlace(place, pickupCoord)), [pickupCoord]);
 
   // Nearby c-trikes. The count refreshes every CTRIKE_POLL_MS (15 s) while
   // this screen is focused and the app is in front, and at once on return to
@@ -820,6 +827,8 @@ function BookRideScreen({
       gpsPickupKeyRef.current = "";
       setPickupFixAccuracyM(null);
       setConfirmedPinKey(null);
+      // Back twice before it moved far: the first place is the one the map showed.
+      setPickupPlace((place) => ({ ...place, before: place.before ?? pickupCoord }));
     }
     tooOldFixRef.current = fixedAtMs ?? 0;
     // Location off, or not found: the gate and the Retry notice are there.
@@ -1228,6 +1237,8 @@ function BookRideScreen({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <RouteMap
         pickup={pickupCoord ?? undefined}
+        pickupMovesByItself={pickupOrigin === "gps" || pickupOrigin === "terminal"}
+        pickupPlaceNo={pickupPlace.no}
         dropoff={dropoffCoord ?? undefined}
         routePolyline={farePreview?.route.encodedPolyline}
         userLocation={{ latitude: lat, longitude: lon }}
