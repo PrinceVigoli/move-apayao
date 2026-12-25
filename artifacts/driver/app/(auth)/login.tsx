@@ -70,7 +70,7 @@ export default function LoginScreen() {
     }
   };
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
+    <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <View
         pointerEvents="none"
         style={[styles.glow, { backgroundColor: colors.primary + "18" }]}
@@ -78,7 +78,7 @@ export default function LoginScreen() {
       <FormScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 },
+          { paddingTop: 28, paddingBottom: insets.bottom + 28 },
         ]}
       >
         <SosNotSentCard />

@@ -74,41 +74,42 @@ export function NotAssignedView({
 
   const shown = checking && offline ? OFFLINE_ACTION_MESSAGE : answer;
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={[styles.page, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + 120 }]}
-    >
-      <StateView
-        kind="empty"
-        icon={mode === "etrike" ? "map" : "calendar"}
-        title={view.title}
-        body={view.body}
-        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
-      />
-      <View style={styles.actions}>
-        {driver.error && <Notice tone="error">{driver.error}</Notice>}
-        <Button title={view.contact.title} size="lg" onPress={contact} wrap />
-        <Button
-          title="Check again"
-          variant="outline"
-          size="lg"
-          onPress={() => void check()}
-          loading={checking && !offline}
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingTop: space.lg, paddingBottom: insets.bottom + 120 }]}
+      >
+        <StateView
+          kind="empty"
+          icon={mode === "etrike" ? "map" : "calendar"}
+          title={view.title}
+          body={view.body}
+          leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
         />
-        <Text accessibilityLiveRegion="polite" style={[styles.answer, { color: colors.foreground }]}>
-          {shown ?? ""}
-        </Text>
-        {view.endDuty && (
+        <View style={styles.actions}>
+          {driver.error && <Notice tone="error">{driver.error}</Notice>}
+          <Button title={view.contact.title} size="lg" onPress={contact} wrap />
           <Button
-            title={WORDS.end}
+            title="Check again"
             variant="outline"
             size="lg"
-            onPress={() => void driver.goOffline()}
-            loading={driver.toggling || driver.restoring}
+            onPress={() => void check()}
+            loading={checking && !offline}
           />
-        )}
-      </View>
-    </ScrollView>
+          <Text accessibilityLiveRegion="polite" style={[styles.answer, { color: colors.foreground }]}>
+            {shown ?? ""}
+          </Text>
+          {view.endDuty && (
+            <Button
+              title={WORDS.end}
+              variant="outline"
+              size="lg"
+              onPress={() => void driver.goOffline()}
+              loading={driver.toggling || driver.restoring}
+            />
+          )}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 

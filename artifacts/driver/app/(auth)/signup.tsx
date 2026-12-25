@@ -101,11 +101,11 @@ export default function DriverSignupScreen() {
     }
   };
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
+    <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <FormScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 30 },
+          { paddingTop: 18, paddingBottom: insets.bottom + 30 },
         ]}
       >
         <SosNotSentCard />

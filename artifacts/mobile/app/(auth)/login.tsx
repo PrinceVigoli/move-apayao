@@ -72,13 +72,13 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
+      style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}
       behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + spacing.xs, paddingBottom: insets.bottom + spacing.xl },
+          { paddingTop: spacing.xs, paddingBottom: insets.bottom + spacing.xl },
         ]}
         keyboardShouldPersistTaps="handled"
       >

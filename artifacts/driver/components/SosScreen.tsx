@@ -117,93 +117,93 @@ export function SosScreen() {
       statusBarTranslucent
       onRequestClose={sos.hide}
     >
-      <ScrollView
-        style={{ flex: 1, backgroundColor: SOS_PAGE_BG }}
-        contentContainerStyle={[
-          styles.page,
-          { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 32 },
-        ]}
-        accessibilityViewIsModal
-      >
-        {state ? (
-          <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Feather name={state.phase === "open" ? "check" : "alert-triangle"} size={44} color="#ffffff" />
-          </View>
-        ) : (
-          <SosButton size="large" style={{ alignSelf: "center" }} />
-        )}
-        <Text accessibilityRole="header" style={styles.title}>
-          {title}
-        </Text>
-        <Text style={styles.body} accessibilityLiveRegion="polite">
-          {body}
-        </Text>
-        {state?.phase === "open" && state.acknowledged && (
-          <Text style={styles.ack} accessibilityLiveRegion="polite">
-            {SOS_ACKNOWLEDGED}
-          </Text>
-        )}
-        {noSignal && (
-          <Text style={styles.warn} accessibilityRole="alert" accessibilityLiveRegion="assertive">
-            {SOS_NO_SIGNAL}
-          </Text>
-        )}
-        {state?.cancelRequested && (
-          <Text style={styles.note} accessibilityLiveRegion="polite">
-            {SOS_CANCEL_PENDING}
-          </Text>
-        )}
-
-        <View style={styles.actions}>
-          <SosActionButton
-            title={SOS_CALL_911}
-            tone="solid"
-            onPress={() => openUrl("tel:911")}
-            icon="phone"
-            a11yHint="Calls the national emergency hotline"
-          />
-          {officePhone && state && state.phase !== "refused" && (
-            <SosActionButton
-              title={SOS_CALL_OFFICE}
-              tone="outline"
-              onPress={() => openUrl(`tel:${officePhone}`)}
-              icon="phone-call"
-            />
-          )}
-          {sms && (
-            <SosActionButton
-              title={SOS_SEND_SMS}
-              tone="outline"
-              onPress={sendSms}
-              icon="message-square"
-              a11yHint="Opens your messages with your name, plate and location filled in"
-            />
-          )}
-          {state && state.phase !== "refused" && !state.cancelRequested && (
-            <>
-              <SosActionButton
-                title={SOS_CANCEL}
-                tone="outline"
-                onPress={confirmCancel}
-                loading={askingCancel}
-                disabled={!cancellable}
-                a11yHint="Asks you to confirm before telling the office you are safe"
-              />
-              {!cancellable && <Text style={styles.note}>{SOS_CANCEL_NEEDS_SIGNAL}</Text>}
-            </>
-          )}
-          {state?.phase === "refused" ? (
-            <SosActionButton title="Close" tone="plain" onPress={() => void sos.dismissRefused()} />
+      <View style={{ flex: 1, backgroundColor: SOS_PAGE_BG, paddingTop: insets.top }} accessibilityViewIsModal>
+        <ScrollView
+          contentContainerStyle={[
+            styles.page,
+            { paddingTop: 32, paddingBottom: insets.bottom + 32 },
+          ]}
+        >
+          {state ? (
+            <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Feather name={state.phase === "open" ? "check" : "alert-triangle"} size={44} color="#ffffff" />
+            </View>
           ) : (
-            <SosActionButton
-              title={state ? "Back to app" : "Close"}
-              tone="plain"
-              onPress={sos.hide}
-              a11yHint={state ? "Your SOS stays active. Tap the SOS button to return here." : undefined}
-            />
+            <SosButton size="large" style={{ alignSelf: "center" }} />
           )}
-        </View>
-      </ScrollView>
+          <Text accessibilityRole="header" style={styles.title}>
+            {title}
+          </Text>
+          <Text style={styles.body} accessibilityLiveRegion="polite">
+            {body}
+          </Text>
+          {state?.phase === "open" && state.acknowledged && (
+            <Text style={styles.ack} accessibilityLiveRegion="polite">
+              {SOS_ACKNOWLEDGED}
+            </Text>
+          )}
+          {noSignal && (
+            <Text style={styles.warn} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+              {SOS_NO_SIGNAL}
+            </Text>
+          )}
+          {state?.cancelRequested && (
+            <Text style={styles.note} accessibilityLiveRegion="polite">
+              {SOS_CANCEL_PENDING}
+            </Text>
+          )}
+
+          <View style={styles.actions}>
+            <SosActionButton
+              title={SOS_CALL_911}
+              tone="solid"
+              onPress={() => openUrl("tel:911")}
+              icon="phone"
+              a11yHint="Calls the national emergency hotline"
+            />
+            {officePhone && state && state.phase !== "refused" && (
+              <SosActionButton
+                title={SOS_CALL_OFFICE}
+                tone="outline"
+                onPress={() => openUrl(`tel:${officePhone}`)}
+                icon="phone-call"
+              />
+            )}
+            {sms && (
+              <SosActionButton
+                title={SOS_SEND_SMS}
+                tone="outline"
+                onPress={sendSms}
+                icon="message-square"
+                a11yHint="Opens your messages with your name, plate and location filled in"
+              />
+            )}
+            {state && state.phase !== "refused" && !state.cancelRequested && (
+              <>
+                <SosActionButton
+                  title={SOS_CANCEL}
+                  tone="outline"
+                  onPress={confirmCancel}
+                  loading={askingCancel}
+                  disabled={!cancellable}
+                  a11yHint="Asks you to confirm before telling the office you are safe"
+                />
+                {!cancellable && <Text style={styles.note}>{SOS_CANCEL_NEEDS_SIGNAL}</Text>}
+              </>
+            )}
+            {state?.phase === "refused" ? (
+              <SosActionButton title="Close" tone="plain" onPress={() => void sos.dismissRefused()} />
+            ) : (
+              <SosActionButton
+                title={state ? "Back to app" : "Close"}
+                tone="plain"
+                onPress={sos.hide}
+                a11yHint={state ? "Your SOS stays active. Tap the SOS button to return here." : undefined}
+              />
+            )}
+          </View>
+        </ScrollView>
+      </View>
     </Modal>
   );
 }

@@ -62,9 +62,10 @@ export function Screen({
 }: ScreenProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const top = safeTop ? insets.top : 0;
   const padding: ViewStyle = {
     paddingHorizontal: gutter,
-    paddingTop: (safeTop ? insets.top : 0) + spacing.sm,
+    paddingTop: (scroll ? 0 : top) + spacing.sm,
     paddingBottom: insets.bottom + (tabBar ? TAB_BAR_CLEARANCE : spacing.xl),
     gap,
   };
@@ -80,23 +81,26 @@ export function Screen({
   }
 
   return (
-    <ScrollView
-      {...scrollViewProps}
-      style={[styles.flex, { backgroundColor: colors.background }, style]}
-      contentContainerStyle={[padding, contentContainerStyle]}
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl
-            refreshing={!!refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        ) : undefined
-      }
-    >
-      {children}
-    </ScrollView>
+    // The page begins below the phone's clock, so nothing scrolls through it.
+    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: top }, style]}>
+      <ScrollView
+        {...scrollViewProps}
+        style={styles.flex}
+        contentContainerStyle={[padding, contentContainerStyle]}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={!!refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          ) : undefined
+        }
+      >
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 

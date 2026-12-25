@@ -134,11 +134,14 @@ export function RequiredRatingPrompt() {
       presentationStyle="fullScreen"
       onRequestClose={() => {}}
     >
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}
+        behavior="padding"
+      >
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + 32,
+          paddingTop: 32,
           paddingBottom: insets.bottom + 24,
           paddingHorizontal: 24,
         }}

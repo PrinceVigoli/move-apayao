@@ -144,10 +144,10 @@ export function FareConfirmPrompt({
 
   return (
     <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={() => {}}>
-      <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
         <ScrollView
           style={styles.fill}
-          contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.xl }]}
+          contentContainerStyle={[styles.content, { paddingTop: spacing.xl }]}
         >
           <AppText variant="title" accessibilityRole="header">
             {view.title}

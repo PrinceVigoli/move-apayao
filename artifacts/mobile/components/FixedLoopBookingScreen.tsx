@@ -482,12 +482,12 @@ export default function FixedLoopBookingScreen({
   // Asked on the map, but there is no road to show (or not yet).
   const stopsNotice = asking?.how === "map" && run ? stopsNote(run, { loading: mapRoutes.isFetching }) : asking?.notice;
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       <ScrollView
         ref={scroll}
         contentContainerStyle={{
           paddingHorizontal: GUTTER,
-          paddingTop: insets.top + spacing.md,
+          paddingTop: spacing.md,
           paddingBottom: insets.bottom + spacing.xl,
           gap: spacing.lg,
         }}

@@ -101,7 +101,7 @@ export function TrikeLocationGate({
 
   return (
     <View
-      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, paddingTop: insets.top }]}
       accessibilityViewIsModal
     >
       <ScrollView

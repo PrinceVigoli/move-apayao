@@ -96,10 +96,10 @@ export function MunicipalityGate({
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       <ScrollView
         contentContainerStyle={{
-          paddingTop: insets.top + 40,
+          paddingTop: 40,
           paddingBottom: insets.bottom + 24,
           paddingHorizontal: 24,
         }}

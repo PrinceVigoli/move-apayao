@@ -112,12 +112,15 @@ export function LocationGate({
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }} accessibilityViewIsModal>
+    <View
+      style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}
+      accessibilityViewIsModal
+    >
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
           justifyContent: "center",
-          paddingTop: insets.top + 40,
+          paddingTop: 40,
           paddingBottom: insets.bottom + 24,
           paddingHorizontal: 24,
         }}

@@ -438,13 +438,14 @@ function StatePage({ driverError, ...state }: React.ComponentProps<typeof StateV
   const insets = useSafeAreaInsets();
   return (
     <WithLocationChip>
-      <ScrollView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={[styles.page, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + 120 }]}
-      >
-        <StateView {...state} leading={<SosButton style={styles.sos} />} />
-        {driverError && <Notice tone="error">{driverError}</Notice>}
-      </ScrollView>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+        <ScrollView
+          contentContainerStyle={[styles.page, { paddingTop: space.lg, paddingBottom: insets.bottom + 120 }]}
+        >
+          <StateView {...state} leading={<SosButton style={styles.sos} />} />
+          {driverError && <Notice tone="error">{driverError}</Notice>}
+        </ScrollView>
+      </View>
     </WithLocationChip>
   );
 }
