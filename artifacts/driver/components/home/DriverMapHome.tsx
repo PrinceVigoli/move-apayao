@@ -35,6 +35,8 @@ import { driverTabBarHeight } from "@/lib/tab-bar";
 export interface HomeStrip {
   key: string;
   label: string;
+  /** A word after the label, in amber: "Late". */
+  warning?: string;
   value: string;
   onPress?: () => void;
 }
@@ -349,13 +351,21 @@ function Strip({ strip }: { strip: HomeStrip }) {
       disabled={!strip.onPress}
       accessible
       accessibilityRole={strip.onPress ? "button" : "text"}
-      accessibilityLabel={`${strip.label}, ${strip.value}`}
+      accessibilityLabel={[strip.label, strip.warning, strip.value].filter(Boolean).join(", ")}
       style={({ pressed }) => [
         styles.strip,
         { backgroundColor: pressed ? colors.muted : colors.card, borderColor: colors.border },
       ]}
     >
-      <Text style={[styles.stripLabel, { color: colors.mutedForeground }]}>{strip.label}</Text>
+      <Text style={[styles.stripLabel, { color: colors.mutedForeground }]}>
+        {strip.label}
+        {strip.warning && (
+          <>
+            {" · "}
+            <Text style={{ color: colors.warning }}>{strip.warning}</Text>
+          </>
+        )}
+      </Text>
       <Text style={[styles.stripValue, { color: colors.foreground }]}>{strip.value}</Text>
     </Pressable>
   );

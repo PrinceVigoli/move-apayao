@@ -216,6 +216,16 @@ test("ejeepBar: one button for each state", () => {
   assert.deepEqual(main({ state: "finished", nextRun: null }), ["end_duty", "On duty"]);
 });
 
+test("ejeepBar: after a trip the button says it when the next one is late", () => {
+  // DAY[2] leaves at 4:30 PM.
+  const title = (time: string) => bar({ state: "finished", nowMs: at(time) }).main?.title;
+  assert.equal(title("16:30"), "Next trip: 4:30 PM · ASC → Pudtol");
+  assert.equal(title("16:31"), "Next trip: 4:30 PM, late");
+  // What a screen reader says is the title: no other words are given to the button.
+  assert.match(read("../components/ejeep/EjeepBottomBar.tsx"), /<Button\s+title=\{main\.title\}/);
+  assert.match(read("../components/ui/Button.tsx"), /accessibilityLabel=\{accessibilityLabel \?\? title\}/);
+});
+
 test("ejeepBar: 'Arrived' is slim, and turns lime when its stop is behind", () => {
   assert.deepEqual([bar().main?.slim, bar().main?.highlighted], [true, false]);
   assert.equal(bar({ pastStop: true }).main?.highlighted, true);
@@ -295,13 +305,34 @@ const strips = (over: Partial<Parameters<typeof ejeepStrips>[0]> = {}) =>
 
 test("ejeepStrips: the next trip before it, on board and next during it, the total after it", () => {
   assert.deepEqual(strips({ state: "off_duty", run: DAY[1] }), [["Next trip", "4:00 PM · Pudtol → ASC"]]);
-  assert.deepEqual(strips({ state: "scheduled", run: DAY[1], late: true }), [["Next trip · Late", "4:00 PM · Pudtol → ASC"]]);
+  assert.deepEqual(strips({ state: "scheduled", run: DAY[1], late: true }), [["Next trip", "4:00 PM · Pudtol → ASC"]]);
   assert.deepEqual(strips({ state: "no_run", run: null }), [["Next trip", "No more trips today"]]);
   assert.deepEqual(strips({ state: "off_duty", run: null, noTrip: "No trips today" }), [["Next trip", "No trips today"]]);
   assert.deepEqual(strips(), [["On board", "12 of 29"], ["Next", "2 · Cabatacan"]]);
   assert.deepEqual(strips({ load: null, next: null }), [["On board", "–"]]);
   assert.deepEqual(strips({ state: "finished", load: load(0, { carried: 23 }) }), [["Trip finished", "23 passengers"]]);
   assert.deepEqual(strips({ state: "finished", load: load(0, { carried: 1 }) }), [["Trip finished", "1 passenger"]]);
+});
+
+test("ejeepStrips: 'Late' is a word of its own, drawn in amber and spoken", () => {
+  const next = (late: boolean) =>
+    ejeepStrips({
+      state: "scheduled",
+      run: DAY[1],
+      late,
+      load: null,
+      counted: true,
+      next: null,
+      notMarked: 0,
+      noTrip: "",
+      hasNextRun: false,
+    })[0];
+  assert.equal(next(true).warning, "Late");
+  assert.equal(next(false).warning, undefined);
+  const shell = read("../components/home/DriverMapHome.tsx");
+  const strip = shell.slice(shell.indexOf("function Strip("), shell.indexOf("const floating"));
+  assert.match(strip, /<Text style=\{\{ color: colors\.warning \}\}>\{strip\.warning\}<\/Text>/);
+  assert.match(strip, /accessibilityLabel=\{\[strip\.label, strip\.warning, strip\.value\]\.filter\(Boolean\)\.join\(", "\)\}/);
 });
 
 test("ejeepStrips: a booking nobody answered is said, and blocks nothing", () => {

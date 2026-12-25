@@ -218,13 +218,16 @@ function barFor(i: EjeepBarInput): EjeepBar {
         duty: i.onDuty ? null : "start_duty",
       };
     }
-    case "finished":
+    case "finished": {
       if (!i.nextRun) return { ...bar, main: i.onDuty ? onDuty : startDuty };
+      // One line on a phone: with "late" there is no room for the direction, which shows after the tap.
+      const next = isLate(i.nextRun, i.nowMs) ? `${formatManilaTime(i.nextRun.departureAt)}, late` : tripName(i.nextRun);
       return {
         ...bar,
-        main: main("next_trip", `Next trip: ${tripName(i.nextRun)}`),
+        main: main("next_trip", `Next trip: ${next}`),
         duty: i.onDuty ? "end_duty" : null,
       };
+    }
   }
 }
 
@@ -250,10 +253,11 @@ export function ejeepStrips(i: {
   /** Instead of a next trip. */
   noTrip: string;
   hasNextRun: boolean;
-}): { key: string; label: string; value: string }[] {
+}): { key: string; label: string; warning?: string; value: string }[] {
   const nextTrip = {
     key: "trip",
-    label: i.late ? "Next trip · Late" : "Next trip",
+    label: "Next trip",
+    warning: i.late ? "Late" : undefined,
     value: i.run && !isOver(i.run.status) ? tripName(i.run) : i.noTrip,
   };
   if (i.state === "boarding" || i.state === "on_route") {
