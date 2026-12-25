@@ -334,21 +334,4 @@ export function updatedText(at: number, nowMs: number): string {
   return `Last updated ${day}${formatManilaTime(new Date(at).toISOString())}.`;
 }
 
-/** Runs a request that is given up after `ms`, or when `outer` stops. */
-export async function limited<T>(
-  ask: (signal: AbortSignal) => Promise<T>,
-  ms: number,
-  outer?: AbortSignal,
-): Promise<T> {
-  const request = new AbortController();
-  const stop = () => request.abort();
-  if (outer?.aborted) stop();
-  outer?.addEventListener("abort", stop);
-  const timer = setTimeout(stop, ms);
-  try {
-    return await ask(request.signal);
-  } finally {
-    clearTimeout(timer);
-    outer?.removeEventListener("abort", stop);
-  }
-}
+export { limited } from "@workspace/api-client-react";

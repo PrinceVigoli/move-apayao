@@ -21,6 +21,7 @@ import * as SplashScreen from "expo-splash-screen";
 import {
   getGetProfileQueryKey,
   setBaseUrl,
+  setReadTimeout,
   useGetProfile,
 } from "@workspace/api-client-react";
 import { useChatOutboxRunner } from "@/lib/chat-outbox";
@@ -57,6 +58,8 @@ import {
 // e.g. EXPO_PUBLIC_API_URL=http://192.168.1.23:5000
 // Hosted builds fall back to EXPO_PUBLIC_DOMAIN. See SETUP_GUIDE.md.
 setBaseUrl(API_BASE_URL);
+// No answer in half a minute is no signal. The live pages ask with a shorter limit.
+setReadTimeout(30_000);
 
 SplashScreen.preventAutoHideAsync();
 

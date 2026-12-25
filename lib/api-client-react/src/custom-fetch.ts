@@ -1,3 +1,5 @@
+import { limited } from "./limited";
+
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
 };
@@ -18,6 +20,7 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
 let _defaultHeaders: Record<string, string> | null = null;
+let _readTimeoutMs: number | null = null;
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -54,6 +57,17 @@ export function setAuthTokenGetter(getter: AuthTokenGetter | null): void {
  */
 export function setDefaultHeaders(headers: Record<string, string> | null): void {
   _defaultHeaders = headers ? { ...headers } : null;
+}
+
+/**
+ * Give up every GET that has no answer after `ms`. React Native has no limit
+ * of its own: on a dead connection a page would wait for minutes, show old
+ * answers as if they were new, and every later poll would wait with it.
+ *
+ * Used by the passenger app. Pass `null` for no limit.
+ */
+export function setReadTimeout(ms: number | null): void {
+  _readTimeoutMs = ms;
 }
 
 function isRequest(input: RequestInfo | URL): input is Request {
@@ -338,6 +352,11 @@ export async function customFetch<T = unknown>(
   input: RequestInfo | URL,
   options: CustomFetchOptions = {},
 ): Promise<T> {
+  if (_readTimeoutMs === null || resolveMethod(input, options.method) !== "GET") return send<T>(input, options);
+  return limited((signal) => send<T>(input, { ...options, signal }), _readTimeoutMs, options.signal);
+}
+
+async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): Promise<T> {
   input = applyBaseUrl(input);
   const { responseType = "auto", headers: headersInit, ...init } = options;
 

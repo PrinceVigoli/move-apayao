@@ -29,6 +29,7 @@ import {
   toggleFilter,
   type HomeView,
 } from "./live-map";
+import { isOfflineFailure } from "./offline-errors";
 import { OLD_SERVER_ROUTES, routesFromServiceMap } from "./old-server";
 
 // 08:00 in Manila on 24 December 2026.
@@ -322,7 +323,8 @@ describe("asking", () => {
       seen = signal;
       return new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
     };
-    await assert.rejects(limited(hang, 5), /aborted/);
+    // No answer in time is no signal, for every page that asks what went wrong.
+    await assert.rejects(limited(hang, 5), (error) => isOfflineFailure(error));
     assert.equal(seen?.aborted, true);
     const outer = new AbortController();
     const cancelled = limited(hang, 60_000, outer.signal);
