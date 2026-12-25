@@ -69,13 +69,16 @@ const isLive = () => and(eq(waits.status, "waiting"), gt(waits.expiresAt, sql`no
 const JUST_ENDED = { id: waits.id, routeId: waits.routeId, passengerId: waits.passengerId, spotLat: waits.spotLat };
 type JustEnded = Pick<EtrikeWait, keyof typeof JUST_ENDED>;
 
-/** One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it. */
+/**
+ * One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it.
+ * An e-trike that came is old news after ten minutes; that the wait is over is not, for a phone that had no signal.
+ */
 function tellPassengers(ended: JustEnded[], status: "served" | "expired"): void {
   for (const { id, routeId, passengerId, spotLat } of ended) {
     void sendPushToUser(passengerId, {
       ...waitEndedText(status, spotLat !== null),
       data: { type: "etrike_wait", routeId, waitId: id, status },
-      ttl: 600,
+      ttl: status === "served" ? 600 : undefined,
     }).catch((err) => logger.warn({ err, waitId: id }, "E-trike wait notification failed"));
   }
 }

@@ -371,9 +371,9 @@ test("a wait that an e-trike or the timer ends is told once, on the phone; every
       const to = await phones.phoneOf(p.id);
       return { passengerId: p.id, to, id: (await t.createEtrikeWait(p.id, { routeId, stopId, clientRequestId })).wait.id };
     };
-    /** Everything Expo gets: no name, and nothing about the place. */
+    /** Everything Expo gets: no name, and nothing about the place. Only the e-trike that came is old news after ten minutes. */
     const push = ({ to, id }: { to: string; id: number }, status: string, title: string, body: string) =>
-      ({ to, sound: "default", priority: "high", title, body, data: { type: "etrike_wait", routeId, waitId: id, status }, ttl: 600 });
+      ({ to, sound: "default", priority: "high", title, body, data: { type: "etrike_wait", routeId, waitId: id, status }, ...(status === "served" && { ttl: 600 }) });
     const next = "Not on board? Open the app to wait for the next one.";
 
     // At a stop.
