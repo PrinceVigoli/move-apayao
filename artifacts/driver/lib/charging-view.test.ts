@@ -118,7 +118,17 @@ test("wiring: the position and the list are read again when the tab comes into v
   assert.match(tab, /\}, \[stations, hasFix, loc\.lat, loc\.lon\]\);/);
 });
 
-test("wiring: the tab reads the paused state, keeps Directions and draws the driver's vehicle", () => {
+test("wiring: on the charging map an e-trike driver is the phone's blue dot, an e-jeep keeps its pin", () => {
+  const tab = read("../app/(tabs)/charging.tsx");
+  // The e-trike's sign is a lightning bolt: between chargers it looks like one more of them.
+  assert.match(tab, /const ejeep = useDriverGate\(\)\.mode === "ejeep";/);
+  assert.match(tab, /showsUserLocation=\{hasFix && !ejeep\}/);
+  assert.match(tab, /\{hasFix && ejeep && \(\s*<PinMarker\b[^<]*\saccessibilityLabel="Your e-jeep"[^<]*>\s*<LguVehiclePin mode="ejeep" \/>/);
+  assert.equal(tab.match(/<LguVehiclePin\b/g)?.length, 1);
+  assert.doesNotMatch(tab, /etrike|e-trike"/);
+});
+
+test("wiring: the tab reads the paused state and keeps Directions", () => {
   const tab = read("../app/(tabs)/charging.tsx");
   assert.match(tab, /dataView\(query, offline\)/);
   assert.match(tab, /Saved list\. It will update when you have signal\./);
@@ -126,6 +136,5 @@ test("wiring: the tab reads the paused state, keeps Directions and draws the dri
   assert.match(tab, /view\.kind === "empty" \?[\s\S]{0,200}No charging stations yet/);
   assert.equal(tab.split("No charging stations yet").length - 1, 1);
   assert.match(tab, /title="Directions"/);
-  assert.match(tab, /<LguVehiclePin mode=\{vehicle\} \/>/);
   assert.match(tab, /customMapStyle=\{LIGHT_MAP_STYLE\}/);
 });

@@ -42,10 +42,9 @@ export default function ChargingScreen() {
   const loc = useLocation();
   const queryClient = useQueryClient();
   const deviceOffline = useIsOffline();
-  // The LGU build draws the driver's own vehicle; the C-trike build, or an
-  // account not known yet, the phone's blue dot.
-  const mode = useDriverGate().mode;
-  const vehicle = mode === "ejeep" || mode === "etrike" ? mode : null;
+  // An e-jeep driver sees their e-jeep, everyone else the phone's blue dot: the
+  // e-trike's sign is a lightning bolt, which on this map looks like a charger.
+  const ejeep = useDriverGate().mode === "ejeep";
 
   // The hook falls back to the Apayao centre without a fix; only send a real position.
   const hasFix = !loc.loading && !loc.isFallback;
@@ -217,7 +216,7 @@ export default function ChargingScreen() {
               mapType="standard"
               userInterfaceStyle="light"
               customMapStyle={LIGHT_MAP_STYLE}
-              showsUserLocation={hasFix && !vehicle}
+              showsUserLocation={hasFix && !ejeep}
               showsMyLocationButton={false}
               toolbarEnabled={false}
               // L1: inside the page scroll, so dragging on the map scrolls the page.
@@ -235,14 +234,13 @@ export default function ChargingScreen() {
                   description={s.openingHours ?? undefined}
                 />
               ))}
-              {hasFix && vehicle && (
+              {hasFix && ejeep && (
                 <PinMarker
-                  key={vehicle}
                   coordinate={{ latitude: loc.lat, longitude: loc.lon }}
-                  accessibilityLabel={vehicle === "etrike" ? "Your e-trike" : "Your e-jeep"}
+                  accessibilityLabel="Your e-jeep"
                   anchor={{ x: 0.5, y: 0.5 }}
                 >
-                  <LguVehiclePin mode={vehicle} />
+                  <LguVehiclePin mode="ejeep" />
                 </PinMarker>
               )}
             </MapView>

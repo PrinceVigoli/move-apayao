@@ -238,7 +238,7 @@ test("pins with our own picture are drawn until they are laid out, never frozen 
   const charging = read("../app/(tabs)/charging.tsx");
   assert.equal(map.match(/<PinMarker\b/g)!.length, 3, "stops, people and the driver's own vehicle");
   assert.doesNotMatch(map, /<Marker\b/);
-  assert.match(charging, /<PinMarker\b[^<]*>\s*<LguVehiclePin mode=\{vehicle\} \/>/);
+  assert.match(charging, /<PinMarker\b[^<]*>\s*<LguVehiclePin mode="ejeep" \/>/);
   for (const source of [map, charging]) assert.doesNotMatch(source, /tracksViewChanges=\{false\}/);
   // A photo that has just loaded is drawn for a moment more, as it fades in.
   assert.match(map, /look=\{String\(loaded\)\}/);
