@@ -46,8 +46,28 @@ test("the map stays where it is when the c-trike arrives: the panel and the gree
   const needs =
     size(map, "check", "marginTop") + box + size(map, "check", "gap") + type.label.lineHeight * 1.1 + size(map, "check", "paddingBottom");
   assert.ok(needs <= line, `${needs} of ${line}`);
+  // That is with the two boxes side by side, and the colour's no higher than the plate's.
+  assert.match(boxes, /<View style=\{compact \? styles\.row : styles\.column\}>/);
+  assert.match(boxes, /\n  row: \{ flexDirection: "row"/);
+  const colour = 2 * size(boxes, "compactBox", "paddingVertical") + (type.overline.lineHeight + type.headline.lineHeight) * 1.1;
+  assert.ok(colour <= box, `${colour} of ${box}`);
   // The bar is as high with one line of words as with two.
   assert.match(map, /styles\.top,\s*(\/\/[^\n]*\s+)?\{ minHeight: Math\.max\(105, insets\.top \+ 76\), paddingTop: insets\.top \+ 8,/);
+});
+
+test("a longer colour gets smaller beside its swatch instead of making the panel higher", () => {
+  assert.match(boxes, /<View style=\{\[styles\.colourRow, compact && styles\.compactColourRow\]\}>/);
+  assert.match(boxes, /\n  compactColourRow: \{ flexWrap: "nowrap" \}/);
+  // Without this the word would push the swatch out of the box.
+  assert.match(boxes, /\n  compactColour: \{ flexShrink: 1 \}/);
+  assert.match(
+    boxes,
+    /style=\{compact && styles\.compactColour\}\s+numberOfLines=\{compact \? colourLines : undefined\}\s+adjustsFontSizeToFit=\{compact\}\s*>\s*\{colour \?\? "Not set"\}/,
+  );
+  // "Blue and yellow with white roof" would be 7 dp high on one line.
+  assert.match(boxes, /const colourLines = \(colour \?\? ""\)\.length > 20 \? 2 : 1;/);
+  // The ride page has room for all of it.
+  assert.match(boxes, /\n  colourRow: \{[^}]*flexWrap: "wrap" \}/);
 });
 
 test("during the ride the title says where to, and nothing under it", () => {

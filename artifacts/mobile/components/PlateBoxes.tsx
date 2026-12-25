@@ -17,6 +17,9 @@ export interface PlateBoxesProps {
  */
 export function PlateBoxes({ driver: { plate, colour, swatch }, compact = false }: PlateBoxesProps) {
   const colors = useColors();
+  // Over the map one line, so the panel keeps its height when the driver arrives.
+  // More than 20 letters would get too small to read on it.
+  const colourLines = (colour ?? "").length > 20 ? 2 : 1;
   return (
     <View style={compact ? styles.row : styles.column}>
       <View
@@ -43,8 +46,14 @@ export function PlateBoxes({ driver: { plate, colour, swatch }, compact = false 
         <AppText variant="overline" tone="muted">
           Colour
         </AppText>
-        <View style={styles.colourRow}>
-          <AppText variant={compact ? "headline" : "title"} center>
+        <View style={[styles.colourRow, compact && styles.compactColourRow]}>
+          <AppText
+            variant={compact ? "headline" : "title"}
+            center
+            style={compact && styles.compactColour}
+            numberOfLines={compact ? colourLines : undefined}
+            adjustsFontSizeToFit={compact}
+          >
             {colour ?? "Not set"}
           </AppText>
           {swatch && (
@@ -84,5 +93,7 @@ const styles = StyleSheet.create({
   swatch: { width: 24, height: 24, borderRadius: radius.pill, borderWidth: 1 },
   compactBox: { flex: 1, justifyContent: "center", paddingHorizontal: spacing.xs, paddingVertical: 2 },
   compactPlate: { fontSize: 24, lineHeight: 28, letterSpacing: 1 },
+  compactColourRow: { flexWrap: "nowrap" },
+  compactColour: { flexShrink: 1 },
   compactSwatch: { width: 20, height: 20 },
 });
