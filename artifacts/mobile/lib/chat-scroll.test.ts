@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { followNewHeight, staysAtEnd } from "./chat-scroll";
 
+const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
 test("the chat stays at its end while a photo makes it longer", () => {
   // 1000 long, 600 on the screen: the end is at 400.
   assert.equal(staysAtEnd(true, 400, { offset: 400, content: 1000, visible: 600 }), true);
@@ -17,6 +19,31 @@ test("only scrolling up leaves the end, and coming back to it counts again", () 
   assert.equal(staysAtEnd(true, 370, { offset: 300, content: 1000, visible: 600 }), false);
   assert.equal(staysAtEnd(false, 200, { offset: 300, content: 1000, visible: 600 }), false, "still reading above");
   assert.equal(staysAtEnd(false, 300, { offset: 390, content: 1000, visible: 600 }), true);
+});
+
+test("the chat knows where a quick swipe ends", () => {
+  const throttle = Number(/scrollEventThrottle=\{(\d+)\}/.exec(chat)?.[1]);
+  // 3000 long, 600 on the screen: the end is at 2400. A quick swipe goes 40 a frame.
+  const swipe = (from: number, to: number) => {
+    let atEnd = from === 2400;
+    let lastOffset = from;
+    let sentAt = -Infinity;
+    for (let frame = 0; frame <= Math.abs(to - from) / 40; frame += 1) {
+      const now = (frame * 1000) / 60;
+      // Android leaves out what comes this soon after the last place it sent,
+      // also the place where the list stops (ReactScrollViewHelper.kt).
+      if (throttle >= Math.max(17, now - sentAt)) continue;
+      const offset = from + Math.sign(to - from) * 40 * frame;
+      atEnd = staysAtEnd(atEnd, lastOffset, { offset, content: 3000, visible: 600 });
+      lastOffset = offset;
+      sentAt = now;
+    }
+    return atEnd;
+  };
+  for (const from of [1800, 1840, 1880, 1920, 1960, 2000, 2040]) {
+    assert.equal(swipe(from, 2400), true, `back to the newest message from ${from}`);
+  }
+  assert.equal(swipe(2400, 2240), false, "up to an older message");
 });
 
 test("the chat stays at its end when the keyboard, a notice or a second typed line takes room from it", () => {
@@ -66,7 +93,6 @@ test("who reads older messages is not moved when the list gets another height", 
 });
 
 test("the chat page goes to the real end of the list", () => {
-  const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(chat, /atBottom\.current = staysAtEnd\(atBottom\.current, lastOffset\.current, /);
   // FlatList's own scrollToEnd counts with the old height of a row that just grew.
   assert.doesNotMatch(chat, /listRef\.current\?\.scrollToEnd/);

@@ -842,7 +842,8 @@ export default function TripChatScreen() {
           ListEmptyComponent={empty}
           contentContainerStyle={styles.listContent}
           onScroll={onScroll}
-          scrollEventThrottle={100}
+          // From 17 on Android leaves places out, also the one where a swipe ends.
+          scrollEventThrottle={16}
           onContentSizeChange={onContentSizeChange}
           onLayout={onListLayout}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
