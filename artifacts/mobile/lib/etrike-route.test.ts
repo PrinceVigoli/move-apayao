@@ -66,6 +66,18 @@ test("pickDefaultStop: a live wait on this route selects its stop", () => {
   assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], null, live({})), { kind: "stop", stopId: 1 });
   assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], { ...here, isFallback: true }, live({})), { kind: "stop", stopId: 1 });
 });
+// The next stop after the spot is another place: once the 20 minutes are over,
+// "I'm waiting here" would tell the drivers to look for them there.
+test("pickDefaultStop: a live wait at a spot on the road selects that spot, not the stop after it", () => {
+  const spot = { lat: 18.005, lon: 121, label: "between S2 and S1" };
+  const live = { routeId: 1, wait: { routeId: 1, stopId: 1, status: "waiting" as const, spot } };
+  const place = { kind: "spot", lat: 18.005, lon: 121, nextStopId: 1, label: "between S2 and S1" };
+  assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], null, live), place);
+  assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], { lat: 18, lon: 121, isFallback: false }, live), place);
+
+  const screen = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.match(screen, /else if \(pick\.kind !== "none"\) \{\s*defaultAppliedRef\.current = true;\s*setChosen\(\{ place: pick, byHand: false \}\);/);
+});
 test("pickDefaultStop: an ended wait, another route's wait or an unknown stop falls back to location", () => {
   const here = { lat: 18, lon: 121, isFallback: false };
   const stops = [s(1, 18.01), s(2, 18.0)];

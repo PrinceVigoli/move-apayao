@@ -13,7 +13,7 @@ import {
   type MapEtrikeRoute,
   type MapRoutesResponse,
 } from "@workspace/api-client-react";
-import type { WaitPlace } from "./etrike-wait";
+import { placeOfWait, type WaitPlace } from "./etrike-wait";
 import { LIVE_STALE_MS, updatedText } from "./live-map";
 import type { LatLng } from "./map-focus";
 import { OLD_SERVER_ROUTES } from "./old-server";
@@ -108,14 +108,11 @@ export function etrikeRouteRows(input: {
   });
 }
 
-export type DefaultStop =
-  | { kind: "none" }
-  | { kind: "stop"; stopId: number }
-  | { kind: "ask"; stopIds: number[] };
+export type DefaultStop = { kind: "none" } | WaitPlace | { kind: "ask"; stopIds: number[] };
 
 /**
- * The stop to preselect for the passenger. A live wait on this route wins:
- * the passenger reopening the screen sees the ETA for the stop they are
+ * The place to preselect for the passenger. A live wait on this route wins:
+ * the passenger reopening the screen sees the ETA for the place they are
  * waiting at, whatever the GPS says. Otherwise nothing is picked until the
  * phone has a real fix: the Apayao fallback point would choose a stop the
  * passenger is not at. When the nearest stop has an opposite-direction twin
@@ -126,7 +123,7 @@ export function pickDefaultStop(
   here: { lat: number; lon: number; isFallback: boolean } | null,
   live?: {
     routeId: number;
-    wait: Pick<EtrikeWait, "routeId" | "stopId" | "status"> | null;
+    wait: Pick<EtrikeWait, "routeId" | "stopId" | "status" | "spot"> | null;
   },
 ): DefaultStop {
   const wait = live?.wait;
@@ -136,7 +133,7 @@ export function pickDefaultStop(
     wait.status === "waiting" &&
     stops.some((stop) => stop.id === wait.stopId)
   ) {
-    return { kind: "stop", stopId: wait.stopId };
+    return placeOfWait(wait);
   }
   if (here == null || here.isFallback || stops.length === 0) return { kind: "none" };
 

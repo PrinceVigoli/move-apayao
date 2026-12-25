@@ -192,7 +192,7 @@ export default function EtrikeRouteScreen() {
     };
   }, []);
 
-  // A live wait on this route selects its own stop, so the first
+  // A live wait on this route selects its own place, so the first
   // current-wait result is awaited before any default is latched.
   const liveStops = routeQuery.data?.stops;
   const waitPending = waitQuery.isPending;
@@ -204,12 +204,12 @@ export default function EtrikeRouteScreen() {
       loading ? null : { lat, lon, isFallback },
       { routeId, wait },
     );
-    if (pick.kind === "stop") {
-      defaultAppliedRef.current = true;
-      setChosen({ place: { kind: "stop", stopId: pick.stopId }, byHand: false });
-    } else if (pick.kind === "ask") {
+    if (pick.kind === "ask") {
       defaultAppliedRef.current = true;
       setAskStopIds(pick.stopIds);
+    } else if (pick.kind !== "none") {
+      defaultAppliedRef.current = true;
+      setChosen({ place: pick, byHand: false });
     }
   }, [liveStops, waitPending, wait, routeId, loading, isFallback, lat, lon]);
 
