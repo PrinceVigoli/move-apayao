@@ -711,9 +711,9 @@ export default function NavigateScreen() {
     if (routeHeading !== null) heading = routeHeading;
     else if (fix?.headingDeg != null && fix.headingDeg >= 0 && (fix.speedMps ?? 0) > 1) heading = fix.headingDeg;
     headingRef.current = heading;
-    // No road to follow: the vehicle and the place, between the cards.
+    // No road on the map: the vehicle and the place, between the cards.
     const both =
-      destination && page?.width && (!hasRoute || routeProblem)
+      destination && page?.width && !hasRoute
         ? cameraForBoth({
             vehicle: fix && { latitude: fix.lat, longitude: fix.lon },
             place: { latitude: destination.lat, longitude: destination.lon },
@@ -742,7 +742,6 @@ export default function NavigateScreen() {
     destination?.lat,
     destination?.lon,
     hasRoute,
-    routeProblem,
     page,
     topCovered,
     bottomCovered,

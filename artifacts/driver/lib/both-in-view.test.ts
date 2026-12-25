@@ -254,14 +254,17 @@ test("wiring: without a road the navigation map shows both between its cards, wi
   const effect = nav.slice(nav.indexOf("if (!following) bothView.current = null;"), nav.indexOf("const recenter ="));
   assert.match(
     effect,
-    /destination && page\?\.width && \(!hasRoute \|\| routeProblem\)\s*\? cameraForBoth\(\{\s*vehicle: fix && \{ latitude: fix\.lat, longitude: fix\.lon \},\s*place: \{ latitude: destination\.lat, longitude: destination\.lon \},\s*map: \{ \.\.\.page, top: topCovered, bottom: bottomCovered \},\s*closestZoom: NAV_ZOOM,\s*shown: bothView\.current,\s*\}\)\s*: null;/,
+    /destination && page\?\.width && !hasRoute\s*\? cameraForBoth\(\{\s*vehicle: fix && \{ latitude: fix\.lat, longitude: fix\.lon \},\s*place: \{ latitude: destination\.lat, longitude: destination\.lon \},\s*map: \{ \.\.\.page, top: topCovered, bottom: bottomCovered \},\s*closestZoom: NAV_ZOOM,\s*shown: bothView\.current,\s*\}\)\s*: null;/,
   );
+  // A line on the map keeps the view in the direction of travel, also off the road without signal:
+  // beside it the vehicle is off and on again all the time, and the two views would take turns.
+  assert.doesNotMatch(effect, /routeProblem|offRoute/);
   assert.match(effect, /if \(both && both === bothView\.current\) return;/);
   assert.match(effect, /\? \{ \.\.\.both, heading: 0, pitch: 0 \}/);
   // A road: today's view, in the direction of travel.
   assert.match(effect, /heading,\s*pitch: 0,\s*zoom: NAV_ZOOM/);
   // The next leg, a card that grows and a route that comes or goes count, not only a new position.
-  for (const cause of ["destination?.lat", "destination?.lon", "hasRoute", "routeProblem", "page", "topCovered", "bottomCovered", "following", "mapReady"]) {
+  for (const cause of ["destination?.lat", "destination?.lon", "hasRoute", "page", "topCovered", "bottomCovered", "following", "mapReady"]) {
     assert.ok(effect.slice(effect.lastIndexOf("}, [")).includes(cause), cause);
   }
   // A pinch stops it too: this view is not set again at every position.
