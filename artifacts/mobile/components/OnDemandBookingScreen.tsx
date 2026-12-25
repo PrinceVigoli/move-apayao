@@ -63,7 +63,7 @@ import {
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
 import { RouteMap } from "@/components/RouteMap";
-import { ctrikeVehiclePins, type TerminalPin } from "@/lib/map-pins";
+import { ctrikeVehiclePins, withSelected, type TerminalPin } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import {
   bookButtonTitle,
@@ -1262,7 +1262,7 @@ function BookRideScreen({
         userLocationIsFallback={isFallback}
         userAccuracyM={isFallback ? null : accuracyM}
         pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot, or tap the map in pickup mode, or search for your pickup spot in the pickup field below."
-        vehicles={ctrikeVehiclePins(nearbyData?.drivers ?? [])}
+        vehicles={withSelected(ctrikeVehiclePins(nearbyData?.drivers ?? []), popupDriver?.userId)}
         onVehiclePress={onVehiclePress}
         terminals={terminalPins}
         onMapPress={handleMapPress}

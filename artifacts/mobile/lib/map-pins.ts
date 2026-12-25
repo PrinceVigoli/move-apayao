@@ -38,6 +38,8 @@ export interface MapVehiclePin {
   full?: boolean;
   /** Its last position is old: the assigned vehicle is then drawn grey. */
   old?: boolean;
+  /** Its card is open: the pin has a ring and lies above the other vehicles. */
+  selected?: boolean;
   label: string;
   accessibilityLabel: string;
 }
@@ -134,6 +136,11 @@ export function ctrikeVehiclePins(
     });
   }
   return pins;
+}
+
+/** The same pins, with the one whose card is open marked. */
+export function withSelected(pins: MapVehiclePin[], id: string | null | undefined): MapVehiclePin[] {
+  return pins.map((pin) => (pin.id === id ? { ...pin, selected: true } : pin));
 }
 
 /** Pins closer than this on the screen cannot be tapped apart. */

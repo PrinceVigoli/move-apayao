@@ -53,6 +53,7 @@ import {
 } from "@/lib/live-map";
 import { locationGateState } from "@/lib/location-gate";
 import type { LatLng } from "@/lib/map-focus";
+import { withSelected } from "@/lib/map-pins";
 import { tabBarHeight } from "@/lib/tabs";
 
 const SERVICES: readonly ServiceKind[] = ["ejeep", "etrike", "ctrike"];
@@ -213,7 +214,7 @@ export default function HomeScreen() {
         focus={focus}
         lines={lines}
         stops={stops}
-        vehicles={homeVehicles(live, view)}
+        vehicles={withSelected(homeVehicles(live, view), popup?.kind === "vehicle" ? popup.open.pinId : null)}
         points={place && popup?.kind === "point" ? [{ ...popup.point, id: place.pin, title: place.title }] : []}
         onPressMap={pressMap}
         onTouch={dropWish}

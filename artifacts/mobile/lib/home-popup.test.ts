@@ -262,6 +262,12 @@ describe("the screen", () => {
   it("Android Back closes the pop-up first", () => {
     assert.match(home, /BackHandler\.addEventListener\("hardwareBackPress", \(\) => \{\s*setPopup\(null\);\s*return true;/);
   });
+  it("the ride whose card is open has a ring on the map, as long as the card is open", () => {
+    assert.match(
+      home,
+      /vehicles=\{withSelected\(homeVehicles\(live, view\), popup\?\.kind === "vehicle" \? popup\.open\.pinId : null\)\}/,
+    );
+  });
   it("the photo is asked for only when a c-trike is open, and a 404 means it left", () => {
     const card = read("../components/home/HomePopup.tsx");
     assert.match(card, /useGetMapCtrike\(driverId, \{/);

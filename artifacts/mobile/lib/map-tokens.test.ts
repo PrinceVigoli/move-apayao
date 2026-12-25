@@ -9,9 +9,11 @@ import {
   pinAnchorY,
   PIN_BADGE,
   POINT_PINS,
+  SELECTED_RING,
   STOP_PINS,
   TERMINAL_PIN,
   VEHICLE_PINS,
+  vehiclePinSizes,
 } from "./map-tokens";
 
 test("contrastRatio follows WCAG", () => {
@@ -40,6 +42,21 @@ test("every icon and number is readable on its pin", () => {
     assert.ok(contrastRatio(pin.fill, MAP_GROUNDS.base) >= 3, id);
   }
   assert.ok(contrastRatio(PIN_BADGE.text, PIN_BADGE.fill) >= 4.5);
+});
+
+test("the ride whose card is open has a thick green ring with a white line between", () => {
+  assert.deepEqual(vehiclePinSizes(40, false), { size: 40, disc: 40, line: 3 });
+  assert.deepEqual(vehiclePinSizes(40, true), { size: 56, disc: 46, line: 6 });
+  // Its coloured part, and so its icon, keep their size.
+  assert.equal(46 - 2 * 6, 40 - 2 * 3);
+  assert.equal(SELECTED_RING.fill, VEHICLE_PINS.ctrike.fill);
+  for (const [name, ground] of Object.entries({ line: "#FFFFFF", ...MAP_GROUNDS })) {
+    assert.ok(contrastRatio(SELECTED_RING.fill, ground) >= 3, name);
+  }
+  // The middle of the pin stays on its place, also under "Full".
+  const above = PIN_BADGE.height + PIN_BADGE.gap;
+  assert.equal(pinAnchorY(56, false), 0.5);
+  assert.equal(pinAnchorY(56, true) * (above + 56), above + 28);
 });
 
 test("each kind of ride has its own colour, and pickup and drop-off differ", () => {

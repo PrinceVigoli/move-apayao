@@ -45,6 +45,20 @@ test("a new look of a pin is drawn from the same render on, for the times of lib
   assert.match(map, /tracksViewChanges=\{drawn\?\.look !== look \|\| drawn\.draws\}/);
 });
 
+test("the ride whose card is open gets a ring, lies above the others and is tapped as before", () => {
+  const map = read("components/map/AppMap.tsx");
+  const pin = map.match(/const vehiclePin = [\s\S]*?\n {2}\};/)?.[0] ?? "";
+  assert.match(pin, /const \{ size, disc, line \} = vehiclePinSizes\(look\.size, pin\.selected === true\);/);
+  // Another picture: without this it would keep the old one.
+  assert.match(pin, /look=\{`[^`]*\$\{pin\.selected === true\}[^`]*`\}/);
+  assert.match(pin, /zIndex=\{assigned \? 30 : pin\.selected \? 25 : 20\}/);
+  assert.match(pin, /anchor=\{\{ x: 0\.5, y: pinAnchorY\(size, badge !== ""\) \}\}/);
+  assert.match(pin, /onPress=\{onPressVehicle \? \(\) => void pressVehicle\(pin\.id\) : undefined\}/);
+  // A view that is only sometimes there would take the pin's picture out and put it back.
+  assert.match(pin, /<View\s+collapsable=\{false\}\s+style=\{\[styles\.ring, discSize\(size\), pin\.selected && \{ backgroundColor: SELECTED_RING\.fill \}\]\}/);
+  assert.match(pin, /style=\{\[styles\.disc, discSize\(disc\), \{ borderWidth: line, backgroundColor: look\.fill \}\]\}/);
+});
+
 test("the icon fonts of the pins are loaded before the first screen, and a font that fails does not hold it back", () => {
   const layout = read("app/_layout.tsx");
   const fonts = layout.match(/useFonts\(\{[\s\S]*?\}\)/)?.[0] ?? "";

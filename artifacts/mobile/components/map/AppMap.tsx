@@ -37,12 +37,14 @@ import {
   pinAnchorY,
   PIN_BADGE,
   POINT_PINS,
+  SELECTED_RING,
   STOP_PINS,
   STOP_SIZE,
   STOP_SIZE_SELECTED,
   STOP_SIZE_SMALL,
   TERMINAL_PIN,
   VEHICLE_PINS,
+  vehiclePinSizes,
   type MapLineKind,
   type MapPointId,
 } from "@/lib/map-tokens";
@@ -277,25 +279,32 @@ export function AppMap({
   const vehiclePin = (pin: MapVehiclePin, assigned: boolean) => {
     const look = assigned ? (pin.old ? ASSIGNED_PIN_OLD : ASSIGNED_PIN) : VEHICLE_PINS[pin.kind];
     const badge = vehicleBadge(pin);
+    const { size, disc, line } = vehiclePinSizes(look.size, pin.selected === true);
     return (
       <PinMarker
         key={assigned ? "assigned" : `vehicle-${pin.id}`}
-        look={`${pin.kind}|${badge}|${pin.old === true}|${iconsReady}`}
+        look={`${pin.kind}|${badge}|${pin.old === true}|${pin.selected === true}|${iconsReady}`}
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-        zIndex={assigned ? 30 : 20}
-        anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
+        zIndex={assigned ? 30 : pin.selected ? 25 : 20}
+        anchor={{ x: 0.5, y: pinAnchorY(size, badge !== "") }}
         // A bubble only where a tap opens no card, and none on the passenger's own vehicle.
         name={assigned || onPressVehicle ? undefined : pin.label}
         accessibilityLabel={pin.accessibilityLabel}
         onPress={onPressVehicle ? () => void pressVehicle(pin.id) : undefined}
       >
         <PinBadge text={badge} />
-        <View style={[styles.disc, discSize(look.size), { backgroundColor: look.fill }]}>
-          <MaterialCommunityIcons
-            name={vehicleIconName({ serviceClass: pin.kind })}
-            size={Math.round(look.size * 0.56)}
-            color={look.icon}
-          />
+        {/* Never flattened: with the ring its disc would get another parent, and the pin be empty for a moment. */}
+        <View
+          collapsable={false}
+          style={[styles.ring, discSize(size), pin.selected && { backgroundColor: SELECTED_RING.fill }]}
+        >
+          <View style={[styles.disc, discSize(disc), { borderWidth: line, backgroundColor: look.fill }]}>
+            <MaterialCommunityIcons
+              name={vehicleIconName({ serviceClass: pin.kind })}
+              size={Math.round(look.size * 0.56)}
+              color={look.icon}
+            />
+          </View>
         </View>
       </PinMarker>
     );
@@ -600,6 +609,7 @@ const styles = StyleSheet.create({
     borderColor: "#FFFFFF",
   },
   square: { borderRadius: 8 },
+  ring: { alignSelf: "center", justifyContent: "center" },
   thinRing: { borderWidth: 2 },
   stopNumber: { fontFamily: "Inter_700Bold", fontSize: 14, lineHeight: 18 },
   dragArea: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },

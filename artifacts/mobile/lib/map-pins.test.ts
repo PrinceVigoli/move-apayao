@@ -8,6 +8,7 @@ import {
   etrikeVehiclePins,
   stopNumberText,
   vehicleBadge,
+  withSelected,
   type MapVehiclePin,
 } from "./map-pins";
 import { VEHICLE_PINS } from "./map-tokens";
@@ -47,6 +48,14 @@ test("ctrikeVehiclePins skips missing coordinates and non-c-trikes", () => {
     { ...d, userId: "c", serviceClass: "ctrike", currentLat: null },
   ]);
   assert.deepEqual(pins.map((p) => [p.id, p.kind, p.label]), [["a", "ctrike", "Available c-trike"]]);
+});
+
+test("only the ride whose card is open is marked, and nothing else about it changes", () => {
+  const pin = (id: string): MapVehiclePin => ({ id, latitude: 18, longitude: 121, kind: "ctrike", label: "c", accessibilityLabel: "c" });
+  const pins = [pin("a"), pin("b"), pin("c")];
+  assert.deepEqual(withSelected(pins, "b"), [pin("a"), { ...pin("b"), selected: true }, pin("c")]);
+  // No card open, or its ride has left the map.
+  for (const id of [null, undefined, "gone"]) assert.deepEqual(withSelected(pins, id), pins);
 });
 
 test("stops are numbered in driving order, with the line's colour", () => {

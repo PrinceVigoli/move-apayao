@@ -46,6 +46,19 @@ export const VEHICLE_PINS: Record<VehicleKind, PinLook> = {
   unknown: CTRIKE_PIN,
 };
 
+/** The white line around a vehicle's pin. */
+const VEHICLE_LINE = 3;
+/** While its card is open that line is wider, and this ring goes around it. */
+export const SELECTED_RING = { fill: c.primary, width: 5, line: 6 };
+
+/** A vehicle's pin in dp: the whole of it, the disc inside the ring, and the white line of that disc. */
+export function vehiclePinSizes(size: number, selected: boolean): { size: number; disc: number; line: number } {
+  if (!selected) return { size, disc: size, line: VEHICLE_LINE };
+  const { width, line } = SELECTED_RING;
+  const disc = size + 2 * (line - VEHICLE_LINE);
+  return { size: disc + 2 * width, disc, line };
+}
+
 /** The one vehicle the passenger is waiting for or riding in. */
 export const ASSIGNED_PIN: PinLook = { fill: c.accent, icon: c.accentForeground, size: 48 };
 /** The same vehicle when its last position is old. */

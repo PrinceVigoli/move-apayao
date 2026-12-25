@@ -43,7 +43,7 @@ interface RouteMapProps {
   onStopPress?: (id: number) => void;
   /** Encoded e-trike route line, drawn under everything, whatever the mode. */
   pathPolyline?: string | null;
-  /** Open trike terminals with a "<n> trikes waiting" label (counts only). */
+  /** Open trike terminals with how many wait there (counts only). */
   terminals?: TerminalPin[];
   /** The passenger's own location (blue dot style pin). */
   userLocation?: LatLng | null;
