@@ -46,6 +46,10 @@ export const SOS_RELEASED_EARLY = "Released early. SOS not sent. Hold for 3 seco
 export const SOS_SENT_TITLE = "SOS sent";
 export const SOS_SENDING_TITLE = "Sending SOS…";
 export const SOS_SENT_BODY = "The MOVE Apayao office has been alerted with your location.";
+export const SOS_SENT_NO_PLACE_BODY =
+  "The MOVE Apayao office has your SOS, but not where you are. Turn on Location, or call and tell them.";
+/** Raised on another phone, or before this app was installed again. */
+export const SOS_SENT_ELSEWHERE_BODY = "The MOVE Apayao office has your SOS.";
 export const SOS_SENDING_BODY = "Keep the app open if you can. We keep trying until the office gets it.";
 export const SOS_NO_SIGNAL = "No signal — still trying. Call 911 if you can.";
 export const SOS_ACKNOWLEDGED = "The office has seen your SOS and is responding.";
@@ -415,6 +419,13 @@ const TRAIL_BEFORE_TRIGGER_SLACK_MS = 30_000;
 export function sendableFix(fix: SosFix | null, now: number): SosFix | null {
   if (!fix) return null;
   return now - fix.capturedAt <= SOS_FIX_MAX_AGE_MS ? fix : null;
+}
+
+/** What an open SOS says, on the page and aloud: it promises the location only when there is one. */
+export function sosSentBody(state: Pick<SosLocalState, "fix" | "requestId" | "openedAt">): string {
+  // A fix that was too old when the office got the alert did not go with it.
+  if (sendableFix(state.fix, state.openedAt ?? 0)) return SOS_SENT_BODY;
+  return state.requestId === null ? SOS_SENT_ELSEWHERE_BODY : SOS_SENT_NO_PLACE_BODY;
 }
 
 /**

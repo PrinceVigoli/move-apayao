@@ -35,6 +35,7 @@ import {
   sosNotSentBody,
   sosOverlayPlacement,
   sosOwnerFrom,
+  sosSentBody,
   raiseBody,
   requestSosCancel,
   showNoSignal,
@@ -503,6 +504,44 @@ test("active poll: the raise landed but its answer was lost -> adopt it", () => 
   assert.equal(r.event, "accepted");
   assert.equal(r.state?.phase, "open");
   assert.equal(r.state?.sosId, 41);
+});
+
+// --- What an open SOS says -----------------------------------------------------------
+
+const WITH_PLACE = "The MOVE Apayao office has been alerted with your location.";
+const WITHOUT_PLACE =
+  "The MOVE Apayao office has your SOS, but not where you are. Turn on Location, or call and tell them.";
+
+test("an open SOS speaks of the driver's location only when the office got one", () => {
+  assert.equal(sosSentBody(opened()), WITH_PLACE);
+  // Location is off: the alert goes out without a place.
+  const none = applyRaiseResult(fresh(null), ok(OPEN), T0).state!;
+  assert.equal(sosSentBody(none), WITHOUT_PLACE);
+  assert.equal(sosSentBody(parseSosState(JSON.stringify(none))!), WITHOUT_PLACE, "after a restart too");
+  // Location is turned on: the page changes by itself.
+  assert.equal(sosSentBody(withFix(none, { ...FIX, capturedAt: T0 + 20_000 })), WITH_PLACE);
+  // No signal for long, and no new place: the old one was left out of the alert.
+  const old = applyRaiseResult(fresh({ ...FIX, capturedAt: T0 - SOS_FIX_MAX_AGE_MS - 1 }), ok(OPEN), T0).state!;
+  assert.equal(sosSentBody(old), WITHOUT_PLACE);
+});
+
+test("an SOS taken over from the server: this phone does not know if the office has a place", () => {
+  const adopted = applyActivePoll(null, { sos: OPEN, requestedAt: T0 }, OWNER, T0).state!;
+  assert.equal(sosSentBody(adopted), "The MOVE Apayao office has your SOS.");
+  // From here on this phone sends where it is.
+  assert.equal(sosSentBody(withFix(adopted, { ...FIX, capturedAt: T0 + 20_000 })), WITH_PLACE);
+});
+
+test("wiring: the SOS page and the spoken text say that same sentence", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(
+    read("../components/SosScreen.tsx"),
+    /state\?\.phase === "open"\) \{\s*title = SOS_SENT_TITLE;\s*body = sosSentBody\(state\);\s*\}/,
+  );
+  assert.match(
+    read("../contexts/SosContext.tsx"),
+    /if \(state && event === "accepted"\) \{[\s\S]*?announceForAccessibility\(`\$\{SOS_SENT_TITLE\}\. \$\{sosSentBody\(state\)\}`\);\s*\} else if/,
+  );
 });
 
 // --- Restore after restart -----------------------------------------------------------

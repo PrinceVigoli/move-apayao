@@ -46,6 +46,16 @@ test("each driver gets the list for the own vehicle; an unknown LGU vehicle gets
   for (const items of Object.values(LISTS)) assert.ok(questions(items).includes("How do I use SOS?"));
 });
 
+test("SOS: the office gets the location only while Location is on", () => {
+  for (const [name, items] of Object.entries(LISTS)) {
+    assert.equal(
+      items.find((i) => i.id === "sos")?.a,
+      "Hold the SOS button for 3 seconds. The MOVE office is alerted, and gets your location if Location is on. You can also call 911.",
+      name,
+    );
+  }
+});
+
 test("the C-trike answers name buttons that are really in the app", () => {
   const app = ["../app/(tabs)/index.tsx", "../app/trip/[id].tsx", "../components/RouteNotLoadingCard.tsx"].map(read).join("\n");
   const answers = textOf(LISTS.ctrike);

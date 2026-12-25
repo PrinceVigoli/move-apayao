@@ -24,11 +24,11 @@ import {
   SOS_SEND_SMS,
   SOS_SENDING_BODY,
   SOS_SENDING_TITLE,
-  SOS_SENT_BODY,
   SOS_SENT_TITLE,
   canCancelSos,
   showNoSignal,
   showSmsFallback,
+  sosSentBody,
   sosSmsText,
   sosSmsUrl,
 } from "@/lib/sos-core";
@@ -106,7 +106,7 @@ export function SosScreen() {
     body = SOS_SENDING_BODY;
   } else if (state?.phase === "open") {
     title = SOS_SENT_TITLE;
-    body = SOS_SENT_BODY;
+    body = sosSentBody(state);
   }
 
   return (

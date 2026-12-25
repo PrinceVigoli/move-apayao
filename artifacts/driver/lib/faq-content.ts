@@ -15,7 +15,7 @@ export interface FaqItem {
 const SOS: FaqItem = {
   id: "sos",
   q: "How do I use SOS?",
-  a: "Hold the SOS button for 3 seconds. The MOVE office gets your location. You can also call 911.",
+  a: "Hold the SOS button for 3 seconds. The MOVE office is alerted, and gets your location if Location is on. You can also call 911.",
 };
 
 const CTRIKE: readonly FaqItem[] = [

@@ -26,12 +26,12 @@ import {
 } from "@/lib/sos-outbox";
 import {
   SOS_ACTIVE_POLL_MS,
-  SOS_SENT_BODY,
   SOS_SENT_TITLE,
   SOS_TICK_MS,
   sosIsActive,
   sosLocationReasonFor,
   sosOwnerFrom,
+  sosSentBody,
   type SosFix,
   type SosLocalState,
 } from "@/lib/sos-core";
@@ -175,11 +175,11 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
       subscribeSos((state, event) => {
         if (state && state.ownerId !== ownerRef.current) return;
         setSos(state);
-        if (event === "accepted") {
+        if (state && event === "accepted") {
           setConfirmed(true);
           setVisible(true);
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-          AccessibilityInfo.announceForAccessibility(`${SOS_SENT_TITLE}. ${SOS_SENT_BODY}`);
+          AccessibilityInfo.announceForAccessibility(`${SOS_SENT_TITLE}. ${sosSentBody(state)}`);
         } else if (event === "updated") {
           setConfirmed(true);
         } else if (event === "closed") {
