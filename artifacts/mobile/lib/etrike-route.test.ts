@@ -10,6 +10,7 @@ import {
   etrikeRouteSubtitle,
   etrikeScreenRoute,
   etrikeStart,
+  etrikeStopRow,
   farFromRouteText,
   pickDefaultStop,
   type ScreenRouteInput,
@@ -277,7 +278,37 @@ test("the list of routes: the saved ones without signal, and never a loading tha
   assert.match(source, /queryFn: \(\{ signal \}\) => limited\(/);
 });
 
+test("etrikeStopRow: the number is read first, and only a chosen stop is called selected", () => {
+  const stop = { name: "Luna Plaza", directionLabel: "towards Market", waitingCount: 2 };
+  assert.deepEqual(etrikeStopRow(stop, { number: 1, selected: false }), {
+    subtitle: "towards Market · 2 waiting",
+    accessibilityLabel: "Stop 1, Luna Plaza, towards Market, 2 waiting",
+  });
+  assert.equal(etrikeStopRow(stop, { number: 4, selected: true }).accessibilityLabel, "Stop 4, Luna Plaza, towards Market, 2 waiting, selected");
+  // Without a new answer nobody knows how many wait.
+  assert.deepEqual(etrikeStopRow({ ...stop, waitingCount: null }, { number: 2, selected: false }), {
+    subtitle: "towards Market",
+    accessibilityLabel: "Stop 2, Luna Plaza, towards Market",
+  });
+  assert.equal(etrikeStopRow({ ...stop, directionLabel: "", waitingCount: 0 }, { number: 3, selected: false }).subtitle, "0 waiting");
+});
+
 // Source checks: this screen needs React Native, which node cannot load.
+test("the e-trike screen: each stop in the list has the number and the colours of its pin", () => {
+  const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  // One list of pins for both, so the numbers cannot differ.
+  assert.match(source, /const stopPins = etrikeStopPins\(route\.stops, selectedId\);/);
+  assert.match(source, /<AppMap\b[\s\S]*?\n\s*stops=\{stopPins\}/);
+  assert.match(source, /const pin = stopPins\[index\]!;/);
+  assert.match(source, /\{\.\.\.etrikeStopRow\(stop, pin\)\}/);
+  assert.match(source, /leading=\{<StopNumber pin=\{pin\} \/>\}/);
+  const badge = source.match(/function StopNumber\([\s\S]*?\n\}\n/)?.[0] ?? "";
+  assert.match(badge, /const look = STOP_PINS\[pin\.line\];/);
+  assert.match(badge, /borderColor: look\.ring, backgroundColor: pin\.selected \? look\.ring : look\.fill/);
+  assert.match(badge, /color: pin\.selected \? look\.selectedNumber : look\.number/);
+  assert.match(badge, /\{stopNumberText\(pin\)\}/);
+});
+
 test("the e-trike screen: full map in e-trike blue, a pinned bar, and a picker that is new each time", () => {
   const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   assert.match(source, /<AppMap\b[\s\S]*?style=\{StyleSheet\.absoluteFill\}/);

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Alert, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -41,6 +41,7 @@ import {
   etrikeFareLine,
   etrikeScreenRoute,
   etrikeStart,
+  etrikeStopRow,
   farFromRouteText,
   pickDefaultStop,
 } from "@/lib/etrike-route";
@@ -61,7 +62,8 @@ import {
 import { barSheetMaxHeight, HOME_REGION } from "@/lib/home-view";
 import { limited, LIVE_STALE_MS, LIVE_TIMEOUT_MS } from "@/lib/live-map";
 import type { LatLng } from "@/lib/map-focus";
-import { etrikeStopPins, etrikeVehiclePins } from "@/lib/map-pins";
+import { etrikeStopPins, etrikeVehiclePins, stopNumberText, type MapStopPin } from "@/lib/map-pins";
+import { STOP_PINS, STOP_SIZE } from "@/lib/map-tokens";
 import { useIsOffline } from "@/lib/network";
 import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import type { LatLon, RoutePoint } from "@/lib/route-point";
@@ -497,6 +499,7 @@ export default function EtrikeRouteScreen() {
     const label = line && next >= 0 ? spotLabel(line, names, (next + line.stops.length - 1) % line.stops.length) : at.label;
     return { ...at, nextStopId, label };
   };
+  const stopPins = etrikeStopPins(route.stops, selectedId);
   const askStops = askStopIds ? route.stops.filter((stop) => askStopIds.includes(stop.id)) : [];
   const spot = place?.kind === "spot" ? place : null;
   return (
@@ -511,7 +514,7 @@ export default function EtrikeRouteScreen() {
           initialRegion={HOME_REGION}
           focus={{ key: `route-${recentered}`, type: "fit", points: route.path, polite: recentered === 0 }}
           lines={[{ id: "route", coords: route.path, kind: route.dotted ? "walk" : "etrike", arrows: !route.dotted }]}
-          stops={etrikeStopPins(route.stops, selectedId)}
+          stops={stopPins}
           vehicles={vehicles}
           points={spot ? [{ id: "board", latitude: spot.lat, longitude: spot.lon, title: "You get on here" }] : []}
           userLocation={user}
@@ -587,24 +590,40 @@ export default function EtrikeRouteScreen() {
           />
         )}
         {route.stops.map((stop, index) => {
-          const waiting = stop.waitingCount === null ? null : `${stop.waitingCount} waiting`;
-          const subtitle = [stop.directionLabel, waiting].filter(Boolean).join(" · ");
-          const selected = stop.id === selectedId;
+          const pin = stopPins[index]!;
           return (
             <ListRow
               key={stop.id}
+              leading={<StopNumber pin={pin} />}
               title={stop.name}
-              subtitle={subtitle}
+              {...etrikeStopRow(stop, pin)}
               onPress={() => selectStop(stop.id)}
               chevron={false}
               divider={index < route.stops.length - 1}
-              trailing={selected ? <Feather name="check" size={20} color={colors.primaryStrong} /> : undefined}
-              accessibilityLabel={selected ? `${stop.name}, ${subtitle}, selected` : undefined}
+              trailing={pin.selected ? <Feather name="check" size={20} color={colors.primaryStrong} /> : undefined}
             />
           );
         })}
       </Card>
     </EtrikeRouteView>
+  );
+}
+
+/** The number of a stop, as its pin on the map shows it. */
+function StopNumber({ pin }: { pin: MapStopPin }) {
+  const look = STOP_PINS[pin.line];
+  return (
+    <View style={styles.stopNumberBox}>
+      <View style={[styles.stopDisc, { borderColor: look.ring, backgroundColor: pin.selected ? look.ring : look.fill }]}>
+        {/* Larger than this it would not fit in the circle. */}
+        <Text
+          maxFontSizeMultiplier={1.3}
+          style={[styles.stopNumber, { color: pin.selected ? look.selectedNumber : look.number }]}
+        >
+          {stopNumberText(pin)}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -707,4 +726,15 @@ const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.sm },
   bar: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth },
   ask: { gap: spacing.sm },
+  // As wide as the icon in the row above, so the names stand below each other.
+  stopNumberBox: { width: 40, alignItems: "center" },
+  stopDisc: {
+    width: STOP_SIZE,
+    height: STOP_SIZE,
+    borderRadius: STOP_SIZE / 2,
+    borderWidth: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stopNumber: { fontFamily: "Inter_700Bold", fontSize: 14, lineHeight: 18 },
 });

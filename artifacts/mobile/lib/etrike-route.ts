@@ -15,6 +15,7 @@ import {
 import type { WaitPlace } from "./etrike-wait";
 import { LIVE_STALE_MS, updatedText } from "./live-map";
 import type { LatLng } from "./map-focus";
+import type { MapStopPin } from "./map-pins";
 import { OLD_SERVER_ROUTES } from "./old-server";
 import { formatReceiptPeso } from "./receipt-view";
 import {
@@ -155,6 +156,18 @@ export type EtrikeScreenStop = Omit<EtrikeStop, "waitingCount"> & {
   /** Null while it is not known how many wait now. */
   waitingCount: number | null;
 };
+
+/** A stop in the list under the map; `pin` is its pin there. */
+export function etrikeStopRow(
+  stop: Pick<EtrikeScreenStop, "name" | "directionLabel" | "waitingCount">,
+  pin: Pick<MapStopPin, "number" | "selected">,
+): { subtitle: string; accessibilityLabel: string } {
+  const more = [stop.directionLabel, stop.waitingCount === null ? "" : `${stop.waitingCount} waiting`].filter(Boolean);
+  return {
+    subtitle: more.join(" · "),
+    accessibilityLabel: [`Stop ${pin.number}`, stop.name, ...more, ...(pin.selected ? ["selected"] : [])].join(", "),
+  };
+}
 
 export interface EtrikeScreenRoute {
   name: string;
