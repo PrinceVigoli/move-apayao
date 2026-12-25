@@ -146,6 +146,17 @@ describe("tripReceiptView", () => {
     assert.equal(view.footer, FOOTER);
   });
 
+  it("writes the vehicle as the rest of the app does", () => {
+    // The server sends "C-Trike", which its reports use.
+    const vehicle = (vehicleClass: string) =>
+      row(tripReceiptView(tripReceipt({ driver: { name: null, plate: null, vehicleClass } })), "Vehicle");
+    assert.equal(vehicle("C-Trike"), "C-trike");
+    assert.equal(vehicle("E-Trike"), "E-trike");
+    assert.equal(vehicle("E-Jeep"), "E-jeep");
+    assert.equal(vehicle("C-trike"), "C-trike");
+    assert.equal(vehicle("Tricycle"), "Tricycle");
+  });
+
   it("renders an erased driver, missing times, distance and fare as dashes", () => {
     const view = tripReceiptView(
       tripReceipt({

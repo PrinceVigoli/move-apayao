@@ -5,7 +5,7 @@
  * imports, so it is unit tested with node:test.
  *
  * The server builds the receipt; nothing here changes what it says, except
- * that map codes are left out of the addresses. Driver name, plate and times
+ * that map codes are left out of the addresses and "C-Trike" is "C-trike". Driver name, plate and times
  * can be blank (an erased driver, a trip with no recorded time), and a blank is
  * shown as a dash.
  */
@@ -106,6 +106,11 @@ export function formatReceiptDistance(km: number | null | undefined): string {
   return `${km.toFixed(1)} km`;
 }
 
+/** "C-trike", as everywhere in the app: the server sends "C-Trike", the word of its reports. */
+function vehicleWord(label: string): string {
+  return label.replace(/^([CE])-(Trike|Jeep)$/, (word) => word[0] + word.slice(1).toLowerCase());
+}
+
 export function tripReceiptView(receipt: TripReceipt): ReceiptView {
   const rows: ReceiptRow[] = [
     { label: "Passenger", value: orBlank(receipt.passengerName) },
@@ -123,7 +128,7 @@ export function tripReceiptView(receipt: TripReceipt): ReceiptView {
     { label: "Passengers", value: String(receipt.passengers) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },
     { label: "Plate", value: orBlank(receipt.driver?.plate) },
-    { label: "Vehicle", value: orBlank(receipt.driver?.vehicleClass) },
+    { label: "Vehicle", value: vehicleWord(orBlank(receipt.driver?.vehicleClass)) },
   ];
   return {
     kind: "trip",
