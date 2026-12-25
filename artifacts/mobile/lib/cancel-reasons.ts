@@ -72,7 +72,7 @@ export function passengerCancelReasons(
 /**
  * Whether the passenger's cancel can still be sent: a reason from the list
  * for the current stage, and for "Other" details of 5–300 characters after
- * trimming. Returns the message to show under the field when it can't.
+ * trimming. Returns the message to show at the button when it can't.
  */
 export function passengerCancelReady(
   status: string | null | undefined,

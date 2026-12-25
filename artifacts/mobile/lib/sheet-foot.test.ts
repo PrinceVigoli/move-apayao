@@ -54,6 +54,15 @@ test("the text field for another reason moves into view when it appears", () => 
   assert.match(read("../hooks/useShowEnd.ts"), /if \(open && !was\.current\) ref\.current\?\.scrollToEnd\(\{ animated: true \}\);\s*was\.current = open;/);
 });
 
+test("why the ride cannot be cancelled yet stands right above the grey button, and is spoken with it", () => {
+  const { foot, rest } = parts(trip, SHEETS[0].mark);
+  // Under the text field it is behind the foot while the keyboard is open.
+  // The limit leaves room for the typed line on a short phone with large text.
+  assert.match(foot, /maxFontSizeMultiplier=\{1\.3\}[^>]*>\s*\{cancelReady\.message\}\s*<\/AppText>\s*\)\}\s*<Button\s+title=\{view\?\.cancelLabel \?\? "Cancel ride"\}/);
+  assert.doesNotMatch(rest, /cancelReady/);
+  assert.match(foot, /accessibilityHint=\{cancelReady\.ok \? undefined : \(cancelReady\.message \?\? "Choose a reason first"\)\}/);
+});
+
 test("the rating page that cannot be closed shows its button, and what is wrong with it", () => {
   const prompt = read("../components/RequiredRatingPrompt.tsx");
   const after = prompt.slice(prompt.indexOf("</ScrollView>"), prompt.indexOf("</Modal>"));
@@ -73,4 +82,8 @@ test("a report and feedback can be sent from every place on their page", () => {
   }
   // Why the report cannot go yet is said beside the button.
   assert.match(/footer=\{([\s\S]*?)\n        \}\n/.exec(read("../app/report.tsx"))?.[1] ?? "", /\{missing\}[\s\S]*title="Send report"/);
+  // So is why feedback cannot go yet, and only there. The button says it too.
+  const feedback = read("../app/feedback.tsx");
+  assert.match(/footer=\{([\s\S]*?)\n        \}\n/.exec(feedback)?.[1] ?? "", /At least 10 characters · \{[^}]*\}\/2,000<\/AppText>\s*<Button\s+title="Send feedback"[\s\S]*disabled=\{tooShort\}\s+accessibilityHint=\{tooShort \? "At least 10 characters" : undefined\}/);
+  assert.equal(feedback.split("At least 10 characters ·").length, 2);
 });

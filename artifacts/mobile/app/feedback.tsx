@@ -29,8 +29,9 @@ export default function FeedbackScreen() {
   const [category, setCategory] = useState<"bug" | "suggestion" | "other">("bug");
   const [message, setMessage] = useState("");
   const submitFeedback = useCreateFeedback();
+  const tooShort = Array.from(message.trim()).length < 10;
   const submit = () => {
-    if (Array.from(message.trim()).length < 10 || submitFeedback.isPending) return;
+    if (tooShort || submitFeedback.isPending) return;
     submitFeedback.mutate({ data: {
       category,
       message: message.trim(),
@@ -57,7 +58,19 @@ export default function FeedbackScreen() {
         gap={spacing.lg}
         scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}
         footer={
-          <Button title="Send feedback" size="lg" onPress={submit} loading={submitFeedback.isPending} disabled={Array.from(message.trim()).length < 10} icon={<Feather name="send" size={18} color={Array.from(message.trim()).length < 10 ? colors.mutedForeground : colors.primaryForeground} />} />
+          <>
+            {/* Here, not under the text field: the keyboard hides that place. */}
+            <AppText variant="caption" tone="muted">At least 10 characters · {Array.from(message).length}/2,000</AppText>
+            <Button
+              title="Send feedback"
+              size="lg"
+              onPress={submit}
+              loading={submitFeedback.isPending}
+              disabled={tooShort}
+              accessibilityHint={tooShort ? "At least 10 characters" : undefined}
+              icon={<Feather name="send" size={18} color={tooShort ? colors.mutedForeground : colors.primaryForeground} />}
+            />
+          </>
         }
       >
         <ScreenHeader
@@ -79,20 +92,17 @@ export default function FeedbackScreen() {
             ))}
           </View>
         </View>
-        <View style={{ gap: spacing.xs }}>
-          <FormField
-            label="Your message"
-            accessibilityLabel="Feedback message"
-            value={message}
-            onChangeText={setMessage}
-            editable={!submitFeedback.isPending}
-            maxLength={2000}
-            multiline
-            placeholder={category === "bug" ? "What happened, and what were you trying to do?" : "Tell us what could be better."}
-            style={styles.message}
-          />
-          <AppText variant="caption" tone="muted">At least 10 characters · {Array.from(message).length}/2,000</AppText>
-        </View>
+        <FormField
+          label="Your message"
+          accessibilityLabel="Feedback message"
+          value={message}
+          onChangeText={setMessage}
+          editable={!submitFeedback.isPending}
+          maxLength={2000}
+          multiline
+          placeholder={category === "bug" ? "What happened, and what were you trying to do?" : "Tell us what could be better."}
+          style={styles.message}
+        />
         <ListRow
           appearance="card"
           icon="shield"

@@ -714,13 +714,25 @@ export default function TripDetailScreen() {
             onBackdropPress={closeCancel}
             footer={
               <>
+                {/* Here, not under the text field: the keyboard hides that place.
+                    Large text grows less, so a short phone keeps room for the typed line. */}
+                {!cancelReady.ok && cancelReady.message && cancelReason && (
+                  <AppText
+                    variant="bodySm"
+                    tone="destructive"
+                    maxFontSizeMultiplier={1.3}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {cancelReady.message}
+                  </AppText>
+                )}
                 <Button
                   title={view?.cancelLabel ?? "Cancel ride"}
                   variant="destructive"
                   onPress={submitCancel}
                   loading={cancelPending}
                   disabled={!cancelReady.ok}
-                  accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+                  accessibilityHint={cancelReady.ok ? undefined : (cancelReady.message ?? "Choose a reason first")}
                 />
                 <Button
                   title="Keep my ride"
@@ -794,16 +806,6 @@ export default function TripDetailScreen() {
                     {cancelDetails.trim().length}/{CANCEL_DETAILS_MAX}
                   </AppText>
                 </View>
-              )}
-              {!cancelReady.ok && cancelReady.message && cancelReason && (
-                <AppText
-                  variant="bodySm"
-                  tone="destructive"
-                  style={{ marginTop: spacing.xxs }}
-                  accessibilityLiveRegion="polite"
-                >
-                  {cancelReady.message}
-                </AppText>
               )}
             </ScrollView>
           </BottomSheet>
