@@ -160,12 +160,14 @@ describe("the first frame", () => {
 });
 
 describe("a person who asks for their own place", () => {
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+  const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const far = { latitude: 14.6, longitude: 121 };
   it("is shown it, also with a filter, after panning, or outside the area", () => {
     for (const over of [{}, { filter: "ejeep" as const }]) {
       const focus = homeFocus(routes(true, 1), view(over), far, 5);
       assert.deepEqual(focus, { key: "asked:5", type: "center", point: far, once: true });
-      assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, { top: 0, right: 0, bottom: 0, left: 0 }).run, true);
+      assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, none).run, true);
     }
     // Still looking, or refused: the map stays as it was.
     assert.equal(homeFocus(routes(true, 1), view(), null, 5)?.key, "all");
@@ -173,15 +175,33 @@ describe("a person who asks for their own place", () => {
   it("but who does something else on the map after that looks at that: the map stays there when the position comes", () => {
     const near = { latitude: 18.3, longitude: 121.4 };
     const focus = homeFocus(routes(true, 1), view(), near, null);
-    assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, { top: 0, right: 0, bottom: 0, left: 0 }).run, false);
-    const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, none).run, false);
     // Moved, or a ride or a stop tapped.
-    assert.match(home, /<AppMap[^>]*?onTouch=\{\(\) => setAskedForMe\(null\)\}/);
+    assert.match(home, /<AppMap[^>]*?onTouch=\{dropWish\}/);
     // A place tapped. A tap that only closes a vehicle's card is no other place.
     assert.match(
       home,
-      /if \(popup && popup\.kind !== "point"\) closePopup\(\);\s*else \{\s*(?:\/\/.*\s*)*setAskedForMe\(null\);\s*setPopup\(\{ kind: "point", point, /,
+      /if \(popup && popup\.kind !== "point"\) closePopup\(\);\s*else \{\s*(?:\/\/.*\s*)*dropWish\(\);\s*setPopup\(\{ kind: "point", point, /,
     );
+  });
+  it("and once it is found, a touch does not make the map fly to the whole line of the chosen ride", () => {
+    // Without the wish the line would be a new place to show.
+    assert.match(home, /const dropWish = \(\) => \{\s*if \(!user\) setAskedForMe\(null\);\s*\};/);
+    for (const over of [{ filter: "ejeep" as const }, { filter: "etrike" as const, routeId: 13 }]) {
+      const found = planFocus(NO_FOCUS, homeFocus(routes(true, 2), view(over), far, 5), none);
+      assert.equal(found.run, true);
+      // Moved the map, then location is switched off: the line does not take the map either.
+      const lost = homeFocus(routes(true, 2), view(over), null, 5);
+      assert.ok(lost?.type === "fit" && lost.key.startsWith(over.filter));
+      assert.equal(planFocus({ ...found.memory, touched: true }, lost, none).run, false);
+      assert.equal(planFocus(found.memory, lost, none).run, true);
+      // Another ride or route is chosen: that is shown, wherever they looked before.
+      const chosen = homeFocus(routes(true, 2), view(over), far, null);
+      assert.equal(planFocus({ ...found.memory, touched: true }, chosen, none).run, true);
+    }
+  });
+  it("a route chip shows that route, also while their own place is looked for or shown", () => {
+    assert.match(home, /onPress=\{\(\) => \{\s*setRoute\(route\.id\);\s*(?:\/\/.*\s*)*setAskedForMe\(null\);\s*\}\}/);
   });
 });
 

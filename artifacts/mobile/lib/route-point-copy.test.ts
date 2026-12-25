@@ -254,12 +254,24 @@ describe("the picker screen", () => {
     const map = source.match(/<AppMap[\s\S]*?\n\s*\/>/)?.[0] ?? "";
     assert.match(map, /onPressMap=/);
     // Without a position the button asks for location instead of doing nothing.
-    assert.match(map, /onRecenter=\{user \? \(\) => undefined : \(\) => void turnOnLocation\(location\)/);
+    assert.match(map, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
+    assert.match(source, /const askLocation = \(\) => \{\s*setAskedForMe\(Date\.now\(\)\);\s*void turnOnLocation\(location\)\.catch\(/);
     assert.match(map, /bottom: sheetHeight/);
     assert.match(source, /kind: service, arrows: true/);
     assert.match(source, /kind: "walk"/);
     // A tap on a stop pin is a tap on that place, not a dead tap.
     assert.match(map, /onPressStop=/);
+  });
+
+  it("the button without a position: the map shows the person when it comes, unless they did something else on the map by then", () => {
+    // The page that starts where they are shows them together with the dot.
+    assert.match(
+      source,
+      /if \(askedForMe !== null && user && \(tapped \|\| !point\)\) \{\s*return \{ key: `asked:\$\{askedForMe\}`, type: "center", point: user, once: true, moving: user \};\s*\}/,
+    );
+    assert.match(source, /onTouch=\{\(\) => \{\s*if \(!user\) setAskedForMe\(null\);\s*\}\}/);
+    // A tap on the map or on a stop, also when the person is on the map already: that place is shown.
+    assert.match(source, /const moveTo = \(\{ latitude, longitude \}: LatLng\) => \{[^}]*setAskedForMe\(null\);/);
   });
 
   it("keeps the dot or the square it will send in view, and no other pin", () => {

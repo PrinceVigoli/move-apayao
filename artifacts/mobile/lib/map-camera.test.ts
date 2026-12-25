@@ -278,6 +278,35 @@ test("a tap while the map still goes to a place: it gets there first, also when 
   assert.deepEqual(map.moves, ["spot"]);
 });
 
+test("a tapped place whose card is closed is forgotten, and the map still gets to where it was going", async () => {
+  for (const at of [0, CAMERA_SETTLE_MS - 10, CAMERA_SETTLE_MS + 50, CAMERA_SETTLE_MS + CAMERA_CHECK_MS - 20]) {
+    const { map, camera, reset, run } = androidMap({ opened: false });
+    map.covered = true;
+    camera.show("person");
+    await run(at);
+    camera.show("spot", true);
+    reset();
+    await run(20);
+    camera.forget();
+    await run(LONG);
+    assert.equal(map.shows, "person", `tapped after ${at} ms`);
+    assert.ok(!map.moves.includes("spot"));
+  }
+  // Nothing under way: the look at it that was still to come is dropped too.
+  const { map, camera, run, ready } = androidMap();
+  await ready;
+  map.covered = true;
+  camera.show("spot", true);
+  await run(CAMERA_SETTLE_MS - 10);
+  camera.forget();
+  await run(LONG);
+  assert.deepEqual(map.moves, []);
+  // The next tap is looked at as always.
+  camera.show("spot", true);
+  await run(LONG);
+  assert.deepEqual(map.moves, ["spot"]);
+});
+
 test("a tapped place that is covered: the person's finger wins, and a map that cannot tell stays", async () => {
   for (const at of [0, CAMERA_SETTLE_MS - 10, CAMERA_SETTLE_MS + 100]) {
     const { map, camera, padding, run, ready } = androidMap();
@@ -387,7 +416,10 @@ test("a tapped place on the map stays where it is, until the sheet that grows wi
   );
   assert.match(map, /: \{ type: "pan", point \},\s*ifCovered,\s*\);/);
   // A tap that only closed a card (Home), or a place whose card was closed: there is no pin to keep in view.
-  assert.match(map, /if \(plan\.run \|\| \(tapped\.current\?\.ifCovered && points\.length === 0\)\) tapped\.current = null;/);
+  assert.match(
+    map,
+    /const closed = tapped\.current\?\.ifCovered && points\.length === 0;\s*if \(closed\) camera\.forget\(\);\s*if \(plan\.run \|\| plan\.look \|\| closed\) tapped\.current = null;/,
+  );
   assert.match(map, /if \(e\.nativeEvent\.action !== "marker-press"\) pressMap\(e\.nativeEvent\.coordinate\);/);
   assert.match(map, /onPoiClick=\{\s*onPressMap\s*\? \(e\) => pressMap\(/);
   // Behind the credit or the round button it cannot be seen either. In the middle it is always good.
@@ -466,6 +498,8 @@ test("wiring: every map of the app is AppMap, and it moves its camera only this 
   }
   const map = files.find(({ name }) => name.endsWith("AppMap.tsx"))!.source;
   assert.match(map, /if \(plan\.run && focus\) camera\.show\(focus\);/);
+  // What the page asks about is only looked at: the map stays when it can be seen, and keeps its zoom when not.
+  assert.match(map, /else if \(plan\.look\) camera\.show\(\{ type: "pan", point: plan\.look \}, true\);/);
   // Nothing to show yet: where the map opens, which Android leaves out.
   assert.match(map, /else if \(!focus && !opened\.current\) \{\s*camera\.show\(\{ key: "opens", type: "center", point: initialRegion, delta: /);
   // A padding from before the map has its size would be lost.

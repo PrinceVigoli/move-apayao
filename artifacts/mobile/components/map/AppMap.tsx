@@ -184,8 +184,11 @@ export function AppMap({
     const plan = planFocus(focusMemory.current, focus, insets);
     focusMemory.current = plan.memory;
     // A place is kept in view while the page has a pin for it: a tap on the map may also just close a card.
-    if (plan.run || (tapped.current?.ifCovered && points.length === 0)) tapped.current = null;
+    const closed = tapped.current?.ifCovered && points.length === 0;
+    if (closed) camera.forget();
+    if (plan.run || plan.look || closed) tapped.current = null;
     if (plan.run && focus) camera.show(focus);
+    else if (plan.look) camera.show({ type: "pan", point: plan.look }, true);
     else if (tapped.current && tapped.current.shownFor !== shownFor) {
       showTapped(tapped.current.point, tapped.current.ifCovered);
     }

@@ -15,6 +15,8 @@ export type MapRegion = LatLng & { latitudeDelta: number; longitudeDelta: number
  * `moving`: a place in it that still moves by itself (the phone's own position).
  * It is not in the key: the map goes along with it, but only until the person
  * moves the map.
+ * `asked`: another number means that the page asks about that place. Then it
+ * must be seen, also after the person moved the map, until they move it again.
  */
 export type MapFocus =
   /**
@@ -22,9 +24,27 @@ export type MapFocus =
    * key means there is more to show now (the road arrived): that frames again,
    * unless the person moved the map. A lower one never moves the map.
    */
-  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean; moving?: LatLng }
+  | {
+      key: string;
+      type: "fit";
+      points: LatLng[];
+      maxZoom?: number;
+      detail?: number;
+      polite?: boolean;
+      moving?: LatLng;
+      asked?: number;
+    }
   /** Runs once per key; with `once` never again, even after another focus. */
-  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean; moving?: LatLng }
+  | {
+      key: string;
+      type: "center";
+      point: LatLng;
+      delta?: number;
+      once?: boolean;
+      polite?: boolean;
+      moving?: LatLng;
+      asked?: number;
+    }
   /** Moves along with the point until the person pans; with `also` it shows both places. */
   | { key: string; type: "follow"; point: LatLng; also?: LatLng };
 /**
@@ -39,31 +59,42 @@ export interface FocusMemory {
   insets: string;
   /** The `detail` that was framed last. */
   detail: number;
-  /** The person moved the map since the last focus. */
-  touched: boolean;
+  /** The person moved the map since the last focus. "asked": and then the page asked about its place. */
+  touched: boolean | "asked";
+  asked: number;
   doneOnce: readonly string[];
 }
 
-export const NO_FOCUS: FocusMemory = { key: null, point: "", insets: "", detail: 0, touched: false, doneOnce: [] };
+export const NO_FOCUS: FocusMemory = {
+  key: null,
+  point: "",
+  insets: "",
+  detail: 0,
+  touched: false,
+  asked: 0,
+  doneOnce: [],
+};
 
 export const insetsKey = ({ top, right, bottom, left }: MapInsets) => [top, right, bottom, left].map(Math.round).join();
 
 /**
  * Whether the camera must move now. Also moves again when the sheet or top
  * bar changes size (the first frame comes before the sheet is measured), as
- * long as the person has not touched the map.
+ * long as the person has not touched the map. `look`: the map keeps the zoom
+ * the person chose, but this place must be seen.
  */
 export function planFocus(
   memory: FocusMemory,
   focus: MapFocus | null | undefined,
   insets: MapInsets,
-): { run: boolean; memory: FocusMemory } {
+): { run: boolean; look?: LatLng; memory: FocusMemory } {
   if (!focus) return { run: false, memory: { ...memory, key: null } };
   const covered = insetsKey(insets);
   const moving = focus.type === "follow" ? [focus.point, focus.also] : [focus.moving];
   const point = moving.map((p) => p && pointKey(p)).join("|");
   const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
-  const next = { ...memory, key: focus.key, point, insets: covered };
+  const asked = focus.type === "follow" ? 0 : (focus.asked ?? 0);
+  const next = { ...memory, key: focus.key, point, insets: covered, asked };
   if (focus.key !== memory.key) {
     const once = focus.type === "center" && focus.once;
     const done = once && memory.doneOnce.includes(focus.key);
@@ -73,9 +104,12 @@ export function planFocus(
     }
     return { run: true, memory: { ...next, detail, touched: false, doneOnce } };
   }
-  const changed = covered !== memory.insets || point !== memory.point || detail > memory.detail;
-  const run = changed && !memory.touched;
-  return { run, memory: run ? { ...next, detail } : next };
+  const changed = covered !== memory.insets || point !== memory.point;
+  if ((changed || detail > memory.detail) && !memory.touched) return { run: true, memory: { ...next, detail } };
+  const newlyAsked = asked !== memory.asked;
+  const touched = memory.touched && newlyAsked ? "asked" : memory.touched;
+  const look = newlyAsked || (changed && touched === "asked") ? moving[0] : undefined;
+  return { run: false, look, memory: { ...next, touched } };
 }
 
 const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
@@ -95,6 +129,8 @@ export function routeMapFocus(input: {
   pickupMovesByItself?: boolean;
   /** Another number: that pickup is at another place now. That is shown like a first one. */
   pickupPlaceNo?: number;
+  /** Another number: the page asks whether that pickup is right. */
+  pickupAsked?: number;
   dropoff?: LatLng;
   /** The trip's road, once the server sent it. */
   road?: LatLng[];
@@ -109,7 +145,7 @@ export function routeMapFocus(input: {
   if (input.followDriver && driver) {
     return { key: "follow", type: "follow", point: driver, ...(input.coming && pickup ? { also: pickup } : {}) };
   }
-  const own = pickup && input.pickupMovesByItself ? { moving: pickup } : null;
+  const own = pickup && input.pickupMovesByItself ? { moving: pickup, asked: input.pickupAsked } : null;
   const pickupKey = own ? `own:${input.pickupPlaceNo ?? 0}` : pickup && pointKey(pickup);
   if (pickup && dropoff) {
     return {

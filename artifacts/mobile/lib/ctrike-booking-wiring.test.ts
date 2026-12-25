@@ -312,20 +312,18 @@ test("back on the screen or in the app, an old pickup is taken again; until then
 test("back at another place, the map is told that the pickup taken again there is a new one", () => {
   const screen = booking();
   const back = block(screen, /backRef\.current = \(awayMs\) => \{[\s\S]*?\n  \};/, "the return");
-  // Only a pickup that is taken again. Back twice before it moved far: still measured from the first place.
+  // Only a pickup that is taken again. Its accuracy goes along: next to a rough one, an exact one is no other place.
   assert.match(
     back,
-    /if \(origin !== null\) \{[\s\S]*?setPickupPlace\(\(place\) => \(\{\s*\.\.\.place,\s*before: place\.before \?\? \(pickupCoord && [^)]*\),\s*\}\)\);\s*\}\s*tooOldFixRef/,
+    /if \(origin !== null\) \{[\s\S]*?const last = \{ pickup: pickupCoord, accuracyM: pickupFixAccuracyM, confirmed: pinConfirmed \};\s*setPickupPlace\(\(place\) => pickupTakenAgain\(place, last\)\);\s*\}\s*tooOldFixRef/,
   );
+  // Said by the passenger: Book holds the pin before they answered.
+  assert.match(screen, /const pinConfirmed = pinKey !== null && confirmedPinKey === pinKey;/);
+  assert.match(screen, /needsPinConfirm\(\{\s*origin: pickupOrigin,\s*accuracyM: pickupFixAccuracyM,\s*confirmed: pinConfirmed,\s*\}\)/);
   // The pin as it is drawn: a terminal that is set again at the same moment is no other place.
   assert.match(
     screen,
     /useEffect\(\s*\(\) => setPickupPlace\(\(place\) => nextPickupPlace\(place, pickupCoord, pickupFixAccuracyM\)\),\s*\[pickupCoord, pickupFixAccuracyM\],\s*\);/,
-  );
-  // Its accuracy goes along: next to a rough one, an exact one is no other place.
-  assert.match(
-    screen,
-    /before: place\.before \?\? \(pickupCoord && \{ \.\.\.pickupCoord, accuracyM: pickupFixAccuracyM \}\),/,
   );
   assert.match(screen, /<RouteMap[^>]*?pickupPlaceNo=\{pickupPlace\.no\}/);
   const map = read("../components/RouteMap.tsx");
@@ -337,6 +335,26 @@ test("back at another place, the map is told that the pickup taken again there i
   );
   assert.match(screen, /<RouteMap[^>]*?onMapTouch=\{onMapTouch\}/);
   assert.match(map, /onTouch=\{onMapTouch\}/);
+});
+
+test("when the page asks about the pin, the map shows it", () => {
+  const screen = booking();
+  assert.match(screen, /const showPin = \(\) => setPinAsked\(\(times\) => times \+ 1\);/);
+  assert.match(screen, /<RouteMap[^>]*?pickupAsked=\{pinAsked\}/);
+  assert.match(read("../components/RouteMap.tsx"), /focus=\{routeMapFocus\(\{[^}]*\n\s*pickupAsked,\n/);
+  assert.match(
+    screen,
+    /const adjustPin = \(\) => \{\s*showPin\(\);\s*setSelectMode\("pickup"\);\s*setSheetCollapsed\(true\);\s*\};/,
+  );
+  // Book: before the question, and in its first answer.
+  const book = block(screen, /const handleBook = [\s\S]*?\n  \};/, "handleBook");
+  assert.match(book, /showPin\(\);\s*Alert\.alert\("Confirm your pickup spot"/);
+  assert.match(book, /\{ text: "Adjust pin", style: "cancel", onPress: adjustPin \}/);
+  // The notice in the sheet.
+  assert.match(
+    screen,
+    /accessibilityLabel="Adjust the pickup pin on the map"\s*onPress=\{\(\) => \{\s*Haptics\.selectionAsync\(\);\s*adjustPin\(\);\s*\}\}/,
+  );
 });
 
 test("a new search for the position is not called done because the one before it ends", () => {

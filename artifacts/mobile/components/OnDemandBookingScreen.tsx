@@ -103,6 +103,7 @@ import {
   pickupAccuracyForRequest,
   pickupIsOld,
   pickupSourceFor,
+  pickupTakenAgain,
   shouldFollowGpsFix,
   type PickupOrigin,
   type PickupPlace,
@@ -447,6 +448,8 @@ function BookRideScreen({
   const onMapTouch = () => {
     if (pickupFixAccuracyM !== null) setPickupPlace((place) => (place.before ? { ...place, before: null } : place));
   };
+  /** How many times the page asked whether the pin is right. */
+  const [pinAsked, setPinAsked] = useState(0);
 
   // Nearby c-trikes. The count refreshes every CTRIKE_POLL_MS (15 s) while
   // this screen is focused and the app is in front, and at once on return to
@@ -801,6 +804,12 @@ function BookRideScreen({
     setPickupOrigin(null);
   };
 
+  // The confirm belongs to one pin position; moving the pin clears it.
+  const pinKey = pickupCoord
+    ? `${pickupCoord.latitude},${pickupCoord.longitude}`
+    : null;
+  const pinConfirmed = pinKey !== null && confirmedPinKey === pinKey;
+
   // Back on this screen or in the app after `awayMs`: a position from before
   // is taken again. The pin stays until the new one is there, so nothing is
   // lost without a position, but Book then asks whether it is right.
@@ -835,11 +844,8 @@ function BookRideScreen({
       gpsPickupKeyRef.current = "";
       setPickupFixAccuracyM(null);
       setConfirmedPinKey(null);
-      // Back twice before it moved far: the first place is the one the map showed.
-      setPickupPlace((place) => ({
-        ...place,
-        before: place.before ?? (pickupCoord && { ...pickupCoord, accuracyM: pickupFixAccuracyM }),
-      }));
+      const last = { pickup: pickupCoord, accuracyM: pickupFixAccuracyM, confirmed: pinConfirmed };
+      setPickupPlace((place) => pickupTakenAgain(place, last));
     }
     tooOldFixRef.current = fixedAtMs ?? 0;
     // Location off, or not found: the gate and the Retry notice are there.
@@ -871,15 +877,19 @@ function BookRideScreen({
   }, [createTrip.isPending, checkingFare]);
 
   // Part 24: a pickup on an approximate (> 50 m) fix needs a pin confirm.
-  // The confirm belongs to one pin position; moving the pin clears it.
-  const pinKey = pickupCoord
-    ? `${pickupCoord.latitude},${pickupCoord.longitude}`
-    : null;
   const pinConfirmNeeded = needsPinConfirm({
     origin: pickupOrigin,
     accuracyM: pickupFixAccuracyM,
-    confirmed: pinKey !== null && confirmedPinKey === pinKey,
+    confirmed: pinConfirmed,
   });
+  // Who is asked about the pin must see it. A rough position does not take a
+  // map the passenger moved, so the pin can be far outside of what it shows.
+  const showPin = () => setPinAsked((times) => times + 1);
+  const adjustPin = () => {
+    showPin();
+    setSelectMode("pickup");
+    setSheetCollapsed(true);
+  };
 
   const handleBook = () => {
     if (!pickupCoord || !pickupLabel.trim()) {
@@ -904,15 +914,9 @@ function BookRideScreen({
       // never move it away from what they are confirming (review M3).
       pinTouchedRef.current = true;
       const key = pinKey;
+      showPin();
       Alert.alert("Confirm your pickup spot", `${APPROXIMATE_LOCATION_COPY}.`, [
-        {
-          text: "Adjust pin",
-          style: "cancel",
-          onPress: () => {
-            setSelectMode("pickup");
-            setSheetCollapsed(true);
-          },
-        },
+        { text: "Adjust pin", style: "cancel", onPress: adjustPin },
         {
           text: "Pickup spot is correct",
           onPress: () => {
@@ -1250,6 +1254,7 @@ function BookRideScreen({
         pickup={pickupCoord ?? undefined}
         pickupMovesByItself={pickupOrigin === "gps" || pickupOrigin === "terminal"}
         pickupPlaceNo={pickupPlace.no}
+        pickupAsked={pinAsked}
         dropoff={dropoffCoord ?? undefined}
         routePolyline={farePreview?.route.encodedPolyline}
         userLocation={{ latitude: lat, longitude: lon }}
@@ -1619,8 +1624,7 @@ function BookRideScreen({
                         accessibilityLabel="Adjust the pickup pin on the map"
                         onPress={() => {
                           Haptics.selectionAsync();
-                          setSelectMode("pickup");
-                          setSheetCollapsed(true);
+                          adjustPin();
                         }}
                         style={[
                           styles.approxBtn,

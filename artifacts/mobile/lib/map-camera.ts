@@ -41,6 +41,8 @@ export interface MapCamera<T> {
    * it gets to the place that it is going to before that.
    */
   show: (target: T, ifCovered?: boolean) => void;
+  /** The covered place does not matter any more: only the map's own move goes on. */
+  forget: () => void;
   /** The person moved the map: it stays where they put it. */
   stop: () => void;
 }
@@ -90,6 +92,10 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
             move();
           });
       deps.setTimer(ifCovered ? check : move, CAMERA_SETTLE_MS);
+    },
+    forget() {
+      if (going) next = null;
+      else cancel();
     },
     stop() {
       cancel();

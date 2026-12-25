@@ -109,6 +109,13 @@ function Picker({
     return () => sub.remove();
   }, []);
 
+  /** Asked where they are before that was known: shown when it is, unless they did something else on the map by then. */
+  const [askedForMe, setAskedForMe] = useState<number | null>(null);
+  const askLocation = () => {
+    setAskedForMe(Date.now());
+    void turnOnLocation(location).catch(() => undefined);
+  };
+
   /** `tap` counts the taps; 0 is the place the screen opened with. */
   const [tapped, setTapped] = useState<(LatLon & { tap: number }) | null>(
     initialPoint ? { lat: initialPoint.latitude, lon: initialPoint.longitude, tap: 0 } : null,
@@ -119,6 +126,7 @@ function Picker({
   const early = () => performance.now() - openedAt.current < TAP_GUARD_MS;
   const moveTo = ({ latitude, longitude }: LatLng) => {
     sent.current = false;
+    setAskedForMe(null);
     setWay(null);
     setTapped((last) => ({ lat: latitude, lon: longitude, tap: (last?.tap ?? 0) + 1 }));
   };
@@ -165,11 +173,15 @@ function Picker({
   // The whole route first, then the first dot. A tap near the road moves
   // nothing: the person is already looking at that place.
   const focus = useMemo<MapFocus | null>(() => {
+    // The first dot is shown together with where they are, so that needs nothing more.
+    if (askedForMe !== null && user && (tapped || !point)) {
+      return { key: `asked:${askedForMe}`, type: "center", point: user, once: true, moving: user };
+    }
     if (!place || (!point && !tapped?.tap)) return { key: "route", type: "fit", points: lineCoords, polite: true };
     const near = { type: "fit" as const, points: [latLng(place), ...(point ? [latLng(point)] : [])], maxZoom: NEAR_ZOOM };
     if (!tapped?.tap) return { ...near, key: "start", polite: true };
     return beside && view.choice === null ? { ...near, key: `tap-${tapped.tap}` } : null;
-  }, [place, point, tapped, beside, view.choice, lineCoords]);
+  }, [askedForMe, user, place, point, tapped, beside, view.choice, lineCoords]);
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -211,7 +223,10 @@ function Picker({
           const stop = stops.find((pin) => String(pin.id) === id);
           if (stop) moveTo(stop);
         }}
-        onRecenter={user ? () => undefined : () => void turnOnLocation(location).catch(() => undefined)}
+        onTouch={() => {
+          if (!user) setAskedForMe(null);
+        }}
+        onRecenter={user ? () => undefined : askLocation}
         underStatusBar
         accessibilityLabel={
           purpose === "on" ? "Map of the route. Tap where you will get on." : "Map of the route. Tap where you will get off."

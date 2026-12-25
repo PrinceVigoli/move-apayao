@@ -11,6 +11,7 @@ import {
   routeMapFocus,
   usableInsets,
   type FocusMemory,
+  type LatLng,
   type MapFocus,
 } from "./map-focus";
 import { nextPickupPlace, STREET_ZOOM_DELTA, type PickupPlace } from "./pickup-precision";
@@ -22,10 +23,13 @@ const sheet = { ...none, bottom: 300 };
 const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
 const size = { width: 360, height: 700 };
 
-/** "recenter": a tap on the round button that gives the map back to the page. */
-function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): boolean[] {
+/**
+ * "recenter": a tap on the round button that gives the map back to the page.
+ * "look": the map is not framed, but the place the page asks about must be seen.
+ */
+function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): (boolean | "look")[] {
   let memory: FocusMemory = NO_FOCUS;
-  const runs: boolean[] = [];
+  const runs: (boolean | "look")[] = [];
   for (const step of steps) {
     if (step === "pan" || step === "recenter") {
       memory = { ...memory, touched: step === "pan" };
@@ -33,7 +37,7 @@ function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]):
     }
     const plan = planFocus(memory, step[0], step[1]);
     memory = plan.memory;
-    runs.push(plan.run);
+    runs.push(plan.look ? "look" : plan.run);
   }
   return runs;
 }
@@ -355,6 +359,36 @@ test("back in the app at another place, the map goes to the pickup there, also a
       [true, true, false],
     );
   }
+});
+
+test("the page asks about the pin: it must be seen, also after a pan, and the zoom the person chose stays", () => {
+  const better = { latitude: 18.2001, longitude: 121.3002 };
+  for (const dropoff of [undefined, B]) {
+    const own = (pickup: typeof A, pickupAsked: number, insets = sheet): [MapFocus | null, typeof none] => [
+      routeMapFocus({ pickup, pickupMovesByItself: true, pickupAsked, dropoff, user: pickup }),
+      insets,
+    ];
+    // Once for each question, and again when the sheet folds or the position gets better, until the next pan.
+    assert.deepEqual(
+      replay([own(A, 0), "pan", own(A, 1), own(A, 1), own(A, 1, none), own(better, 1, none), "pan", own(A, 1), own(A, 2)]),
+      [true, "look", false, "look", "look", false, "look"],
+    );
+    // A map nobody moved is framed again when the sheet folds, like without a question.
+    assert.deepEqual(replay([own(A, 0), own(A, 1), own(A, 1, none)]), [true, "look", true]);
+    // So is one that the round button gave back to the page.
+    assert.deepEqual(replay([own(A, 0), "pan", own(A, 1), "recenter", own(better, 1)]), [true, "look", true]);
+    // Another place to show is no new question.
+    const next = routeMapFocus({ pickup: A, pickupMovesByItself: true, pickupAsked: 1, dropoff: better });
+    assert.deepEqual(replay([own(A, 1), "pan", [next, sheet], [next, sheet], "pan", [next, none]]), [true, true, false, false]);
+  }
+  const trip = (pickupAsked: number, road: LatLng[] = []) =>
+    routeMapFocus({ pickup: A, pickupMovesByItself: true, pickupAsked, dropoff: B, road })!;
+  assert.equal(planFocus(planFocus(NO_FOCUS, trip(0), sheet).memory, trip(1), sheet).look, A, "the pin, not the trip");
+  // The road that arrives after the question moves no pin.
+  assert.deepEqual(
+    replay([[trip(0), sheet], "pan", [trip(1), sheet], [trip(1, [A, B]), sheet], [trip(1, [A, B]), sheet]]),
+    [true, "look", false, false],
+  );
 });
 
 test("wiring: the booking page says which pickup moves by itself", () => {

@@ -101,6 +101,10 @@ export default function HomeScreen() {
     setAskedForMe(Date.now());
     void turnOnLocation(location).catch(() => undefined);
   };
+  // The last thing they did counts: their own place is not shown any more when it is found only now.
+  const dropWish = () => {
+    if (!user) setAskedForMe(null);
+  };
 
   const [chosenFilter, setFilter] = useState<HomeFilter>("all");
   const [chosenRoute, setRoute] = useState<number | null>(null);
@@ -142,7 +146,7 @@ export default function HomeScreen() {
     // A tap beside an open vehicle closes it.
     if (popup && popup.kind !== "point") closePopup();
     else {
-      setAskedForMe(null);
+      dropWish();
       setPopup({ kind: "point", point, name: name?.trim() || null, key: String(Date.now()) });
     }
   };
@@ -182,7 +186,10 @@ export default function HomeScreen() {
             key={route.id}
             label={route.name}
             selected={route.id === routeId}
-            onPress={() => setRoute(route.id)}
+            onPress={() => {
+              setRoute(route.id);
+              setAskedForMe(null);
+            }}
           />
         ))}
       </View>
@@ -201,8 +208,7 @@ export default function HomeScreen() {
         vehicles={homeVehicles(live, view)}
         points={place && popup?.kind === "point" ? [{ ...popup.point, id: place.pin, title: place.title }] : []}
         onPressMap={pressMap}
-        // The last thing they did counts: their own place is not shown any more when it is found only now.
-        onTouch={() => setAskedForMe(null)}
+        onTouch={dropWish}
         onPressVehicle={(id, together) =>
           together.length > 1 ? setPopup({ kind: "which", pinIds: together }) : showVehicle(id)
         }

@@ -167,6 +167,8 @@ export const DIRECTIONS: readonly { direction: EjeepDirection; label: string }[]
 /**
  * What the map shows first, and after a filter is chosen. `asked`: the
  * person asked where they are before a position was known (new for each tap).
+ * While that counts, the chosen line only comes back because the position is
+ * gone: a map they moved stays then.
  */
 export function homeFocus(
   routes: MapRoutesResponse | undefined,
@@ -190,5 +192,5 @@ export function homeFocus(
   if (points.length === 0) return null;
   if (!own) return { key: "all", type: "fit", points, polite: true };
   const key = view.filter === "etrike" && view.routeId !== null ? `etrike:${view.routeId}` : view.filter;
-  return { key, type: "fit", points };
+  return { key, type: "fit", points, polite: asked !== null };
 }
