@@ -329,7 +329,7 @@ test("while the fare loads the card has its lines already, also in the first mom
   assert.match(screen, /placeholderData: keepPreviousData,\s*(\/\/[^\n]*\s*)?gcTime: 0,/);
   // The list of this pickup that came, not the one of the place before, nor one that failed or is not asked
   // any more: only that can say that nobody is online.
-  assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline\(\);/);
+  assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyLate && !nearbyError && !isDeviceOffline\(\);/);
   // Also when the same two places come back: their old answer is gone.
   assert.match(screen, /useEffect\(\(\) => setAnsweredFor\(null\), \[placesKey\]\);/);
 });
@@ -338,15 +338,30 @@ test("the number of c-trikes and 'No c-trike nearby right now' wait for a list o
   const screen = booking();
   assert.match(
     screen,
-    /useEffect\(\(\) => \{\s*if \(nearbyKnown\) setCountedAt\(\{ lat: nearLat, lon: nearLon \}\);\s*\}, \[nearbyKnown, nearLat, nearLon\]\);/,
+    /useEffect\(\(\) => \{\s*if \(nearbyKnown\) setCountedAt\(\{ lat: nearLat, lon: nearLon, ms: nearbyUpdatedAt \}\);\s*\}, \[nearbyKnown, nearLat, nearLon, nearbyUpdatedAt\]\);/,
   );
   // Before the phone has a position the list is of the middle of the province.
   assert.match(
     screen,
-    /const countKnown = nearbyCountKnown\(\{\s*place: pickupCoord \|\| !isFallback \? \{ lat: nearLat, lon: nearLon \} : null,\s*known: nearbyKnown,\s*asking: nearbyIsOld && !isDeviceOffline\(\),\s*countedAt,\s*\}\);/,
+    /const countKnown = nearbyCountKnown\(\{\s*place: pickupCoord \|\| !isFallback \? \{ lat: nearLat, lon: nearLon \} : null,\s*known: nearbyKnown,\s*asking: nearbyIsOld && !nearbyLate && !isDeviceOffline\(\),\s*countedAt,\s*\}\);/,
   );
   assert.match(screen, /const noMatch = \(countKnown && availableCount === 0\) \|\| unmatched;/);
   assert.match(screen, /<View style=\{\[styles\.countPill,[^\n]*\n\s*\{!countKnown \? \(\s*<ActivityIndicator\b/);
+});
+
+test("a list of c-trikes older than 30 seconds says nothing about now, as on Home", () => {
+  const screen = booking();
+  // While the list of a new pickup loads, the last one that came counts.
+  assert.match(
+    screen,
+    /const nearbyLate = nearbyNowMs - \(nearbyIsOld \? \(countedAt\?\.ms \?\? 0\) : nearbyUpdatedAt\) >= LIVE_STALE_MS;/,
+  );
+  // The clock goes on with every poll, also the one at the return to the app.
+  assert.match(
+    screen,
+    /const refresh = \(\) => \{\s*setNearbyNowMs\(Date\.now\(\)\);\s*void refetchNearbyRef\.current\(\{ cancelRefetch: false \}\);\s*\};/,
+  );
+  assert.match(screen, /ctrikeVehiclePins\(nearbyLate \? \[\] : \(nearbyData\?\.drivers \?\? \[\]\)\)/);
 });
 
 test("when the fare did not come, the main button asks again", () => {

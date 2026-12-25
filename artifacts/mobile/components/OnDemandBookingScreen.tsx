@@ -76,6 +76,7 @@ import {
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
 import { sheetMaxHeight } from "@/lib/home-view";
+import { LIVE_STALE_MS } from "@/lib/live-map";
 import {
   ANSWER_TIMEOUT_MS,
   answerWithin,
@@ -530,10 +531,12 @@ function BookRideScreen({
   );
   const refetchNearbyRef = useRef(refetchNearby);
   refetchNearbyRef.current = refetchNearby;
+  const [nearbyNowMs, setNearbyNowMs] = useState(() => Date.now());
   useFocusEffect(
     useCallback(() => {
       // Joins a fetch already running (the first mount) instead of a second.
       const refresh = () => {
+        setNearbyNowMs(Date.now());
         void refetchNearbyRef.current({ cancelRefetch: false });
       };
       // The screen just gained focus, so the app is on screen. Tracked from
@@ -555,17 +558,20 @@ function BookRideScreen({
     }, []),
   );
   const availableCount = nearbyData?.drivers?.length ?? 0;
+  /** Where and when the last list came. */
+  const [countedAt, setCountedAt] = useState<{ lat: number; lon: number; ms: number } | null>(null);
+  // As on Home: after half a minute without an answer nobody knows where the c-trikes are now.
+  const nearbyLate = nearbyNowMs - (nearbyIsOld ? (countedAt?.ms ?? 0) : nearbyUpdatedAt) >= LIVE_STALE_MS;
   // Only a list of this pickup that came can say that nobody is online: not one that failed, and none is asked offline.
-  const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline();
-  const [countedAt, setCountedAt] = useState<{ lat: number; lon: number } | null>(null);
+  const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyLate && !nearbyError && !isDeviceOffline();
   useEffect(() => {
-    if (nearbyKnown) setCountedAt({ lat: nearLat, lon: nearLon });
-  }, [nearbyKnown, nearLat, nearLon]);
+    if (nearbyKnown) setCountedAt({ lat: nearLat, lon: nearLon, ms: nearbyUpdatedAt });
+  }, [nearbyKnown, nearLat, nearLon, nearbyUpdatedAt]);
   // Without a position the list is of the middle of the province.
   const countKnown = nearbyCountKnown({
     place: pickupCoord || !isFallback ? { lat: nearLat, lon: nearLon } : null,
     known: nearbyKnown,
-    asking: nearbyIsOld && !isDeviceOffline(),
+    asking: nearbyIsOld && !nearbyLate && !isDeviceOffline(),
     countedAt,
   });
   const noMatch = (countKnown && availableCount === 0) || unmatched;
@@ -1332,7 +1338,7 @@ function BookRideScreen({
         userLocationIsFallback={isFallback}
         userAccuracyM={isFallback ? null : accuracyM}
         pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot, or tap the map in pickup mode, or search for your pickup spot in the pickup field below."
-        vehicles={withSelected(ctrikeVehiclePins(nearbyData?.drivers ?? []), popupDriver?.userId)}
+        vehicles={withSelected(ctrikeVehiclePins(nearbyLate ? [] : (nearbyData?.drivers ?? [])), popupDriver?.userId)}
         onVehiclePress={onVehiclePress}
         terminals={terminalPins}
         onMapPress={handleMapPress}
