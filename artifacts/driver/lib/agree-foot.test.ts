@@ -21,8 +21,8 @@ test("the buttons of the agree page stand under the part that scrolls, above the
 });
 
 test("with large text the buttons do not take the page", () => {
-  // Three lines hold each of our own messages at text size 2 on a phone 360 dp wide; a raw server text is longer.
-  assert.match(below, /accessibilityRole="alert" numberOfLines=\{3\}/);
+  // Up to 1.7 three lines hold every message on a phone 360 dp wide, the two of the server too.
+  assert.match(below, /<Text[^>]*accessibilityRole="alert"\s+numberOfLines=\{3\}\s+maxFontSizeMultiplier=\{1\.7\}\s*>\s*\{error\}/);
   // It does not fit on one line there.
   assert.match(below, /title="Agree and continue"\s+size="lg"\s+wrap\s/);
 });

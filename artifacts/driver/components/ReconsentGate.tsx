@@ -161,7 +161,12 @@ export function ReconsentGate({
       {/* The page is longer than the phone, and nothing else closes it. */}
       <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + space.lg }]}>
         {error && (
-          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert" numberOfLines={3}>
+          <Text
+            style={[styles.error, { color: colors.destructiveText }]}
+            accessibilityRole="alert"
+            numberOfLines={3}
+            maxFontSizeMultiplier={1.7}
+          >
             {error}
           </Text>
         )}
