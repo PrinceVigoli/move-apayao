@@ -380,6 +380,7 @@ function OnDemandDriveScreen() {
             fill
             driver={position.point}
             driverIcon={vehicleIcon}
+            near={position.near}
             followDriver
             mapPadding={padding}
             // At the bottom: the notices are at the top.

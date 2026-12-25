@@ -5,6 +5,9 @@ import { readFileSync } from "node:fs";
 import {
   HOME_POSITION_MAX_AGE_MS,
   chooseHomePosition,
+  HOME_RETRY_MS,
+  lookForHomeFix,
+  startPoint,
   isNewLocation,
   livePoint,
   newerFix,
@@ -124,4 +127,57 @@ test("wiring: the hook never asks for permission, never tracks, sends nothing", 
   assert.match(src, /Accuracy\.Balanced/);
   assert.doesNotMatch(src, /request\w*Permission|watchPosition|startLocationUpdates|startBackgroundLocation/);
   assert.doesNotMatch(src, /mutate|enqueuePoints|api-client-react/);
+});
+
+test("the phone is asked again until it knows where it is", async () => {
+  let fixes = 0;
+  const p = phone({
+    current: async () => {
+      fixes += 1;
+      if (fixes < 3) throw new Error("Current location is unavailable");
+      return { lat: 9, lon: 9 };
+    },
+  });
+  const waits: number[] = [];
+  const found: (HomeFix | null)[] = [];
+  await lookForHomeFix(
+    { ...p.reader, wait: async (ms) => void waits.push(ms) },
+    { found: (fix) => found.push(fix), stopped: () => false },
+  );
+  assert.deepEqual(found, [null, null, { lat: 9, lon: 9, at: NOW }]);
+  assert.deepEqual(waits, [HOME_RETRY_MS, HOME_RETRY_MS]);
+});
+
+test("an old position is given at once for the map to start from, and the new one follows", async () => {
+  const p = phone({ last: async () => fix(60 * MIN) });
+  const found: (HomeFix | null)[] = [];
+  await lookForHomeFix({ ...p.reader, wait: async () => undefined }, { found: (f) => found.push(f), stopped: () => false });
+  assert.deepEqual(found, [fix(60 * MIN), { lat: 9, lon: 9, at: NOW }]);
+  // Too old for the vehicle, good enough for where the map opens.
+  assert.equal(chooseHomePosition({ live: null, saved: fix(60 * MIN), now: NOW }).point, null);
+  assert.deepEqual(startPoint(fix(60 * MIN)), { latitude: fix(0).lat, longitude: fix(0).lon });
+  assert.equal(startPoint(null), null);
+});
+
+test("it stops when Home goes away or the live position is there", async () => {
+  let stopped = false;
+  const p = phone({
+    current: async () => {
+      stopped = true;
+      return { lat: 9, lon: 9 };
+    },
+  });
+  const found: (HomeFix | null)[] = [];
+  await lookForHomeFix({ ...p.reader, wait: async () => undefined }, { found: (f) => found.push(f), stopped: () => stopped });
+  assert.deepEqual(found, []);
+});
+
+test("wiring: the C-trike map opens where the phone was last, never waits for the server, and stores nothing", () => {
+  const hook = readFileSync(new URL("../hooks/useHomePosition.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(hook, /lookForHomeFix\(phone, /);
+  // A phone without a fix can take half a minute to say so.
+  assert.match(hook, /withinTime\(\s*Location\.getCurrentPositionAsync/);
+  assert.doesNotMatch(hook, /AsyncStorage|SecureStore|useDriverGate|useGetProfile|decided/);
+  const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(home, /near=\{position\.near\}/);
 });

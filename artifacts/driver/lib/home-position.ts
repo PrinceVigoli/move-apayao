@@ -21,6 +21,9 @@ export interface HomePosition {
   source: "live" | "last" | "none";
 }
 
+/** While the phone does not know where it is: how long until it is asked again. */
+export const HOME_RETRY_MS = 5_000;
+
 const recent = (fix: HomeFix, now: number) => now - fix.at <= HOME_POSITION_MAX_AGE_MS;
 
 export function chooseHomePosition(input: { live: Coords | null; saved: HomeFix | null; now: number }): HomePosition {
@@ -29,6 +32,10 @@ export function chooseHomePosition(input: { live: Coords | null; saved: HomeFix 
   if (saved && recent(saved, now)) return { point: { latitude: saved.lat, longitude: saved.lon }, source: "last" };
   return { point: null, source: "none" };
 }
+
+/** Where the map opens until the vehicle can be shown: the newest known position, however old. Never a pin. */
+export const startPoint = (saved: HomeFix | null): MapPoint | null =>
+  saved && { latitude: saved.lat, longitude: saved.lon };
 
 /**
  * The position that can say who is near and how far they are. The last known
@@ -63,16 +70,39 @@ export interface HomeFixReader {
   now: () => number;
 }
 
-/** The last known position while it is recent, else one new fix; null when neither can be had. */
-export async function readHomeFix(phone: HomeFixReader): Promise<HomeFix | null> {
+/**
+ * The last known position while it is recent, else one new fix; null when
+ * neither can be had. `old` gets a last position that is not recent.
+ */
+export async function readHomeFix(phone: HomeFixReader, old?: (fix: HomeFix) => void): Promise<HomeFix | null> {
   try {
     if (!(await phone.granted())) return null;
     const last = await phone.last().catch(() => null);
     if (last && recent(last, phone.now())) return last;
+    if (last) old?.(last);
     const { lat, lon } = await phone.current();
     return { lat, lon, at: phone.now() };
   } catch {
     // Location is off, or there is no fix indoors.
     return null;
+  }
+}
+
+/**
+ * Asks the phone until it knows where it is. `found` gets an old position at
+ * once, null after each try without a new one, and at last the position.
+ */
+export async function lookForHomeFix(
+  phone: HomeFixReader & { wait: (ms: number) => Promise<void> },
+  i: { found: (fix: HomeFix | null) => void; stopped: () => boolean },
+): Promise<void> {
+  const give = (fix: HomeFix | null) => {
+    if (!i.stopped()) i.found(fix);
+  };
+  while (!i.stopped()) {
+    const fix = await readHomeFix(phone, give);
+    give(fix);
+    if (fix) return;
+    await phone.wait(HOME_RETRY_MS);
   }
 }

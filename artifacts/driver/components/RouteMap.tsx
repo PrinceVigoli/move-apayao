@@ -8,6 +8,7 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 import { useColors } from "@/hooks/useColors";
+import { useMapCamera } from "@/hooks/useMapCamera";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -46,6 +47,8 @@ interface RouteMapProps {
   place?: { point: LatLng; title: string };
   /** The passenger's own location (blue dot style pin). */
   userLocation?: LatLng | null;
+  /** Where the map opens while there is nothing to show yet; no pin. Without it: the middle of Apayao. */
+  near?: LatLng | null;
   /**
    * Follow the driver at street level as they move (Part 24). Panning the
    * map pauses following; the recenter button resumes it.
@@ -138,6 +141,7 @@ export function RouteMap({
   nearbyDrivers,
   place,
   userLocation,
+  near,
   followDriver = false,
   straightLine,
   mapPadding,
@@ -150,6 +154,7 @@ export function RouteMap({
 }: RouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView | null>(null);
+  const camera = useMapCamera(mapRef);
   const [mapReady, setMapReady] = useState(false);
   // Following pauses when the driver pans, so it never fights them.
   const [following, setFollowing] = useState(true);
@@ -168,7 +173,7 @@ export function RouteMap({
       ? streetRegion(driver)
       : regionFor(
           mapFramePoints({ pickup, dropoff, straightLine, others: otherPoints }),
-          userLocation ?? undefined,
+          userLocation ?? near ?? undefined,
         );
 
   // D2/D3: the frame is set again once the map is ready and whenever what
@@ -184,7 +189,7 @@ export function RouteMap({
   const framedOnce = useRef(false);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
-    mapRef.current.animateToRegion(frame, framedOnce.current ? 400 : 0);
+    camera.animateToRegion(frame, framedOnce.current ? 400 : 0);
     framedOnce.current = true;
     // frameKey stands for the frame (rounded); a new object each render is not a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,14 +198,14 @@ export function RouteMap({
   useEffect(() => {
     if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
       return;
-    mapRef.current.animateToRegion(streetRegion(driver), 600);
+    camera.animateToRegion(streetRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady, paddingKey]);
 
   const recenter = () => {
     if (!driver || !mapRef.current) return;
     setFollowing(true);
-    mapRef.current.animateToRegion(streetRegion(driver), 400);
+    camera.animateToRegion(streetRegion(driver), 400);
   };
 
   const line = tripLine(pickup, dropoff, routePolyline ? decodeRoutePolyline(routePolyline) : null);
@@ -224,8 +229,14 @@ export function RouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
+        onRegionChangeComplete={camera.onRegionChangeComplete}
         onPanDrag={
-          followDriver && following ? () => setFollowing(false) : undefined
+          followDriver && following
+            ? () => {
+                camera.stop();
+                setFollowing(false);
+              }
+            : undefined
         }
         scrollEnabled={interactive}
         zoomEnabled={interactive}

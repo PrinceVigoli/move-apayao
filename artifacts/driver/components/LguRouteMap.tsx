@@ -9,6 +9,7 @@ import { PinMarker } from "@/components/PinMarker";
 import { streetRegion } from "@/components/RouteMap";
 import { minTarget, space } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { useMapCamera } from "@/hooks/useMapCamera";
 import {
   MAP_ATTRIBUTION,
   mapFocus,
@@ -73,6 +74,7 @@ export function LguRouteMap({
 }: LguRouteMapProps) {
   const colors = useColors();
   const map = useRef<MapView | null>(null);
+  const camera = useMapCamera(map);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<LguMapView>(fit);
   useEffect(() => setView(fit), [fit]);
@@ -92,9 +94,11 @@ export function LguRouteMap({
   ].join("|");
   const framed = useRef(false);
   useEffect(() => {
+    // The driver moved the map: nothing brings it back.
+    if (focus === null) camera.stop();
     if (!ready || focus === null) return;
     // Android can drop `initialRegion` when the map is laid out late, so the first frame is set again too.
-    map.current?.animateToRegion(region, framed.current ? 500 : 0);
+    camera.animateToRegion(region, framed.current ? 500 : 0);
     framed.current = true;
     // focusKey stands for the region (rounded); a new object each render is not a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,11 +108,11 @@ export function LguRouteMap({
   const follow = () => {
     if (!me) return;
     setView("follow");
-    map.current?.animateToRegion(streetRegion(me), 400);
+    camera.animateToRegion(streetRegion(me), 400);
   };
   const showRoute = () => {
     setView("route");
-    map.current?.animateToRegion(wholeRoute, 400);
+    camera.animateToRegion(wholeRoute, 400);
   };
 
   return (
@@ -123,6 +127,7 @@ export function LguRouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={region}
         onMapReady={() => setReady(true)}
+        onRegionChangeComplete={camera.onRegionChangeComplete}
         onPanDrag={view === "moved" ? undefined : () => setView("moved")}
         rotateEnabled={false}
         pitchEnabled={false}
