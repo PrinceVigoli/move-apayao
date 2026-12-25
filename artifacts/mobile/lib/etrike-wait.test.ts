@@ -11,6 +11,7 @@ import {
   samePlace,
   waitAnnouncement,
   waitBody,
+  waitEndUnknown,
   waitEndsText,
   waitRequestId,
   waitsHere,
@@ -187,6 +188,31 @@ test("waitAnnouncement only on the same wait leaving waiting", () => {
   assert.equal(waitAnnouncement(w({}), null), null);
   assert.equal(waitAnnouncement(null, w({})), null);
   assert.equal(waitAnnouncement(w({}), w({ id: 5, status: "served" })), null);
+});
+
+// Two minutes after a wait ended the server gives none any more, and a phone can sleep longer.
+test("a live wait that is just gone has ended; it is said until the next wait", () => {
+  const later = NOW + 25 * 60_000;
+  /** What came to the page, one after the other: an answer, or only a later time. */
+  const unknown = (...steps: [wait: EtrikeWait | null, nowMs: number, fresh: boolean][]) =>
+    steps.reduce((was, [wait, nowMs, fresh]) => waitEndUnknown(was, wait, nowMs, fresh), false);
+  // On waking the clock says first that it is over.
+  assert.equal(unknown([w({}), NOW, true], [w({}), later, false], [null, later, true]), true);
+  // Its time is not over yet: a c-trike booking or the office may have ended it.
+  assert.equal(unknown([w({}), NOW, true], [null, NOW, true]), true);
+  // The server just gave it, so the phone's clock is wrong.
+  assert.equal(unknown([w({}), later, true], [null, later, true]), true);
+  // An answer said how it ended, also after a cancel or a move on this page.
+  for (const status of ["served", "expired", "cancelled"] as const) {
+    assert.equal(unknown([w({}), NOW, true], [w({ status }), NOW, true], [null, later, true]), false, status);
+  }
+  // Kept on the phone from hours ago: this page never showed it as live.
+  assert.equal(unknown([w({}), later, false], [null, later, true]), false);
+  assert.equal(unknown([null, NOW, true]), false);
+
+  const none = { state: "none", title: null, canStartWait: true, canCancel: false };
+  assert.deepEqual(etrikeWaitView(null, 1, names, NOW, { gone: true }), { ...none, text: "Your wait has ended" });
+  assert.deepEqual(etrikeWaitView(null, 1, names, NOW), { ...none, text: null });
 });
 
 // Final review fix (Task 4 minors): a 409 ALREADY_WAITING without the wait

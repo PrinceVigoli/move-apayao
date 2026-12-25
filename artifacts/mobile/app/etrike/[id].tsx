@@ -52,8 +52,10 @@ import {
   placeOfWait,
   placeText,
   samePlace,
+  WAIT_COPY,
   waitAnnouncement,
   waitBody,
+  waitEndUnknown,
   waitRequestId,
   waitsHere,
   type WaitPlace,
@@ -252,6 +254,16 @@ export default function EtrikeRouteScreen() {
     }
   }, [wait]);
 
+  // Or it is just gone, when the phone slept too long to hear how it ended.
+  const [endUnknown, setEndUnknown] = useState(false);
+  useEffect(() => {
+    setEndUnknown((was) => waitEndUnknown(was, wait, nowMs, waitFresh));
+  }, [wait, nowMs, waitFresh]);
+  const gone = endUnknown && waitQuery.data?.wait === null;
+  useEffect(() => {
+    if (gone) AccessibilityInfo.announceForAccessibility(WAIT_COPY.gone);
+  }, [gone]);
+
   const openPicker = (more: Partial<Picking> = {}) =>
     setPicking((last) => ({ n: (last?.n ?? 0) + 1, notice: null, fromHome: false, ...more }));
 
@@ -295,6 +307,7 @@ export default function EtrikeRouteScreen() {
     routeName: mapRoutes.data?.etrikeRoutes.find((other) => other.id === wait?.routeId)?.name,
     noDriver: route.current && route.vehicles.length === 0,
     fresh: waitFresh,
+    gone,
   });
   const waitPlace = wait && view.state === "waiting" ? placeOfWait(wait) : null;
   // Until they choose another place, the live wait's own place is shown.

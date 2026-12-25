@@ -1,8 +1,8 @@
 /**
  * Pure helpers for "I'm waiting" on an e-trike route: the place that is sent,
  * the wait's state and copy, the idempotency key reused when a tap is
- * retried, how a failed create is shown, moving a wait, and the one-time
- * announcement when a wait ends. Unit tested with node:test.
+ * retried, how a failed create is shown, moving a wait, and what is said when
+ * a wait ends. Unit tested with node:test.
  */
 import type {
   CreateEtrikeWaitBody,
@@ -17,6 +17,7 @@ export const WAIT_COPY = {
   served: "An e-trike reached your stop",
   servedSpot: "An e-trike reached your spot",
   expired: "Your wait ended after 20 minutes",
+  gone: "Your wait has ended",
   cancelled: "Wait cancelled",
   seen: "The driver can see you're waiting",
   noDriver: "You're waiting. A driver sees it when one comes online.",
@@ -103,6 +104,16 @@ export function waitsHere(
 }
 
 /**
+ * Whether the page showed a live wait and no answer has said yet how it ended.
+ * The server says that for two minutes after the end; a phone can sleep longer,
+ * and then the wait is just gone. `was`: the same before this answer or time.
+ */
+export function waitEndUnknown(was: boolean, wait: EtrikeWait | null, nowMs: number, fresh: boolean): boolean {
+  if (!wait) return was;
+  return wait.status === "waiting" && (was || statusNow(wait, nowMs, fresh) === "waiting");
+}
+
+/**
  * The wait card for route `routeId`. A live wait on another route blocks a
  * new wait here; an ended wait on another route is ignored.
  */
@@ -118,11 +129,13 @@ export function etrikeWaitView(
     noDriver?: boolean;
     /** The server just gave this wait, so its status is right even when the phone's clock is wrong. */
     fresh?: boolean;
+    /** The wait this page showed is gone, and nothing says how it ended (`waitEndUnknown`). */
+    gone?: boolean;
   } = {},
 ): EtrikeWaitView {
   const status = wait && statusNow(wait, nowMs, more.fresh);
   if (!wait || !status || (wait.routeId !== routeId && status !== "waiting")) {
-    return { state: "none", title: null, text: null, canStartWait: true, canCancel: false };
+    return { state: "none", title: null, text: more.gone ? WAIT_COPY.gone : null, canStartWait: true, canCancel: false };
   }
   if (wait.routeId !== routeId) {
     const title = `You are waiting on ${more.routeName ?? "another e-trike route"}.`;

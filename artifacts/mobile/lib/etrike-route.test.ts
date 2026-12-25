@@ -89,6 +89,21 @@ test("the e-trike screen: the place of a live wait stays chosen, and the locatio
   assert.match(source, /onKeep=\{\(\) => setChosen\(waitPlace && \{ place: waitPlace, byHand: false \}\)\}/);
 });
 
+test("the e-trike screen: a live wait that is gone without a word is said to have ended", () => {
+  const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*setEndUnknown\(\(was\) => waitEndUnknown\(was, wait, nowMs, waitFresh\)\);\s*\}, \[wait, nowMs, waitFresh\]\);/,
+  );
+  // The server has to say that there is none: no answer yet is not that.
+  assert.match(source, /const gone = endUnknown && waitQuery\.data\?\.wait === null;/);
+  assert.match(source, /if \(gone\) AccessibilityInfo\.announceForAccessibility\(WAIT_COPY\.gone\);\s*\}, \[gone\]\);/);
+  assert.match(source, /const view = etrikeWaitView\(wait, routeId, stopName, nowMs, \{[^}]*\bgone,\s*\}\);/);
+  // Where "Your wait ended after 20 minutes" stands, above "I'm waiting here".
+  const panel = readFileSync(new URL("../components/EtrikeWaitPanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /\{view\.text != null && <AppText variant="bodyStrong">\{view\.text\}<\/AppText>\}/);
+});
+
 // P20: the route opens from the saved lines, and nothing old is shown as now.
 const NOW = Date.parse("2026-12-24T08:43:30.000Z"); // 4:43 PM in Manila
 /** A square loop with a stop on each corner. */
