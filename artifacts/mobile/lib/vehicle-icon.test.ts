@@ -62,6 +62,12 @@ describe("vehicleKind and vehicleKindLabel", () => {
 });
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+test("the bolt means e-trike only: quick bookings on the sign-up page have a clock", () => {
+  const signUp = read("../app/(auth)/signup.tsx");
+  assert.match(signUp, /\["clock", "Quick bookings"\]/);
+  assert.doesNotMatch(signUp, /"zap"/);
+});
+
 test("matches the driver app's mapping", () => {
   assert.equal(read("./vehicle-icon.ts"), read("../../driver/lib/vehicle-icon.ts"));
 });

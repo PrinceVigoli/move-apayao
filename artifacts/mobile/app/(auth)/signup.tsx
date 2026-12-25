@@ -83,7 +83,7 @@ export default function SignupScreen() {
     setError(null);
   };
   const benefits = [
-    ["zap", "Quick bookings"],
+    ["clock", "Quick bookings"],
     ["shield", "Safe & reliable"],
     ["heart", "Support local"],
   ] as const;
