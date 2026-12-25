@@ -1644,6 +1644,7 @@ function BookRideScreen({
                           // (which would also silently clear this confirm).
                           pinTouchedRef.current = true;
                           setConfirmedPinKey(pinKey);
+                          showPin();
                         }}
                         style={[
                           styles.approxBtn,

@@ -109,6 +109,7 @@ export default function HomeScreen() {
 
   const [chosenFilter, setFilter] = useState<HomeFilter>("all");
   const [chosenRoute, setRoute] = useState<number | null>(null);
+  const [chipPresses, setChipPresses] = useState(0);
   const [chosenDirection, setDirection] = useState<EjeepDirection | null>(null);
   const filter = state === "off" ? "all" : chosenFilter;
   const routeId = shownRouteId(routes, chosenRoute);
@@ -116,7 +117,10 @@ export default function HomeScreen() {
   const view = useMemo<HomeView>(() => ({ filter, routeId, direction }), [filter, routeId, direction]);
   const lines = useMemo(() => homeLines(routes, view), [routes, view]);
   const stops = useMemo(() => homeStops(routes, view), [routes, view]);
-  const focus = useMemo(() => homeFocus(routes, view, user, askedForMe), [routes, view, user, askedForMe]);
+  const focus = useMemo(
+    () => homeFocus(routes, view, user, askedForMe, chipPresses),
+    [routes, view, user, askedForMe, chipPresses],
+  );
   const sheet = homeSheet({ routes, live, view, running });
 
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -191,6 +195,7 @@ export default function HomeScreen() {
             selected={route.id === routeId}
             onPress={() => {
               setRoute(route.id);
+              setChipPresses((times) => times + 1);
               setAskedForMe(null);
             }}
           />

@@ -152,7 +152,7 @@ describe("the first frame", () => {
   it("a filter shows its own line; c-trikes go anywhere, so the map stays", () => {
     const ejeep = homeFocus(routes(true, 1), view({ filter: "ejeep" }), near);
     assert.ok(ejeep?.type === "fit" && ejeep.key === "ejeep" && !ejeep.polite);
-    assert.equal(homeFocus(routes(true, 2), view({ filter: "etrike", routeId: 13 }), near)?.key, "etrike:13");
+    assert.equal(homeFocus(routes(true, 2), view({ filter: "etrike", routeId: 13 }), near)?.key, "etrike:13:0");
     assert.equal(homeFocus(routes(true, 1), view({ filter: "ctrike" }), near)?.key, "me");
     // The direction switch does not move the map.
     assert.equal(homeFocus(routes(true, 1), view({ filter: "ejeep", direction: "to_pudtol" }), near)?.key, "ejeep");
@@ -201,7 +201,25 @@ describe("a person who asks for their own place", () => {
     }
   });
   it("a route chip shows that route, also while their own place is looked for or shown", () => {
-    assert.match(home, /onPress=\{\(\) => \{\s*setRoute\(route\.id\);\s*(?:\/\/.*\s*)*setAskedForMe\(null\);\s*\}\}/);
+    assert.match(
+      home,
+      /onPress=\{\(\) => \{\s*setRoute\(route\.id\);\s*setChipPresses\(\(times\) => times \+ 1\);\s*setAskedForMe\(null\);\s*\}\}/,
+    );
+  });
+  it("and so does the chip of the route that is chosen already, when the map is somewhere else by then", () => {
+    const loop = (presses: number, user: typeof far | null = null) =>
+      homeFocus(routes(true, 2), view({ filter: "etrike", routeId: 13 }), user, null, presses);
+    const moved = { ...planFocus(NO_FOCUS, loop(1), none).memory, touched: true };
+    const again = planFocus(moved, loop(2), none);
+    assert.equal(again.run, true);
+    // Only a press: not a position that comes later.
+    assert.equal(planFocus({ ...again.memory, touched: true }, loop(2, far), none).run, false);
+    assert.equal(planFocus(again.memory, loop(2, far), none).run, false);
+    assert.equal(home.match(/setChipPresses\(/g)?.length, 1);
+    // The three rides at the top do what they did.
+    assert.equal(homeFocus(routes(true, 2), view({ filter: "ejeep" }), far, null, 2)?.key, "ejeep");
+    assert.equal(homeFocus(routes(true, 2), view({ filter: "etrike", routeId: null }), far, null, 2)?.key, "etrike");
+    assert.equal(homeFocus(routes(true, 2), view(), far, null, 2)?.key, "all");
   });
 });
 
@@ -278,7 +296,7 @@ describe("the screen", () => {
     assert.match(turnOn, /if \(gate === "ok"\) return location\.refresh\(\);/);
     assert.match(turnOn, /if \(canAskAgain\) return location\.refresh\(\);/);
     assert.match(home, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
-    assert.match(home, /homeFocus\(routes, view, user, askedForMe\)/);
+    assert.match(home, /homeFocus\(routes, view, user, askedForMe, chipPresses\)/);
   });
 
   it("the old cards are gone", () => {

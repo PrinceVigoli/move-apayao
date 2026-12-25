@@ -218,8 +218,15 @@ test("pickupTakenAgain: back twice, the first place still counts, unless it was 
   assert.equal(nextPickupPlace(rough, north(1_000), 12), rough);
   assert.deepEqual(nextPickupPlace(known, north(1_000), 12), { no: 1, before: null });
   assert.equal(nextPickupPlace(known, north(60), 12), known);
-  // Less rough is better too.
+  // Less rough is better too, but only clearly less rough: measured from a place that is hardly better,
+  // a pickup far from the one the map showed would count as the same place.
   assert.deepEqual(pickupTakenAgain(rough, at(100, 120)), left(100, 120));
+  const first = left(0, 600);
+  assert.equal(pickupTakenAgain(first, at(900, 500)), first);
+  assert.deepEqual(nextPickupPlace(first, north(1_700), 12), { no: 1, before: null });
+  assert.equal(nextPickupPlace(left(900, 500), north(1_700), 12).no, 0);
+  assert.equal(pickupTakenAgain(first, at(900, 300)), first);
+  assert.deepEqual(pickupTakenAgain(first, at(900, 290)), left(900, 290));
 });
 
 test("pickupTakenAgain: a pin the passenger said is right counts as exact", () => {

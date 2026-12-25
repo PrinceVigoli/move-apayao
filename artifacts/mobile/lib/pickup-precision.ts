@@ -194,8 +194,8 @@ export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null, accur
  * Back again: the pickup is taken anew. The next positions are measured from
  * the place the map showed, so from the first one, also when the passenger
  * comes back twice before it moved far. But a rough one can be hundreds of
- * metres off: it gives way to the last pickup when that is known better. A
- * pin the passenger said is right counts as exact.
+ * metres off: it gives way to the last pickup when that is known more than
+ * twice as well. A pin the passenger said is right counts as exact.
  */
 export function pickupTakenAgain(
   place: PickupPlace,
@@ -203,7 +203,7 @@ export function pickupTakenAgain(
 ): PickupPlace {
   const { no, before } = place;
   const accuracyM = last.confirmed ? 0 : last.accuracyM;
-  if (before && (before.accuracyM ?? 0) <= Math.max(APPROXIMATE_ACCURACY_M, accuracyM ?? Infinity)) return place;
+  if (before && (before.accuracyM ?? 0) <= Math.max(APPROXIMATE_ACCURACY_M, 2 * (accuracyM ?? Infinity))) return place;
   return { no, before: last.pickup && { ...last.pickup, accuracyM } };
 }
 

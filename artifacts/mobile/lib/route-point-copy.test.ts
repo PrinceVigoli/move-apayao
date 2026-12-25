@@ -264,10 +264,11 @@ describe("the picker screen", () => {
   });
 
   it("the button without a position: the map shows the person when it comes, unless they did something else on the map by then", () => {
-    // The page that starts where they are shows them together with the dot.
+    // The page that starts where they are shows them together with the dot. This can come much later, when a
+    // better position gives no dot: a map they moved by then stays.
     assert.match(
       source,
-      /if \(askedForMe !== null && user && \(tapped \|\| !point\)\) \{\s*return \{ key: `asked:\$\{askedForMe\}`, type: "center", point: user, once: true, moving: user \};\s*\}/,
+      /if \(askedForMe !== null && user && \(tapped \|\| !point\)\) \{\s*return \{ key: `asked:\$\{askedForMe\}`, type: "center", point: user, once: true, polite: true, moving: user \};\s*\}/,
     );
     assert.match(source, /onTouch=\{\(\) => \{\s*if \(!user\) setAskedForMe\(null\);\s*\}\}/);
     // A tap on the map or on a stop, also when the person is on the map already: that place is shown.

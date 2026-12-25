@@ -355,6 +355,11 @@ test("when the page asks about the pin, the map shows it", () => {
     screen,
     /accessibilityLabel="Adjust the pickup pin on the map"\s*onPress=\{\(\) => \{\s*Haptics\.selectionAsync\(\);\s*adjustPin\(\);\s*\}\}/,
   );
+  // Its other button says yes to a pin that can be out of view, and Book asks nothing after that.
+  assert.match(
+    screen,
+    /accessibilityLabel="Confirm the pickup pin is at the right spot"\s*onPress=\{\(\) => \{[^}]*setConfirmedPinKey\(pinKey\);\s*showPin\(\);\s*\}\}/,
+  );
 });
 
 test("a new search for the position is not called done because the one before it ends", () => {

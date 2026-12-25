@@ -173,9 +173,10 @@ function Picker({
   // The whole route first, then the first dot. A tap near the road moves
   // nothing: the person is already looking at that place.
   const focus = useMemo<MapFocus | null>(() => {
-    // The first dot is shown together with where they are, so that needs nothing more.
+    // The first dot is shown together with where they are, so that needs nothing more. When a better position
+    // gives no dot, this comes late: polite, so a map they moved by then stays.
     if (askedForMe !== null && user && (tapped || !point)) {
-      return { key: `asked:${askedForMe}`, type: "center", point: user, once: true, moving: user };
+      return { key: `asked:${askedForMe}`, type: "center", point: user, once: true, polite: true, moving: user };
     }
     if (!place || (!point && !tapped?.tap)) return { key: "route", type: "fit", points: lineCoords, polite: true };
     const near = { type: "fit" as const, points: [latLng(place), ...(point ? [latLng(point)] : [])], maxZoom: NEAR_ZOOM };
