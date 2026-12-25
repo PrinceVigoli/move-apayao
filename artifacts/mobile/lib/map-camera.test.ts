@@ -363,6 +363,15 @@ test("the round button while the map is still loading moves nothing and is no to
   assert.match(map, /useEffect\(\(\) => \{\s*if \(!ready \|\| !size\) return;\s*const plan = planFocus\(/);
 });
 
+test("the round button shows where the phone is, and hands the map back when the page shows that place too", () => {
+  const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
+  // After the touch: that would leave the map where it is while the position gets more exact.
+  assert.match(
+    map,
+    /markTouched\(\);\s*camera\.show\(\{ key: "me", type: "center", point: userLocation \}\);\s*(?:\/\/[^\n]*\s*)*if \(movesWithUser\(focus, userLocation\)\) \{\s*focusMemory\.current = \{ \.\.\.focusMemory\.current, touched: false \};\s*\}/,
+  );
+});
+
 test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {
   const root = join(import.meta.dirname, "..");
   const files = ["app", "components"].flatMap((dir) =>

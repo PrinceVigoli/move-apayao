@@ -8,6 +8,7 @@ import { useColors } from "@/hooks/useColors";
 import { useMapCamera } from "@/hooks/useMapCamera";
 import { useMapZoom } from "@/hooks/useMapZoom";
 import {
+  movesWithUser,
   NO_FOCUS,
   planFocus,
   insetsKey,
@@ -230,6 +231,10 @@ export function AppMap({
     } else if (userLocation) {
       markTouched();
       camera.show({ key: "me", type: "center", point: userLocation });
+      // The page shows that place too and it may still get more exact: the map goes along until the next touch.
+      if (movesWithUser(focus, userLocation)) {
+        focusMemory.current = { ...focusMemory.current, touched: false };
+      }
     } else {
       // The screen shows its own place again, also a polite one.
       focusMemory.current = { ...focusMemory.current, touched: false };

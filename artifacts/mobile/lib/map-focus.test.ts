@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   boundsCorners,
   cameraMove,
+  movesWithUser,
   NO_FOCUS,
   planFocus,
   routeMapFocus,
@@ -20,7 +21,7 @@ const sheet = { ...none, bottom: 300 };
 const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
 const size = { width: 360, height: 700 };
 
-/** "recenter": a tap on the button of a map that does not know where the phone is. */
+/** "recenter": a tap on the round button that gives the map back to the page. */
 function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): boolean[] {
   let memory: FocusMemory = NO_FOCUS;
   const runs: boolean[] = [];
@@ -222,6 +223,22 @@ test("a pickup that finds a better position by itself never takes the map back f
   assert.deepEqual(replay([empty, own(A), "pan", empty, own(A)]), [true, true, false, true]);
   // A pin the person placed is always shown.
   assert.deepEqual(replay([own(A), "pan", chosen(A), "pan", chosen(better)]), [true, true, true]);
+});
+
+test("after the round button the map goes along with a position that still gets more exact, until the next pan", () => {
+  const better = { latitude: 18.2001, longitude: 121.3002 };
+  const own = (pickup: typeof A, user = pickup) => routeMapFocus({ pickup, pickupMovesByItself: true, user });
+  assert.equal(movesWithUser(own(A), A), true);
+  assert.deepEqual(
+    replay([[own(A), sheet], "pan", "recenter", [own(better), sheet], "pan", [own(A), sheet]]),
+    [true, true, false],
+  );
+  // The button shows the phone's place. Another place of the page must not take the map from there when the sheet changes size.
+  assert.equal(movesWithUser(own(B, A), A), false, "the terminal the person stands at");
+  assert.equal(movesWithUser(routeMapFocus({ pickup: A, user: A }), A), false, "a place the person chose");
+  assert.equal(movesWithUser(routeMapFocus({ user: A }), A), false, "no pickup");
+  assert.equal(movesWithUser(routeMapFocus({ followDriver: true, driver: A }), A), false);
+  assert.equal(movesWithUser(null, A), false);
 });
 
 test("back in the app at another place, the map goes to the pickup there, also after a pan; at the same place it stays", () => {

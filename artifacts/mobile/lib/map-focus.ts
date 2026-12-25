@@ -77,6 +77,10 @@ export function planFocus(
 
 const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
 
+/** Whether what moves by itself in this focus is the phone's own place, not a terminal around it. */
+export const movesWithUser = (focus: MapFocus | null | undefined, user: LatLng): boolean =>
+  !!focus && focus.type !== "follow" && !!focus.moving && pointKey(focus.moving) === pointKey(user);
+
 /** What RouteMap shows, most important first. */
 export function routeMapFocus(input: {
   followDriver?: boolean;
