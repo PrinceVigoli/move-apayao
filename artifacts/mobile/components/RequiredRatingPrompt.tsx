@@ -20,6 +20,7 @@ import {
   getListTripsQueryKey,
   getGetFixedLoopReservationQueryKey,
   getManilaDate,
+  type PendingRatingResponse,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
@@ -46,8 +47,8 @@ export const DRIVER_FEEDBACK_TAGS = [
 
 /**
  * Full-screen, non-dismissable rating prompt. Shows the oldest unrated
- * completed trip or e-jeep reservation; after a submit the pending-rating
- * query refetches and the next item (if any) replaces it.
+ * completed trip or e-jeep reservation; after a submit the page closes, the
+ * pending-rating query refetches and the next item (if any) opens it again.
  */
 export function RequiredRatingPrompt() {
   const { item } = usePendingRating();
@@ -88,6 +89,8 @@ export function RequiredRatingPrompt() {
         queryKey: getGetFixedLoopReservationQueryKey(item.id),
       });
     }
+    // The page closes now, also when the signal is gone. The next answer brings the next unrated ride.
+    queryClient.setQueryData<PendingRatingResponse>(getGetPendingRatingQueryKey(), { item: null });
     queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
   };
 
