@@ -146,6 +146,16 @@ export type CameraMove =
   | { type: "fit"; corners: [LatLng, LatLng]; edge: number }
   | { type: "region"; region: MapRegion };
 
+/** The south-west and north-east corners a move brings into view. */
+export function moveCorners(move: CameraMove): [LatLng, LatLng] {
+  if (move.type === "fit") return move.corners;
+  const { latitude, longitude, latitudeDelta, longitudeDelta } = move.region;
+  return [
+    { latitude: latitude - latitudeDelta / 2, longitude: longitude - longitudeDelta / 2 },
+    { latitude: latitude + latitudeDelta / 2, longitude: longitude + longitudeDelta / 2 },
+  ];
+}
+
 const around = (point: LatLng, delta: number): MapRegion => ({
   latitude: point.latitude,
   longitude: point.longitude,

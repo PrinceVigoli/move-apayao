@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { createMapCamera, isFramed, type MapCamera } from "@/lib/map-camera";
+import {
+  cameraMove,
+  moveCorners,
+  usableInsets,
+  type LatLng,
+  type MapFocus,
+  type MapInsets,
+  type MapRegion,
+  type MapSize,
+} from "@/lib/map-focus";
+
+const MOVE_MS = 500;
+
+/** What it needs of the map (only AppMap knows the map library). */
+interface CameraView {
+  animateToRegion: (region: MapRegion, ms: number) => void;
+  fitToCoordinates: (points: LatLng[], options: { edgePadding: MapInsets; animated: boolean }) => void;
+  /** Where the map draws a place, from its own top left. */
+  pointForCoordinate: (place: LatLng) => Promise<{ x: number; y: number }>;
+}
+
+/** The camera of one map; see lib/map-camera.ts. It fits a focus in the part that `insets` leave free. */
+export function useMapCamera(
+  map: RefObject<CameraView | null>,
+  size: MapSize | null,
+  insets: MapInsets,
+): MapCamera<MapFocus> {
+  // The sheet may have another size by the time the camera moves.
+  const latest = useRef({ size, insets });
+  useEffect(() => {
+    latest.current = { size, insets };
+  });
+  const [camera] = useState(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const plan = (focus: MapFocus) => {
+      const { size, insets } = latest.current;
+      if (!size) return null;
+      const free = usableInsets(insets, size);
+      const move = cameraMove(focus, size, free);
+      return move && { move, size, free };
+    };
+    return createMapCamera<MapFocus>({
+      move: (focus, glide) => {
+        const ms = glide ? MOVE_MS : 0;
+        const move = plan(focus)?.move;
+        if (move?.type === "region") map.current?.animateToRegion(move.region, ms);
+        if (move?.type === "fit") {
+          const { edge } = move;
+          map.current?.fitToCoordinates(move.corners, {
+            edgePadding: { top: edge, right: edge, bottom: edge, left: edge },
+            animated: glide,
+          });
+        }
+        return ms;
+      },
+      framed: async (focus) => {
+        const view = map.current;
+        const now = plan(focus);
+        if (!view || !now) return true;
+        const [southWest, northEast] = moveCorners(now.move);
+        const corners = await Promise.all([view.pointForCoordinate(southWest), view.pointForCoordinate(northEast)]);
+        const edge = now.move.type === "fit" ? now.move.edge : 0;
+        const { top, right, bottom, left } = now.free;
+        return isFramed(corners, now.size, { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge });
+      },
+      setTimer: (run, ms) => {
+        timer = setTimeout(run, ms);
+      },
+      clearTimer: () => clearTimeout(timer),
+    });
+  });
+  useEffect(() => () => camera.stop(), [camera]);
+  return camera;
+}

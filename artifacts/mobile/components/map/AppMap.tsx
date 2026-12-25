@@ -5,8 +5,8 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { useMapCamera } from "@/hooks/useMapCamera";
 import {
-  cameraMove,
   NO_FOCUS,
   planFocus,
   usableInsets,
@@ -99,7 +99,6 @@ const MAP_CREDIT = "© OpenStreetMap contributors";
 const MAP_LOAD_LIMIT_MS = 8_000;
 /** Android copies a pin's view into a picture; after this it is kept. */
 const PIN_DRAW_MS = 500;
-const MOVE_MS = 500;
 
 /**
  * The only map in the app. Always light, framed inside the part that the top
@@ -132,26 +131,15 @@ export function AppMap({
   const safeArea = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
   const focusMemory = useRef(NO_FOCUS);
+  const opened = useRef(false);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
+  const camera = useMapCamera(mapRef, size, insets);
   // A pin is drawn once, so it must be drawn again when its icon font arrives.
   const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
 
   const padding = size ? usableInsets(insets, size) : insets;
-
-  const moveTo = (target: MapFocus) => {
-    if (!mapRef.current || !size) return;
-    const move = cameraMove(target, size, usableInsets(insets, size));
-    if (move?.type === "region") mapRef.current.animateToRegion(move.region, MOVE_MS);
-    if (move?.type === "fit") {
-      const { edge } = move;
-      mapRef.current.fitToCoordinates(move.corners, {
-        edgePadding: { top: edge, right: edge, bottom: edge, left: edge },
-        animated: true,
-      });
-    }
-  };
 
   // Runs after every render: planFocus decides, so nothing can be missed and
   // nothing moves twice.
@@ -159,7 +147,12 @@ export function AppMap({
     if (!ready || !size) return;
     const plan = planFocus(focusMemory.current, focus, insets);
     focusMemory.current = plan.memory;
-    if (plan.run && focus) moveTo(focus);
+    if (plan.run && focus) camera.show(focus);
+    // Nothing to show yet: where the map opens. Android itself leaves that out (lib/map-camera.ts).
+    else if (!focus && !opened.current) {
+      camera.show({ key: "opens", type: "center", point: initialRegion, delta: initialRegion.latitudeDelta });
+    }
+    opened.current = true;
   });
 
   useEffect(() => {
@@ -170,6 +163,7 @@ export function AppMap({
 
   const markTouched = () => {
     focusMemory.current = { ...focusMemory.current, touched: true };
+    camera.stop();
   };
 
   const pressVehicle = async (id: string) => {
@@ -193,10 +187,10 @@ export function AppMap({
   const recenter = () => {
     if (focus?.type === "follow") {
       focusMemory.current = { ...focusMemory.current, touched: false };
-      moveTo(focus);
+      camera.show(focus);
     } else if (userLocation) {
       markTouched();
-      moveTo({ key: "me", type: "center", point: userLocation });
+      camera.show({ key: "me", type: "center", point: userLocation });
     } else {
       // The screen shows its own place again, also a polite one.
       focusMemory.current = { ...focusMemory.current, touched: false };
@@ -254,7 +248,8 @@ export function AppMap({
         userInterfaceStyle="light"
         loadingBackgroundColor={MAP_GROUNDS.base}
         initialRegion={initialRegion}
-        mapPadding={padding}
+        // Android would lose a padding from before the map has its size.
+        mapPadding={size ? padding : undefined}
         accessibilityLabel={accessibilityLabel}
         onMapReady={() => setReady(true)}
         onPanDrag={interactive ? markTouched : undefined}

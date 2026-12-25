@@ -1,0 +1,269 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CAMERA_CHECK_MS, CAMERA_SETTLE_MS, CAMERA_TRIES, createMapCamera, isFramed } from "./map-camera";
+
+const MOVE_MS = 500;
+
+/**
+ * Android's map: a change of the padding stops a move that is under way. It
+ * shows a place only when a move to it has ended.
+ */
+function androidMap({ opened = true } = {}) {
+  let now = 0;
+  let timer: { at: number; run: () => void } | null = null;
+  let moving: { to: string; ends: number } | null = null;
+  const map = { shows: "pickup", moves: [] as string[], glides: [] as boolean[], tells: true, asked: 0 };
+  const arrive = () => {
+    if (moving && now >= moving.ends) {
+      map.shows = moving.to;
+      moving = null;
+    }
+  };
+  const camera = createMapCamera<string>({
+    move: (to, glide) => {
+      map.moves.push(to);
+      map.glides.push(glide);
+      const ms = glide ? MOVE_MS : 0;
+      moving = { to, ends: now + ms };
+      arrive();
+      return ms;
+    },
+    framed: async (to) => {
+      map.asked += 1;
+      if (!map.tells) throw new Error("no map");
+      return map.shows === to;
+    },
+    setTimer: (run, ms) => (timer = { at: now + ms, run }),
+    clearTimer: () => (timer = null),
+  });
+  /** Lets the time go by, a hundredth of a second at a time. */
+  const run = async (ms: number) => {
+    for (const end = now + ms; now < end; ) {
+      now += 10;
+      arrive();
+      if (timer && now >= timer.at) {
+        const due = timer;
+        timer = null;
+        due.run();
+      }
+      await answers();
+    }
+  };
+  if (opened) {
+    // It showed a first place before.
+    camera.show("pickup");
+    camera.stop();
+    camera.show("pickup");
+  }
+  const ready = opened ? run(1_000).then(() => Object.assign(map, { moves: [], glides: [], asked: 0 })) : Promise.resolve();
+  return {
+    map,
+    camera,
+    ready,
+    /** The new padding of the sheet lands on the map. */
+    padding: () => (moving = null),
+    /** Something puts the map back to where it opened, far out. */
+    reset: () => {
+      moving = null;
+      map.shows = "far out";
+    },
+    run,
+  };
+}
+/** Lets what the map was asked be answered. */
+const answers = () => new Promise((resolve) => setImmediate(resolve));
+const LONG = 10_000;
+
+test("a destination is chosen and the sheet grows with it: one move, and it gets there", async () => {
+  const { map, camera, padding, run, ready } = androidMap();
+
+  await ready;
+  camera.show("trip");
+  await run(20);
+  // The sheet was measured: framed again, and the padding lands after the command.
+  camera.show("trip");
+  padding();
+  await run(LONG);
+  assert.equal(map.shows, "trip");
+  assert.deepEqual(map.moves, ["trip"]);
+});
+
+test("a sheet that goes through many sizes: the map waits for the last one", async () => {
+  const { map, camera, padding, run, ready } = androidMap();
+
+  await ready;
+  for (let i = 0; i < 12; i++) {
+    camera.show("trip");
+    await run(30);
+    padding();
+  }
+  assert.deepEqual(map.moves, []);
+  await run(LONG);
+  assert.equal(map.shows, "trip");
+  assert.deepEqual(map.moves, ["trip"]);
+});
+
+test("a padding that lands late stops the move: it is made again", async () => {
+  const { map, camera, padding, run, ready } = androidMap();
+
+  await ready;
+  camera.show("trip");
+  await run(CAMERA_SETTLE_MS + 200);
+  padding();
+  await run(LONG);
+  assert.equal(map.shows, "trip");
+  assert.deepEqual(map.moves, ["trip", "trip"]);
+});
+
+test("nothing was stopped: the map moves once and is asked once", async () => {
+  const { map, camera, run, ready } = androidMap();
+
+  await ready;
+  camera.show("trip");
+  await run(LONG);
+  assert.deepEqual(map.moves, ["trip"]);
+  assert.equal(map.asked, 1);
+});
+
+test("the person's finger wins, at every moment", async () => {
+  for (const at of [0, CAMERA_SETTLE_MS + 100, CAMERA_SETTLE_MS + MOVE_MS + CAMERA_CHECK_MS - 20]) {
+    const { map, camera, padding, run, ready } = androidMap();
+
+    await ready;
+    camera.show("trip");
+    await run(at);
+    padding();
+    const before = map.moves.length;
+    camera.stop();
+    await run(LONG);
+    assert.equal(map.moves.length, before, `after ${at} ms`);
+  }
+});
+
+test("a finger while the map is still being asked counts too", async () => {
+  let answer: (framed: boolean) => void = () => undefined;
+  const moves: string[] = [];
+  let due: (() => void) | null = null;
+  const camera = createMapCamera<string>({
+    move: (to) => (moves.push(to), 0),
+    framed: () => new Promise((resolve) => (answer = resolve)),
+    setTimer: (run) => (due = run),
+    clearTimer: () => (due = null),
+  });
+  const tick = () => (due as (() => void) | null)?.();
+  camera.show("trip");
+  tick();
+  tick();
+  camera.stop();
+  answer(false);
+  await answers();
+  tick();
+  assert.deepEqual(moves, ["trip"]);
+});
+
+test("the last place wins, and it never goes on for ever", async () => {
+  const { map, camera, padding, run, ready } = androidMap();
+
+  await ready;
+  camera.show("trip");
+  await run(CAMERA_SETTLE_MS + 200);
+  camera.show("vehicle");
+  padding();
+  await run(LONG);
+  assert.equal(map.shows, "vehicle");
+  assert.equal(map.moves.filter((to) => to === "trip").length, 1);
+
+  const never = androidMap();
+
+
+  await never.ready;
+  never.camera.show("trip");
+  for (let i = 0; i < 100; i++) {
+    await never.run(100);
+    never.padding();
+  }
+  assert.equal(never.map.moves.length, 1 + CAMERA_TRIES);
+});
+
+test("a map that cannot tell is left alone", async () => {
+  const { map, camera, run, ready } = androidMap();
+
+  await ready;
+  map.tells = false;
+  camera.show("trip");
+  await run(LONG);
+  assert.deepEqual(map.moves, ["trip"]);
+});
+
+test("a map that opens: the first place is there at once, without a flight; the next one glides", async () => {
+  const { map, camera, run } = androidMap({ opened: false });
+  camera.show("trip");
+  await run(CAMERA_SETTLE_MS);
+  assert.equal(map.shows, "trip");
+  await run(LONG);
+  assert.deepEqual(map.glides, [false]);
+  camera.show("vehicle");
+  await run(LONG);
+  assert.equal(map.shows, "vehicle");
+  assert.deepEqual(map.glides, [false, true]);
+});
+
+test("a map that starts slowly is put back to far out: it is set again, also after two seconds", async () => {
+  const { map, camera, reset, run } = androidMap({ opened: false });
+  camera.show("trip");
+  for (let i = 0; i < 20; i++) {
+    await run(100);
+    reset();
+  }
+  await run(LONG);
+  assert.equal(map.shows, "trip");
+  assert.ok(map.glides.every((glide) => !glide));
+});
+
+test("the person moved the map while it opened: the next place glides", async () => {
+  const { map, camera, run } = androidMap({ opened: false });
+  camera.show("trip");
+  await run(CAMERA_SETTLE_MS + 50);
+  camera.stop();
+  camera.show("vehicle");
+  await run(LONG);
+  assert.deepEqual(map.glides, [false, true]);
+});
+
+test("isFramed: the asked corners fill the part that the bars and the sheet leave free", () => {
+  const size = { width: 360, height: 700 };
+  // A top bar, half a page of sheet, and 32 on every side.
+  const covered = { top: 100 + 32, right: 32, bottom: 350 + 32, left: 32 };
+  // Free: 296 wide, 186 high, its middle at 180, 225.
+  assert.equal(isFramed([{ x: 100, y: 318 }, { x: 260, y: 132 }], size, covered), true);
+  assert.equal(isFramed([{ x: 32, y: 260 }, { x: 328, y: 190 }], size, covered), true, "a wide trip");
+  // Street zoom at the pickup: the destination is far outside.
+  assert.equal(isFramed([{ x: 180, y: 225 }, { x: 2400, y: -3100 }], size, covered), false);
+  // Framed for the whole map: the pickup lies behind the sheet.
+  assert.equal(isFramed([{ x: 60, y: 560 }, { x: 300, y: 140 }], size, covered), false);
+  assert.equal(isFramed([{ x: 100, y: 443 }, { x: 260, y: 257 }], size, covered), false, "right size, too low");
+  // Much too far out.
+  assert.equal(isFramed([{ x: 170, y: 235 }, { x: 190, y: 215 }], size, covered), false);
+});
+
+test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {
+  const root = join(import.meta.dirname, "..");
+  const files = ["app", "components"].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".tsx"))
+      .map((name) => ({ name, source: readFileSync(join(root, dir, name), "utf8").replace(/\r\n/g, "\n") })),
+  );
+  assert.deepEqual(files.filter(({ source }) => /<MapView\b/.test(source)).map(({ name }) => name.replace(/\\/g, "/")), ["map/AppMap.tsx"]);
+  for (const { name, source } of files) {
+    assert.doesNotMatch(source, /\.(animateToRegion|fitToCoordinates|animateCamera|setCamera)\(/, name);
+  }
+  const map = files.find(({ name }) => name.endsWith("AppMap.tsx"))!.source;
+  assert.match(map, /if \(plan\.run && focus\) camera\.show\(focus\);/);
+  // Nothing to show yet: where the map opens, which Android leaves out.
+  assert.match(map, /else if \(!focus && !opened\.current\) \{\s*camera\.show\(\{ key: "opens", type: "center", point: initialRegion, delta: /);
+  // A padding from before the map has its size would be lost.
+  assert.match(map, /mapPadding=\{size \? padding : undefined\}/);
+  assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*camera\.stop\(\);\s*\};/);
+});
