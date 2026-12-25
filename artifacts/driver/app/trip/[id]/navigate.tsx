@@ -841,6 +841,7 @@ export default function NavigateScreen() {
             coordinate={{ latitude: fix.lat, longitude: fix.lon }}
             accessibilityLabel="You"
             anchor={{ x: 0.5, y: 0.5 }}
+            zIndex={1}
             flat
             rotation={headingRef.current}
           >

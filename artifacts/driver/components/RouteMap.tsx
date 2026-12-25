@@ -263,11 +263,7 @@ export function RouteMap({
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
-              <Feather
-                name="navigation"
-                size={14}
-                color={mapStyle.pickupPin.icon}
-              />
+              <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
             </View>
           </PinMarker>
         )}
@@ -301,6 +297,8 @@ export function RouteMap({
             coordinate={driver}
             accessibilityLabel="Driver"
             anchor={{ x: 0.5, y: 0.5 }}
+            // Over the other pins: at the pickup both are at one spot.
+            zIndex={1}
             flat
             look={driverIcon}
           >

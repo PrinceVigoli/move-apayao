@@ -944,7 +944,7 @@ export default function DriverTripScreen() {
 
             <Card style={styles.detailsCard}>
               <View style={styles.locRow}>
-                <Feather name="navigation" size={20} color={colors.primaryText} />
+                <Feather name="user" size={20} color={colors.primaryText} />
                 <View style={{ flex: 1 }}>
                   <Text
                     style={[styles.locLabel, { color: colors.mutedForeground }]}
@@ -1004,7 +1004,6 @@ export default function DriverTripScreen() {
 
             <StatRow style={styles.statsRow}>
               <StatTile
-                icon="navigation"
                 label="Trip"
                 value={tiles.trip}
                 variant="flat"

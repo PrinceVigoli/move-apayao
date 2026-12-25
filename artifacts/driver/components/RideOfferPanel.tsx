@@ -58,7 +58,7 @@ export function RideOfferPanel({
 
         <Card style={styles.places}>
           <Place
-            icon="navigation"
+            icon="user"
             color={colors.primaryText}
             label="Pickup"
             value={cleanAddress(trip.pickupAddress, "Pickup point")}
