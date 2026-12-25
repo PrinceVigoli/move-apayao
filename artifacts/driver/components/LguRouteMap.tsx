@@ -74,7 +74,7 @@ export function LguRouteMap({
 }: LguRouteMapProps) {
   const colors = useColors();
   const map = useRef<MapView | null>(null);
-  const camera = useMapCamera(map);
+  const camera = useMapCamera(map, padding);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<LguMapView>(fit);
   useEffect(() => setView(fit), [fit]);
@@ -92,14 +92,12 @@ export function LguRouteMap({
     padding.bottom,
     padding.left,
   ].join("|");
-  const framed = useRef(false);
   useEffect(() => {
     // The driver moved the map: nothing brings it back.
     if (focus === null) camera.stop();
     if (!ready || focus === null) return;
     // Android can drop `initialRegion` when the map is laid out late, so the first frame is set again too.
-    camera.animateToRegion(region, framed.current ? 500 : 0);
-    framed.current = true;
+    camera.animateToRegion(region, 500);
     // focusKey stands for the region (rounded); a new object each render is not a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, focusKey]);
@@ -116,7 +114,7 @@ export function LguRouteMap({
   };
 
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: MAP_BASE_COLORS.base }]}>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: MAP_BASE_COLORS.base }]} onLayout={camera.onLayout}>
       <MapView
         ref={map}
         provider={PROVIDER_GOOGLE}
@@ -127,8 +125,10 @@ export function LguRouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={region}
         onMapReady={() => setReady(true)}
-        onRegionChangeComplete={camera.onRegionChangeComplete}
         onPanDrag={view === "moved" ? undefined : () => setView("moved")}
+        onRegionChangeStart={(e) => {
+          if (e.nativeEvent.isGesture) camera.stop();
+        }}
         rotateEnabled={false}
         pitchEnabled={false}
         showsMyLocationButton={false}

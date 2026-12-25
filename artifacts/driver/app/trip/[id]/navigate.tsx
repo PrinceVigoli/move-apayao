@@ -669,6 +669,8 @@ export default function NavigateScreen() {
   const [mapReady, setMapReady] = useState(false);
   const [following, setFollowing] = useState(true);
   const headingRef = useRef(0);
+  // The first time at once: the map opens far out.
+  const cameraMoved = useRef(false);
   const goodFix = isGoodFix(fix, Date.now()) ? fix : null;
   const onRoute = progress !== null && !offRoute && active !== null;
   const destination =
@@ -693,8 +695,9 @@ export default function NavigateScreen() {
         pitch: 0,
         zoom: NAV_ZOOM,
       },
-      { duration: 800 },
+      { duration: cameraMoved.current ? 800 : 0 },
     );
+    cameraMoved.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraCenter?.lat, cameraCenter?.lon, following, mapReady]);
   const recenter = () => setFollowing(true);

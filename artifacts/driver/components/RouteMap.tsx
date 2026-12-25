@@ -154,7 +154,7 @@ export function RouteMap({
 }: RouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView | null>(null);
-  const camera = useMapCamera(mapRef);
+  const camera = useMapCamera(mapRef, mapPadding);
   const [mapReady, setMapReady] = useState(false);
   // Following pauses when the driver pans, so it never fights them.
   const [following, setFollowing] = useState(true);
@@ -186,11 +186,13 @@ export function RouteMap({
     ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
     : "";
   const frameKey = frame ? `${regionKey(frame)}|${paddingKey}` : null;
-  const framedOnce = useRef(false);
+  // The frame the driver moved the map away from: other padding alone does not bring it back.
+  const movedFrom = useRef<string | null>(null);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
-    camera.animateToRegion(frame, framedOnce.current ? 400 : 0);
-    framedOnce.current = true;
+    if (movedFrom.current === regionKey(frame)) return;
+    movedFrom.current = null;
+    camera.animateToRegion(frame, 400);
     // frameKey stands for the frame (rounded); a new object each render is not a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, frameKey]);
@@ -218,6 +220,7 @@ export function RouteMap({
         fill && StyleSheet.absoluteFill,
         style,
       ]}
+      onLayout={camera.onLayout}
     >
       <MapView
         ref={mapRef}
@@ -229,14 +232,13 @@ export function RouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
-        onRegionChangeComplete={camera.onRegionChangeComplete}
+        onRegionChangeStart={(e) => {
+          if (!e.nativeEvent.isGesture) return;
+          camera.stop();
+          movedFrom.current = frame && regionKey(frame);
+        }}
         onPanDrag={
-          followDriver && following
-            ? () => {
-                camera.stop();
-                setFollowing(false);
-              }
-            : undefined
+          followDriver && following ? () => setFollowing(false) : undefined
         }
         scrollEnabled={interactive}
         zoomEnabled={interactive}

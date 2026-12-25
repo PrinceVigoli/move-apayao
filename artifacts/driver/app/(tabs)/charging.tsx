@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, RefreshControl, Linking } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -11,6 +11,7 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useLocation, APAYAO_FALLBACK } from "@/hooks/useLocation";
+import { useMapCamera } from "@/hooks/useMapCamera";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -119,6 +120,15 @@ export default function ChargingScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stations, hasFix]);
 
+  const map = useRef<MapView | null>(null);
+  const camera = useMapCamera(map);
+  // Counts, because the map is a new one after "No signal" and the like.
+  const [mapsReady, setMapsReady] = useState(0);
+  // Android leaves out the region a map opens with (lib/map-camera.ts).
+  useEffect(() => {
+    if (mapsReady > 0) camera.animateToRegion(region, 400);
+  }, [camera, mapsReady, region]);
+
   return (
     <TabScreen
       refreshControl={
@@ -186,13 +196,16 @@ export default function ChargingScreen() {
         <>
           <View
             style={[styles.map, { backgroundColor: colors.muted, borderColor: colors.border }]}
+            onLayout={camera.onLayout}
             accessible
             accessibilityLabel={`Map of ${stations.length} charging ${stations.length === 1 ? "station" : "stations"}. The list below has the same stations.`}
           >
             <MapView
+              ref={map}
               provider={PROVIDER_GOOGLE}
               style={StyleSheet.absoluteFill}
               initialRegion={region}
+              onMapReady={() => setMapsReady((n) => n + 1)}
               mapType="standard"
               userInterfaceStyle="light"
               customMapStyle={LIGHT_MAP_STYLE}
