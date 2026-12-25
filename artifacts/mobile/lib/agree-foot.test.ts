@@ -42,6 +42,14 @@ test("'Please tick every box' comes with the first box that is not ticked: the b
   // The message takes its room from the page only after the press: it looks again then, from where the page was.
   assert.match(hook, /asked\.current = \{ offset: offset\.current, covered \};\s*look\(\);/);
   assert.match(hook, /visible\.current = e\.nativeEvent\.layout\.height;\s*(\/\/[^\n]*\s*)?look\(\);\s*asked\.current = null;/);
+  // It knows where each part and the page stand, and goes to the whole box with its text.
+  assert.match(hook, /onPlace: \(part: ConsentPart, layout: LayoutRectangle\) => \{\s*places\.current\[part\] = layout;\s*\},/);
+  assert.match(hook, /onScroll: \([^)]*\) => \{\s*offset\.current = e\.nativeEvent\.contentOffset\.y;\s*\},/);
+  assert.match(hook, /const top = \(places\.current\.block\?\.y \?\? 0\) \+ row\.y;/);
+  assert.match(
+    hook,
+    /const y = offsetToBox\(\{[^}]*\btop, bottom: top \+ row\.height \}\);\s*if \(y !== null\) view\.current\?\.scrollTo\(\{ y, animated: true \}\);/,
+  );
   // Back from the Terms the page is a new one, at its top.
   assert.match(hook, /view\.current = node;\s*offset\.current = 0;\s*asked\.current = null;\s*\}, \[\]\);/);
 });
