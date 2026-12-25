@@ -36,6 +36,16 @@ test("the round profile button uses the saved letter until the profile is there"
   }
 });
 
+test("the Profile page shows that letter too, and no name that could be another account's", () => {
+  const profile = read("../app/(tabs)/profile.tsx");
+  assert.match(profile, /const \{ signOut, user: account \} = useAuth\(\);/);
+  assert.match(profile, /const initial = driverGreeting\(user\?\.fullName\)\.initial \?\? account\?\.initial;/);
+  // Without a letter: the person icon, as on Home.
+  assert.match(profile, /\{initial \? \(\s*<Text style=\{\[styles\.avatarText, [^\n]*\{initial\}<\/Text>\s*\) : \(\s*<Feather name="user"/);
+  assert.match(profile, /\{user\?\.fullName \|\| "Your profile"\}/);
+  assert.doesNotMatch(profile, /"D"|"Driver"/);
+});
+
 test("the first tab is called Route when the phone has this driver's e-trike route", () => {
   const tabs = read("../app/(tabs)/_layout.tsx");
   assert.match(tabs, /const savedRoute = useSavedEtrikeRoute\(useAuth\(\)\.user\?\.id\);/);
