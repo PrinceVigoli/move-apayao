@@ -44,6 +44,13 @@ test("a missing address is a pinned spot, never numbers", () => {
   assert.equal(parsed?.dropoff.label, "Pinned spot");
 });
 
+test("a ride saved with \"Unnamed Road\" goes again to a spot in that town, not to the town", () => {
+  const params = rebookParams({ ...trip, pickupAddress: "Unnamed Road, Luna", dropoffAddress: "8F5G+2X Unnamed Road, Pudtol" }, 1);
+  const parsed = parseRebookParams({ ...params });
+  assert.equal(parsed?.pickup?.label, "Pinned spot in Luna");
+  assert.equal(parsed?.dropoff.label, "Pinned spot in Pudtol");
+});
+
 test("the passenger count stays within the stepper's 1 to 15", () => {
   assert.equal(rebookParams({ ...trip, passengerCount: null }, 1).passengers, "1");
   assert.equal(rebookParams({ ...trip, passengerCount: 40 }, 1).passengers, "15");

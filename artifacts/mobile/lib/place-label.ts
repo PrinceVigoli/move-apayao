@@ -23,13 +23,18 @@ const NUMBER = /^-?\d+\.\d+$/;
 /** What Google calls a road without a name. */
 const UNNAMED = /^unnamed road$/i;
 
+/** One part without its plus code. */
+function bare(part: string | null | undefined): string {
+  const words = (part ?? "").trim().split(/\s+/);
+  if (PLUS_CODE.test(words[0]!)) words.shift();
+  return words.join(" ");
+}
+
 /** The parts without plus codes, unnamed roads, empty ones and repeats. */
 function tidy(parts: readonly (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
   return parts.flatMap((part) => {
-    const words = (part ?? "").trim().split(/\s+/);
-    if (PLUS_CODE.test(words[0]!)) words.shift();
-    const text = words.join(" ");
+    const text = bare(part);
     const key = text.toLowerCase();
     if (!text || UNNAMED.test(text) || seen.has(key)) return [];
     seen.add(key);
@@ -54,8 +59,12 @@ export function placeLabel(place: GeocodeParts | null): string {
  */
 export function cleanAddress(text: string | null | undefined): string {
   if (!text?.trim()) return "";
-  const parts = tidy(text.split(","));
-  return parts.every((part) => NUMBER.test(part)) ? PINNED_SPOT : parts.join(", ");
+  const stored = text.split(",");
+  const parts = tidy(stored);
+  if (parts.every((part) => NUMBER.test(part))) return PINNED_SPOT;
+  // "Unnamed Road, Luna": the town alone would name the whole town as the place.
+  const first = stored.map(bare).find(Boolean) ?? "";
+  return parts.length === 1 && UNNAMED.test(first) ? `${PINNED_SPOT} in ${parts[0]}` : parts.join(", ");
 }
 
 /** The address sent with a booking. */

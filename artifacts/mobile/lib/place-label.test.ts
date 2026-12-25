@@ -37,8 +37,19 @@ test("Google's \"Unnamed Road\" is no name: the app's own words come", () => {
   assert.equal(placeLabel({ name: "Unnamed Road Eatery", city: "Pudtol" }), "Unnamed Road Eatery, Pudtol", "a real name");
 });
 
+test("a saved \"Unnamed Road, Luna\" is a spot in Luna, not the whole town", () => {
+  assert.equal(cleanAddress("Unnamed Road, Luna"), "Pinned spot in Luna");
+  assert.equal(cleanAddress("8F5G+2X Unnamed Road, Luna"), "Pinned spot in Luna");
+  assert.equal(cleanAddress("8F5G+2X, UNNAMED ROAD, Luna, Luna"), "Pinned spot in Luna");
+  // A place with a name keeps it, also at a road without one.
+  assert.equal(cleanAddress("Public Market, Unnamed Road"), "Public Market");
+  assert.equal(cleanAddress("Public Market, Unnamed Road, Luna"), "Public Market, Luna");
+  assert.equal(cleanAddress("Luna"), "Luna");
+});
+
 test("the driver does not read \"Unnamed Road\" either", () => {
   assert.equal(bookedAddress("Pinned spot in Pudtol"), "Pinned spot in Pudtol");
+  assert.equal(bookedAddress("Unnamed Road, Pudtol"), "Pinned spot in Pudtol");
   assert.equal(bookedAddress("Unnamed Road, San Luis, Pudtol"), "San Luis, Pudtol");
   assert.equal(bookedAddress("Unnamed Road"), PINNED_SPOT);
 });
