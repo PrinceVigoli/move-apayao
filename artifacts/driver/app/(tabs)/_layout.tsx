@@ -1,7 +1,7 @@
 import React from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/contexts/AuthContext";
@@ -126,7 +126,7 @@ export default function DriverTabLayout() {
           tabBarAccessibilityLabel: "Earnings",
           href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
-            <Feather name="dollar-sign" size={22} color={color} />
+            <MaterialCommunityIcons name="currency-php" size={22} color={color} />
           ),
         }}
       />
