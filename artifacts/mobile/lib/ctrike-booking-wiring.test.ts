@@ -438,12 +438,17 @@ test("back at another place, the map is told that the pickup taken again there i
 
 test("the green bar says what a tap on the map does, only while that helps", () => {
   const screen = booking();
-  assert.match(screen, /const pickupComes = pickupOrigin === null && !noNewFix && locationView !== "no_fix";/);
+  // An empty pickup is missing, also while the phone still looks for its position.
   assert.match(
     screen,
-    /const \{ sets: selectMode, hint: tapHint \} = mapTap\(\{\s*chosen: chosenMode,\s*typed: searchField,\s*pickup: !!pickupCoord \|\| pickupComes,\s*dropoff: !!dropoffCoord,\s*\}\);/,
+    /const \{ sets: selectMode, hint: tapHint \} = mapTap\(\{\s*chosen: chosenMode,\s*typed: searchField,\s*pickup: !!pickupCoord,\s*dropoff: !!dropoffCoord,\s*\}\);/,
   );
   assert.match(screen, /void applyPoint\(selectMode, coord, label\)/);
+  // That position then leaves the pickup alone (shouldFollowGpsFix, mayApplyTerminalDefault).
+  assert.match(
+    screen,
+    /if \(mode === "pickup"\) \{[^}]*?pinTouchedRef\.current = true;\s*setPickupOrigin\("manual"\);\s*setPickupCoord\(coord\);\s*\} else/,
+  );
   const bar = block(screen, /<View\s+pointerEvents=\{tapHint[\s\S]*?place name to set your/, "the green bar");
   // Gone for the eye, the finger and the screen reader.
   assert.match(bar, /pointerEvents=\{tapHint \? "auto" : "none"\}/);
@@ -455,6 +460,15 @@ test("the green bar says what a tap on the map does, only while that helps", () 
   // "Pickup spot is correct", on the card and in the question: nothing is being changed any more.
   assert.match(screen, /setSelectMode\("dropoff"\);\s*setConfirmedPinKey\(pinKey\);/);
   assert.match(screen, /setConfirmedPinKey\(key\);\s*setSelectMode\("dropoff"\);/);
+});
+
+test("with no position found, the notice asks for a tap for the pickup only while a tap sets it", () => {
+  const notice = block(booking(), /\{locationView === "no_fix" && \([\s\S]*?<\/InlineNotice>/, "the notice");
+  // One whole text each: the notice puts only a plain string into a text.
+  assert.match(
+    notice,
+    />\s*\{selectMode === "pickup"\s*\? "Could not find your location\. Tap the map or search to set your pickup\."\s*: "Could not find your location\."\}\s*<\/InlineNotice>/,
+  );
 });
 
 test("when the page asks about the pin, the map shows it", () => {

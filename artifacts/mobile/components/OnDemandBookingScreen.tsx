@@ -799,11 +799,10 @@ function BookRideScreen({
   const canUseMyLocation =
     noNewFix || (pickupOrigin === "gps" ? !locLoading && isOldFix(fixedAtMs, Date.now()) : pickupOrigin !== null);
 
-  const pickupComes = pickupOrigin === null && !noNewFix && locationView !== "no_fix";
   const { sets: selectMode, hint: tapHint } = mapTap({
     chosen: chosenMode,
     typed: searchField,
-    pickup: !!pickupCoord || pickupComes,
+    pickup: !!pickupCoord,
     dropoff: !!dropoffCoord,
   });
   // Map taps: POI taps arrive with the place's own name as `label`;
@@ -1413,8 +1412,9 @@ function BookRideScreen({
           }}
           style={[styles.floatingNotice, { borderColor: colors.warningStrong }]}
         >
-          Could not find your location. Tap the map or search to set your
-          pickup.
+          {selectMode === "pickup"
+            ? "Could not find your location. Tap the map or search to set your pickup."
+            : "Could not find your location."}
         </InlineNotice>
       )}
       </View>

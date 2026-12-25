@@ -18,7 +18,7 @@ export function mapTap({
   chosen: PointField;
   /** The field that was tapped or typed in, until its place is set. */
   typed: PointField | null;
-  /** The place is there. For the pickup also: the phone's position is about to fill it. */
+  /** The place is there. */
   pickup: boolean;
   dropoff: boolean;
 }): { sets: PointField; hint: boolean } {
