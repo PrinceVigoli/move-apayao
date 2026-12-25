@@ -23,6 +23,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  formatManilaTime,
   getGetProfileQueryKey,
   getGetTripQueryKey,
   listTripMessages,
@@ -114,7 +115,7 @@ const RATE_LIMIT_A11Y = "You're sending messages quickly. They'll go out shortly
 function timeLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return formatManilaTime(iso);
 }
 
 function confirmOpenLink(url: string): void {

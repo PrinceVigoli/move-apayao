@@ -24,6 +24,7 @@ import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  formatManilaTime,
   getGetProfileQueryKey,
   getGetTripQueryKey,
   listTripMessages,
@@ -104,7 +105,7 @@ const FIX_TIMEOUT_MS = 20_000;
 function timeLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return formatManilaTime(iso);
 }
 
 function openInMaps(lat: number, lon: number): void {
