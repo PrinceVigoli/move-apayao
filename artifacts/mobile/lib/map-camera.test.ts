@@ -355,6 +355,14 @@ test("a tapped place on the map stays where it is, until the sheet that grows wi
   assert.match(read("../hooks/useMapCamera.ts"), /return ifCovered \? isUncovered\(corners\[0\], now\.size, covered\) : isFramed\(corners, now\.size, covered\);/);
 });
 
+test("the round button while the map is still loading moves nothing and is no touch: the first place is still to come", () => {
+  const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
+  // Before anything else in there: a touched map would leave out a polite first place.
+  assert.match(map, /const recenter = \(\) => \{\s*(?:\/\/[^\n]*\s*)*if \(!ready \|\| !size\) return onRecenter\?\.\(\);/);
+  // The effect that shows the first place waits for the same two things.
+  assert.match(map, /useEffect\(\(\) => \{\s*if \(!ready \|\| !size\) return;\s*const plan = planFocus\(/);
+});
+
 test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {
   const root = join(import.meta.dirname, "..");
   const files = ["app", "components"].flatMap((dir) =>

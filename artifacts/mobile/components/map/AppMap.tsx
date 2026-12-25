@@ -221,6 +221,8 @@ export function AppMap({
   };
 
   const recenter = () => {
+    // The map is still loading: it cannot move, and a touch now would take away its first place.
+    if (!ready || !size) return onRecenter?.();
     tapped.current = null;
     if (focus?.type === "follow") {
       focusMemory.current = { ...focusMemory.current, touched: false };
