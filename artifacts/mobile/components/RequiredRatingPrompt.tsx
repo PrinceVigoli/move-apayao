@@ -177,6 +177,7 @@ export function RequiredRatingPrompt() {
           onChange={(star) => {
             Haptics.selectionAsync();
             setRating(star);
+            setError(null);
           }}
           style={styles.starsRow}
         />
@@ -222,6 +223,11 @@ export function RequiredRatingPrompt() {
           ]}
         />
 
+        {!!error && (
+          <InlineNotice tone="error" style={styles.error}>
+            {error}
+          </InlineNotice>
+        )}
         <Button
           title="Submit rating"
           variant="default"
@@ -231,11 +237,6 @@ export function RequiredRatingPrompt() {
           disabled={pending}
           style={{ marginTop: spacing.md }}
         />
-        {!!error && (
-          <InlineNotice tone="error" style={styles.error}>
-            {error}
-          </InlineNotice>
-        )}
       </ScrollView>
       </KeyboardAvoidingView>
     </Modal>

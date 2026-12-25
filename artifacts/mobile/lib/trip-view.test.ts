@@ -315,6 +315,13 @@ describe("rating a ride", () => {
     assert.match(prompt, /if \(alreadyRated\(err\)\) \{\s*done\(\);/);
   });
 
+  it("the rating page says what is wrong above its button, until a star is tapped", () => {
+    // Under the last button of the page it can be out of sight.
+    assert.match(prompt, /\{!!error && \(\s*<InlineNotice tone="error"[^>]*>\s*\{error\}\s*<\/InlineNotice>\s*\)\}\s*<Button\s+title="Submit rating"/);
+    const stars = prompt.match(/<StarRating[\s\S]*?\/>/)?.[0] ?? "";
+    assert.match(stars, /setRating\(star\);\s*setError\(null\);/);
+  });
+
   it("a comment stops at the 500 characters the server takes", () => {
     for (const [name, text] of Object.entries({ screen, prompt })) {
       const boxes = text.match(/<TextInput[\s\S]*?\/>/g)?.filter((box) => box.includes('placeholder="Add a comment (optional)"')) ?? [];
