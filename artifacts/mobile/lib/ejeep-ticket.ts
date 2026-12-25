@@ -49,8 +49,16 @@ export function didNotLeaveText(run: FixedLoopRun, nowMs: number): { title: stri
   return { title: `The ${which} did not leave on time.`, detail: "It may not come." };
 }
 
+/** Where somebody on board gets off. The server's words for a place on the road begin with "Between", "After" or "Before". */
+function getOffText({ dropoff, dropoffName }: Ticket): string {
+  if (dropoff?.kind === "tell_driver") return "Tell the driver where to stop.";
+  const place = dropoff?.kind === "spot" ? dropoffName.charAt(0).toLowerCase() + dropoffName.slice(1) : `at ${dropoffName}`;
+  return `You get off ${place}.`;
+}
+
 /** What to do with an open ticket. `known`: the ticket is an answer of now. */
 export function ticketNotice(ticket: Ticket, known: boolean, nowMs: number): { tone: "info" | "warning"; text: string } {
+  if (ticket.status === "boarded") return { tone: "info", text: `You are on board. ${getOffText(ticket)}` };
   const late = didNotLeave(ticket, known, nowMs);
   if (late && known) {
     const { title, detail } = didNotLeaveText(ticket.run, nowMs);

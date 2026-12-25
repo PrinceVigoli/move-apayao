@@ -410,6 +410,24 @@ describe("the ticket screens", () => {
     );
   });
 
+  it("on board: where they get off, and no word any more about the reference or the map", () => {
+    const text = (over: Partial<FixedLoopReservation> = {}, known = true) => {
+      const notice = ticketNotice(ticket({ status: "boarded", run: running(1), ...over }), known, NOW);
+      assert.equal(notice.tone, "info");
+      return notice.text;
+    };
+    assert.equal(text(), "You are on board. You get off at ASC.");
+    assert.equal(text({}, false), "You are on board. You get off at ASC.");
+    assert.equal(text({ dropoff: TELL, dropoffName: TELL.label }), "You are on board. Tell the driver where to stop.");
+    const spot = spotPlace(2);
+    assert.equal(text({ dropoff: spot, dropoffName: spot.label }), "You are on board. You get off between Dagupan Gym and Luna NHS.");
+    // An old server sends only the name of the stop.
+    assert.equal(text({ dropoff: undefined }), "You are on board. You get off at ASC.");
+    // They got on before its time, or the driver did not start the trip.
+    const late = run({ departureAt: minutes(-25), pickupOpen: false });
+    assert.equal(text({ run: late }), "You are on board. You get off at ASC.");
+  });
+
   it("cancel: until on board, and only a ticket fetched now", () => {
     assert.match(screen, /ticketCancellable\(ticket\) && \(/);
     assert.match(screen, /disabled=\{!sessionTicket \|\| !ticketCancellable\(sessionTicket\)\}/);
