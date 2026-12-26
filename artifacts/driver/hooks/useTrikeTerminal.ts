@@ -9,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
-import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useListDriverTerminals,
   getListDriverTerminalsQueryKey,
@@ -28,19 +28,22 @@ import {
   type DriverQueueResponse,
   type WalkUpTrip,
 } from "@workspace/api-client-react";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import {
   QUEUE_POLL_MS,
+  TERMINALS_POLL_MS,
   createSingleFlight,
   httpStatus,
   parseFare,
   queueCardState,
   queueDropNotice,
-  roundCoord,
+  terminalsFrom,
   walkUpEnded,
   walkUpKeyAfter,
+  walkUpPollMs,
   walkUpRequestKey,
   type WalkUpRequestKey,
 } from "@/lib/trike-home";
@@ -73,14 +76,12 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
   });
   const queue = useSessionData(queueQuery, isOnline);
 
-  const terminalParams = location ? { lat: roundCoord(location.lat), lon: roundCoord(location.lon) } : undefined;
-  const terminalsQuery = useListDriverTerminals(terminalParams, {
+  // Asked without a position, or every move would ask again: terminalsFrom.
+  const terminalsQuery = useListDriverTerminals(undefined, {
     query: {
-      queryKey: getListDriverTerminalsQueryKey(terminalParams),
+      queryKey: getListDriverTerminalsQueryKey(),
       enabled: isOnline && queue?.queue === null,
-      refetchInterval: isOnline ? QUEUE_POLL_MS : false,
-      // GPS moves the key; keep the last list (fetched this session) meanwhile.
-      placeholderData: keepPreviousData,
+      refetchInterval: TERMINALS_POLL_MS,
     },
   });
   const terminals = useSessionData(terminalsQuery, isOnline && queue?.queue === null);
@@ -89,8 +90,9 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
   // Always on in the trike app: an open walk-up must show after a restart,
   // online or not (rule 13: going offline never closes it).
   const walkUpQuery = useGetCurrentWalkUpTrip({
-    query: { queryKey: walkUpKey, refetchInterval: QUEUE_POLL_MS },
+    query: { queryKey: walkUpKey, refetchInterval: (query) => walkUpPollMs(query.state.status) },
   });
+  useRefetchOnReturn(() => walkUpQuery.refetch({ cancelRefetch: false }));
   const walkUpData = useSessionData(walkUpQuery, true);
   const walkUp = walkUpData?.walkUp ?? null;
   const walkUpOpen = walkUpData === undefined ? undefined : walkUp !== null;
@@ -123,11 +125,17 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
 
   const card = queueCardState({
     online: isOnline,
-    terminals,
+    terminals: terminalsFrom(terminals, location),
     queue,
     walkUpOpen,
     hasActiveTrip,
   });
+
+  /** The server's answer to a tap shows at once; the next read also stops one from before it. */
+  const keepWalkUp = (walkUp: WalkUpTrip | null) => {
+    queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp });
+    void walkUpQuery.refetch();
+  };
 
   // --- Actions --------------------------------------------------------------
   const onJoin = (terminalId: number) =>
@@ -190,7 +198,7 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
         startKey.current = walkUpKeyAfter(key, "success");
         intentionalLeave.current = true; // the server closes the queue entry (walk_up)
         if (res.walkUp.status === "in_progress") {
-          queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: res.walkUp });
+          keepWalkUp(res.walkUp);
         } else {
           // A replay of an older, already closed walk-up: read the truth.
           walkUpQuery.refetch();
@@ -202,6 +210,7 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
         if (isOfflineFailure(e) || status === null || status >= 500) {
           // The request may have landed: keep the key so a same-count retry replays.
           startKey.current = walkUpKeyAfter(key, "unknown");
+          void walkUpQuery.refetch();
           Alert.alert("Could not start the walk-up trip", offlineAwareErrorMessage(e, "Please try again."));
           return;
         }
@@ -239,8 +248,9 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
   }, [openWalkUpId, queryClient]);
 
   const afterClose = async (e: unknown, title: string) => {
+    const asked = walkUpQuery.refetch();
     if (isConflict(e) || httpStatus(e) === 404) {
-      const fresh = await walkUpQuery.refetch();
+      const fresh = await asked;
       if (!fresh.data?.walkUp) {
         setFareOpen(false);
         Alert.alert("Walk-up trip already closed", "This walk-up trip was already finished or cancelled.");
@@ -254,7 +264,7 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
     flight.run("walkup-finish", async () => {
       try {
         await complete.mutateAsync({ id: trip.id, data: { fare } });
-        queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: null });
+        keepWalkUp(null);
       } catch (e) {
         await afterClose(e, "Could not finish the walk-up trip");
       }
@@ -284,7 +294,7 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
           flight.run("walkup-cancel", async () => {
             try {
               await cancel.mutateAsync({ id: trip.id });
-              queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: null });
+              keepWalkUp(null);
             } catch (e) {
               await afterClose(e, "Could not cancel the walk-up trip");
             }

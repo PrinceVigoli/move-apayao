@@ -37,12 +37,14 @@ import { dutyBusy } from "@/lib/shown-duty";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
+import { QuestionSheet } from "@/components/ui/QuestionSheet";
 import { StateView, type StateAction } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NotAssignedView } from "@/components/NotAssignedView";
 import {
+  OtherTerminals,
   TrikeTerminalDetails,
   TrikeTerminalSheets,
   WalkUpButton,
@@ -51,20 +53,31 @@ import {
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { OnlineButton } from "@/components/home/OnlineButton";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useFinishedRide } from "@/hooks/useFinishedRide";
 import { useRingSilence } from "@/hooks/useRingSilence";
+import { useScreenVisible } from "@/hooks/useTripChat";
 import { useNoSignal } from "@/hooks/useTrikeSignal";
 import { useTrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { PaidNotice } from "@/components/PaidNotice";
 import { RingOffNotice } from "@/components/RingOffNotice";
 import { cleanAddress } from "@/lib/clean-address";
 import { pesoText } from "@/lib/earnings-view";
+import { clearFinishedRide, ratePassengerPath } from "@/lib/finished-ride";
 import { earningsPill } from "@/lib/home-pill";
 import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
-import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
+import { openRide } from "@/lib/open-rides";
+import { offerPath } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
-import { offlineBlockedMessage, trikeHomeMain, trikeHomeNotice } from "@/lib/trike-home";
+import {
+  goOfflineQuestion,
+  offlineBlockedMessage,
+  onlineButtonLine,
+  trikeHomeMain,
+  trikeHomeNotice,
+} from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 const WORDS = shiftWords(APP_VARIANT);
@@ -236,24 +249,17 @@ function OnDemandDriveScreen() {
   const account = useAuth().user;
   const {
     data: earnings,
+    dataUpdatedAt: earningsReadAt,
     isError,
     isFetching: earningsFetching,
     refetch: refetchEarnings,
   } = useGetEarnings({ startDate: today, endDate: today });
+  // Both are only read here: RideOfferWatcher asks for the rides (off duty the
+  // driver gate does), useTrikeTerminal for the walk-up, on and off duty.
   const offers = useListTrips(OFFER_TRIPS_PARAMS, {
-    query: {
-      // This poll is how trip offers ("matched" trips) reach the driver, so
-      // it is tagged live and never saved to the device. The tag keeps the
-      // key prefix, so invalidating the trips list still reaches it. The
-      // same query as the tabs layout's RideOfferWatcher (D1), which opens
-      // a new offer by itself from any tab.
-      queryKey: offerTripsQueryKey(),
-      refetchInterval: isOnline ? OFFER_POLL_MS : false,
-      enabled: isOnline,
-    },
+    query: { queryKey: offerTripsQueryKey(), enabled: false },
   });
   const { data, dataUpdatedAt } = offers;
-  // useTrikeTerminal asks for this one, on and off duty; here it is only read.
   const walkUpPoll = useGetCurrentWalkUpTrip({
     query: { queryKey: getGetCurrentWalkUpTripQueryKey(), enabled: false },
   });
@@ -262,17 +268,12 @@ function OnDemandDriveScreen() {
     () => data?.trips?.find((trip) => trip.status === "matched"),
     [data],
   );
-  const active = useMemo(
-    () =>
-      data?.trips?.find((trip) =>
-        ["accepted", "arrived", "in_progress"].includes(trip.status),
-      ),
-    [data],
-  );
+  const active = useMemo(() => openRide(data?.trips), [data]);
   const offerSeconds = useOfferSecondsLeft(incoming, dataUpdatedAt);
   const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
   const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");
   const fareText = pesoText(incoming?.fareAmount);
+  const paid = useFinishedRide({ detailsOpen, setDetailsOpen, request: !!incoming && offerSeconds > 0 });
 
   const terminal = useTrikeTerminal({ hasActiveTrip: !!active, hasOffer: !!incoming });
 
@@ -287,11 +288,11 @@ function OnDemandDriveScreen() {
   const openEarnings = () => router.push("/earnings");
   // One trip screen per tap (rule 7): a double tap must not push two.
   const tripOpenedAt = useRef(0);
-  const openTrip = (id: number) => {
+  const openTrip = (id: number, path: string = offerPath(id)) => {
     const now = Date.now();
     if (now - tripOpenedAt.current < 1500) return;
     tripOpenedAt.current = now;
-    router.push(offerPath(id) as never);
+    router.push(path as never);
   };
 
   const myVehicle = {
@@ -304,31 +305,22 @@ function OnDemandDriveScreen() {
 
   // Final review B-I1: no go-offline while a trip or walk-up is active, as
   // the E-Jeep panel does for a run. The trail would otherwise stop mid-trip.
-  const work = useDriverGate().activeWork;
+  const gate = useDriverGate();
+  const work = gate.activeWork;
   const tripOpen = !!active || (work !== "unknown" && work.trip);
   const walkUpOpen = !!terminal.walkUp || (work !== "unknown" && work.walkUp);
   const offlineBlocked = on && (tripOpen || walkUpOpen);
+  const [asked, setAsked] = useState(false);
   const toggle = () => {
     if (offlineBlocked) return;
-    if (on) void goOffline();
-    else void goOnline();
+    if (!on) void goOnline();
+    else if (terminal.card.kind === "queued") setAsked(true);
+    else void goOffline();
   };
-
-  const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
-  const onlineButton = duty === "checking" ? null : (
-    <OnlineButton
-      kind={on ? "on" : "go"}
-      title={on ? "Online" : "Go online"}
-      subtitle={toggling ? "One moment…" : on ? undefined : "Start receiving ride requests"}
-      busy={toggling}
-      disabled={toggling || offlineBlocked}
-      onPress={toggle}
-      a11yLabel="Online for ride requests"
-    />
-  );
 
   const notice = trikeHomeNotice({
     offer: !!incoming && offerSeconds > 0,
+    paid: paid !== null,
     error: !!error,
     locationOff: useLocationSettingsNeeded(),
     offlineBlocked,
@@ -337,6 +329,41 @@ function OnDemandDriveScreen() {
     isOnline: duty !== "off",
     positionKnown: position.point !== null,
   });
+  const question = goOfflineQuestion({
+    asked,
+    canEnd: on && !offlineBlocked,
+    request: notice === "offer",
+    inFront: useScreenVisible(),
+    card: terminal.card,
+  });
+  // Gone by itself: it does not come back when the request is over.
+  useEffect(() => {
+    if (asked && question === null) setAsked(false);
+  }, [asked, question]);
+
+  const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
+  const line = onlineButtonLine({
+    busy: toggling,
+    on,
+    isOnline,
+    workOpen: tripOpen || walkUpOpen,
+    locationOff: gate.locationOff,
+    noSignal,
+  });
+  const onlineButton = duty === "checking" ? null : (
+    <OnlineButton
+      kind={on ? "on" : "go"}
+      title={on ? "Online" : "Go online"}
+      subtitle={line ?? undefined}
+      busy={toggling}
+      // In a line the driver is asked first, and that would cover the ride request.
+      disabled={toggling || offlineBlocked || (terminal.card.kind === "queued" && notice === "offer")}
+      onPress={toggle}
+      a11yLabel={["Online for ride requests", line].filter(Boolean).join(". ")}
+      besideButton={terminal.walkUpOffered}
+    />
+  );
+
   // Notices are see-through: over the map they need a ground.
   const ground = [styles.noticeGround, { backgroundColor: colors.background }];
   const blockedText = offlineBlockedMessage({ trip: tripOpen, walkUp: walkUpOpen });
@@ -351,6 +378,7 @@ function OnDemandDriveScreen() {
         </Notice>
       )}
       <TrikeTerminalDetails terminal={terminal} offline={noSignal} />
+      <OtherTerminals terminal={terminal} />
       <StatRow>
         <StatTile
           label="Earnings today"
@@ -426,6 +454,17 @@ function OnDemandDriveScreen() {
                 />
               </View>
             )}
+            {notice === "paid" && paid && (
+              <PaidNotice
+                ride={paid}
+                today={{ pesos: todayRow?.totalEarnings ?? 0, trips, readAt: earningsReadAt }}
+                onRate={() => {
+                  openTrip(paid.tripId, ratePassengerPath(paid.tripId));
+                  clearFinishedRide();
+                }}
+                style={ground}
+              />
+            )}
             {notice === "error" && (
               <View style={ground}>
                 <Notice tone="error">{error}</Notice>
@@ -457,6 +496,8 @@ function OnDemandDriveScreen() {
             )}
           </>
         }
+        // These two go by themselves after some seconds.
+        noticesInFront={notice === "offer" || notice === "paid"}
         strips={terminalStrips(terminal, noSignal, () => setDetailsOpen(true))}
         primary={
           main === "trip" && active ? (
@@ -490,6 +531,18 @@ function OnDemandDriveScreen() {
         onDetailsOpenChange={setDetailsOpen}
       />
       <TrikeTerminalSheets terminal={terminal} />
+      <QuestionSheet
+        visible={question !== null}
+        title="Go offline?"
+        body={question ?? ""}
+        keepTitle="Stay online"
+        endTitle="Go offline"
+        onKeep={() => setAsked(false)}
+        onEnd={() => {
+          setAsked(false);
+          void goOffline();
+        }}
+      />
     </>
   );
 }

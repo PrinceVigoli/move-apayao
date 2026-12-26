@@ -48,6 +48,55 @@ test("the strip for each state of the terminal card", () => {
   assert.equal(terminalStrip(loading, true)?.value, "No signal", "nothing is loading without signal");
 });
 
+test("at a terminal and free to join, the card says so with the line there", () => {
+  const here = { ...terminal, distanceM: 40, insideRadius: true };
+  assert.deepEqual(terminalStrip(queueCardState({ ...online, terminals: [here] }), false), {
+    label: "NEAREST TERMINAL",
+    value: "You are at Pudtol Market · 2 drivers in line",
+  });
+  assert.equal(
+    terminalStrip(queueCardState({ ...online, terminals: [{ ...here, waitingCount: 0 }] }), false)?.value,
+    "You are at Pudtol Market · No drivers in line",
+  );
+  // There, but not free to join: as everywhere else.
+  for (const busy of [{ walkUpOpen: true }, { walkUpOpen: undefined }, { hasActiveTrip: true }]) {
+    assert.equal(
+      terminalStrip(queueCardState({ ...online, terminals: [here], ...busy }), false)?.value,
+      "Pudtol Market · 40 m",
+    );
+  }
+});
+
+test("wiring: Join queue on the card is the one from the details; a tap beside it still opens them", () => {
+  const views = read("../components/TrikeTerminalPanel.tsx");
+  const strips = views.slice(views.indexOf("export function terminalStrips"), views.indexOf("/** Beside the online switch"));
+  // Only where it can be used.
+  assert.match(strips, /card\.kind === "nearest" && card\.canJoin\s*\? \{\s*title: "Join queue",\s*onPress: \(\) => void terminal\.joinQueue\(card\.terminal\.id\),\s*loading: terminal\.joining,/);
+  assert.match(strips, /\[\{ key: "terminal", \.\.\.strip, onPress, action \}\]/);
+
+  const shell = read("../components/home/DriverMapHome.tsx");
+  const strip = shell.slice(shell.indexOf("function Strip("), shell.indexOf("const floating = {"));
+  // Not one inside the other: a screen reader would find only the outer one.
+  assert.match(strip, /action \? styles\.stripUnder : styles\.strip,/);
+  assert.match(strip, /\{action \? null : words\}\s*<\/Pressable>\s*\);\s*if \(!action\) return card;/);
+  assert.match(
+    strip,
+    /\{card\}\s*<View\s+pointerEvents="none"\s+accessibilityElementsHidden\s+importantForAccessibility="no-hide-descendants"[^>]*>\s*\{words\}\s*<\/View>\s*<Button \{\.\.\.action\} wrap style=\{styles\.stripButton\} \/>/,
+  );
+});
+
+test("wiring: the details list the other terminals under the nearest one, or nothing", () => {
+  assert.match(trike, /<TrikeTerminalDetails terminal=\{terminal\} offline=\{noSignal\} \/>\s*<OtherTerminals terminal=\{terminal\} \/>/);
+  const views = read("../components/TrikeTerminalPanel.tsx");
+  const others = views.slice(views.indexOf("function OtherTerminals"), views.indexOf("/** The passenger count picker"));
+  assert.match(others, /if \(card\.kind !== "nearest" \|\| card\.others\.length === 0\) return null;/);
+  assert.match(others, /accessibilityRole="header"[^>]*>Other terminals<\/Text>/);
+  assert.match(others, /\{terminalLine\(terminal\)\}/);
+  assert.match(others, /accessible\s+accessibilityLabel=/);
+  assert.doesNotMatch(views, / waiting\b`?\}?\s*<\/Text>/);
+  assert.match(views, /· \{driversInLine\(card\.terminal\.waitingCount\)\}/);
+});
+
 test("the main button: the open trip, then the walk-up, else the online switch", () => {
   assert.equal(trikeHomeMain({ tripId: 7, walkUp: false }), "trip");
   assert.equal(trikeHomeMain({ tripId: 7, walkUp: true }), "trip");
@@ -58,6 +107,7 @@ test("the main button: the open trip, then the walk-up, else the online switch",
 test("going offline is blocked with a trip or a walk-up, and the reason shows", () => {
   const quiet = {
     offer: false,
+    paid: false,
     error: false,
     locationOff: false,
     needsAlwaysLocation: false,
@@ -73,6 +123,7 @@ test("going offline is blocked with a trip or a walk-up, and the reason shows", 
   // One at a time: a ride request first, it lasts 30 seconds.
   const all = {
     offer: true,
+    paid: true,
     error: true,
     locationOff: true,
     needsAlwaysLocation: true,
@@ -82,8 +133,10 @@ test("going offline is blocked with a trip or a walk-up, and the reason shows", 
     positionKnown: false,
   };
   assert.equal(trikeHomeNotice(all), "offer");
-  assert.equal(trikeHomeNotice({ ...all, offer: false }), "error");
-  assert.equal(trikeHomeNotice({ ...all, offer: false, error: false }), "location_off");
+  // The fare just received, for some seconds.
+  assert.equal(trikeHomeNotice({ ...all, offer: false }), "paid");
+  assert.equal(trikeHomeNotice({ ...all, offer: false, paid: false }), "error");
+  assert.equal(trikeHomeNotice({ ...all, offer: false, paid: false, error: false }), "location_off");
   // The settings prompt stays until fixed: it must not hide these.
   assert.equal(trikeHomeNotice({ ...quiet, needsAlwaysLocation: true, offlineBlocked: true }), "offline_blocked");
   assert.equal(trikeHomeNotice({ ...quiet, needsAlwaysLocation: true, queueDropped: true }), "queue_dropped");
@@ -120,12 +173,48 @@ test("wiring: continue, finish walk-up and walk-up are one tap from Home", () =>
   assert.match(trike, /title="Continue active trip"/);
   assert.match(trike, /title="Finish walk-up"/);
   assert.match(trike, /"Go online"/);
-  assert.match(trike, /"Start receiving ride requests"/);
   assert.match(trike, /<WalkUpButton/);
   assert.match(trike, /New ride request · \$\{offerSeconds\} s/);
   assert.match(trike, /title="View"/);
   // The switch itself stays in reach in the details while other work has the main button.
   assert.match(trike, /main !== "switch" && onlineButton/);
+});
+
+test("wiring: the online button says what is happening, for the eye and for the screen reader", () => {
+  const line = trike.slice(trike.indexOf("onlineButtonLine({"), trike.indexOf("const onlineButton ="));
+  for (const input of [
+    /busy: toggling,/,
+    /\bon,/,
+    /\bisOnline,/,
+    /workOpen: tripOpen \|\| walkUpOpen,/,
+    // Also while the page about Location waits for the end of a ride or an SOS.
+    /locationOff: gate\.locationOff,/,
+    /\bnoSignal,/,
+  ]) {
+    assert.match(line, input);
+  }
+  assert.match(trike, /subtitle=\{line \?\? undefined\}/);
+  assert.match(trike, /a11yLabel=\{\["Online for ride requests", line\]\.filter\(Boolean\)\.join\("\. "\)\}/);
+  assert.match(trike, /besideButton=\{terminal\.walkUpOffered\}/);
+});
+
+test("wiring: only a driver in a terminal line is asked before going offline, and never over a ride request", () => {
+  const toggle = trike.slice(trike.indexOf("const toggle = () => {"), trike.indexOf("const main ="));
+  assert.match(
+    toggle,
+    /if \(offlineBlocked\) return;\s*if \(!on\) void goOnline\(\);\s*else if \(terminal\.card\.kind === "queued"\) setAsked\(true\);\s*else void goOffline\(\);/,
+  );
+  assert.match(
+    trike,
+    /goOfflineQuestion\(\{\s*asked,\s*canEnd: on && !offlineBlocked,\s*request: notice === "offer",\s*inFront: useScreenVisible\(\),\s*card: terminal\.card,\s*\}\)/,
+  );
+  // What closed by itself stays closed, also when the request is over.
+  assert.match(trike, /if \(asked && question === null\) setAsked\(false\);\s*\}, \[asked, question\]\);/);
+  // It cannot be asked over a request, so then the switch waits.
+  assert.match(trike, /disabled=\{toggling \|\| offlineBlocked \|\| \(terminal\.card\.kind === "queued" && notice === "offer"\)\}/);
+  const sheet = trike.slice(trike.indexOf("<QuestionSheet"));
+  assert.match(sheet, /visible=\{question !== null\}\s*title="Go offline\?"\s*body=\{question \?\? ""\}\s*keepTitle="Stay online"\s*endTitle="Go offline"/);
+  assert.match(sheet, /onKeep=\{\(\) => setAsked\(false\)\}\s*onEnd=\{\(\) => \{\s*setAsked\(false\);\s*void goOffline\(\);\s*\}\}/);
 });
 
 test("wiring: both phone-settings prompts can be found in the details", () => {
@@ -182,4 +271,30 @@ test("wiring: the queue and walk-up rules moved into the hook unchanged", () => 
   assert.doesNotMatch(views, /useQueryClient|mutateAsync/);
   assert.match(views, /title="Join queue"/);
   assert.match(views, /onPress=\{terminal\.leaveQueue\}/);
+});
+
+test("wiring: the terminals are read every 30 s, not at every turn of the wheel", () => {
+  const hook = read("../hooks/useTrikeTerminal.ts");
+  // One key wherever the phone is; the phone works the distances out itself.
+  assert.match(
+    hook,
+    /useListDriverTerminals\(undefined, \{\s*query: \{\s*queryKey: getListDriverTerminalsQueryKey\(\),\s*enabled: isOnline && queue\?\.queue === null,\s*refetchInterval: TERMINALS_POLL_MS,\s*\},\s*\}\);/,
+  );
+  assert.match(hook, /terminals: terminalsFrom\(terminals, location\),/);
+});
+
+test("wiring: the walk-up is asked for every 60 s, when Home comes in front and after every own action", () => {
+  const hook = read("../hooks/useTrikeTerminal.ts");
+  assert.match(hook, /queryKey: walkUpKey, refetchInterval: \(query\) => walkUpPollMs\(query\.state\.status\)/);
+  assert.match(hook, /useRefetchOnReturn\(\(\) => walkUpQuery\.refetch\(\{ cancelRefetch: false \}\)\);/);
+  // The server's answer shows at once, and the next question stops one from before it.
+  const keep = hook.slice(hook.indexOf("const keepWalkUp ="), hook.indexOf("// --- Actions"));
+  assert.match(keep, /setQueryData<CurrentWalkUpTripResponse>\(walkUpKey, \{ walkUp \}\);\s*void walkUpQuery\.refetch\(\);/);
+  assert.equal(hook.match(/setQueryData<CurrentWalkUpTripResponse>/g)?.length, 1);
+  assert.equal(hook.match(/\bkeepWalkUp\(null\);/g)?.length, 2, "finished, cancelled");
+  // No answer came: did the server take it?
+  const start = hook.slice(hook.indexOf('flight.run("walkup-start"'), hook.indexOf("// Finish with fare entry"));
+  assert.match(start, /walkUpKeyAfter\(key, "unknown"\);\s*void walkUpQuery\.refetch\(\);/);
+  const failed = hook.slice(hook.indexOf("const afterClose ="), hook.indexOf("const finish ="));
+  assert.match(failed, /=> \{\s*const asked = walkUpQuery\.refetch\(\);\s*if \(isConflict\(e\) \|\| httpStatus\(e\) === 404\) \{\s*const fresh = await asked;/);
 });

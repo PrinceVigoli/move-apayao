@@ -64,6 +64,19 @@ export function homeBottomMaxHeight(input: { pageHeight: number; top: number; bo
   return Math.max(0, Math.min(Math.floor(pageHeight * 0.55), pageHeight - top - bottom));
 }
 
+/**
+ * Whether the online button has its round sign. Beside "Walk-up" on a narrow
+ * phone, larger words need that room, or the button grows over the map.
+ */
+export function onlineSignShows(input: { besideButton: boolean; fontScale: number }): boolean {
+  return !input.besideButton || input.fontScale <= 1.3;
+}
+
+/** Whether the button on a small card stands beside its words. Larger words need the whole width: it goes under them. */
+export function stripButtonBeside(fontScale: number): boolean {
+  return fontScale <= 1.15;
+}
+
 export interface HomeMapPadding {
   top: number;
   right: number;
