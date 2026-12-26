@@ -45,9 +45,11 @@ export function isFresh(i: { fixAtMs: number | null; taskAtMs: number | null; no
 export interface EjeepTold {
   ahead: readonly number[];
   here: readonly number[];
+  /** Of `here`: the card opened in silence away from the place they booked. At that place it is said. */
+  elsewhere: readonly number[];
 }
 
-export const NOTHING_TOLD: EjeepTold = { ahead: [], here: [] };
+export const NOTHING_TOLD: EjeepTold = { ahead: [], here: [], elsewhere: [] };
 
 export interface EjeepVoice<B extends SheetBooking> {
   /** The app is in front, with a position of now. */
@@ -93,12 +95,20 @@ export function ejeepVoiceStep<B extends SheetBooking>(
 ): { told: EjeepTold; say: string | null } {
   const speaks = i.ready && i.me !== null && i.run?.status === "on_route";
   const card = i.places.filter(({ m, booking: { id } }) => isNear(m) && i.opened.includes(id));
-  const isNew = ({ booking }: BookedPlace<B>) => !told.here.includes(booking.id);
+  const isNew = ({ booking: { id }, atPlace }: BookedPlace<B>) =>
+    !told.here.includes(id) || (atPlace && told.elsewhere.includes(id));
   if (card.some(isNew)) {
     // Someone who hopped on and was not marked is still on the card, but not waiting here.
-    const here = card.filter((place) => place.atPlace || isNew(place)).map(({ booking }) => booking);
+    const onCard = card.filter((place) => place.atPlace || isNew(place));
+    const here = onCard.map(({ booking }) => booking);
+    const done = speaks ? here : onCard.filter(({ atPlace }) => atPlace).map(({ booking }) => booking);
+    const away = here.filter((booking) => !done.includes(booking));
     return {
-      told: { ahead: added(told.ahead, here), here: added(told.here, here) },
+      told: {
+        ahead: added(told.ahead, done),
+        here: added(told.here, here),
+        elsewhere: added(told.elsewhere, away).filter((id) => !done.some((booking) => booking.id === id)),
+      },
       say: speaks ? bookedSentence(here, "here") : null,
     };
   }

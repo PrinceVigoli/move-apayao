@@ -190,6 +190,39 @@ test("e-jeep: a card that opened while the phone was silent is not said later", 
   assert.equal(away.drive(940, [booking(1)]), null);
 });
 
+test("e-jeep: a passenger near the e-jeep while it still boards is told at the place they booked", () => {
+  const stops = STOPS.map((stop, i) => (i === 1 ? { ...stop, lat: lat(1500) } : stop));
+  const boarding = { run: { stops, status: "boarding" as const } };
+  const run = { stops };
+  const ana = [booking(1, { seats: [1, 2] })];
+  const jeep = ejeep();
+  // She stands at the first stop: the card opens by itself.
+  assert.equal(jeep.drive(0, ana, { ...boarding, phones: { 1: 40 } }), null);
+  assert.equal(jeep.drive(0, ana, { run, phones: { 1: 40 } }), null, "not said later, when the trip leaves");
+  assert.equal(jeep.drive(400, ana, { run }), null);
+  assert.equal(jeep.drive(1190, ana, { run }), null);
+  assert.equal(jeep.drive(1210, ana, { run }), "Booked passenger ahead. 2 people.");
+  assert.equal(jeep.drive(1300, ana, { run }), null);
+  assert.equal(jeep.drive(1430, ana, { run }), "Booked passenger here. 2 people.");
+  assert.equal(jeep.drive(1500, ana, { run }), null);
+  // Not answered, away and back again.
+  assert.equal(jeep.drive(1800, ana, { run }), null);
+  assert.equal(jeep.drive(1450, ana, { run }), null);
+
+  // Without the road there is no "ahead", but "here" comes.
+  const noRoad = ejeep();
+  assert.equal(noRoad.drive(0, ana, { ...boarding, phones: { 1: 40 } }), null);
+  assert.equal(noRoad.drive(1210, ana, { run, line: null }), null);
+  assert.equal(noRoad.drive(1430, ana, { run, line: null }), "Booked passenger here. 2 people.");
+
+  // The card opened for her phone while the position was not one of now.
+  const old = ejeep();
+  assert.equal(old.drive(800, ana, { run, ready: false, phones: { 1: 840 } }), null);
+  assert.equal(old.drive(1210, ana, { run }), "Booked passenger ahead. 2 people.");
+  assert.equal(old.drive(1430, ana, { run, ready: false }), null);
+  assert.equal(old.drive(1440, ana, { run }), null, "nothing is kept for later");
+});
+
 test("e-jeep: 'ahead' is about now: silent without a fresh position, said when it is back and still true", () => {
   const jeep = ejeep();
   assert.equal(jeep.drive(750, [booking(1)], { ready: false }), null);
