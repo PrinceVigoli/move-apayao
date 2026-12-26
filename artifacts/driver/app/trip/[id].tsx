@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Image } from "expo-image";
 import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -29,11 +30,13 @@ import { RideOfferPanel } from "@/components/RideOfferPanel";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
+import { PassengerMessages } from "@/components/trip/PassengerMessages";
 import { PickupCodeSheet } from "@/components/trip/PickupCodeSheet";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   cancelTrip as postCancelTrip,
   useGetTrip,
+  useGetTripPassengerPhoto,
   useAcceptTrip,
   useDeclineTrip,
   useStartTrip,
@@ -97,6 +100,8 @@ import {
 } from "@/lib/ride-offer";
 import { requestPanelLimit } from "@/lib/request-panel";
 import { newerReadError } from "@/lib/ride-request";
+import { passengerMessages } from "@/lib/passenger-messages";
+import { passengerPhotoQuery } from "@/lib/passenger-photo";
 import { canRatePassenger } from "@/lib/passenger-rating";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { homeMapPadding } from "@/lib/home-layout";
@@ -338,6 +343,9 @@ export default function DriverTripScreen() {
   const profileQuery = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled: CHAT_TRIP_CHAT } });
   const myId = useSessionData(profileQuery, CHAT_TRIP_CHAT)?.user.id ?? null;
   const myTrip = !!myId && !!sessionTrip?.driverId && sessionTrip.driverId === myId;
+  const passengerPhoto = useGetTripPassengerPhoto(tripId, {
+    query: passengerPhotoQuery(tripId, myTrip ? sessionStatus : undefined),
+  }).data?.avatarUrl;
   const chatStatus =
     CHAT_TRIP_CHAT && myTrip && sessionStatus && CHAT_QUERY_STATUSES.includes(sessionStatus) ? sessionStatus : null;
   // Paused under the chat or navigation screen and in the background (they
@@ -799,6 +807,8 @@ export default function DriverTripScreen() {
   const waitText = fareWaitText(trip, offline);
   const passengerPhone = data?.passenger?.phone ?? null;
   const passengerName = data?.passenger?.fullName ?? "MOVE passenger";
+  const messages =
+    (isAccepted || isArrived) && chatData ? passengerMessages(chatData.messages, data?.passenger?.fullName) : [];
   const tiles = offerTiles(trip);
   const texts = tripPanelTexts(trip);
 
@@ -1019,6 +1029,17 @@ export default function DriverTripScreen() {
                     <Text maxFontSizeMultiplier={1.2} style={[styles.passengerInitial, { color: colors.accent }]}>
                       {driverGreeting(passengerName).initial}
                     </Text>
+                    {/* Over the letter, which stays when the photo does not come. */}
+                    {!!passengerPhoto && (
+                      <Image
+                        source={{ uri: passengerPhoto }}
+                        // Never written to the phone.
+                        cachePolicy="memory"
+                        contentFit="cover"
+                        accessible={false}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
                   </View>
                   <View style={[styles.passengerText, { flexBasis: 100 * fontScale }]}>
                     <Text style={[styles.passengerName, { color: colors.foreground }]}>{passengerName}</Text>
@@ -1053,6 +1074,7 @@ export default function DriverTripScreen() {
                     )}
                   </View>
                 </View>
+                <PassengerMessages messages={messages} onOpen={openChat} />
                 {atPickup && stageButton(secondAction, false)}
               </View>
             )}
@@ -1467,6 +1489,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   passengerInitial: { ...typography.h3 },
   passengerName: { ...typography.bodyStrong },
