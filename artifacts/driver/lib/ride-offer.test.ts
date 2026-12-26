@@ -148,14 +148,14 @@ test("wiring: the tabs layout mounts the watcher for the C-trike build only", ()
   const layout = read("../app/(tabs)/_layout.tsx");
   assert.match(layout, /\{receivesRideOffers\(APP_VARIANT\) && <RideOfferWatcher \/>\}/);
   const watcher = read("../components/RideOfferWatcher.tsx");
-  assert.match(watcher, /refetchInterval: isOnline \? OFFER_POLL_MS : false/);
+  assert.match(watcher, /refetchInterval: \(query\) => offerPollMs\(query\.state\.data\?\.trips, pathname\)/);
   assert.match(watcher, /offerAutoOpen\.take\(/);
   assert.match(watcher, /router\.push\(offerPath\(offerId\)/);
   assert.match(watcher, /LIVE_QUERY_TAG/);
-  // Home shares the same query and poll, and shows a request the driver backed out of.
+  // Home reads the same list without asking, and shows a request the driver backed out of.
   const home = read("../app/(tabs)/index.tsx");
   assert.match(home, /queryKey: offerTripsQueryKey\(\)/);
-  assert.match(home, /refetchInterval: isOnline \? OFFER_POLL_MS : false/);
+  assert.match(home, /queryKey: offerTripsQueryKey\(\), enabled: false/);
   assert.match(home, /offer: !!incoming && offerSeconds > 0/);
   assert.match(home, /New ride request · \$\{offerSeconds\} s/);
 });

@@ -9,14 +9,25 @@
  * and no action is offered on it.
  */
 
+import { distanceMeters } from "./cancel-reasons";
+
 /** Matches the server's walk-up passenger count check (1-6). */
 export const WALK_UP_PASSENGER_COUNTS = [1, 2, 3, 4, 5, 6] as const;
 
 /** Matches CompleteWalkUpTripBody.fare's maximum in the OpenAPI spec. */
 export const FARE_MAX = 10_000;
 
-/** How often the card re-reads the queue and the terminal list (Part 11). */
+/** How often the card re-reads the place in the queue (Part 11). */
 export const QUEUE_POLL_MS = 15_000;
+
+/** How often the terminals and their lines are read, while the driver is in none. */
+export const TERMINALS_POLL_MS = 30_000;
+
+/** How often the open walk-up is read: it starts and ends by the driver's own taps, which ask as well. */
+export const WALK_UP_POLL_MS = 60_000;
+
+/** After a read that failed, soon again: "No signal" goes with the next answer. */
+export const walkUpPollMs = (status: string): number => (status === "error" ? QUEUE_POLL_MS : WALK_UP_POLL_MS);
 
 /** Legacy offer length (an older server's 30 s), used only when a trip carries no offerExpiresAt. */
 export const LEGACY_OFFER_TTL_MS = 30_000;
@@ -102,6 +113,26 @@ export function queueCardState(input: QueueCardInput): QueueCardState {
     canJoin: nearest.insideRadius && !busy,
     hint,
   };
+}
+
+/**
+ * The terminals from where the phone is now, nearest first, by the server's
+ * rule: how far, and inside or not. So a moving driver need not ask again.
+ * Without a position, as the server sent them (from the last one it has).
+ */
+export function terminalsFrom<T extends TerminalLike & { lat: number; lon: number; radiusM: number }>(
+  terminals: readonly T[] | undefined,
+  here: { lat: number; lon: number } | null,
+): readonly T[] | undefined {
+  if (!terminals || !here) return terminals;
+  return terminals
+    .map((terminal) => ({ terminal, meters: distanceMeters(here, terminal) }))
+    .sort((a, b) => a.meters - b.meters)
+    .map(({ terminal, meters }) => ({
+      ...terminal,
+      distanceM: Math.round(meters),
+      insideRadius: meters <= terminal.radiusM,
+    }));
 }
 
 export function driversInLine(count: number): string {
@@ -263,11 +294,6 @@ export function formatDistance(meters: number | null): string {
   if (meters === null || !Number.isFinite(meters)) return "Distance unknown";
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(1)} km`;
-}
-
-/** About 11 m, so GPS jitter does not change the terminal list's query key. */
-export function roundCoord(value: number): number {
-  return Math.round(value * 10_000) / 10_000;
 }
 
 export function formatElapsed(startedAt: string, now: number): string {

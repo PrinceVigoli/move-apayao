@@ -272,3 +272,29 @@ test("wiring: the queue and walk-up rules moved into the hook unchanged", () => 
   assert.match(views, /title="Join queue"/);
   assert.match(views, /onPress=\{terminal\.leaveQueue\}/);
 });
+
+test("wiring: the terminals are read every 30 s, not at every turn of the wheel", () => {
+  const hook = read("../hooks/useTrikeTerminal.ts");
+  // One key wherever the phone is; the phone works the distances out itself.
+  assert.match(
+    hook,
+    /useListDriverTerminals\(undefined, \{\s*query: \{\s*queryKey: getListDriverTerminalsQueryKey\(\),\s*enabled: isOnline && queue\?\.queue === null,\s*refetchInterval: TERMINALS_POLL_MS,\s*\},\s*\}\);/,
+  );
+  assert.match(hook, /terminals: terminalsFrom\(terminals, location\),/);
+});
+
+test("wiring: the walk-up is asked for every 60 s, when Home comes in front and after every own action", () => {
+  const hook = read("../hooks/useTrikeTerminal.ts");
+  assert.match(hook, /queryKey: walkUpKey, refetchInterval: \(query\) => walkUpPollMs\(query\.state\.status\)/);
+  assert.match(hook, /useRefetchOnReturn\(\(\) => walkUpQuery\.refetch\(\{ cancelRefetch: false \}\)\);/);
+  // The server's answer shows at once, and the next question stops one from before it.
+  const keep = hook.slice(hook.indexOf("const keepWalkUp ="), hook.indexOf("// --- Actions"));
+  assert.match(keep, /setQueryData<CurrentWalkUpTripResponse>\(walkUpKey, \{ walkUp \}\);\s*void walkUpQuery\.refetch\(\);/);
+  assert.equal(hook.match(/setQueryData<CurrentWalkUpTripResponse>/g)?.length, 1);
+  assert.equal(hook.match(/\bkeepWalkUp\(null\);/g)?.length, 2, "finished, cancelled");
+  // No answer came: did the server take it?
+  const start = hook.slice(hook.indexOf('flight.run("walkup-start"'), hook.indexOf("// Finish with fare entry"));
+  assert.match(start, /walkUpKeyAfter\(key, "unknown"\);\s*void walkUpQuery\.refetch\(\);/);
+  const failed = hook.slice(hook.indexOf("const afterClose ="), hook.indexOf("const finish ="));
+  assert.match(failed, /=> \{\s*const asked = walkUpQuery\.refetch\(\);\s*if \(isConflict\(e\) \|\| httpStatus\(e\) === 404\) \{\s*const fresh = await asked;/);
+});

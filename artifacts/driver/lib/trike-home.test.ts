@@ -1,8 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { sortTerminalsByDistance } from "../../api-server/src/lib/terminal-queue";
 import {
   FARE_MAX,
+  QUEUE_POLL_MS,
+  TERMINALS_POLL_MS,
   WALK_UP_PASSENGER_COUNTS,
+  WALK_UP_POLL_MS,
   createSingleFlight,
   driversInLine,
   formatDistance,
@@ -16,10 +20,11 @@ import {
   queueCardState,
   queueDropNotice,
   queueLabel,
-  roundCoord,
   terminalLine,
+  terminalsFrom,
   uuidV4,
   walkUpKeyAfter,
+  walkUpPollMs,
   walkUpRequestKey,
   type QueueCardInput,
 } from "./trike-home";
@@ -150,10 +155,43 @@ describe("formatDistance", () => {
   });
 });
 
-describe("roundCoord", () => {
-  it("rounds to 4 decimals so small GPS jitter keeps the same query key", () => {
-    assert.equal(roundCoord(18.123456), 18.1235);
-    assert.equal(roundCoord(121.00001), 121);
+describe("terminalsFrom", () => {
+  const rows = [
+    { id: 1, name: "Luna Terminal", lat: 18.3401, lon: 121.3705, radiusM: 60 },
+    { id: 2, name: "Pudtol Market", lat: 18.2333, lon: 121.3712, radiusM: 80 },
+    { id: 3, name: "Conner Public Market", lat: 17.7889, lon: 121.3001, radiusM: 50 },
+    { id: 4, name: "Flora Terminal", lat: 18.2141, lon: 121.4188, radiusM: 60 },
+  ].map((row) => ({ ...row, waitingCount: row.id }));
+  /** The server's answer to a driver who was at `lat`, `lon` then. */
+  const answer = (lat: number, lon: number) => sortTerminalsByDistance(rows, { lat, lon });
+
+  it("says from where the phone is now what the server would say from there", () => {
+    const asked = answer(18.3401, 121.3705);
+    assert.deepEqual(asked.map((t) => [t.name, t.insideRadius])[0], ["Luna Terminal", true]);
+    for (const [lat, lon] of [[18.3401, 121.3705], [18.34055, 121.3705], [18.3408, 121.3705], [18.2339, 121.3712], [18.22, 121.41], [17.79, 121.3]]) {
+      assert.deepEqual(terminalsFrom(asked, { lat: lat!, lon: lon! }), answer(lat!, lon!), `${lat}, ${lon}`);
+    }
+    // Driven on: no longer inside, before the server is asked again.
+    const card = (lat: number) => queueCardState({ ...base, terminals: terminalsFrom(asked, { lat, lon: 121.3705 }) });
+    const [inside, outside] = [card(18.3405), card(18.3409)];
+    assert.equal(inside.kind === "nearest" && inside.canJoin, true);
+    assert.equal(outside.kind === "nearest" && outside.canJoin, false);
+  });
+  it("keeps the server's answer while the phone has no position, and nothing before there is one", () => {
+    const asked = answer(18.2141, 121.4188);
+    assert.deepEqual(terminalsFrom(asked, null), asked);
+    assert.equal(terminalsFrom(undefined, { lat: 18.2, lon: 121.4 }), undefined);
+    assert.deepEqual(terminalsFrom([], { lat: 18.2, lon: 121.4 }), []);
+  });
+});
+
+describe("how often Home asks", () => {
+  it("the place in line every 15 s, the terminals every 30 s, the walk-up every 60 s", () => {
+    assert.deepEqual([QUEUE_POLL_MS, TERMINALS_POLL_MS, WALK_UP_POLL_MS], [15_000, 30_000, 60_000]);
+    assert.equal(walkUpPollMs("success"), 60_000);
+    assert.equal(walkUpPollMs("pending"), 60_000);
+    // After a question that failed: soon again, so "No signal" goes when the signal is back.
+    assert.equal(walkUpPollMs("error"), 15_000);
   });
 });
 

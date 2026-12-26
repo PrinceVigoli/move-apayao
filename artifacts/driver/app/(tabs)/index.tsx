@@ -67,7 +67,8 @@ import { pesoText } from "@/lib/earnings-view";
 import { clearFinishedRide, ratePassengerPath } from "@/lib/finished-ride";
 import { earningsPill } from "@/lib/home-pill";
 import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
-import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
+import { openRide } from "@/lib/open-rides";
+import { offerPath } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
 import {
@@ -253,20 +254,12 @@ function OnDemandDriveScreen() {
     isFetching: earningsFetching,
     refetch: refetchEarnings,
   } = useGetEarnings({ startDate: today, endDate: today });
+  // Both are only read here: RideOfferWatcher asks for the rides (off duty the
+  // driver gate does), useTrikeTerminal for the walk-up, on and off duty.
   const offers = useListTrips(OFFER_TRIPS_PARAMS, {
-    query: {
-      // This poll is how trip offers ("matched" trips) reach the driver, so
-      // it is tagged live and never saved to the device. The tag keeps the
-      // key prefix, so invalidating the trips list still reaches it. The
-      // same query as the tabs layout's RideOfferWatcher (D1), which opens
-      // a new offer by itself from any tab.
-      queryKey: offerTripsQueryKey(),
-      refetchInterval: isOnline ? OFFER_POLL_MS : false,
-      enabled: isOnline,
-    },
+    query: { queryKey: offerTripsQueryKey(), enabled: false },
   });
   const { data, dataUpdatedAt } = offers;
-  // useTrikeTerminal asks for this one, on and off duty; here it is only read.
   const walkUpPoll = useGetCurrentWalkUpTrip({
     query: { queryKey: getGetCurrentWalkUpTripQueryKey(), enabled: false },
   });
@@ -275,13 +268,7 @@ function OnDemandDriveScreen() {
     () => data?.trips?.find((trip) => trip.status === "matched"),
     [data],
   );
-  const active = useMemo(
-    () =>
-      data?.trips?.find((trip) =>
-        ["accepted", "arrived", "in_progress"].includes(trip.status),
-      ),
-    [data],
-  );
+  const active = useMemo(() => openRide(data?.trips), [data]);
   const offerSeconds = useOfferSecondsLeft(incoming, dataUpdatedAt);
   const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
   const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");

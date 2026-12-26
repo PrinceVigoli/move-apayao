@@ -34,8 +34,10 @@ import {
 import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
 import { needsMunicipalityChoice } from "@/lib/municipality";
 import { setOfficePhoneTown } from "@/lib/office-phone";
+import { OFFER_TRIPS_PARAMS } from "@/lib/open-rides";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { keepSessionInitial } from "@/lib/session";
+import { WALK_UP_POLL_MS } from "@/lib/trike-home";
 import { isWrongAppError } from "@/lib/wrong-app";
 
 interface DriverGateValue extends DriverGateDecision {
@@ -95,16 +97,15 @@ function useDriverActiveWork(
   const yesterday = getManilaDate(new Date(Date.now() - DAY_MS));
   const tripsOn = enabled && isDriver && variant === "trike";
   const runsOn = enabled && isDriver && variant === "ejeep";
-  const trips = useListTrips(
-    { limit: 10 },
-    {
-      query: {
-        queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
-        enabled: tripsOn,
-        refetchInterval: ACTIVE_WORK_POLL_MS,
-      },
+  // The same list as RideOfferWatcher's (offerTripsQueryKey), which asks for it
+  // much more often while the driver is online.
+  const trips = useListTrips(OFFER_TRIPS_PARAMS, {
+    query: {
+      queryKey: [...getListTripsQueryKey(OFFER_TRIPS_PARAMS), LIVE_QUERY_TAG],
+      enabled: tripsOn,
+      refetchInterval: ACTIVE_WORK_POLL_MS,
     },
-  );
+  });
   const runsToday = useListFixedLoopOperatorRuns(
     { date: today },
     {
@@ -131,7 +132,7 @@ function useDriverActiveWork(
     query: {
       queryKey: getGetCurrentWalkUpTripQueryKey(),
       enabled: tripsOn,
-      refetchInterval: ACTIVE_WORK_POLL_MS,
+      refetchInterval: WALK_UP_POLL_MS,
     },
   });
   const walkUpData = useSessionData(walkUp, tripsOn);

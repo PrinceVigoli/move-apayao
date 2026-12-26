@@ -179,8 +179,8 @@ const home = read("../app/(tabs)/index.tsx");
 const trike = home.slice(home.indexOf("function OnDemandDriveScreen"));
 
 test("wiring: the requests that repeat, on and off duty, decide it", () => {
-  assert.match(trike, /const offers = useListTrips\(OFFER_TRIPS_PARAMS, \{/);
-  // Read only here: hooks/useTrikeTerminal.ts asks for it.
+  // Read only here: RideOfferWatcher asks for the rides, hooks/useTrikeTerminal.ts for the walk-up.
+  assert.match(trike, /const offers = useListTrips\(OFFER_TRIPS_PARAMS, \{\s*query: \{ queryKey: offerTripsQueryKey\(\), enabled: false \},?\s*\}\);/);
   assert.match(
     trike,
     /const walkUpPoll = useGetCurrentWalkUpTrip\(\{\s*query: \{ queryKey: getGetCurrentWalkUpTripQueryKey\(\), enabled: false \},?\s*\}\);/,
