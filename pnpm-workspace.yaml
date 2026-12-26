@@ -178,5 +178,7 @@ minimumReleaseAgeExclude:
   - nanoid@3.3.16 || 3.3.18
 
 patchedDependencies:
+  expo-location@19.0.8: patches/expo-location@19.0.8.patch
+  expo-task-manager@14.0.9: patches/expo-task-manager@14.0.9.patch
   image-size@1.2.1: patches/image-size@1.2.1.patch
   react-native-maps@1.20.1: patches/react-native-maps@1.20.1.patch

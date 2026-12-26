@@ -2,7 +2,18 @@
   "name": "@workspace/driver",
   "version": "0.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.js",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-location",
+          "expo-task-manager",
+          "unimodules-app-loader"
+        ]
+      }
+    }
+  },
   "scripts": {
     "eas-build-post-install": "node ../mobile/scripts/configure-native-release.cjs",
     "dev": "expo start --dev-client",

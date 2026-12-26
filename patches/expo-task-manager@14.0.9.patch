@@ -1,0 +1,71 @@
+diff --git a/android/src/main/java/expo/modules/taskManager/TaskService.java b/android/src/main/java/expo/modules/taskManager/TaskService.java
+index 2b6c2fa60a8c52dda8a41641d416563db6e15725..6b697b7511b86ca933981109529741ae2f2b3a48 100644
+--- a/android/src/main/java/expo/modules/taskManager/TaskService.java
++++ b/android/src/main/java/expo/modules/taskManager/TaskService.java
+@@ -19,6 +19,7 @@ import expo.modules.core.interfaces.SingletonModule;
+ import java.lang.ref.WeakReference;
+ import java.lang.reflect.Constructor;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -66,7 +67,7 @@ public class TaskService implements SingletonModule, TaskServiceInterface {
+   private TasksAndEventsRepository mTasksAndEventsRepository;
+ 
+   // Map of callbacks for task execution events. Schema: { "<eventId>": TaskExecutionCallback }
+-  private static final Map<String, TaskExecutionCallback> sTaskCallbacks = new HashMap<>();
++  private static final Map<String, TaskExecutionCallback> sTaskCallbacks = Collections.synchronizedMap(new HashMap<>());
+ 
+   public TaskService(Context context) {
+     super();
+@@ -206,21 +207,14 @@ public class TaskService implements SingletonModule, TaskServiceInterface {
+       if (appEvents.size() == 0) {
+         sEvents.remove(appScopeKey);
+ 
+-        // Invalidate app record but after 2 seconds delay so we can still take batched events.
+-        Handler handler = new Handler();
+-        handler.postDelayed(new Runnable() {
+-          @Override
+-          public void run() {
+-            if (!sEvents.containsKey(appScopeKey)) {
+-              invalidateAppRecord(appScopeKey);
+-            }
+-          }
+-        }, 2000);
++        // MOVE Apayao: an app that Android started in the background stays loaded. Its record was dropped here two
++        // seconds after its last event. When the driver had opened the app meanwhile, no event reached it any more:
++        // they waited for a start that never came. Without a screen every location would have started it again.
+       }
+     }
+ 
+     // Invoke task callback
+-    TaskExecutionCallback taskCallback = sTaskCallbacks.get(eventId);
++    TaskExecutionCallback taskCallback = sTaskCallbacks.remove(eventId);
+ 
+     if (taskCallback != null) {
+       taskCallback.onFinished(response);
+@@ -232,6 +226,7 @@ public class TaskService implements SingletonModule, TaskServiceInterface {
+     // It may be called with null when the host activity is destroyed.
+     if (taskManager == null) {
+       sTaskManagers.remove(appScopeKey);
++      sHeadlessTaskManagers.remove(appScopeKey);
+       return;
+     }
+ 
+@@ -600,15 +595,6 @@ public class TaskService implements SingletonModule, TaskServiceInterface {
+     return weakRef == null ? null : weakRef.get();
+   }
+ 
+-  private void invalidateAppRecord(String appScopeKey) {
+-    HeadlessAppLoader appLoader = getAppLoader();
+-    if (appLoader != null) {
+-      if (getAppLoader().invalidateApp(appScopeKey)) {
+-        sHeadlessTaskManagers.remove(appScopeKey);
+-      }
+-    }
+-  }
+-
+   private void finishJobAfterTimeout(final JobService jobService, final JobParameters params, long timeout) {
+     Handler handler = new Handler();
+     handler.postDelayed(new Runnable() {

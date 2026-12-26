@@ -43,9 +43,6 @@ import { useSessionData } from "@/hooks/useSessionData";
 import { useChatOutboxRunner } from "@/lib/chat-outbox";
 import { getGetProfileQueryKey, useGetProfile } from "@workspace/api-client-react";
 import { useResumeNavigation } from "@/hooks/useResumeNavigation";
-// Registering the background location task must happen at module load, before
-// any call to start location updates. Importing for side effects only.
-import "@/lib/location-task";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { startNetworkMonitoring } from "@/lib/network";
 import {
