@@ -62,7 +62,7 @@ import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
-import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
+import { isTripContactVisible, passengerPhotoRefusal, passengerPhotoVisible } from "../lib/trip-contact";
 import { tripListWhere, wantsOpenTrips } from "../lib/trip-list";
 import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
 import { firstNameOf } from "../lib/trip-share";
@@ -83,7 +83,7 @@ async function getTripParticipants(trip: Trip, viewer: TripViewer) {
       id: usersTable.id,
       fullName: usersTable.fullName,
       phone: usersTable.phone,
-      avatarUrl: usersTable.avatarUrl,
+      avatarUrl: passengerPhotoVisible(viewer) ? usersTable.avatarUrl : sql<null>`null`,
     })
     .from(usersTable)
     .where(eq(usersTable.id, trip.passengerId))
@@ -118,7 +118,6 @@ async function getTripParticipants(trip: Trip, viewer: TripViewer) {
           // A driver who is, or was, only asked for this ride gets the first name.
           fullName: viewer === "driver" && offerHidden(trip) ? firstNameOf(passenger.fullName) : passenger.fullName,
           phone: contactVisible ? passenger.phone : null,
-          avatarUrl: passengerPhotoVisible(viewer, trip.status) ? passenger.avatarUrl : null,
         }
       : null,
     driver: driver ? { ...driver, phone: contactVisible ? driver.phone : null } : null,
@@ -507,6 +506,42 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
     myRating: myRating ?? null,
     ...participants,
   });
+});
+
+/**
+ * GET /api/trips/:id/passenger-photo
+ */
+router.get("/trips/:id/passenger-photo", requireAuth, requireRole("driver"), async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  res.setHeader("Cache-Control", "no-store");
+  const tripId = parseIdParam(req.params.id);
+  if (tripId === null) {
+    res.status(400).json({ error: "Invalid trip ID" });
+    return;
+  }
+
+  const [trip] = await db
+    .select({
+      driverId: tripsTable.driverId,
+      status: tripsTable.status,
+      acceptedAt: tripsTable.acceptedAt,
+      avatarUrl: usersTable.avatarUrl,
+    })
+    .from(tripsTable)
+    // A deleted or switched-off account has no photo to show.
+    .leftJoin(usersTable, and(eq(usersTable.id, tripsTable.passengerId), eq(usersTable.isActive, true)))
+    .where(eq(tripsTable.id, tripId));
+  if (!trip) {
+    res.status(404).json({ error: "Trip not found" });
+    return;
+  }
+
+  const refusal = passengerPhotoRefusal(trip, authReq.user.id);
+  if (refusal) {
+    res.status(refusal.status).json({ error: refusal.error });
+    return;
+  }
+  res.json({ avatarUrl: trip.avatarUrl });
 });
 
 /**
