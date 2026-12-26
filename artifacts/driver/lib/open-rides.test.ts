@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { QueryClient, QueryObserver, environmentManager, type QueryObserverOptions } from "@tanstack/react-query";
 import { getListTripsQueryKey, type ListTripsResponse, type Trip } from "@workspace/api-client-react";
 import { NO_ANSWER_MS } from "./lgu-signal";
-import { OFFER_TRIPS_PARAMS, OPEN_RIDE_POLL_MS, closeInList, offerPollMs, openRide } from "./open-rides";
+import { OFFER_TRIPS_PARAMS, OPEN_RIDE_POLL_MS, answerInList, closeInList, offerPollMs, openRide } from "./open-rides";
 import { LIVE_QUERY_TAG, shouldPersistQuery } from "./query-persist-rules";
-import { OFFER_POLL_MS } from "./ride-offer";
+import { OFFER_POLL_MS, liveOffer, offerClock } from "./ride-offer";
 import { WALK_UP_POLL_MS, walkUpPollMs } from "./trike-home";
 import { signalInput, signalStep, type SignalWatch } from "./trike-signal";
 
@@ -203,6 +203,61 @@ test("a finished ride is not open for Home until the list is read again; when it
   p.client.removeQueries({ queryKey: KEY });
   closeInList(p.client, KEY, ride(8, "completed"));
   assert.equal(p.client.getQueryData(KEY), undefined);
+});
+
+test("an answered request is none for Home until the list is read again; when it was read stays as it was", async () => {
+  const p = phone();
+  const request = (id: number) => ({ ...ride(id, "matched"), matchedAt: `offer ${id}`, offerSecondsLeft: 28 }) as Trip;
+  const offered = () => liveOffer(p.home().data?.trips, Date.now(), offerClock, p.home().dataUpdatedAt)?.id;
+  p.server(request(22), request(21), ride(20, "completed"));
+  await p.pass(1);
+  const readAt = p.home().dataUpdatedAt;
+  await p.pass(1);
+  assert.equal(offered(), 22);
+  answerInList(p.client, KEY, 22);
+  await p.pass(0.25);
+  // The next one is there, with the seconds it has left since that answer.
+  assert.equal(offered(), 21);
+  assert.deepEqual(p.home().data?.trips.map((t) => t.id), [21, 20]);
+  assert.equal(p.home().dataUpdatedAt, readAt);
+  answerInList(p.client, KEY, 21, true);
+  await p.pass(0.25);
+  assert.equal(offered(), undefined);
+  assert.equal(openRide(p.home().data?.trips)?.id, 21);
+  assert.equal(p.home().dataUpdatedAt, readAt);
+  // Not a request, not in the list: nothing is written, also not into a list that was never read.
+  const known = p.home().data;
+  for (const id of [20, 21, 5]) answerInList(p.client, KEY, id);
+  assert.equal(p.client.getQueryData(KEY), known);
+  p.client.removeQueries({ queryKey: KEY });
+  answerInList(p.client, KEY, 22);
+  assert.equal(p.client.getQueryData(KEY), undefined);
+});
+
+test('a request that ran out on a dead line does not end "No signal": Home does not show it anyway', async () => {
+  const p = phone();
+  p.server({ ...ride(23, "matched"), matchedAt: "offer 23", offerSecondsLeft: 10 } as Trip);
+  await p.pass(1);
+  p.line("down");
+  await p.pass(12);
+  assert.deepEqual(p.flips.map((f) => f.lost), [true]);
+  const known = p.home().data;
+  answerInList(p.client, KEY, 23);
+  await p.pass(1);
+  assert.equal(p.client.getQueryData(KEY), known);
+  assert.deepEqual(p.flips.map((f) => f.lost), [true]);
+});
+
+test("wiring: declined, accepted or ended, the request leaves the list before the list is read again", () => {
+  const page = read("../app/trip/[id].tsx");
+  const part = (from: string, to: string) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)));
+  const decline = part("const onDecline =", "onError:");
+  assert.match(decline, /offerAnswered\.current = true;\s*answerInList\(queryClient, offerTripsQueryKey\(\), tripId\);\s*invalidate\(\);/);
+  const accept = part("const sendAccept =", "if (left.current) return;");
+  assert.match(accept, /offerAnswered\.current = true;\s*answerInList\(queryClient, offerTripsQueryKey\(\), tripId, true\);\s*invalidate\(\);/);
+  // Taken by someone else, or refused: also by the ride's own answer, before the list shows it.
+  const ended = part("const closeEndedOffer =", "const readErrorStatus =");
+  assert.match(ended, /answerInList\(queryClient, offerTripsQueryKey\(\), tripId\);\s*invalidate\(\);/);
 });
 
 /** Seconds from when the line went dead until Home says so, over every moment between two questions. */
