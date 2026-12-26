@@ -81,6 +81,12 @@ test("what changes by itself all the time stands beside the area, so it is not r
   const wait = read("components/EtrikeWaitPanel.tsx");
   assert.match(wait, /\{view\.ends\}/);
   assert.doesNotMatch(inAreas("components/EtrikeWaitPanel.tsx"), /view\.ends/);
+  // How a wait ended is announced by the page: in the area it would be read twice. "Wait cancelled" is not announced.
+  assert.match(inAreas("components/EtrikeWaitPanel.tsx"), /\{!announced && end\}\s*<AppText>\{place \?\? /);
+  assert.match(wait, /const announced = view\.state !== "cancelled";/);
+  assert.match(wait, /<View>\s*\{announced && end\}\s*<View key="words" /);
+  // One area for all three states, also when something stands above it.
+  assert.equal(wait.match(/<View key="words" accessibilityLiveRegion="polite" collapsable=\{false\}>/g)?.length, 3);
   // The minutes until the driver is there.
   assert.match(inAreas("app/trip/[id].tsx"), /\{view\.title\}[\s\S]*\{view\.stage !== "accepted" && lines\}/);
   assert.match(read("app/trip/[id].tsx"), /\{view\.stage === "accepted" && lines\}/);

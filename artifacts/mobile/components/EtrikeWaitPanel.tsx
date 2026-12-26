@@ -29,9 +29,9 @@ export interface EtrikeWaitPanelProps {
  * e-trike drivers where someone is waiting, or the live wait with Cancel. The
  * screen owns the requests; this only renders.
  *
- * A screen reader reads the words that change. They stand at the same place in
- * each state, so the area stays the same one when the state changes; the
- * minutes are beside it, or each new minute would be read out.
+ * A screen reader reads the words that change. Their area has the same key in
+ * each state, so it stays the same one when the state changes; the minutes are
+ * beside it, or each new minute would be read out.
  */
 export function EtrikeWaitPanel({
   view,
@@ -74,7 +74,7 @@ export function EtrikeWaitPanel({
     return (
       <View style={styles.bar}>
         <View>
-          <View accessibilityLiveRegion="polite" collapsable={false}>
+          <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
             <AppText variant="bodyStrong">Move my wait here?</AppText>
             <AppText>{place}</AppText>
             <AppText variant="bodySm" tone="muted">
@@ -96,7 +96,7 @@ export function EtrikeWaitPanel({
     return (
       <View style={styles.bar}>
         <View>
-          <View accessibilityLiveRegion="polite" collapsable={false}>
+          <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
             <AppText variant="bodyStrong">{view.title}</AppText>
             <AppText>{view.text}</AppText>
           </View>
@@ -115,11 +115,15 @@ export function EtrikeWaitPanel({
     );
   }
 
+  const end = view.text != null && <AppText variant="bodyStrong">{view.text}</AppText>;
+  // The page announces how a wait ended by itself: in the area it would be read twice.
+  const announced = view.state !== "cancelled";
   return (
     <View style={styles.bar}>
       <View>
-        <View accessibilityLiveRegion="polite" collapsable={false}>
-          {view.text != null && <AppText variant="bodyStrong">{view.text}</AppText>}
+        {announced && end}
+        <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
+          {!announced && end}
           <AppText>{place ?? "Choose your stop first."}</AppText>
         </View>
       </View>
