@@ -9,7 +9,10 @@ import {
   SHARE_LOCATION_CODE,
   arrivalAnnouncement,
   bubbleAccessibilityLabel,
+  chatButtonText,
+  chatOpenAfterRide,
   chatRideStatus,
+  chatShortcuts,
   chatStatusText,
   closedReasonText,
   driverMessageLine,
@@ -44,20 +47,80 @@ describe("quick replies", () => {
     assert.equal(quickReplyLabel("toString", null), "Quick reply", "no prototype lookups");
   });
 
+  it("are about the pickup: gone during the ride; after it only the location, for something left behind", () => {
+    for (const status of ["accepted", "arrived"]) assert.equal(chatShortcuts(status), "all", status);
+    for (const status of ["in_progress", "cancelled", "requested", "matched", undefined]) {
+      assert.equal(chatShortcuts(status), "none", String(status));
+    }
+    assert.equal(chatShortcuts("completed"), "location");
+  });
+
   // Source check: the page needs React Native, which node cannot load.
-  it("go away when the ride has ended; writing and photos stay", () => {
+  it("without any of them their row takes no room; writing and photos stay", () => {
     const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-    assert.match(chat, /const status = chatRideStatus\(trip\?\.status, snapshot\?\.closesAt\);\s*const ended = isTripEnded\(status\);/);
+    assert.match(chat, /const status = chatRideStatus\(trip\?\.status, snapshot\?\.closesAt\);\s*const shortcuts = chatShortcuts\(status\);/);
     assert.match(chat, /\{chatStatusText\(status, connected\)\}/);
     const composer = chat.slice(chat.indexOf("styles.composerWrap,"));
-    const ready = composer.match(/\{!ended && \(([\s\S]*?)\n {12}\)\}/)?.[1] ?? "";
-    assert.match(ready, /accessibilityLabel="Quick replies"/);
-    assert.match(ready, /PASSENGER_QUICK_REPLIES\.map/);
+    const row = composer.match(/\{shortcuts !== "none" && \(\s*<ScrollView([\s\S]*?)<\/ScrollView>\n {12}\)\}/)?.[1] ?? "";
+    assert.match(row, /accessibilityLabel=\{shortcuts === "all" \? "Quick replies" : undefined\}/);
+    // The replies go, the location behind them stays.
+    assert.match(row, /\{shortcuts === "all" &&\s*PASSENGER_QUICK_REPLIES\.map\([\s\S]*?\n {18}\)\)\}\s*<Pressable\s+onPress=\{shareLocation\}/);
     for (const stays of ["<TextInput", 'accessibilityLabel="Send message"', 'icon="camera"', 'icon="image"']) {
-      assert.ok(composer.includes(stays) && !ready.includes(stays), stays);
+      assert.ok(composer.includes(stays) && !row.includes(stays), stays);
     }
     // An empty chat does not point at what is not there.
-    assert.match(chat, /ended\s*\? "Send your driver a message\."\s*: "Send your driver a message\. Quick replies below are one tap\."/);
+    assert.match(
+      chat,
+      /shortcuts === "all"\s*\? "Send your driver a message\. Quick replies below are one tap\."\s*: "Send your driver a message\."/,
+    );
+  });
+});
+
+describe("the chat button on the page of a ride", () => {
+  const DONE = "2026-12-26T02:00:00.000Z";
+  const at = (minutes: number) => Date.parse(DONE) + minutes * 60_000;
+  const trip = { status: "completed", completedAt: DONE };
+  const open = { chatOpen: true, closesAt: new Date(at(30)).toISOString() };
+  const text = (over: Partial<Parameters<typeof chatButtonText>[0]> = {}) =>
+    chatButtonText({ trip, chat: open, firstName: "Ramon", nowMs: at(1), ...over });
+
+  it("after the ride it asks about something left behind while the driver can be written to", () => {
+    assert.equal(text(), "Left something behind? Message Ramon");
+    assert.equal(text({ firstName: null }), "Left something behind? Message your driver");
+    assert.equal(text({ nowMs: at(29.9) }), "Left something behind? Message Ramon");
+    assert.equal(text({ nowMs: at(30) }), "View chat");
+    assert.equal(text({ chat: { ...open, chatOpen: false } }), "View chat");
+    assert.equal(text({ chat: undefined }), "View chat");
+  });
+
+  it("a chat read before the ride's end does not know when it closes: half an hour after that end", () => {
+    const chat = { chatOpen: true, closesAt: null };
+    assert.equal(text({ chat, nowMs: at(29.9) }), "Left something behind? Message Ramon");
+    assert.equal(text({ chat, nowMs: at(30) }), "View chat");
+    // Without an end nobody knows: no promise.
+    for (const completedAt of [null, undefined]) assert.equal(text({ trip: { ...trip, completedAt }, chat }), "View chat");
+  });
+
+  it("before that end as it was, and a cancelled ride has only what was written", () => {
+    for (const status of ["accepted", "arrived", "in_progress"]) {
+      assert.equal(text({ trip: { status, completedAt: null }, chat: { chatOpen: true, closesAt: null } }), "Message your driver", status);
+    }
+    assert.equal(text({ trip: { status: "cancelled", completedAt: null }, chat: { chatOpen: true, closesAt: null } }), "View chat");
+  });
+
+  it("is asked for as long as it is open, so that the words change when it closes", () => {
+    assert.equal(chatOpenAfterRide(trip, open, at(1)), true);
+    assert.equal(chatOpenAfterRide(trip, open, at(30)), false);
+    assert.equal(chatOpenAfterRide(undefined, open, at(1)), false);
+    assert.equal(chatOpenAfterRide({ ...trip, status: "in_progress" }, open, at(1)), false);
+    const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(
+      page,
+      /refetchInterval: \(data\) =>\s*tripScreenVisible &&\s*\(CHAT_ACTIVE_STATUSES\.includes\(trip\?\.status \?\? ""\) \|\| chatOpenAfterRide\(trip, data, Date\.now\(\)\)\)\s*\? CHAT_POLL_MS\s*: false,/,
+    );
+    // The eye and the ear get the same words.
+    assert.match(page, /accessibilityLabel=\{\s*unread > 0 \? `\$\{chatText\}, \$\{unread\} unread \$\{unread === 1 \? "message" : "messages"\}` : chatText\s*\}/);
+    assert.match(page, /<AppText variant="bodyStrong" style=\{\{ flex: 1 \}\}>\s*\{chatText\}\s*<\/AppText>/);
   });
 });
 
