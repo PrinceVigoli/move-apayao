@@ -102,7 +102,8 @@ test("an unknown count is a dash, said in words to a screen reader", () => {
 });
 
 // The next stop is stop 2; metres ahead come from the map's own road maths.
-const wayOf = (m: number | null, over: object = {}) => (m === null ? null : { m, passed: false, byRoad: true, ...over });
+const wayOf = (m: number | null, over: object = {}) =>
+  m === null ? null : { m, passed: false, byRoad: true, inFront: true, ...over };
 const spotAt = (id: number, m: number | null, nextStopId = 2, over: object = {}) =>
   ({ id, lat: id, lon: 0, nextStopId, way: wayOf(m, over) });
 const ahead = (spots: ReturnType<typeof spotAt>[], stop: number | null | ReturnType<typeof wayOf>, over: object = {}) =>
@@ -158,6 +159,40 @@ test("nextUp: without a position the person still shows, without metres", () => 
 test("nextUp: before the first stop, and nothing when nobody knows which stop was last", () => {
   assert.deepEqual(ahead([spotAt(1, 100)], 100, { lastStopId: null }), { kind: "start" });
   assert.equal(ahead([], null, { lastStopId: null, live: false }), null, "after a start without signal");
+});
+
+/** For the voice: the next stop is stop 2, `stop` metres ahead, with `waiting` people at it. */
+const waits = (spots: ReturnType<typeof spotAt>[], stop: ReturnType<typeof wayOf>, waiting = 2, over: object = {}) =>
+  v.waitingAhead({
+    stops: LOOP.map((s) => ({ ...s, lat: 18.3, lon: s.id, waitingCount: s.id === 2 ? waiting : 9 })),
+    lastStopId: 1,
+    spots,
+    wayTo: (place) => ("way" in place ? (place as ReturnType<typeof spotAt>).way : stop),
+    ...over,
+  });
+
+test("waitingAhead: the next stop when people wait there, else nobody", () => {
+  assert.deepEqual(waits([], wayOf(280)), { stopId: 2, at: { lat: 18.3, lon: 2 }, count: 2, m: 280 });
+  assert.equal(waits([], wayOf(280), 0), null, "the 9 people at stop 3 are not next");
+  assert.equal(waits([], wayOf(280), 2, { lastStopId: null }), null, "no stop reached yet");
+});
+
+test("waitingAhead: people on the road before that stop come first, those at one place together", () => {
+  const people = [spotAt(1, 600), spotAt(2, 200), spotAt(3, 215)];
+  assert.deepEqual(waits(people, wayOf(900)), { stopId: 2, at: { lat: 2, lon: 0 }, count: 2, m: 200 });
+  // Behind the e-trike: the stop is next, with those who wait at the stop itself.
+  const stops = LOOP.map((s) => ({ ...s, lat: 18.3, lon: s.id, waitingCount: 3, spotWaitingCount: 1 }));
+  assert.equal(waits([spotAt(1, 60, 2, { passed: true, inFront: false })], wayOf(280), 0, { stops })?.count, 2);
+});
+
+test("waitingAhead: only where the road says that the place is still in front", () => {
+  for (const over of [{ passed: true, inFront: false }, { inFront: false }, { byRoad: false }]) {
+    assert.equal(waits([], wayOf(200, over)), null, JSON.stringify(over));
+    assert.equal(waits([spotAt(1, 100, 2, over)], null), null, JSON.stringify(over));
+  }
+  assert.equal(waits([], null), null, "no position");
+  // Beside someone on the road: the stop is not said yet.
+  assert.equal(waits([spotAt(1, 10, 2, { inFront: false })], wayOf(280)), null);
 });
 
 test("the strip above the buttons says it in a few words", () => {

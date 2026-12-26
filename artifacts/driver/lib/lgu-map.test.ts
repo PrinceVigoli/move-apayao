@@ -156,6 +156,22 @@ test("metersAhead on a loop: what is behind comes round again, and is never 'pas
   assert.equal(m.distanceText(m.metersAhead(line, at(210), at(200), loop).m), "here");
 });
 
+test("metresInFront: for the voice, only a place that the road says is still in front", () => {
+  const line = [at(0), at(1000)];
+  const inFront = (me: number, place: number, road: typeof line | null = line) =>
+    m.metresInFront(m.metersAhead(road, at(me), at(place)));
+  near(inFront(200, 500)!, 300);
+  near(inFront(490, 500)!, 10);
+  // A few metres behind is not "passed" yet, and not in front any more.
+  assert.equal(m.metersAhead(line, at(515), at(500)).passed, false);
+  assert.equal(inFront(515, 500), null);
+  assert.equal(inFront(700, 500), null);
+  assert.equal(inFront(200, 500, null), null, "no road");
+  assert.equal(m.metresInFront(null), null);
+  // Out and back on one road: just behind, whatever the other half of the road says.
+  assert.equal(inFront(510, 500, [at(0), at(1000), at(0)]), null);
+});
+
 test("metersAhead: says whether the road was measured, so that nobody shows a straight distance as the way to drive", () => {
   const line = [at(0), at(1000)];
   assert.equal(m.metersAhead(line, at(200), at(700)).byRoad, true);

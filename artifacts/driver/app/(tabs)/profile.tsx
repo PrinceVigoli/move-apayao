@@ -24,6 +24,7 @@ import { shiftWords } from "@/lib/shift-words";
 import { dutyWord } from "@/lib/shown-duty";
 import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
+import { LguVoiceRow } from "@/components/LguVoiceRow";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
 import { WellnessProfileRow } from "@/components/WellnessProfileRow";
 import { vehicleTypeLabel } from "@/lib/vehicle-label";
@@ -169,6 +170,7 @@ export default function ProfileScreen() {
         <ListRow icon="credit-card" label="License" value={dp?.licenseNumber || "—"} inlineValue />
       </Card>
 
+      {APP_VARIANT !== "trike" && <LguVoiceRow />}
       {showNavVoice && (
         <>
           <SectionTitle title="Navigation voice" />

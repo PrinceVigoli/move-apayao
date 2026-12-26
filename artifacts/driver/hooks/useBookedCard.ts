@@ -13,6 +13,8 @@ import {
 /** The booked passenger card: who it shows now. Its rules: lib/booked-near.ts. */
 export function useBookedCard(places: readonly BookedPlace[]): {
   shown: BookedPlace<FixedLoopReservation>[];
+  /** The bookings it opened for by itself. */
+  opened: readonly number[];
   /** The driver opens it for these bookings. */
   ask: (ids: readonly number[]) => void;
   later: () => void;
@@ -37,6 +39,7 @@ export function useBookedCard(places: readonly BookedPlace[]): {
 
   return {
     shown,
+    opened: next.open,
     ask: (ids) => setState(askFor(next, ids)),
     later: () =>
       setState(

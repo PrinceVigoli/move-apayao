@@ -155,15 +155,17 @@ export interface Way {
   passed: boolean;
   /** `m` is along the road; false: straight across. */
   byRoad: boolean;
+  /** Not even beside the place yet. A few metres behind is neither this nor `passed`. */
+  inFront: boolean;
 }
 
 /** `gaps`: along the road, one for each time it goes by; less than zero is behind. */
 function wayByRoad(gaps: readonly number[], straight: number): Way {
   const ahead = gaps.filter((gap) => gap > -HERE_M);
   const passed = ahead.length === 0;
-  const along = Math.min(...(passed ? gaps : ahead).map(Math.abs));
+  const along = (passed ? gaps : ahead).reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
   // The road is never shorter than the straight way.
-  return { m: Math.max(along, straight), passed, byRoad: true };
+  return { m: Math.max(Math.abs(along), straight), passed, byRoad: true, inFront: along > 0 };
 }
 
 /**
@@ -179,7 +181,7 @@ export function metersAhead(
   { loop = false } = {},
 ): Way {
   const straight = distanceM(latLon(me), latLon(target));
-  const across: Way = { m: straight, passed: false, byRoad: false };
+  const across: Way = { m: straight, passed: false, byRoad: false, inFront: false };
   if (!line || line.length < 2) return across;
   const mine = passes(line, me);
   const theirs = passes(line, target);
@@ -196,6 +198,9 @@ export function metersAhead(
 
 /** For the card "Next": only the road says how far it is to drive, and only to a place still to come. */
 export const metresToDrive = (way: Way | null): number | null => (way?.byRoad && !way.passed ? way.m : null);
+
+/** For "… ahead" in the voice: only while the road says that the place is in front. */
+export const metresInFront = (way: Way | null): number | null => (way?.byRoad && way.inFront ? way.m : null);
 
 /** The part of an e-trike's loop from the last stop it reached to the next one. */
 export interface LoopLeg {

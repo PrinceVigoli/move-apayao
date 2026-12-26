@@ -33,6 +33,7 @@ import { useColors } from "@/hooks/useColors";
 import { useDataView } from "@/hooks/useDataView";
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useEjeepVoice } from "@/hooks/useLguVoice";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { usePassengerPins } from "@/hooks/usePassengerPins";
 import { useRunTaps, useUnsentTaps } from "@/hooks/useRunTaps";
@@ -359,6 +360,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     line: line.find((l) => l.style === "road")?.points ?? null,
     me,
   };
+  const said = useEjeepVoice({ run, reservations: tickets, ...way, places, opened: card.opened });
 
   const state = ejeepTripState({ onDuty, status });
   const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
@@ -519,6 +521,13 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
             <View style={ground}>
               <Notice tone="info" icon="map-pin">
                 Start duty to show your position on the map.
+              </Notice>
+            </View>
+          )}
+          {notice === null && said && (
+            <View style={ground}>
+              <Notice tone="info" icon="volume-2" announce={!said.aloud}>
+                {said.text}
               </Notice>
             </View>
           )}

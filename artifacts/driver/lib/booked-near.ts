@@ -39,13 +39,25 @@ export interface BookedPlace<B extends SheetBooking = FixedLoopReservation> {
   booking: B;
   /** To the nearest of the passenger's phone and the booked place; null: not known at the moment. */
   m: number | null;
+  /** The e-jeep is at the place they booked. Near their phone only, they may be on board already. */
+  atPlace: boolean;
   /** The passenger's own phone is this near, not only the place they booked. */
   isLive: boolean;
   actions: PassengerAction[];
 }
 
-const metres = (a: MapPoint, b: MapPoint) =>
+export const metres = (a: MapPoint, b: MapPoint) =>
   distanceM({ lat: a.latitude, lon: a.longitude }, { lat: b.latitude, lon: b.longitude });
+
+/** Near enough for the card to open by itself. */
+export const isNear = (m: number | null): boolean => m !== null && m <= NEAR_M;
+
+/** Where they booked: the point on the road, else the stop. Null: it has no map pin. */
+export const bookedPoint = (
+  booking: Pick<SheetBooking, "pickup" | "pickupIndex">,
+  stops: FixedLoopRun["stops"],
+): MapPoint | null =>
+  stopPoint((booking.pickup?.kind === "spot" ? booking.pickup : stops[booking.pickupIndex]) ?? {});
 
 export function bookedPlaces<B extends SheetBooking>(i: {
   run: Pick<FixedLoopRun, "status" | "currentStopIndex" | "stops">;
@@ -61,7 +73,7 @@ export function bookedPlaces<B extends SheetBooking>(i: {
     const actions = booking.status === "confirmed" ? passengerActions(run, booking, i.rules) : [];
     if (actions.length === 0) return [];
     const onRoad = booking.pickup?.kind === "spot";
-    const booked = stopPoint((onRoad ? booking.pickup : run.stops[booking.pickupIndex]) ?? {});
+    const booked = bookedPoint(booking, run.stops);
     const pin = i.pins.find((other) => other.reservationId === booking.id);
     const phone = pin ? stopPoint(pin) : null;
     const toPhone = me && phone ? metres(me, phone) : null;
@@ -70,7 +82,7 @@ export function bookedPlaces<B extends SheetBooking>(i: {
     // Without a distance, only the stop the e-jeep is at says "here".
     const atStop = toBooked === null && !onRoad && booking.pickupIndex === run.currentStopIndex;
     const m = atStop ? 0 : known.length > 0 ? Math.min(...known) : booked ? null : Infinity;
-    return { booking, m, isLive: toPhone !== null && toPhone <= NEAR_M, actions };
+    return { booking, m, atPlace: atStop || isNear(toBooked), isLive: isNear(toPhone), actions };
   });
 }
 
@@ -94,7 +106,7 @@ export function cardStep(state: CardState, places: readonly BookedPlace<SheetBoo
   const opening = quiet
     ? []
     : places
-        .filter(({ m, booking: { id } }) => m !== null && m <= NEAR_M && !state.open.includes(id) && !state.later.includes(id))
+        .filter(({ m, booking: { id } }) => isNear(m) && !state.open.includes(id) && !state.later.includes(id))
         .map(({ booking }) => booking.id);
   const changed = opening.length > 0 || [...state.open, ...state.later].some((id) => away.includes(id));
   return changed
@@ -121,7 +133,7 @@ export const cardShown = <B extends SheetBooking>(state: CardState, places: read
 
 /** "is here" only when the passenger's own phone is here. */
 export function cardTitle(shown: readonly BookedPlace<SheetBooking>[]): string {
-  const near = shown.every(({ m }) => m !== null && m <= NEAR_M);
+  const near = shown.every(({ m }) => isNear(m));
   const people = shown.reduce((sum, { booking }) => sum + placesOf(booking), 0);
   if (shown.length !== 1) return `${people} booked passengers${near ? " here" : ""}`;
   const [{ booking, isLive }] = shown;

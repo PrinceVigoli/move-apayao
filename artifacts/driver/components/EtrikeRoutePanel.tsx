@@ -16,6 +16,7 @@ import { useCameFrom } from "@/hooks/useCameFrom";
 import { useColors } from "@/hooks/useColors";
 import { useDataView } from "@/hooks/useDataView";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useEtrikeVoice } from "@/hooks/useLguVoice";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { forgetEtrikeRoute, keepEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
 import { useTouchGuard } from "@/hooks/useTouchGuard";
@@ -67,6 +68,7 @@ import {
   routeFetchSignal,
   shownEtrikeRoute,
   sortStops,
+  waitingAhead,
   waitingOnRoute,
   type RouteFetchSignal,
 } from "@/lib/etrike-route-view";
@@ -202,6 +204,14 @@ export function EtrikeRoutePanel() {
     // Where on the loop it is, is not known: a rough distance only.
     return way ?? { ...metersAhead(roadPoints, me, target, { loop: true }), byRoad: false };
   };
+
+  // Back from another app, the last answer can be an old one.
+  const answeredNow = live && Date.now() - routeQuery.dataUpdatedAt <= 3 * ETRIKE_ROUTE_POLL_MS;
+  const ahead =
+    shown && answeredNow && driver.duty === "on" && !fullShown
+      ? waitingAhead({ stops, lastStopId: shown.lastStopId, spots: shown.spots, wayTo })
+      : null;
+  const said = useEtrikeVoice({ me, nextStopId: nextId, ahead });
 
   // The app's own online state drives the buttons; assignment.online is not used (ruling C3).
   const checking = driver.duty === "checking";
@@ -430,6 +440,13 @@ export function EtrikeRoutePanel() {
             <View style={ground}>
               <Notice tone="info" icon="map-pin">
                 {ETRIKE_NO_POSITION_HINT}
+              </Notice>
+            </View>
+          )}
+          {notice === null && said && (
+            <View style={ground}>
+              <Notice tone="info" icon="volume-2" announce={!said.aloud}>
+                {said.text}
               </Notice>
             </View>
           )}
