@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { AppState } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
@@ -12,7 +13,7 @@ import {
   type ListTripsQueryResult,
 } from "@workspace/api-client-react";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
-import { forgetFinishPress, pressEnd, pressesToRead, takeFinishPress, unansweredPresses } from "@/lib/finish-press";
+import { forgetFinishPress, pressEnd, pressToRead, takeFinishPress, unansweredPresses } from "@/lib/finish-press";
 import { getFinishedRide, showFinishedRide } from "@/lib/finished-ride";
 import { OFFER_TRIPS_PARAMS, closeInList, offerPollMs, openRide } from "@/lib/open-rides";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
@@ -21,6 +22,8 @@ import { liveOffer, offerAutoOpen, offerClock, offerPath, retryTripRead, tripScr
 /** The list that Home, the ride page and the driver gate read too (one key: one question, one answer). */
 export { OFFER_TRIPS_PARAMS };
 export const offerTripsQueryKey = () => [...getListTripsQueryKey(OFFER_TRIPS_PARAMS), LIVE_QUERY_TAG];
+
+const appInFront = () => AppState.currentState === "active";
 
 /** The rides that readFinish is reading. */
 const asking = new Set<number>();
@@ -42,6 +45,7 @@ async function readFinish(client: QueryClient, tripId: number, front: RefObject<
       status: trip.status,
       trips: client.getQueryData<ListTripsQueryResult>(offerTripsQueryKey())?.trips,
       pathname: front.current,
+      active: appInFront(),
       onHome: getFinishedRide()?.tripId ?? null,
     });
     if (end === "forget") forgetFinishPress(tripId);
@@ -110,9 +114,8 @@ export function RideOfferWatcher() {
   const front = useRef(pathname);
   useEffect(() => {
     front.current = pathname;
-    for (const tripId of pressesToRead({ presses: unansweredPresses(), trips: data?.trips, pathname })) {
-      void readFinish(queryClient, tripId, front);
-    }
+    const tripId = pressToRead({ presses: unansweredPresses(), trips: data?.trips, pathname, active: appInFront() });
+    if (tripId !== undefined) void readFinish(queryClient, tripId, front);
     // `dataUpdatedAt`: an answer that says the same as the last one asks again too.
   }, [data, dataUpdatedAt, pathname, queryClient]);
 

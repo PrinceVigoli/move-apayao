@@ -25,23 +25,29 @@ export const unansweredPresses = (): number[] => [...presses.keys()].reverse();
 
 type RideLike = { id: number; status: string };
 
-/** A page of a ride is in front: it tells what became of its ride itself, and nothing may disturb a request. */
-const ridePageInFront = (pathname: string): boolean => pathname.startsWith("/trip/");
-
-/**
- * The driver left the ride's page before the answer came. The rides to read
- * again now: the list (undefined before its first answer) does not have them
- * in progress any more.
- */
-export function pressesToRead(input: {
-  presses: readonly number[];
-  trips: readonly RideLike[] | undefined;
+/** What the driver looks at. */
+interface Front {
   /** The page in front. */
   pathname: string;
-}): number[] {
-  const { presses: open, trips, pathname } = input;
-  if (!trips || ridePageInFront(pathname)) return [];
-  return open.filter((id) => !trips.some((trip) => trip.id === id && trip.status === "in_progress"));
+  /** False while the app is put away. */
+  active: boolean;
+}
+
+/** A ride's own page tells what became of its ride itself, and nothing may disturb a request. */
+const looksAtHome = ({ pathname, active }: Front): boolean => active && pathname === "/";
+
+/**
+ * The driver left the ride's page before the answer came. The ride to read
+ * again now, the newest first and one at a time: the list (undefined before its
+ * first answer) does not have it in progress any more. It waits until he looks
+ * at Home, because there it is told, and only for a short time.
+ */
+export function pressToRead(
+  input: Front & { presses: readonly number[]; trips: readonly RideLike[] | undefined },
+): number | undefined {
+  const { presses: open, trips } = input;
+  if (!trips || !looksAtHome(input)) return undefined;
+  return open.find((id) => !trips.some((trip) => trip.id === id && trip.status === "in_progress"));
 }
 
 /**
@@ -49,16 +55,17 @@ export function pressesToRead(input: {
  * "count": only today's sum is read again, because the driver is with another
  * ride by now, or Home tells of another one. "forget": it was cancelled.
  */
-export function pressEnd(input: {
-  tripId: number;
-  status: TripStatus;
-  trips: readonly RideLike[] | undefined;
-  pathname: string;
-  /** The finished ride that Home tells of now. */
-  onHome: number | null;
-}): "tell" | "count" | "forget" | "keep" {
-  const { tripId, status, trips, pathname, onHome } = input;
-  if (ridePageInFront(pathname)) return "keep";
+export function pressEnd(
+  input: Front & {
+    tripId: number;
+    status: TripStatus;
+    trips: readonly RideLike[] | undefined;
+    /** The finished ride that Home tells of now. */
+    onHome: number | null;
+  },
+): "tell" | "count" | "forget" | "keep" {
+  const { tripId, status, trips, onHome } = input;
+  if (!looksAtHome(input)) return "keep";
   if (status === "cancelled") return "forget";
   if (status !== "completed") return "keep";
   const another = openRide(trips?.filter((trip) => trip.id !== tripId));

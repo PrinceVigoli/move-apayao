@@ -9,7 +9,7 @@ import {
   forgetFinishPress,
   noteFinishPress,
   pressEnd,
-  pressesToRead,
+  pressToRead,
   takeFinishPress,
   unansweredPresses,
 } from "./finish-press";
@@ -81,39 +81,56 @@ test("the presses without an answer, the newest first", () => {
 
 test("he went Home himself: the ride is read when the list no longer has it in progress", () => {
   const list = (status: string) => [{ id: 9, status: "matched" }, { id: 7, status }];
-  const home = { presses: [7], pathname: "/" };
+  const home = { presses: [7], pathname: "/", active: true };
   // Today's server still sends the finished ride, a new one leaves it out.
-  assert.deepEqual(pressesToRead({ ...home, trips: list("completed") }), [7]);
-  assert.deepEqual(pressesToRead({ ...home, trips: [] }), [7]);
-  assert.deepEqual(pressesToRead({ ...home, trips: list("cancelled") }), [7]);
-  // Another tab is not a ride's page.
-  for (const pathname of ["/trips", "/earnings", "/profile"]) {
-    assert.deepEqual(pressesToRead({ presses: [7], pathname, trips: [] }), [7], pathname);
+  assert.equal(pressToRead({ ...home, trips: list("completed") }), 7);
+  assert.equal(pressToRead({ ...home, trips: [] }), 7);
+  assert.equal(pressToRead({ ...home, trips: list("cancelled") }), 7);
+  assert.equal(pressToRead({ ...home, trips: list("in_progress") }), undefined);
+  assert.equal(pressToRead({ ...home, trips: undefined }), undefined, "never read");
+  assert.equal(pressToRead({ ...home, presses: [], trips: [] }), undefined);
+});
+
+test("it waits until he looks at Home: only there it is told, and only for a short time", () => {
+  const base = { presses: [7], pathname: "/", active: true, trips: [] };
+  // The signal came back while the phone was in the pocket.
+  assert.equal(pressToRead({ ...base, active: false }), undefined);
+  for (const pathname of ["/trips", "/earnings", "/profile", "/sos"]) {
+    assert.equal(pressToRead({ ...base, pathname }), undefined, pathname);
   }
-  assert.deepEqual(pressesToRead({ ...home, trips: list("in_progress") }), []);
-  assert.deepEqual(pressesToRead({ ...home, trips: undefined }), [], "never read");
-  assert.deepEqual(pressesToRead({ ...home, presses: [], trips: [] }), []);
-  assert.deepEqual(pressesToRead({ presses: [8, 7], pathname: "/", trips: [{ id: 8, status: "in_progress" }] }), [7]);
   // A page of a ride in front tells it itself, and a request is not disturbed.
   for (const pathname of ["/trip/7", "/trip/7/navigate", "/trip/7/chat", "/trip/9"]) {
-    assert.deepEqual(pressesToRead({ presses: [7], pathname, trips: [] }), [], pathname);
+    assert.equal(pressToRead({ ...base, pathname }), undefined, pathname);
+  }
+  // Put away, or another page opened, while the ride was read: kept for later.
+  const read = { tripId: 7, trips: [], pathname: "/", active: true, onHome: null } as const;
+  for (const status of ["completed", "cancelled"] as const) {
+    assert.equal(pressEnd({ ...read, status, active: false }), "keep", status);
+    assert.equal(pressEnd({ ...read, status, pathname: "/trips" }), "keep", status);
+    assert.equal(pressEnd({ ...read, status, pathname: "/trip/9" }), "keep", status);
   }
 });
 
+test("two rides without an answer: the last one is read first, so Home tells that one", () => {
+  const home = { presses: [8, 7], pathname: "/", active: true };
+  assert.equal(pressToRead({ ...home, trips: [] }), 8);
+  // Its answer is there; the ride before it only counts in the sum.
+  assert.equal(pressToRead({ ...home, presses: [7], trips: [] }), 7);
+  assert.equal(pressEnd({ tripId: 7, status: "completed", trips: [], pathname: "/", active: true, onHome: 8 }), "count");
+  // The last one still runs.
+  assert.equal(pressToRead({ ...home, trips: [{ id: 8, status: "in_progress" }] }), 7);
+});
+
 test("what the ride reads as decides: told, only counted, forgotten or kept", () => {
-  const base = { tripId: 7, status: "completed", trips: [], pathname: "/", onHome: null } as const;
+  const base = { tripId: 7, status: "completed", trips: [], pathname: "/", active: true, onHome: null } as const;
   assert.equal(pressEnd(base), "tell");
   assert.equal(pressEnd({ ...base, trips: undefined }), "tell");
   assert.equal(pressEnd({ ...base, status: "cancelled" }), "forget");
   for (const status of ["in_progress", "arrived"] as const) assert.equal(pressEnd({ ...base, status }), "keep", status);
-  // A page came in front while the ride was read.
-  for (const status of ["completed", "cancelled"] as const) {
-    assert.equal(pressEnd({ ...base, status, pathname: "/trip/9" }), "keep", status);
-  }
 });
 
 test("a ride of before says nothing over the next one", () => {
-  const base = { tripId: 7, status: "completed", trips: [], pathname: "/", onHome: null } as const;
+  const base = { tripId: 7, status: "completed", trips: [], pathname: "/", active: true, onHome: null } as const;
   for (const status of ["accepted", "arrived", "in_progress"]) {
     assert.equal(pressEnd({ ...base, trips: [{ id: 8, status }] }), "count", status);
     // An answer from before this ride was finished may still have it open as well.
@@ -133,7 +150,8 @@ test("wiring: RideOfferWatcher reads the ride once at a time and says it on Home
   assert.match(ask, /finally \{\s*asking\.delete\(tripId\);/);
   // Decided on what is there when the answer comes, not when it was asked for.
   assert.ok(ask.indexOf("await client.fetchQuery") < ask.indexOf("pressEnd({"));
-  assert.match(ask, /pathname: front\.current,\s*onHome: getFinishedRide\(\)\?\.tripId \?\? null,/);
+  assert.match(ask, /pathname: front\.current,\s*active: appInFront\(\),\s*onHome: getFinishedRide\(\)\?\.tripId \?\? null,/);
+  assert.match(watcher, /const appInFront = \(\) => AppState\.currentState === "active";/);
   // Never this driver's ride again: do not ask with every answer of the list. No signal: the next one asks.
   assert.match(ask, /catch \(error\) \{[^}]*if \(!retryTripRead\(0, error\)\) forgetFinishPress\(tripId\);/);
   const told = ask.slice(ask.indexOf("const press = takeFinishPress(tripId);"));
@@ -141,7 +159,10 @@ test("wiring: RideOfferWatcher reads the ride once at a time and says it on Home
   assert.ok(told.includes("queryKey: getGetEarningsQueryKey()") && told.includes("queryKey: getGetMyEarningsQueryKey()"));
   assert.match(told, /if \(end === "tell"\) showFinishedRide\(\{ tripId, fareAmount: press\.cash, finishedAt: Date\.now\(\) \}\);/);
   // Each answer of the list, also one that says the same.
-  assert.match(watcher, /pressesToRead\(\{ presses: unansweredPresses\(\), trips: data\?\.trips, pathname \}\)[\s\S]*?\}, \[data, dataUpdatedAt, pathname, queryClient\]\);/);
+  assert.match(
+    watcher,
+    /const tripId = pressToRead\(\{ presses: unansweredPresses\(\), trips: data\?\.trips, pathname, active: appInFront\(\) \}\);\s*if \(tripId !== undefined\) void readFinish\(queryClient, tripId, front\);\s*(\/\/[^\n]*\s*)?\}, \[data, dataUpdatedAt, pathname, queryClient\]\);/,
+  );
 });
 
 test("wiring: noted before the ride is sent, forgotten after a no, told by the page the driver looks at", () => {
