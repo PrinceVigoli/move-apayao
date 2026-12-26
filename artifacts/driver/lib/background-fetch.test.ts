@@ -281,12 +281,53 @@ describe("what is sent with a locked phone", () => {
     assert.doesNotMatch(read("./sos-engine.ts"), /setTimeout|AbortController/);
   });
 
+  test("one live position at a time, and the last one before a stop is not lost", async () => {
+    // The real text of the function: its file needs the phone's own modules.
+    const text = /export async function sendLivePosition\([^)]*\)[^{]*(\{[\s\S]*?\n\})/.exec(
+      read("./location-task.ts").replace(/\r\n/g, "\n"),
+    )![1]!;
+    const asked: { point: number; end: (ok: boolean) => void }[] = [];
+    const send = new Function(
+      "API_BASE_URL", "LIVE_PUT_TIMEOUT_MS", "appHeaders", "getAccessToken", "backgroundFetch", "console",
+      `let livePutRunning = false; let leftOut = null;
+       async function sendLivePosition(point) ${text}
+       return sendLivePosition;`,
+    )(
+      "https://api", 20_000, () => ({}), async () => "token",
+      (_url: string, { body }: { body: string }) =>
+        new Promise<void>((resolve, reject) =>
+          asked.push({ point: JSON.parse(body), end: (ok) => (ok ? resolve() : reject(new TypeError("Network request failed"))) }),
+        ),
+      { warn: () => undefined },
+    ) as (point: number) => Promise<void>;
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    const first = send(1);
+    await settle();
+    await send(2); // these two do not wait: the upload of the queue comes right after
+    await send(3);
+    assert.deepEqual(asked.map((x) => x.point), [1]);
+    asked[0]!.end(true);
+    await first;
+    await settle();
+    assert.deepEqual(asked.map((x) => x.point), [1, 3], "only the newest one that had to wait");
+
+    await send(4);
+    asked[1]!.end(false);
+    await settle();
+    asked[2]!.end(false);
+    await settle();
+    assert.deepEqual(asked.map((x) => x.point), [1, 3, 4], "no signal: one more try, then it is quiet");
+    void send(5);
+    await settle();
+    assert.deepEqual(asked.map((x) => x.point), [1, 3, 4, 5]);
+  });
+
   test("nothing takes all five places a phone has for one server", () => {
     // One live position at a time. The saved track, the SOS and the token are never left out for it.
     const task = read("./location-task.ts");
     const push = /export async function sendLivePosition\([\s\S]*?\n\}/.exec(task.replace(/\r\n/g, "\n"))?.[0] ?? "";
-    assert.match(push, /if \(livePutRunning \|\| !API_BASE_URL\) return;\s*livePutRunning = true;\s*try \{/);
-    assert.match(push, /\} finally \{\s*livePutRunning = false;\s*\}\s*\}$/);
+    assert.match(push, /if \(livePutRunning\) \{\s*leftOut = point;\s*return;\s*\}\s*livePutRunning = true;\s*try \{/);
     assert.doesNotMatch(push, /flushLocationQueue|drainSos/);
     assert.equal(task.match(/livePutRunning/g)?.length, 4);
     assert.match(task, /await sendLivePosition\(latest\);\s*(\/\/[^\n]*\s*)*await flushLocationQueue\(\);/);

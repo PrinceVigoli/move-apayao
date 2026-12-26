@@ -74,17 +74,27 @@ export const BACKGROUND_LOCATION_TASK = "move-apayao-driver-location";
 
 const LIVE_PUT_TIMEOUT_MS = 20_000;
 let livePutRunning = false;
+let leftOut: QueuedPoint | null = null;
 
 /**
- * The newest position, so the map stays real-time. One that fails or is left
- * out is in the queue (enqueuePoints) and comes with the next upload.
+ * The newest position, so the map stays real-time. The track itself comes with
+ * the upload of the queue (enqueuePoints).
  *
  * One at a time, whoever sends it: a fix comes every 4 to 5 s, so on a silent
  * line several requests ran at once. A phone keeps five open to one server: an
  * SOS or the renewal of the session then had to wait for its turn.
+ *
+ * The newest one that had to wait goes out right after. Without "Allow all the
+ * time" a vehicle that stands gives no further position, and the server does
+ * not take one from the upload that is older than its last answer: the map
+ * would keep the place before the last one.
  */
 export async function sendLivePosition(point: QueuedPoint): Promise<void> {
-  if (livePutRunning || !API_BASE_URL) return;
+  if (!API_BASE_URL) return;
+  if (livePutRunning) {
+    leftOut = point;
+    return;
+  }
   livePutRunning = true;
   try {
     const token = await getAccessToken();
@@ -103,6 +113,10 @@ export async function sendLivePosition(point: QueuedPoint): Promise<void> {
     console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
   } finally {
     livePutRunning = false;
+    const next = leftOut;
+    leftOut = null;
+    // Not awaited: the upload that follows must not wait for it.
+    if (next) void sendLivePosition(next);
   }
 }
 
