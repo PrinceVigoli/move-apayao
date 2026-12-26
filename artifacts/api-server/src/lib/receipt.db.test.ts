@@ -126,17 +126,21 @@ test("e-jeep receipt and rating question: where the passenger really got on and 
         assert.ok(receipt.ok);
         const { json: { item } } = await t.call("GET", "/passenger/pending-rating", user);
         assert.deepEqual([item.kind, item.id], ["reservation", id]);
-        assert.equal(item.title, `E-jeep: ${receipt.receipt.boardingStop} to ${receipt.receipt.dropoffStop}`);
-        return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop];
+        return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop, item.title];
       };
       const spot = (eastM: number, northM: number) => ({ kind: "spot", ...t.at(eastM, northM) });
       const stop = (index: number) => ({ kind: "stop", index });
-      assert.deepEqual(await ride(stop(0), stop(2)), ["Pudtol Public Market", "Luna NHS"]);
-      assert.deepEqual(await ride(stop(1), { kind: "tell_driver" }), ["Dagupan Gym", tell]);
-      assert.deepEqual(await ride(spot(500, 3500), spot(7700, 5100)), pinned
-        ? ["Between Dagupan Gym and Luna NHS", "Between Apayao Provincial Capitol and Apayao State College"]
-        // The gym and the school have no map pin, so nobody knows that the point is between them.
-        : ["Before Apayao Provincial Capitol", "Between Apayao Provincial Capitol and Apayao State College"]);
+      assert.deepEqual(await ride(stop(0), stop(2)), [
+        "Pudtol Public Market", "Luna NHS", "E-jeep: Pudtol Public Market to Luna NHS",
+      ]);
+      assert.deepEqual(await ride(stop(1), { kind: "tell_driver" }), ["Dagupan Gym", tell, "E-jeep: got on at Dagupan Gym"]);
+      // Without pins at the gym and the school nobody knows that the point is between them.
+      const from = pinned ? "Between Dagupan Gym and Luna NHS" : "Before Apayao Provincial Capitol";
+      assert.deepEqual(await ride(spot(500, 3500), spot(7700, 5100)), [
+        from,
+        "Between Apayao Provincial Capitol and Apayao State College",
+        `E-jeep: ${from} to between Apayao Provincial Capitol and Apayao State College`,
+      ]);
     });
   }
 });

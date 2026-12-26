@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { FixedLoopStop } from "@workspace/db";
 import { ALL_STOPS, polylineOf, savedLoop, type Place, type StopKey } from "./fixtures/saved-loop";
-import { FixedLoopError, placeLabel } from "./fixed-loop";
+import { FixedLoopError, placeLabel, rideTitle } from "./fixed-loop";
 import { CreatePickupBody, planJourney, type JourneyRun } from "./fixed-loop-pickups";
 import { lineForStops, splitSavedLoop } from "./road-line";
 
@@ -44,6 +44,7 @@ function trip(options: { pinned?: readonly StopKey[]; status?: string; current?:
       const journey = plan(pickup, dropoff);
       return [placeLabel(stops, journey, "pickup"), placeLabel(stops, journey, "dropoff")];
     },
+    title: (pickup: any, dropoff: any) => rideTitle(stops, plan(pickup, dropoff)),
   };
 }
 /** Only the Capitol and ASC have pins, as in production: Dagupan and Luna are guessed at 3.9 and 7.9 km, but are at 1.0 and 5.2. */
@@ -196,6 +197,15 @@ test("labels name the nearest stops that have a pin", () => {
   assert.deepEqual(market.label(spot(at(0, 1500)), spot(at(7700, 5100))), ["After Pudtol Public Market", "After Pudtol Public Market"]);
   const none = trip({ pinned: [] });
   assert.deepEqual(none.label(spot(at(0, 1500)), stop(4)), ["On the route", "Apayao State College"]);
+});
+
+test("the ride in one line, for the rating question: a sentence, and nothing where nobody knows", () => {
+  const all = trip();
+  assert.equal(all.title(stop(0), stop(2)), "E-jeep: Pudtol Public Market to Luna NHS");
+  assert.equal(all.title(stop(0), spot(at(7700, 5100))), "E-jeep: Pudtol Public Market to between Apayao Provincial Capitol and Apayao State College");
+  assert.equal(all.title(spot(at(0, 1500)), stop(4)), "E-jeep: Between Dagupan Gym and Luna NHS to Apayao State College");
+  assert.equal(all.title(stop(1), tell), "E-jeep: got on at Dagupan Gym");
+  assert.equal(all.title(spot(at(0, 1500)), tell), "E-jeep: got on between Dagupan Gym and Luna NHS");
 });
 
 test("a road driven twice: the first pass ahead of the e-jeep", () => {

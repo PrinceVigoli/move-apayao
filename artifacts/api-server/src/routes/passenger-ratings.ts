@@ -12,7 +12,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
-import { placeLabel } from "../lib/fixed-loop";
+import { rideTitle } from "../lib/fixed-loop";
 import {
   PENDING_RATING_WINDOW_DAYS,
   pickPendingRating,
@@ -111,9 +111,7 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
     id: row.id,
     // Raw SQL expressions skip drizzle's timestamp mapping.
     completedAt: row.completedAt ? new Date(row.completedAt) : null,
-    title: row.dropoffIndex < row.stops.length
-      ? `E-jeep: ${placeLabel(row.stops, row, "pickup")} to ${placeLabel(row.stops, row, "dropoff")}`
-      : "E-jeep trip",
+    title: row.dropoffIndex < row.stops.length ? rideTitle(row.stops, row) : "E-jeep trip",
     driverName: row.driverName,
     vehiclePlate: row.profilePlate ?? row.unitLabel,
     rated: false,

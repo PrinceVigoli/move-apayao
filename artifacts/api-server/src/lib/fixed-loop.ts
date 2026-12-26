@@ -152,6 +152,16 @@ export function placeLabel(stops: FixedRun["stops"], reservation: Places, side: 
   return before ? `After ${before.name}` : after ? `Before ${after.name}` : "On the route";
 }
 
+/** The ride in one line, for the question how it was. Where someone got off who only told the driver is not known. */
+export function rideTitle(stops: FixedRun["stops"], ride: Places): string {
+  const inLine = (side: Side) => {
+    const label = placeLabel(stops, ride, side);
+    return ride[`${side}Kind`] === "stop" ? label : label.charAt(0).toLowerCase() + label.slice(1);
+  };
+  if (ride.dropoffKind !== "tell_driver") return `E-jeep: ${placeLabel(stops, ride, "pickup")} to ${inLine("dropoff")}`;
+  return `E-jeep: got on ${ride.pickupKind === "stop" ? "at " : ""}${inLine("pickup")}`;
+}
+
 function routePlace(run: FixedRun, reservation: Reservation, side: Side) {
   const kind = reservation[`${side}Kind`] as "stop" | "spot" | "tell_driver";
   const place = kind === "stop" ? run.stops[reservation[`${side}Index`]] : { lat: reservation[`${side}Lat`], lon: reservation[`${side}Lon`] };
