@@ -435,11 +435,23 @@ export async function setActiveWorkLocationReason(on: boolean): Promise<void> {
   await applyMode();
 }
 
+let look: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Nobody tells when Location comes on: the quick panel does not pause the
+ * app. So the updates look by themselves, as long as they are not asking (the
+ * driver may lock the phone right after). Timers stand still behind another app.
+ */
+function lookAgain(): void {
+  clearTimeout(look);
+  look = setTimeout(() => void askForPositionsAgain().catch(() => undefined), 1_000);
+}
+
 /**
  * Location is on: updates that began while it was off ask for positions now.
- * Called at every check that finds it on (useLocationGateCheck). Without a
- * stop first: Android refuses a start while the app is not in front, and the
- * updates then stay as they are until the next check.
+ * Called at every check that finds it on (useLocationGateCheck), and every
+ * second by themselves (lookAgain). Without a stop first: Android refuses a
+ * start while the app is not in front, and the updates then stay as they are
+ * until the next check.
  */
 export function askForPositionsAgain(): Promise<void> {
   return serialised(async () => {
@@ -447,7 +459,10 @@ export function askForPositionsAgain(): Promise<void> {
     const running = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK,
     ).catch(() => false);
-    if (running) await startUpdates();
+    if (!running) return;
+    // Still off: a start would ask for nothing again.
+    if ((await Location.hasServicesEnabledAsync().catch(() => null)) === false) return lookAgain();
+    await startUpdates();
   });
 }
 
@@ -500,6 +515,7 @@ async function startUpdates(): Promise<void> {
   startedNavigationLeg = leg;
   startedSosOnly = sosOnly;
   startedUnasked = !locationOn;
+  if (startedUnasked) lookAgain();
 }
 
 /**

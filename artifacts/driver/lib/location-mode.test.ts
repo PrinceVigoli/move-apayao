@@ -73,15 +73,26 @@ test("wiring: updates that began with Location off ask for positions once it is 
     start,
     /^async function startUpdates\(\): Promise<void> \{\s*const locationOn = \(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) !== false;/,
   );
-  assert.match(start, /startedSosOnly = sosOnly;\s*startedUnasked = !locationOn;\n\}\n$/);
+  assert.match(start, /startedSosOnly = sosOnly;\s*startedUnasked = !locationOn;\s*if \(startedUnasked\) lookAgain\(\);\n\}\n$/);
   const again = task.match(/export function askForPositionsAgain\(\)[\s\S]*?\n\}\n/)?.[0] ?? "";
-  assert.match(again, /if \(!startedUnasked\) return;[\s\S]*?if \(running\) await startUpdates\(\);/);
+  assert.match(again, /if \(!startedUnasked\) return;[\s\S]*?if \(!running\) return;[\s\S]*?\n {4}await startUpdates\(\);/);
   // Never stopped first: a start that Android refuses (the app is not in front) must leave the updates as they are.
   assert.doesNotMatch(again, /stopLocationUpdatesAsync/);
   // At every check that finds Location on: at each return to the app, and every 30 s.
   assert.match(
     read("../hooks/useLocationGateCheck.ts"),
     /return null;\s*(\/\/[^\n]*\s*)?if \(locationGateState\(next\) === "ok"\) \{\s*askForPositionsAgain\(\)\.catch\(/,
+  );
+  // And by itself every second while Location is off: the quick panel pauses nothing, so nobody tells when it comes on,
+  // and a driver who locks the phone seconds later must be found.
+  assert.match(
+    task,
+    /function lookAgain\(\): void \{\s*clearTimeout\(look\);\s*look = setTimeout\(\(\) => void askForPositionsAgain\(\)\.catch\(\(\) => undefined\), 1_000\);\s*\}/,
+  );
+  // Still off: looked at again, nothing started.
+  assert.match(
+    again,
+    /if \(!running\) return;\s*(\/\/[^\n]*\s*)?if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return lookAgain\(\);\s*await startUpdates\(\);/,
   );
 });
 
