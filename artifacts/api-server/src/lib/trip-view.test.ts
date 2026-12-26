@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Trip } from "@workspace/db";
+import { REQUEST_TTL_MS } from "./dispatch";
 import { fareQuestionOpen, offerHidden, passengerAssignment, tripView } from "./trip-view";
 import { TRIP_STATUSES } from "./trip-status";
 
@@ -163,6 +164,27 @@ test("only the offered driver is told how many seconds the offer has left, by th
   assert.equal(tripView({ ...offer, offerExpiresAt: null }, "driver", NOW).offerSecondsLeft, null);
   for (const status of TRIP_STATUSES.filter((s) => s !== "matched")) {
     assert.equal(tripView({ ...offer, status }, "driver", NOW).offerSecondsLeft, null, status);
+  }
+});
+
+test("only the passenger is told how long the search has gone on, by the server's clock, also while a driver is asked", () => {
+  const search = { searchElapsedSeconds: 60, searchLimitSeconds: REQUEST_TTL_MS / 1000 };
+  const none = { searchElapsedSeconds: null, searchLimitSeconds: null };
+  const fields = Object.keys(search);
+  const searching = trip({ status: "requested", driverId: null, vehicleId: null, matchedAt: null, offerExpiresAt: null });
+  for (const row of [searching, trip()]) {
+    assert.deepEqual(pick(tripView(row, "passenger", NOW), fields), search, row.status);
+    assert.deepEqual(pick(tripView(row, "driver", NOW), fields), none, row.status);
+    assert.deepEqual(pick(tripView(row, "admin", NOW), fields), none, row.status);
+  }
+  const elapsed = (seconds: number) => tripView({ ...searching, createdAt: at(-seconds) }, "passenger", NOW).searchElapsedSeconds;
+  assert.equal(elapsed(119.9), 119, "whole seconds that have passed");
+  assert.equal(elapsed(-2), 0, "the database's clock may be a little ahead");
+  assert.equal(elapsed(320), 320, "a last driver may still be asked after the limit");
+  for (const status of TRIP_STATUSES.filter((s) => s !== "requested" && s !== "matched")) {
+    for (const acceptedAt of [null, at(-20)]) {
+      assert.deepEqual(pick(tripView(trip({ status, acceptedAt }), "passenger", NOW), fields), none, status);
+    }
   }
 });
 
