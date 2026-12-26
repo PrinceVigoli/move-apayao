@@ -73,10 +73,14 @@ function offerSecondsLeft(trip: Trip, viewer: TripViewer, now: Date): number | n
   return Math.max(0, Math.ceil((trip.offerExpiresAt.getTime() - now.getTime()) / 1000));
 }
 
+/** What the passenger wrote about the ride is for the office, not for the driver (privacy text, "Ratings and comments"). */
+const RATING_FIELDS = ["driverRating", "driverRatingComment", "driverRatingTags"];
+
 export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date = new Date()) {
   const { fareConfirmSupported: _supported, fareConfirmStatus: _status, fareConfirmExpiresAt: _expiresAt, ...row } =
     // The other party never sees free-text cancel details or blame (Part 23).
     cancelFieldsForViewer(trip, viewer);
+  if (viewer === "driver") for (const field of RATING_FIELDS) delete (row as Record<string, unknown>)[field];
   const view = {
     ...row,
     // No pickup PIN since release 2. Old rows still hold one.

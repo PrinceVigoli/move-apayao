@@ -207,12 +207,24 @@ test("the question ends with the trip: nobody is asked about a ride that is over
 });
 
 test("tripView keeps the cancel-reason rules and any extra list fields", () => {
-  const row = { ...trip({ status: "cancelled", acceptedAt: at(-20), cancelledByRole: "passenger", cancelReasonCode: "driver_not_moving", cancelDetails: "he is asleep" }), driverRating: 5 };
+  const row = { ...trip({ status: "cancelled", acceptedAt: at(-20), cancelledByRole: "passenger", cancelReasonCode: "driver_not_moving", cancelDetails: "he is asleep" }), extra: 5 };
   const forDriver = tripView(row, "driver", NOW);
   assert.equal(forDriver.cancelDetails, null);
   assert.equal(forDriver.cancelReasonLabel, "The passenger cancelled the trip");
-  assert.equal(forDriver.driverRating, 5);
+  assert.equal(forDriver.extra, 5);
   assert.equal(tripView(row, "passenger", NOW).cancelDetails, "he is asleep");
+});
+
+test("what the passenger said about the ride goes to the office and to themselves, never to the driver", () => {
+  const rating = { driverRating: 2, driverRatingComment: "Drove too fast", driverRatingTags: ["unsafe_driving"] };
+  const row = { ...trip({ status: "completed", acceptedAt: at(-900) }), ...rating };
+  const forDriver = tripView(row, "driver", NOW);
+  for (const field of Object.keys(rating)) assert.equal(field in forDriver, false, field);
+  assert.equal(row.driverRating, 2, "the row itself is left alone");
+  for (const viewer of ["admin", "passenger"] as const) {
+    const { driverRating, driverRatingComment, driverRatingTags } = tripView(row, viewer, NOW);
+    assert.deepEqual({ driverRating, driverRatingComment, driverRatingTags }, rating);
+  }
 });
 
 test("offerHidden: only while an offer is out, or for a ride that ended before anyone accepted", () => {

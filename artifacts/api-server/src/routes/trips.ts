@@ -64,6 +64,7 @@ import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
 import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
 import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
+import { firstNameOf } from "../lib/trip-share";
 
 const router: IRouter = Router();
 
@@ -113,6 +114,8 @@ async function getTripParticipants(trip: Trip, viewer: TripViewer) {
     passenger: passenger
       ? {
           ...passenger,
+          // A driver who is, or was, only asked for this ride gets the first name.
+          fullName: viewer === "driver" && offerHidden(trip) ? firstNameOf(passenger.fullName) : passenger.fullName,
           phone: contactVisible ? passenger.phone : null,
           avatarUrl: passengerPhotoVisible(viewer, trip.status) ? passenger.avatarUrl : null,
         }
