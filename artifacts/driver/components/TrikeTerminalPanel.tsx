@@ -11,13 +11,29 @@ import { useColors } from "@/hooks/useColors";
 import type { TrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { Button } from "@/components/ui/Button";
 import { BottomSheet } from "@/components/ui/BottomSheet";
-import { WALK_UP_PASSENGER_COUNTS, formatElapsed, terminalStrip } from "@/lib/trike-home";
+import {
+  WALK_UP_PASSENGER_COUNTS,
+  driversInLine,
+  formatElapsed,
+  terminalLine,
+  terminalStrip,
+} from "@/lib/trike-home";
 import { font, radius, space, typography } from "@/constants/theme";
 
-/** The small card above the main button; a tap opens the details. */
+/** The small card above the main button; a tap opens the details. At a terminal the driver joins from here. */
 export function terminalStrips(terminal: TrikeTerminal, offline: boolean, onPress: () => void): HomeStrip[] {
-  const strip = terminalStrip(terminal.card, offline);
-  return strip ? [{ key: "terminal", ...strip, onPress }] : [];
+  const { card } = terminal;
+  const strip = terminalStrip(card, offline);
+  const action =
+    card.kind === "nearest" && card.canJoin
+      ? {
+          title: "Join queue",
+          onPress: () => void terminal.joinQueue(card.terminal.id),
+          loading: terminal.joining,
+          accessibilityHint: `Joins the queue at ${card.terminal.name}`,
+        }
+      : undefined;
+  return strip ? [{ key: "terminal", ...strip, onPress, action }] : [];
 }
 
 /** Beside the online switch: icon over text, so "Online" keeps its room on a narrow phone. */
@@ -97,7 +113,7 @@ export function TrikeTerminalDetails({ terminal, offline }: { terminal: TrikeTer
         <>
           <Text style={[styles.title, { color: colors.foreground }]}>{card.terminal.name}</Text>
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
-            {card.terminal.distanceM === null ? card.distanceLabel : `${card.distanceLabel} away`} · {card.terminal.waitingCount} waiting
+            {card.terminal.distanceM === null ? card.distanceLabel : `${card.distanceLabel} away`} · {driversInLine(card.terminal.waitingCount)}
           </Text>
           {card.hint ? (
             <Text style={[styles.body, { color: colors.warning }]} accessibilityLiveRegion="polite">
@@ -115,6 +131,28 @@ export function TrikeTerminalDetails({ terminal, offline }: { terminal: TrikeTer
           />
         </>
       )}
+    </View>
+  );
+}
+
+/** In the details sheet, under the nearest terminal: where else drivers wait. */
+export function OtherTerminals({ terminal: { card } }: { terminal: TrikeTerminal }) {
+  const colors = useColors();
+  if (card.kind !== "nearest" || card.others.length === 0) return null;
+  return (
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <Text accessibilityRole="header" style={[styles.overline, { color: colors.mutedForeground }]}>Other terminals</Text>
+      {card.others.map((terminal) => (
+        <View
+          key={terminal.id}
+          accessible
+          accessibilityLabel={`${terminal.name}, ${terminalLine(terminal).replace(" ·", ",")}`}
+          style={styles.otherTerminal}
+        >
+          <Text style={[styles.otherName, { color: colors.foreground }]}>{terminal.name}</Text>
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>{terminalLine(terminal)}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -257,6 +295,8 @@ const styles = StyleSheet.create({
   place: { ...typography.value },
   elapsed: { ...typography.display, fontSize: 34, lineHeight: 40, fontVariant: ["tabular-nums"] },
   action: { marginTop: 10 },
+  otherTerminal: { marginTop: space.sm, gap: 2 },
+  otherName: { ...typography.bodyStrong },
   walkUpButton: {
     minWidth: 92,
     minHeight: 72,

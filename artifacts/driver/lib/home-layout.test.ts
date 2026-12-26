@@ -13,6 +13,7 @@ import {
   onlineSignShows,
   settleDetails,
   sheetProgress,
+  stripButtonBeside,
 } from "./home-layout";
 import { onlineButtonLine } from "./trike-home";
 
@@ -200,6 +201,22 @@ test("the online button's second line beside 'Walk-up': no word breaks in two on
   assert.match(src, /\{onlineSignShows\(\{ besideButton, fontScale \}\) && \(\s*<View\s+style=\{\[\s*styles\.signal,/);
   // Nothing cuts the line.
   assert.match(src, /<Text style=\{\[styles\.subtitle, [^>]*>\{subtitle\}<\/Text>/);
+});
+
+test("the terminal card with 'Join queue': no word breaks in two on a phone 360 dp wide, whatever the text size", () => {
+  // The widest words that can stand there, measured in the app's own font file (semibold): a town's name and the label.
+  const name = 5.068 * 17; // Calanasan
+  const label = 5.169 * 12 + 8 * 0.8; // TERMINAL
+  for (const fontScale of [0.85, 1, 1.15, 1.3, 1.5, 1.8, 2]) {
+    const card = 360 - 2 * 12 - 2 * 1 - 2 * 12;
+    const button = Math.max(136, (5.345 * 16 + 10 * 0.1) * fontScale + 2 * 18);
+    const room = stripButtonBeside(fontScale) ? card - 12 - button : card;
+    assert.ok(Math.max(name, label) * fontScale <= room, `text size ${fontScale}: ${room} dp`);
+    assert.ok(button <= card, `text size ${fontScale}: the button`);
+  }
+  assert.equal(stripButtonBeside(1), true);
+  assert.equal(stripButtonBeside(1.3), false, "large text: under the words");
+  assert.match(read("../components/home/DriverMapHome.tsx"), /const beside = stripButtonBeside\(useWindowDimensions\(\)\.fontScale\);/);
 });
 
 test("wiring: the online button is one big switch that cannot be pressed twice", () => {

@@ -16,6 +16,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MapStatusBar } from "@/components/MapStatusBar";
 import { SosButton } from "@/components/SosButton";
+import { Button } from "@/components/ui/Button";
 import { minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import {
@@ -27,6 +28,7 @@ import {
   homeTopOffset,
   settleDetails,
   sheetProgress,
+  stripButtonBeside,
   type HomeMapPadding,
 } from "@/lib/home-layout";
 import { driverTabBarHeight } from "@/lib/tab-bar";
@@ -38,6 +40,8 @@ export interface HomeStrip {
   warning?: string;
   value: string;
   onPress?: () => void;
+  /** A button on the card. A tap beside it is still `onPress`. */
+  action?: { title: string; onPress: () => void; loading?: boolean; accessibilityHint?: string };
 }
 
 interface DriverMapHomeProps {
@@ -350,18 +354,10 @@ export function DriverMapHome({
 
 function Strip({ strip }: { strip: HomeStrip }) {
   const colors = useColors();
-  return (
-    <Pressable
-      onPress={strip.onPress}
-      disabled={!strip.onPress}
-      accessible
-      accessibilityRole={strip.onPress ? "button" : "text"}
-      accessibilityLabel={[strip.label, strip.warning, strip.value].filter(Boolean).join(", ")}
-      style={({ pressed }) => [
-        styles.strip,
-        { backgroundColor: pressed ? colors.muted : colors.card, borderColor: colors.border },
-      ]}
-    >
+  const beside = stripButtonBeside(useWindowDimensions().fontScale);
+  const { action } = strip;
+  const words = (
+    <>
       <Text style={[styles.stripLabel, { color: colors.mutedForeground }]}>
         {strip.label}
         {strip.warning && (
@@ -372,7 +368,44 @@ function Strip({ strip }: { strip: HomeStrip }) {
         )}
       </Text>
       <Text style={[styles.stripValue, { color: colors.foreground }]}>{strip.value}</Text>
+    </>
+  );
+  const card = (
+    <Pressable
+      onPress={strip.onPress}
+      disabled={!strip.onPress}
+      accessible
+      accessibilityRole={strip.onPress ? "button" : "text"}
+      accessibilityLabel={[strip.label, strip.warning, strip.value].filter(Boolean).join(", ")}
+      style={({ pressed }) => [
+        action ? styles.stripUnder : styles.strip,
+        { backgroundColor: pressed ? colors.muted : colors.card, borderColor: colors.border },
+      ]}
+    >
+      {action ? null : words}
     </Pressable>
+  );
+  if (!action) return card;
+  // The button lies over the card, not in it: of two in each other a screen reader finds only the outer one.
+  return (
+    <View
+      style={[
+        styles.strip,
+        beside ? styles.stripRow : styles.stripColumn,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
+    >
+      {card}
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.stripWords, beside && styles.stripWordsBeside]}
+      >
+        {words}
+      </View>
+      <Button {...action} wrap style={styles.stripButton} />
+    </View>
   );
 }
 
@@ -444,6 +477,13 @@ const styles = StyleSheet.create({
     gap: 2,
     ...floating,
   },
+  stripRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  stripColumn: { gap: space.sm },
+  stripUnder: { ...StyleSheet.absoluteFillObject, borderRadius: radius.md },
+  stripWords: { gap: 2 },
+  stripWordsBeside: { flex: 1 },
+  // As wide with the spinner as with "Join queue": the words beside it stay where they are.
+  stripButton: { minWidth: 136 },
   stripLabel: { ...typography.overline },
   stripValue: { ...typography.h3 },
   closedHandleSlot: { alignSelf: "center" },

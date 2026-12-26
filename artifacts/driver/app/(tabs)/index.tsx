@@ -44,6 +44,7 @@ import { minTarget, radius, space, typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NotAssignedView } from "@/components/NotAssignedView";
 import {
+  OtherTerminals,
   TrikeTerminalDetails,
   TrikeTerminalSheets,
   WalkUpButton,
@@ -390,6 +391,7 @@ function OnDemandDriveScreen() {
         </Notice>
       )}
       <TrikeTerminalDetails terminal={terminal} offline={noSignal} />
+      <OtherTerminals terminal={terminal} />
       <StatRow>
         <StatTile
           label="Earnings today"

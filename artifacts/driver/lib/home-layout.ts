@@ -72,6 +72,11 @@ export function onlineSignShows(input: { besideButton: boolean; fontScale: numbe
   return !input.besideButton || input.fontScale <= 1.3;
 }
 
+/** Whether the button on a small card stands beside its words. Larger words need the whole width: it goes under them. */
+export function stripButtonBeside(fontScale: number): boolean {
+  return fontScale <= 1.15;
+}
+
 export interface HomeMapPadding {
   top: number;
   right: number;

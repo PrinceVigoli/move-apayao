@@ -58,10 +58,15 @@ export type QueueCardState =
   | {
       kind: "nearest";
       terminal: TerminalLike;
+      /** The next ones, nearest first. */
+      others: TerminalLike[];
       distanceLabel: string;
       canJoin: boolean;
       hint: string | null;
     };
+
+/** How many terminals the details list after the nearest one. */
+const OTHERS_SHOWN = 3;
 
 const IN_QUEUE = "In queue · ";
 
@@ -92,10 +97,22 @@ export function queueCardState(input: QueueCardInput): QueueCardState {
   return {
     kind: "nearest",
     terminal: nearest,
+    others: input.terminals.slice(1, 1 + OTHERS_SHOWN),
     distanceLabel: formatDistance(nearest.distanceM),
     canJoin: nearest.insideRadius && !busy,
     hint,
   };
+}
+
+export function driversInLine(count: number): string {
+  if (count === 0) return "No drivers in line";
+  return `${count} ${count === 1 ? "driver" : "drivers"} in line`;
+}
+
+/** Under the name of another terminal: "4.2 km · No drivers in line". */
+export function terminalLine(terminal: TerminalLike): string {
+  const line = driversInLine(terminal.waitingCount);
+  return terminal.distanceM === null ? line : `${formatDistance(terminal.distanceM)} · ${line}`;
 }
 
 /** The strip above Home's main button. `offline`: the phone has no signal. */
@@ -110,7 +127,10 @@ export function terminalStrip(card: QueueCardState, offline: boolean): { label: 
     case "no_terminal":
       return { label: "NEAREST TERMINAL", value: "None open right now" };
     case "nearest": {
-      const { name, distanceM } = card.terminal;
+      const { name, distanceM, waitingCount } = card.terminal;
+      if (card.canJoin) {
+        return { label: "NEAREST TERMINAL", value: `You are at ${name} · ${driversInLine(waitingCount)}` };
+      }
       return { label: "NEAREST TERMINAL", value: distanceM === null ? name : `${name} · ${card.distanceLabel}` };
     }
   }

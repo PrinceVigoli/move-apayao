@@ -4,6 +4,7 @@ import {
   FARE_MAX,
   WALK_UP_PASSENGER_COUNTS,
   createSingleFlight,
+  driversInLine,
   formatDistance,
   formatElapsed,
   goOfflineQuestion,
@@ -16,6 +17,7 @@ import {
   queueDropNotice,
   queueLabel,
   roundCoord,
+  terminalLine,
   uuidV4,
   walkUpKeyAfter,
   walkUpRequestKey,
@@ -83,6 +85,33 @@ describe("queueCardState", () => {
     const state = queueCardState({ ...base, terminals: [terminal({ id: 9, name: "Near", distanceM: 10 }), terminal({ id: 3, name: "Far" })] });
     assert.equal(state.kind === "nearest" && state.terminal.id, 9);
     assert.deepEqual(queueCardState({ ...base, terminals: [] }), { kind: "no_terminal" });
+  });
+});
+
+describe("driversInLine", () => {
+  it("counts drivers, not \"waiting\"", () => {
+    assert.equal(driversInLine(0), "No drivers in line");
+    assert.equal(driversInLine(1), "1 driver in line");
+    assert.equal(driversInLine(3), "3 drivers in line");
+  });
+});
+
+describe("the other terminals", () => {
+  const names = (terminals: QueueCardInput["terminals"]) => {
+    const card = queueCardState({ ...base, terminals });
+    return card.kind === "nearest" ? card.others.map((t) => t.name) : null;
+  };
+  it("are at most three after the nearest, in the same order", () => {
+    const at = (id: number, km: number) => terminal({ id, name: `T${id}`, distanceM: km * 1000 });
+    assert.deepEqual(names([at(1, 0.1), at(2, 4), at(3, 9), at(4, 15), at(5, 22)]), ["T2", "T3", "T4"]);
+    assert.deepEqual(names([at(1, 0.1), at(2, 4)]), ["T2"]);
+    assert.deepEqual(names([at(1, 0.1)]), []);
+  });
+  it("say how far they are and how many drivers wait there", () => {
+    assert.equal(terminalLine(terminal({ distanceM: 4_200, waitingCount: 0 })), "4.2 km · No drivers in line");
+    assert.equal(terminalLine(terminal({ distanceM: 640, waitingCount: 1 })), "640 m · 1 driver in line");
+    // No distance is made up.
+    assert.equal(terminalLine(terminal({ distanceM: null, waitingCount: 2 })), "2 drivers in line");
   });
 });
 

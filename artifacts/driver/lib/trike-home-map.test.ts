@@ -48,6 +48,55 @@ test("the strip for each state of the terminal card", () => {
   assert.equal(terminalStrip(loading, true)?.value, "No signal", "nothing is loading without signal");
 });
 
+test("at a terminal and free to join, the card says so with the line there", () => {
+  const here = { ...terminal, distanceM: 40, insideRadius: true };
+  assert.deepEqual(terminalStrip(queueCardState({ ...online, terminals: [here] }), false), {
+    label: "NEAREST TERMINAL",
+    value: "You are at Pudtol Market · 2 drivers in line",
+  });
+  assert.equal(
+    terminalStrip(queueCardState({ ...online, terminals: [{ ...here, waitingCount: 0 }] }), false)?.value,
+    "You are at Pudtol Market · No drivers in line",
+  );
+  // There, but not free to join: as everywhere else.
+  for (const busy of [{ walkUpOpen: true }, { walkUpOpen: undefined }, { hasActiveTrip: true }]) {
+    assert.equal(
+      terminalStrip(queueCardState({ ...online, terminals: [here], ...busy }), false)?.value,
+      "Pudtol Market · 40 m",
+    );
+  }
+});
+
+test("wiring: Join queue on the card is the one from the details; a tap beside it still opens them", () => {
+  const views = read("../components/TrikeTerminalPanel.tsx");
+  const strips = views.slice(views.indexOf("export function terminalStrips"), views.indexOf("/** Beside the online switch"));
+  // Only where it can be used.
+  assert.match(strips, /card\.kind === "nearest" && card\.canJoin\s*\? \{\s*title: "Join queue",\s*onPress: \(\) => void terminal\.joinQueue\(card\.terminal\.id\),\s*loading: terminal\.joining,/);
+  assert.match(strips, /\[\{ key: "terminal", \.\.\.strip, onPress, action \}\]/);
+
+  const shell = read("../components/home/DriverMapHome.tsx");
+  const strip = shell.slice(shell.indexOf("function Strip("), shell.indexOf("const floating = {"));
+  // Not one inside the other: a screen reader would find only the outer one.
+  assert.match(strip, /action \? styles\.stripUnder : styles\.strip,/);
+  assert.match(strip, /\{action \? null : words\}\s*<\/Pressable>\s*\);\s*if \(!action\) return card;/);
+  assert.match(
+    strip,
+    /\{card\}\s*<View\s+pointerEvents="none"\s+accessibilityElementsHidden\s+importantForAccessibility="no-hide-descendants"[^>]*>\s*\{words\}\s*<\/View>\s*<Button \{\.\.\.action\} wrap style=\{styles\.stripButton\} \/>/,
+  );
+});
+
+test("wiring: the details list the other terminals under the nearest one, or nothing", () => {
+  assert.match(trike, /<TrikeTerminalDetails terminal=\{terminal\} offline=\{noSignal\} \/>\s*<OtherTerminals terminal=\{terminal\} \/>/);
+  const views = read("../components/TrikeTerminalPanel.tsx");
+  const others = views.slice(views.indexOf("function OtherTerminals"), views.indexOf("/** The passenger count picker"));
+  assert.match(others, /if \(card\.kind !== "nearest" \|\| card\.others\.length === 0\) return null;/);
+  assert.match(others, /accessibilityRole="header"[^>]*>Other terminals<\/Text>/);
+  assert.match(others, /\{terminalLine\(terminal\)\}/);
+  assert.match(others, /accessible\s+accessibilityLabel=/);
+  assert.doesNotMatch(views, / waiting\b`?\}?\s*<\/Text>/);
+  assert.match(views, /· \{driversInLine\(card\.terminal\.waitingCount\)\}/);
+});
+
 test("the main button: the open trip, then the walk-up, else the online switch", () => {
   assert.equal(trikeHomeMain({ tripId: 7, walkUp: false }), "trip");
   assert.equal(trikeHomeMain({ tripId: 7, walkUp: true }), "trip");
