@@ -264,10 +264,18 @@ test("both places set and priced: the whole card is in view above the button on 
     assert.equal(s[part]?.marginTop, undefined, part);
   }
   assert.match(screen, /paddingBottom: \(typingIn \? 0 : insets\.bottom\) \+ spacing\.sm,/);
-  assert.match(screen, /<AppText variant=\{i === length - 1 \? "subtitle" : "body"\} style=\{styles\.shrink\}>/);
+  assert.match(screen, /<AppText variant=\{i === length - 1 \? "subtitle" : "body"\} style=\{styles\.fareLabel\}>/);
   assert.match(screen, /variant=\{i === length - 1 \? "headline" : "bodyStrong"\}/);
   assert.match(screen, /<AppText key=\{note\} variant="bodySm" tone="muted">/);
   assert.equal(screen.match(/style=\{styles\.bookButton\}/g)?.length, 2);
+});
+
+test("the price card with large text: a value that does not fit goes under its label, right as before", () => {
+  const screen = booking();
+  // With `flex: 1` the label counts as 0 dp wide: the row never breaks, and "5.6 km · about 17 min" leaves it no room.
+  assert.match(screen, /fareLabel: \{ flexShrink: 1 \},/);
+  assert.match(screen, /fareRow: \{[^}]*flexWrap: "wrap",[^}]*columnGap: spacing\.sm,\s*\},/);
+  assert.match(screen, /fareValue: \{ flexShrink: 1, marginLeft: "auto", textAlign: "right" \},/);
 });
 
 test("with both places set the handle and the arrow stand in one low row, still 48 dp to touch", () => {

@@ -1874,7 +1874,7 @@ function BookRideScreen({
                                 style={[styles.fareRow, i === length - 1 && [styles.fareTotal, { borderTopColor: colors.border }]]}
                                 accessible
                               >
-                                <AppText variant={i === length - 1 ? "subtitle" : "body"} style={styles.shrink}>
+                                <AppText variant={i === length - 1 ? "subtitle" : "body"} style={styles.fareLabel}>
                                   {row.label}
                                 </AppText>
                                 <AppText
@@ -2105,14 +2105,16 @@ const styles = StyleSheet.create({
   seatStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatCount: { minWidth: 28 },
   vehicleCard: { paddingVertical: 10, gap: spacing.xxs, borderWidth: 1.5 },
+  // With large text a value goes under its label.
   fareRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    columnGap: spacing.sm,
   },
+  fareLabel: { flexShrink: 1 },
   fareTotal: { borderTopWidth: 1, paddingTop: spacing.xxs },
-  fareValue: { flexShrink: 1, textAlign: "right" },
+  fareValue: { flexShrink: 1, marginLeft: "auto", textAlign: "right" },
   fareChanged: { marginTop: spacing.sm },
   bookButton: { marginTop: spacing.xs },
 });

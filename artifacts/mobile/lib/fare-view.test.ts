@@ -27,11 +27,19 @@ test("a c-trike is near: both parts and the total", () => {
   assert.deepEqual(fareView(near), {
     rows: [
       { label: "Nearby c-trike to you", value: "1.5 km" },
-      { label: "Your trip", value: "2.0 km" },
+      { label: "Your trip", value: "2.0 km · about 6 min" },
       { label: "Fare estimate (cash)", value: "₱68" },
     ],
     notes: ["Fixed when a driver accepts. It can change a little if a different driver takes the ride."],
   });
+});
+
+test("the ride's minutes stand behind its km, always with about, and there are none without km", () => {
+  const trip = (km: number | undefined) =>
+    fareView({ fareAmount: 56, tripKm: km }).rows.find((row) => row.label === "Your trip")?.value;
+  assert.equal(trip(5.6), "5.6 km · about 17 min");
+  assert.equal(trip(21.5), "21.5 km · about 1 h 5 min");
+  assert.equal(trip(undefined), undefined);
 });
 
 test("a guessed distance says about", () => {
@@ -43,14 +51,14 @@ test("a c-trike right beside them is never 0.0 km away: the words of the driver'
   assert.equal(kmText(0.02, true), "under 0.1 km");
   assert.equal(kmText(0.06, true), "about 0.1 km");
   const beside = fareView({ ...near, pickupLegKm: 0, pickupLegApproximate: true, tripKm: 0.04 });
-  assert.deepEqual(beside.rows.map((row) => row.value), ["under 0.1 km", "under 0.1 km", "₱68"]);
+  assert.deepEqual(beside.rows.map((row) => row.value), ["under 0.1 km", "under 0.1 km · about 1 min", "₱68"]);
 });
 
 test("nobody online: trip only, and says so", () => {
   const view = fareView(nobody);
   assert.deepEqual(view.rows, [
     { label: "Driver to you", value: "added later" },
-    { label: "Your trip", value: "2.0 km" },
+    { label: "Your trip", value: "2.0 km · about 6 min" },
     { label: "Fare estimate (cash)", value: "₱56" },
   ]);
   assert.deepEqual(view.notes, [
@@ -61,7 +69,7 @@ test("nobody online: trip only, and says so", () => {
 test("an older server: the trip only, and no words about a driver", () => {
   assert.deepEqual(fareView(oldServer), {
     rows: [
-      { label: "Your trip", value: "2.0 km" },
+      { label: "Your trip", value: "2.0 km · about 6 min" },
       { label: "Fare estimate (cash)", value: "₱56" },
     ],
     notes: [],
