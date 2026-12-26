@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 import { AppText } from "@/components/ui";
 import { MIN_TARGET, radius, type } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
@@ -35,11 +36,16 @@ export function DriverNoteField({
     const timer = setTimeout(() => input.current?.focus(), FOCUS_DELAY_MS);
     return () => clearTimeout(timer);
   }, [opensKeyboard]);
+  const startTyping = () => {
+    // Closed with Back, the keyboard is gone but the cursor is still here, and asking for the cursor again opens nothing.
+    if (input.current?.isFocused() && !KeyboardController.isVisible()) input.current.blur();
+    input.current?.focus();
+  };
   return (
     <Pressable
       accessible={false}
       focusable={false}
-      onPress={() => input.current?.focus()}
+      onPress={startTyping}
       style={[
         styles.box,
         {

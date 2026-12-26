@@ -77,7 +77,12 @@ test("the field: its words, 100 letters, one paragraph, and a done key that clos
   assert.match(field, /onChangeText=\{\(text\) => onChangeText\(text\.replace\(\/\\n\/g, " "\)\)\}/);
   assert.match(field, /accessibilityLabel=\{LABEL\}/);
   // A screen reader stops at the field only: a box that can be tapped would be a stop without a name.
-  assert.match(field, /<Pressable\s+accessible=\{false\}\s+focusable=\{false\}/);
+  assert.match(field, /<Pressable\s+accessible=\{false\}\s+focusable=\{false\}\s+onPress=\{startTyping\}/);
+  // Also after Back closed the keyboard: the field still has the cursor then, and React Native does not ask for it twice.
+  assert.match(
+    field,
+    /if \(input\.current\?\.isFocused\(\) && !KeyboardController\.isVisible\(\)\) input\.current\.blur\(\);\s*input\.current\?\.focus\(\);/,
+  );
 });
 
 test("booking: the note stands above the price card, together with it, in one place of the list", () => {
