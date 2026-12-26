@@ -56,6 +56,9 @@ export async function noteEtrikePosition(
 
     const stopAfter = (stopId: number | null) => stops[(stops.findIndex((s) => s.id === stopId) + 1) % stops.length]!.id;
     const nextIds = nextStopIds(isLate ? undefined : progress.wayBack, legAt(stops, line, progress.lastStopId));
+    // The stop nobody saw them at: who waits before it is told only when they come closer to it, so not on the way back.
+    const unseen = stops.find((s) => s.id === progress.unseenStopId);
+    if (unseen && came?.seen && !isLate && haversineMeters(fix, unseen) < haversineMeters(came.seen, unseen)) nextIds.push(unseen.id);
     let served = await serveSpotsNear(reachedStopId === null ? nextIds : [reachedStopId, ...nextIds], fix, driverId);
     if (came?.seen && !isLate && !nextUnseen) {
       served += await serveSpotsPassed(stopAfter(came.lastStopId), stops, came.seen, reachedStopId === null ? fix : null, driverId);

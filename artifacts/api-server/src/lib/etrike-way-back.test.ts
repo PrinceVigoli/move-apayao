@@ -154,6 +154,40 @@ test("back behind the last stop, for fuel or someone they forgot, and then on is
   }
 });
 
+test("back to the last stop itself for someone, and then on: that looks like the way back, but the next stop still counts", () => {
+  for (const c2 of [-30, 0, 80]) {
+    const stops = straight(600, c2);
+    for (const line of [straightRoad(600, stops), null]) {
+      const { reached } = drive(stops, line, along([[-300, 0], [200, 0], [0, 0], [600, 0], [-560, 0]]));
+      assert.equal(reached, "C C2 D C2 B2", `C2 ${c2} m after C, ${line ? "with" : "without"} the road`);
+    }
+  }
+  // The road doubles back 80 m beside the way that came, so going back behind C looks like the way back, too.
+  const road: XY[] = [[-600, 0], [60, 0], [60, 80], [-600, 80], [-600, 600]];
+  const stops = route({ A: [-600, -8], B: [-400, -8], C: [0, -8], D: [-608, 550], C2: [0, 8], B2: [-400, 8] });
+  const { reached } = drive(stops, roadOf([...road, ...[...road].reverse()], stops), along([[-500, 0], [0, 0], [-180, 0], ...road.slice(1)]));
+  assert.equal(reached, "C C2 D");
+});
+
+test("the next stop that nobody saw them at counts only until another stop does, and not beside the last one", () => {
+  const stops = straight(600, 0);
+  const line = straightRoad(600, stops);
+  const turned = drive(stops, line, along([[0, 0], [200, 0], [0, 0]]), after(3)).progress;
+  assert.deepEqual([turned.lastStopId, turned.unseenStopId], [5, 4]);
+  // It is kept on the way, also by a late position, which itself does not count there.
+  const on = drive(stops, line, [[-100, 0]], { ...turned, lastStopAtMs: 0, newestAtMs: 0 }).progress;
+  assert.equal(on.unseenStopId, 4);
+  assert.equal(advanceProgress(on, R, stops, place([590, 0]), 4_000, line).reachedStopId, null);
+  assert.equal(advanceProgress(on, R, stops, place([590, 0]), 9_000, line).reachedStopId, 4);
+  const past = drive(stops, line, along([[-100, 0], [-560, 0]]), { ...turned, lastStopAtMs: 0, newestAtMs: 0 }).progress;
+  assert.deepEqual([past.lastStopId, past.unseenStopId], [6, undefined]);
+  // D 100 m from C2: beside both of them it is C2, where they are.
+  const near = { ...after(5), unseenStopId: 4 };
+  const close = straight(100, 0);
+  assert.equal(advanceProgress(near, R, close, place([55, 0]), 5_000, straightRoad(100, close)).reachedStopId, null);
+  assert.equal(advanceProgress(near, R, close, place([65, 0]), 5_000, straightRoad(100, close)).reachedStopId, 4);
+});
+
 test("a turning place well past the last stop is not the way back", () => {
   // Stops on one side only: from D the road goes 120 m on, round and straight back to A, where they wait five minutes.
   const stops = route({ A: [-600, 0], M: [0, -8], D: [500, -8] });
