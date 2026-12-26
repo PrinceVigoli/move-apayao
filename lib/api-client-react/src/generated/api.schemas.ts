@@ -1689,6 +1689,16 @@ export interface Trip {
      * @minimum 0
      */
   offerSecondsLeft?: number | null;
+  /**
+     * How long the search for a driver has gone on by the server's clock, for the passenger while the status is `requested`; otherwise null.
+     * @minimum 0
+     */
+  searchElapsedSeconds?: number | null;
+  /**
+     * When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.
+     * @minimum 0
+     */
+  searchLimitSeconds?: number | null;
   /** The fixed fare once a driver accepted; the offer's fare for the offered driver; the estimate before that. */
   fareAmount?: number | null;
   /** The fare shown when the passenger booked. Null on trips booked before release 2. */
@@ -1776,6 +1786,7 @@ export interface TripPassenger {
   id: string;
   fullName?: string | null;
   phone?: string | null;
+  /** Only for staff. The driver reads the photo once from /trips/{id}/passenger-photo; the passenger has it in the profile. */
   avatarUrl?: string | null;
 }
 
@@ -5763,6 +5774,10 @@ fromLon?: number;
 };
 
 export type ListTripsParams = {
+/**
+ * Only rides that are not over yet. The driver app asks for them every few seconds, so the answer is small. An older server ignores this and sends the last rides.
+ */
+open?: boolean;
 limit?: number;
 offset?: number;
 };
@@ -5797,6 +5812,10 @@ export const DownloadAdminReportFormat = {
   xlsx: 'xlsx',
   pdf: 'pdf',
 } as const;
+
+export type GetTripPassengerPhoto200 = {
+  avatarUrl: string | null;
+};
 
 export type GetTripReceiptParams = {
 format?: GetTripReceiptFormat;

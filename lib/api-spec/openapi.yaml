@@ -2444,6 +2444,11 @@ paths:
       summary: Get trip history
       security: [{ bearerAuth: [] }]
       parameters:
+        - name: open
+          in: query
+          description: Only rides that are not over yet. The driver app asks for them every few seconds, so the answer is small. An older server ignores this and sends the last rides.
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -2736,6 +2741,46 @@ paths:
                 $ref: "#/components/schemas/TripResponse"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /trips/{id}/passenger-photo:
+    get:
+      operationId: getTripPassengerPhoto
+      tags: [trips]
+      summary: The driver of a running ride reads the passenger's profile photo
+      description: |
+        Only from acceptance until the ride ends. Read once per ride: a photo
+        is large, so no other trip answer carries it.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The resized photo, or null when the passenger has none
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  avatarUrl: { type: string, nullable: true }
+                required: [avatarUrl]
+        "403":
+          description: Not the driver of this ride
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The ride is not accepted yet, or it is over
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trips/{id}/receipt:
     get:
@@ -9333,6 +9378,16 @@ components:
           nullable: true
           minimum: 0
           description: Seconds the offer has left by the server's clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone's date.
+        searchElapsedSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: How long the search for a driver has gone on by the server's clock, for the passenger while the status is `requested`; otherwise null.
+        searchLimitSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.
         fareAmount:
           type: number
           nullable: true
@@ -9528,7 +9583,10 @@ components:
         id: { type: string, format: uuid }
         fullName: { type: string, nullable: true }
         phone: { type: string, nullable: true }
-        avatarUrl: { type: string, nullable: true }
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Only for staff. The driver reads the photo once from /trips/{id}/passenger-photo; the passenger has it in the profile.
       required: [id]
 
     TripDriver:

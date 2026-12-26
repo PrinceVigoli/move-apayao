@@ -151,6 +151,7 @@ import type {
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
   GetTerminalStatsParams,
+  GetTripPassengerPhoto200,
   GetTripReceiptParams,
   GetWeatherParams,
   GisCandidateList,
@@ -6793,6 +6794,85 @@ export function useGetTrip<TData = Awaited<ReturnType<typeof getTrip>>, TError =
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTripQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTripPassengerPhotoUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/passenger-photo`
+}
+
+/**
+ * Only from acceptance until the ride ends. Read once per ride: a photo
+ * is large, so no other trip answer carries it.
+ * @summary The driver of a running ride reads the passenger's profile photo
+ */
+export const getTripPassengerPhoto = async (id: number, options?: RequestInit): Promise<GetTripPassengerPhoto200> => {
+
+  return customFetch<GetTripPassengerPhoto200>(getGetTripPassengerPhotoUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripPassengerPhotoQueryKey = (id: number,) => {
+    return [
+    `/api/trips/${id}/passenger-photo`
+    ] as const;
+    }
+
+
+export const getGetTripPassengerPhotoQueryOptions = <TData = Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError = ErrorType<ErrorResponse | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripPassengerPhotoQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripPassengerPhoto>>> = ({ signal }) => getTripPassengerPhoto(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripPassengerPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getTripPassengerPhoto>>>
+export type GetTripPassengerPhotoQueryError = ErrorType<ErrorResponse | NotFoundResponse>
+
+
+/**
+ * @summary The driver of a running ride reads the passenger's profile photo
+ */
+
+export function useGetTripPassengerPhoto<TData = Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError = ErrorType<ErrorResponse | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripPassengerPhotoQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

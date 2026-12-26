@@ -7,6 +7,7 @@
 import type { NearbyDriver } from "@workspace/api-client-react";
 import { peso } from "./fare-view";
 import { distanceMeters } from "./terminal-pickup";
+import { TRIKE_SPEED_KMH } from "./trip-minutes";
 
 export const CTRIKE_NEARBY_RADIUS_KM = 10;
 /** How often the "N c-trikes nearby" count refreshes while the screen is in front. */
@@ -18,7 +19,7 @@ export const FIRST_DRIVER_NOTE =
 
 /** Contract §2 leg fallback: straight-line metres × 1.3 at 20 km/h. */
 const ROAD_FACTOR = 1.3;
-const FALLBACK_SPEED_M_PER_S = 20_000 / 3600;
+const FALLBACK_SPEED_M_PER_S = (TRIKE_SPEED_KMH * 1000) / 3600;
 
 export interface CtrikePopupView {
   firstName: string;
