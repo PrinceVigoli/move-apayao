@@ -73,11 +73,6 @@ export function takeFinishPress(tripId: number): { cash: number | null } | null 
   return { cash };
 }
 
-/** Home's list of rides, read some seconds ago, with this one finished. */
-export function finishedInList<T extends { id: number; status: string }>(trips: readonly T[], tripId: number): T[] {
-  return trips.map((trip) => (trip.id === tripId ? { ...trip, status: "completed" } : trip));
-}
-
 /**
  * The server said no, so this press cannot finish the ride any more. After a
  * lost answer it still can. `status`: the ride as read again, undefined when

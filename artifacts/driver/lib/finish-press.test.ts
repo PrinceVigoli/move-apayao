@@ -6,7 +6,6 @@ import type { TripStatus } from "@workspace/api-client-react";
 import {
   finishPressed,
   finishRefused,
-  finishedInList,
   forgetFinishPress,
   noteFinishPress,
   pressEnd,
@@ -64,20 +63,10 @@ test("an answer that got lost can still mean that the ride is finished", () => {
 });
 
 test("Home does not offer the finished ride again until it reads its list", () => {
-  const list = [
-    { id: 8, status: "completed", fareAmount: 50 },
-    { id: 7, status: "in_progress", fareAmount: 67 },
-  ];
-  assert.deepEqual(finishedInList(list, 7), [list[0], { id: 7, status: "completed", fareAmount: 67 }]);
-  assert.deepEqual(finishedInList(list, 9), list);
-  assert.deepEqual(finishedInList([], 7), []);
-
+  // The one helper for it (lib/open-rides.ts); then the list is read again, and that answer stays.
   const told = hook.slice(hook.indexOf("const press = takeFinishPress"), hook.indexOf("input.onFinished();"));
-  assert.match(told, /trips: finishedInList\(list\.trips, tripId\)/);
-  // The seconds of a ride request in the same list count from the server's answer.
-  assert.match(told, /\{ updatedAt: queryClient\.getQueryState\(listKey\)\?\.dataUpdatedAt \}/);
-  // Then the list is read again, and that answer stays.
-  assert.ok(told.indexOf("setQueryData") < told.indexOf("refresh();"));
+  assert.match(told, /closeInList\(queryClient, offerTripsQueryKey\(\), \{ id: tripId, status: "completed" \}\);\s*refresh\(\);/);
+  assert.doesNotMatch(hook, /setQueryData/);
 });
 
 test("the presses without an answer, the newest first", () => {
