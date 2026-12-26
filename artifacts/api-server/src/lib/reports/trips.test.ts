@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { AdminScope } from "../admin-scope";
 import { WALK_UP_SERVICE_LABEL } from "../walk-up";
 import {
+  hourLabel,
   mergeTripRows,
   reservationRow,
   summarizeTrips,
@@ -14,6 +16,8 @@ import {
   type WalkUpSource,
 } from "./trips";
 
+const PROVINCE: AdminScope = { kind: "province" };
+const LUNA: AdminScope = { kind: "municipality", municipality: "Luna" };
 const P1 = "11111111-aaaa-bbbb-cccc-000000000001";
 const P2 = "22222222-aaaa-bbbb-cccc-000000000002";
 
@@ -183,6 +187,18 @@ function fixtureRows(): TripReportRow[] {
   ];
 }
 
+const documentOf = (rows: TripReportRow[], scope: AdminScope = PROVINCE) =>
+  tripsDocument(
+    {
+      period: { from: "2027-03-01", to: "2027-03-02" },
+      rows,
+      totalRows: rows.length,
+      truncated: false,
+      summary: summarizeTrips(rows),
+    },
+    scope,
+  );
+
 test("summarizeTrips: totals per service and overall equal the sums of the detail rows (A15)", () => {
   const rows = fixtureRows();
   const s = summarizeTrips(rows);
@@ -241,6 +257,95 @@ test("summarizeTrips: busiest days are Manila days and pickups are counted by la
   assert.equal(s.topPickups[0]!.trips, 5);
 });
 
+test("summarizeTrips: busiest hours are Manila hours of the day, most trips first, then the earlier hour", () => {
+  const at = (iso: string, status = "completed") => trikeTripRow(trike({ createdAt: new Date(iso), status }));
+  const s = summarizeTrips([
+    at("2027-03-01T15:59:59Z"), // a second before midnight in Manila
+    at("2027-03-02T03:30:00Z"), // 11:30
+    at("2027-03-01T23:00:00Z"), // 07:00 on 03-02
+    at("2027-03-02T23:59:59Z", "cancelled"), // 07:59 on 03-03
+    at("2027-03-01T16:00:00Z"), // midnight
+  ]);
+  assert.deepEqual(s.busiestHours, [
+    { hour: 7, trips: 2, completed: 1 },
+    { hour: 0, trips: 1, completed: 1 },
+    { hour: 11, trips: 1, completed: 1 },
+    { hour: 23, trips: 1, completed: 1 },
+  ]);
+});
+
+test("summarizeTrips: busiest hours count every service like busiest days do, at most ten hours", () => {
+  const s = summarizeTrips(fixtureRows());
+  assert.deepEqual(s.busiestHours, [
+    { hour: 6, trips: 4, completed: 3 },
+    { hour: 9, trips: 4, completed: 3 },
+    { hour: 10, trips: 2, completed: 1 },
+    { hour: 11, trips: 1, completed: 0 },
+  ]);
+  // One trip in the hour after midnight, two in the next, and so on.
+  const many = Array.from({ length: 12 }, (_, hour) =>
+    Array.from({ length: hour + 1 }, () => trikeTripRow(trike({ createdAt: new Date(Date.UTC(2027, 2, 1, 16 + hour)) }))),
+  ).flat();
+  assert.deepEqual(summarizeTrips(many).busiestHours.map((h) => h.hour), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+});
+
+test("hourLabel: an hour of the day in words", () => {
+  assert.equal(hourLabel(7), "7 AM – 8 AM");
+  assert.equal(hourLabel(11), "11 AM – 12 PM");
+  assert.equal(hourLabel(12), "12 PM – 1 PM");
+  assert.equal(hourLabel(23), "11 PM – 12 AM");
+  assert.equal(hourLabel(0), "12 AM – 1 AM");
+});
+
+/** A trike request that ended because no driver was found. */
+const unserved = (over: Partial<TrikeTripSource> = {}) =>
+  trikeTripRow(
+    trike({
+      vehicleClass: null,
+      requestedClass: "ctrike",
+      driverName: null,
+      plate: null,
+      travelledKm: null,
+      travelledKmSource: null,
+      status: "cancelled",
+      rating: null,
+      cancelledByRole: "system",
+      cancelStage: "requested",
+      cancelReasonCode: "no_driver_found",
+      ...over,
+    }),
+  );
+
+test("summarizeTrips: no driver found counts the trike requests the server ended for it, and no other cancel", () => {
+  const luna = { terminalName: "Luna Terminal" };
+  const s = summarizeTrips([
+    unserved({ ...luna }),
+    unserved({ ...luna, cancelReasonCode: "offer_timeouts_exhausted", passengerId: P2 }),
+    unserved({ ...luna, cancelReasonCode: "no_driver_available", requestedClass: "etrike" }),
+    unserved({ requestedClass: "any" }),
+    unserved({ ...luna, cancelledByRole: "passenger", cancelReasonCode: "waited_too_long_for_match" }),
+    // Before cancel reasons were kept, a cancel without one could be anybody's.
+    unserved({ ...luna, cancelReasonCode: null }),
+    trikeTripRow(trike({ ...luna })),
+    reservationRow(reservation({ status: "cancelled", runStatus: "cancelled" })),
+    walkUpRow(walkUp({ status: "cancelled" })),
+  ]);
+  assert.deepEqual(s.noDriver, [
+    { pickup: "Luna Terminal", requests: 3, passengers: 2 },
+    { pickup: "18.3, 121.37", requests: 1, passengers: 1 },
+  ]);
+});
+
+test("summarizeTrips: no driver found keeps the ten places with the most requests", () => {
+  const rows = Array.from({ length: 12 }, (_, i) =>
+    Array.from({ length: i + 1 }, () => unserved({ terminalName: `Terminal ${i + 1}` })),
+  ).flat();
+  assert.deepEqual(
+    summarizeTrips(rows).noDriver.map((p) => p.requests),
+    [12, 11, 10, 9, 8, 7, 6, 5, 4, 3],
+  );
+});
+
 test("mergeTripRows sorts by time and keeps at most the cap", () => {
   const rows = fixtureRows();
   const merged = mergeTripRows([rows.slice(0, 5), rows.slice(5, 9), rows.slice(9)], 4);
@@ -250,13 +355,7 @@ test("mergeTripRows sorts by time and keeps at most the cap", () => {
 
 test("tripsDocument: Summary KPIs by service, a Trips sheet, notes on km and privacy", () => {
   const rows = fixtureRows();
-  const doc = tripsDocument({
-    period: { from: "2027-03-01", to: "2027-03-02" },
-    rows,
-    totalRows: rows.length,
-    truncated: false,
-    summary: summarizeTrips(rows),
-  });
+  const doc = documentOf(rows);
   assert.equal(doc.key, "trips");
   assert.equal(doc.title, "Trips and ridership");
   assert.equal(doc.sheets.length, 1);
@@ -270,17 +369,66 @@ test("tripsDocument: Summary KPIs by service, a Trips sheet, notes on km and pri
   const total = kpis.rows.find((r) => r.label === "Total")!;
   assert.deepEqual(total.values, [1, 3, 1, 2, 4, 11]);
   assert.ok(doc.notes.some((n) => /first 8 characters/.test(n)));
-  assert.equal(doc.tops.length, 2);
+  assert.deepEqual(
+    doc.tops.map((t) => [t.title, t.columns.map((c) => c.header)]),
+    [
+      ["Busiest days", ["Date", "Trips", "Completed"]],
+      ["Busiest hours", ["Hour", "Trips", "Completed"]],
+      ["Most-used pickup areas and stops", ["Pickup area or stop", "Trips"]],
+      ["No driver found", ["Pickup area or terminal", "Requests", "Passengers"]],
+    ],
+  );
+  assert.deepEqual(doc.tops[1]!.rows[0], { hour: "6 AM – 7 AM", trips: 4, completed: 3 });
+});
+
+const FEW_NOTE = "“few” means one or two passengers.";
+const noDriverTable = (doc: ReturnType<typeof tripsDocument>) => doc.tops.find((t) => t.title === "No driver found");
+const requestsAt = (terminalName: string, passengers: string[]) =>
+  passengers.map((passengerId) => unserved({ terminalName, passengerId }));
+
+test("tripsDocument: a place where one or two passengers found no driver shows no numbers, only \"few\"", () => {
+  const doc = documentOf([
+    ...requestsAt("Luna Terminal", ["a", "b", "c", "a"]),
+    ...requestsAt("Pudtol Terminal", ["a", "a", "a", "b", "b", "b"]),
+    ...requestsAt("Flora Terminal", ["a"]),
+    ...requestsAt("Conner Terminal", ["a", "b", "c", "d", "e"]),
+  ]);
+  // The places without numbers come last, by name: their rank would give the number away.
+  assert.deepEqual(noDriverTable(doc)?.rows, [
+    { pickup: "Conner Terminal", requests: 5, passengers: 5 },
+    { pickup: "Luna Terminal", requests: 4, passengers: 3 },
+    { pickup: "Flora Terminal", requests: "few", passengers: "few" },
+    { pickup: "Pudtol Terminal", requests: "few", passengers: "few" },
+  ]);
+  assert.ok(doc.notes.includes(FEW_NOTE));
+});
+
+test("tripsDocument explains \"few\" only where it is used", () => {
+  const doc = documentOf(requestsAt("Luna Terminal", ["a", "b", "c"]));
+  assert.deepEqual(noDriverTable(doc)?.rows, [{ pickup: "Luna Terminal", requests: 3, passengers: 3 }]);
+  assert.ok(!doc.notes.includes(FEW_NOTE));
+});
+
+test("tripsDocument: a town's report has the busiest hours, but not the requests without a driver", () => {
+  const doc = documentOf(requestsAt("Luna Terminal", ["a"]), LUNA);
+  assert.deepEqual(
+    doc.tops.map((t) => t.title),
+    ["Busiest days", "Busiest hours", "Most-used pickup areas and stops"],
+  );
+  assert.ok(!doc.notes.includes(FEW_NOTE));
 });
 
 test("tripsDocument hides the unassigned-trike column when there are none", () => {
-  const rows = fixtureRows().filter((r) => r.service !== "trike");
-  const doc = tripsDocument({ period: { from: "2027-03-01", to: "2027-03-02" }, rows, totalRows: rows.length, truncated: false, summary: summarizeTrips(rows) });
+  const doc = documentOf(fixtureRows().filter((r) => r.service !== "trike"));
   assert.equal(doc.kpiTables[0]!.columns.includes("Trike (not yet assigned)"), false);
 });
 
-test("tripsDocument notes the row cap when the sheet is truncated", () => {
+test("tripsDocument notes the row cap when the sheet is truncated, and its small tables count every row", () => {
   const rows = fixtureRows();
-  const doc = tripsDocument({ period: { from: "2027-03-01", to: "2027-03-02" }, rows: rows.slice(0, 2), totalRows: 60_000, truncated: true, summary: summarizeTrips(rows) });
+  const doc = tripsDocument(
+    { period: { from: "2027-03-01", to: "2027-03-02" }, rows: rows.slice(0, 2), totalRows: 60_000, truncated: true, summary: summarizeTrips(rows) },
+    PROVINCE,
+  );
   assert.ok(doc.notes.some((n) => /first 50,000 of 60,000/.test(n)));
+  assert.equal(doc.tops[1]!.rows.reduce((sum, r) => sum + Number(r.trips), 0), rows.length);
 });

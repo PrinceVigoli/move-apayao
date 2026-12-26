@@ -175,6 +175,13 @@ test("the trips report scopes trike trips, reservations and walk-ups by their dr
   assert.match(data[2]!.text, /"walk_up_trips"\."driver_id" in \(select scope_dp/);
 });
 
+test("the trips report has the requests without a driver for the province only", async () => {
+  const titles = async (scope: AdminScope) => (await recordReport("trips", scope)).doc.tops.map((t) => t.title);
+  const town = await titles(LUNA);
+  assert.ok(!town.includes("No driver found"));
+  assert.deepEqual(await titles(PROVINCE), [...town, "No driver found"]);
+});
+
 test("the drivers report scopes the profile list by the profile's own town, and fleet vehicles by assignment", async () => {
   const { data } = await recordReport("drivers", LUNA);
   const profiles = data.find((q) => /from "driver_profiles" inner join "users"/.test(q.text))!;

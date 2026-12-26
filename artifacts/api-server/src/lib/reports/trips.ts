@@ -14,6 +14,7 @@ import {
   walkUpTripsTable,
 } from "@workspace/db";
 import { driverIdScopeCondition, type AdminScope } from "../admin-scope";
+import { NO_DRIVER_REASONS } from "../cancel-reasons";
 import type { Transaction } from "../driver-lock";
 import { measuredKm } from "../earnings";
 import { manilaDate, type ManilaRange } from "../manila-time";
@@ -25,6 +26,7 @@ import {
   averageOf,
   capNote,
   loadCapped,
+  manilaWallClock,
   passengerRef,
   roundKm,
   roundMoney,
@@ -35,6 +37,7 @@ import {
   type ReportColumn,
   type ReportDatabase,
   type ReportDocument,
+  type TopTable,
 } from "./common";
 
 /**
@@ -272,8 +275,12 @@ export interface TripsSummary {
   all: ServiceKpis;
   /** Top 10 Manila days by trips. */
   busiestDays: { date: string; trips: number; completed: number }[];
+  /** Top 10 hours of the day by trips: 0 is the hour after midnight in Manila. */
+  busiestHours: { hour: number; trips: number; completed: number }[];
   /** Top 10 pickup places or stops by trips. */
   topPickups: { pickup: string; trips: number }[];
+  /** Top 10 pickup places by trike requests that ended because no driver was found. */
+  noDriver: { pickup: string; requests: number; passengers: number }[];
 }
 
 interface Acc {
@@ -314,6 +321,22 @@ function addTo(acc: Acc, row: TripReportRow): void {
   }
 }
 
+interface TripCount {
+  trips: number;
+  completed: number;
+}
+
+function countTrip<K>(counts: Map<K, TripCount>, key: K, row: TripReportRow): void {
+  const count = counts.get(key) ?? { trips: 0, completed: 0 };
+  count.trips += 1;
+  if (row.status === "completed") count.completed += 1;
+  counts.set(key, count);
+}
+
+/** Never a cancel by the passenger, the driver or the office, nor an old one without a reason. */
+const foundNoDriver = (row: TripReportRow): boolean =>
+  row.cancelledBy === "system" && row.cancelReason != null && NO_DRIVER_REASONS.includes(row.cancelReason);
+
 function kpis(acc: Acc, service: TripService | "all"): ServiceKpis {
   return {
     total: acc.total,
@@ -332,18 +355,23 @@ function kpis(acc: Acc, service: TripService | "all"): ServiceKpis {
 export function createTripsSummary() {
   const byService = Object.fromEntries(TRIP_SERVICES.map((s) => [s, emptyAcc()])) as Record<TripService, Acc>;
   const all = emptyAcc();
-  const days = new Map<string, { trips: number; completed: number }>();
+  const days = new Map<string, TripCount>();
+  const hours = new Map<number, TripCount>();
   const pickups = new Map<string, number>();
+  const noDriver = new Map<string, { requests: number; passengers: Set<string> }>();
   return {
     add(row: TripReportRow): void {
       addTo(byService[row.service], row);
       addTo(all, row);
-      const date = manilaDate(row.at);
-      const day = days.get(date) ?? { trips: 0, completed: 0 };
-      day.trips += 1;
-      if (row.status === "completed") day.completed += 1;
-      days.set(date, day);
+      countTrip(days, manilaDate(row.at), row);
+      countTrip(hours, manilaWallClock(row.at).getUTCHours(), row);
       if (row.pickup) pickups.set(row.pickup, (pickups.get(row.pickup) ?? 0) + 1);
+      if (row.pickup && foundNoDriver(row)) {
+        const place = noDriver.get(row.pickup) ?? { requests: 0, passengers: new Set() };
+        place.requests += 1;
+        if (row.passengerKey) place.passengers.add(row.passengerKey);
+        noDriver.set(row.pickup, place);
+      }
     },
     result(): TripsSummary {
       return {
@@ -354,10 +382,20 @@ export function createTripsSummary() {
           TOP_N,
           (a, b) => b.trips - a.trips || a.date.localeCompare(b.date),
         ),
+        busiestHours: topN(
+          [...hours].map(([hour, h]) => ({ hour, ...h })),
+          TOP_N,
+          (a, b) => b.trips - a.trips || a.hour - b.hour,
+        ),
         topPickups: topN(
           [...pickups].map(([pickup, trips]) => ({ pickup, trips })),
           TOP_N,
           (a, b) => b.trips - a.trips || a.pickup.localeCompare(b.pickup),
+        ),
+        noDriver: topN(
+          [...noDriver].map(([pickup, p]) => ({ pickup, requests: p.requests, passengers: p.passengers.size })),
+          TOP_N,
+          (a, b) => b.requests - a.requests || a.pickup.localeCompare(b.pickup),
         ),
       };
     },
@@ -400,8 +438,35 @@ const TRIP_COLUMNS: ReportColumn[] = [
   { header: "Cancel reason", key: "cancelReason", type: "text", width: 24 },
 ];
 
-export function tripsDocument(data: TripsReportData): ReportDocument {
+const clockHour = (hour: number): string => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
+
+/** An hour of the day (0–23) as the report shows it, e.g. "7 AM – 8 AM". */
+export const hourLabel = (hour: number): string => `${clockHour(hour)} – ${clockHour(hour + 1)}`;
+
+/** With fewer passengers at a place, the numbers could tell who they were. */
+const MIN_PASSENGERS_FOR_NUMBERS = 3;
+
+function noDriverTable(places: TripsSummary["noDriver"]): TopTable {
+  const few = places
+    .filter((p) => p.passengers < MIN_PASSENGERS_FOR_NUMBERS)
+    .map((p) => ({ pickup: p.pickup, requests: "few", passengers: "few" }))
+    // By name and last: their rank among the numbers would give the number away.
+    .sort((a, b) => a.pickup.localeCompare(b.pickup));
+  return {
+    title: "No driver found",
+    columns: [
+      { header: "Pickup area or terminal", key: "pickup", type: "text" },
+      { header: "Requests", key: "requests", type: "int" },
+      { header: "Passengers", key: "passengers", type: "int" },
+    ],
+    rows: [...places.filter((p) => p.passengers >= MIN_PASSENGERS_FOR_NUMBERS), ...few],
+  };
+}
+
+export function tripsDocument(data: TripsReportData, scope: AdminScope): ReportDocument {
   const { summary } = data;
+  // A request that never got a driver belongs to no town.
+  const noDriver = scope.kind === "province" ? noDriverTable(summary.noDriver) : null;
   const services = TRIP_SERVICES.filter((s) => s !== "trike" || summary.byService.trike.total > 0);
   const columns = [...services.map((s) => TRIP_SERVICE_LABELS[s]), "All services"];
   const figures = [...services.map((s) => summary.byService[s]), summary.all];
@@ -423,6 +488,7 @@ export function tripsDocument(data: TripsReportData): ReportDocument {
       "Walk-up and e-jeep walk-in riders have no account and are not in unique passengers.",
       "Passengers are shown only as the first 8 characters of their account id.",
       "Places are the trike terminal or e-jeep stop by name; otherwise the point rounded to 2 decimals (about 1 km). Typed addresses are never included.",
+      ...(noDriver?.rows.some((r) => r.requests === "few") ? ["“few” means one or two passengers."] : []),
     ],
     kpiTables: [
       {
@@ -452,6 +518,15 @@ export function tripsDocument(data: TripsReportData): ReportDocument {
         rows: summary.busiestDays,
       },
       {
+        title: "Busiest hours",
+        columns: [
+          { header: "Hour", key: "hour", type: "text" },
+          { header: "Trips", key: "trips", type: "int" },
+          { header: "Completed", key: "completed", type: "int" },
+        ],
+        rows: summary.busiestHours.map((h) => ({ ...h, hour: hourLabel(h.hour) })),
+      },
+      {
         title: "Most-used pickup areas and stops",
         columns: [
           { header: "Pickup area or stop", key: "pickup", type: "text" },
@@ -459,6 +534,7 @@ export function tripsDocument(data: TripsReportData): ReportDocument {
         ],
         rows: summary.topPickups,
       },
+      ...(noDriver ? [noDriver] : []),
     ],
   };
 }

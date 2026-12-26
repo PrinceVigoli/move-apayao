@@ -97,6 +97,9 @@ export const FARE_CANCEL_REASON = "fare_change_declined";
 export const SYSTEM_CANCEL_REASONS = ["no_driver_found", "offer_timeouts_exhausted"] as const;
 export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[number];
 
+/** A request the system ended because no driver was found; the last code is from before Part 23. */
+export const NO_DRIVER_REASONS: readonly string[] = [...SYSTEM_CANCEL_REASONS, "no_driver_available"];
+
 /**
  * The single reason list of builds before Part 23, offered at every stage.
  * Requests without a `clientRequestId` (only those builds omit it) may still
