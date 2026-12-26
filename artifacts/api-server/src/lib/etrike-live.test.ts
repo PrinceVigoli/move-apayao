@@ -39,9 +39,13 @@ test("clear removes progress and Full", async () => {
 });
 
 test("stored progress keeps every note, also one from before the way-back notes", () => {
-  const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, away: true as const, nearestNextM: 340 };
-  assert.deepEqual(parseProgress(JSON.stringify(onTheWay)), onTheWay);
+  const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, newestAtMs: 3_000 };
+  for (const wayBack of [{ leftM: { least: 340, most: 420 }, nearestM: 300, atLast: true as const, away: true as const }, { turned: true as const }]) {
+    assert.deepEqual(parseProgress(JSON.stringify({ ...onTheWay, wayBack })), { ...onTheWay, wayBack });
+  }
   assert.deepEqual(parseProgress(JSON.stringify(progress)), progress);
+  // The notes of a version that was never released are dropped, the rest stays.
+  assert.deepEqual(parseProgress(JSON.stringify({ ...onTheWay, away: true, nearestNextM: 340 })), onTheWay);
   assert.equal(parseProgress("not json"), null);
   assert.equal(parseProgress(null), null);
 });

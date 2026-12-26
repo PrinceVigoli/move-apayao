@@ -30,7 +30,7 @@ test("a fresh start reaches the nearest stop within 60 m and serves only an unam
 test("which way an e-trike goes stays unsure until its next stop", () => {
   const unsure = { ...at(2, 0), unsure: true as const };
   assert.deepEqual(advanceProgress(unsure, R, S, N(S[1], 200), 30_000).progress, unsure);
-  assert.deepEqual(advanceProgress(unsure, R, S, S[2], 60_000), { progress: at(3, 60_000), reachedStopId: 3, serve: true });
+  assert.deepEqual(advanceProgress(unsure, R, S, S[2], 60_000), { progress: { ...at(3, 60_000), wayBack: { leftM: { least: 1112, most: 1112 } } }, reachedStopId: 3, serve: true });
 });
 test("look-ahead reaches only the next two stops", () => {
   assert.equal(advanceProgress(at(1, 0), R, S, S[2], 60_000).reachedStopId, 3);   // B skipped, C is A+2
@@ -108,9 +108,9 @@ test("an e-trike that turned round before the last stop, or was not seen there, 
     assert.equal(round(stops, { turnM: dM - 80, noiseM }), "C C2' B2'", `${label}, turned round`);
     assert.equal(round(stops, { turnM: dM, noiseM, hidden: (x) => x > dM - 80 }), "C C2' B2'", `${label}, not seen`);
   }, [400, 1500]);
-  // The last stop is so near that the e-trike is never far from C: then going back from it by 100 m tells.
-  for (const [dM, c2M] of [[120, -30], [150, -30], [150, 0], [200, 30]]) {
-    assert.equal(round(twoWayRoad(dM, c2M), { turnM: dM - 70 }), "C C2' B2'", `D ${dM} m, C2 ${c2M} m after C`);
+  // The last stop is so near that the e-trike is never far from C: then going back by 100 m tells, often only after C2.
+  for (const [dM, c2M, reached] of [[120, -30, "C B2'"], [150, -30, "C C2' B2'"], [150, 0, "C B2'"], [200, 30, "C B2'"]] as const) {
+    assert.equal(round(twoWayRoad(dM, c2M), { turnM: dM - 70 }), reached, `D ${dM} m, C2 ${c2M} m after C`);
   }
   // C2 itself unseen as well: B2 shows that it is on the way back.
   eachRoad((dM, c2M, noiseM, label) => {
@@ -119,10 +119,18 @@ test("an e-trike that turned round before the last stop, or was not seen there, 
 });
 test("progress stored before the update works, and only a road used both ways is noted", () => {
   const stops = twoWayRoad(400, 20);
-  assert.equal(advanceProgress(at(3, 0), R, stops, alongRoad(70, 0), 60_000).reachedStopId, null);
-  const away = advanceProgress(at(3, 0), R, stops, alongRoad(200, 0), 60_000);
-  assert.equal(away.progress.away, true);
-  assert.deepEqual(advanceProgress(away.progress, R, stops, alongRoad(20, 0), 90_000), { progress: at(5, 90_000), reachedStopId: 5, serve: true });
+  // Stored by the version before the notes, half-way to D: at D, C2 and B2 it goes on as always.
+  let progress: EtrikeProgress = { ...at(3, 0), seen: { ...alongRoad(150, 0), atMs: 5_000 } };
+  const reached = [200, 260, 320, 380, 400, 340, 280, 220, 160, 100, 40, -20].map((x, i) => {
+    const q = advanceProgress(progress, R, stops, alongRoad(x, 0), 10_000 + i * 5_000);
+    progress = q.progress;
+    return q.reachedStopId;
+  });
+  assert.deepEqual(reached.filter((id) => id !== null), [4, 5]);
+  // Nothing in it says that they turned: near C2 is not at C2, and two positions further back tell.
+  const old = advanceProgress(at(3, 0), R, stops, alongRoad(70, 0), 60_000);
+  assert.equal(old.reachedStopId, null);
+  assert.deepEqual(old.progress.wayBack, { leftM: { least: 330, most: 330 } });
   assert.deepEqual(advanceProgress(at(2, 0), R, S, N(S[1], 300), 60_000).progress, at(2, 0)); // two stops on is D, far away
 });
 // P and Q are 40 m apart: R15's zod refine refuses such a pair, so the admin site never produces it. The test pins
@@ -130,7 +138,9 @@ test("progress stored before the update works, and only a road used both ways is
 test("dwelling still reaches the very next stop when it is close", () => {
   const P = stop(11, "P", 18.1, 121.0, true, 60), Q = { ...stop(12, "Q", 0, 0, false, 60), ...N(P, 40) },
     F = stop(13, "F", 18.11, 121.0, false, 120);
-  assert.equal(advanceProgress(at(11, 0), R, [P, Q, F], N(P, 45), 30_000).reachedStopId, 12); // 45 m from P, 5 m from Q
+  const atP = advanceProgress(at(13, 0), R, [P, Q, F], N(P, 15), 20_000).progress;
+  assert.equal(atP.lastStopId, 11);
+  assert.equal(advanceProgress(atP, R, [P, Q, F], N(P, 45), 30_000).reachedStopId, 12); // 45 m from P, 5 m from Q
 });
 test("ten minutes without a stop, or new stops, start afresh", () => {
   assert.equal(advanceProgress(at(1, 0), R, S, S[3], 600_001).reachedStopId, 4);
