@@ -283,9 +283,9 @@ test("wiring: the terminals are read every 30 s, not at every turn of the wheel"
   assert.match(hook, /terminals: terminalsFrom\(terminals, location\),/);
 });
 
-test("wiring: the walk-up is asked for every 60 s, when Home comes in front and after every own action", () => {
+test("wiring: the walk-up is asked for every 60 s, off duty every 15 s, when Home comes in front and after every own action", () => {
   const hook = read("../hooks/useTrikeTerminal.ts");
-  assert.match(hook, /queryKey: walkUpKey, refetchInterval: \(query\) => walkUpPollMs\(query\.state\.status\)/);
+  assert.match(hook, /queryKey: walkUpKey, refetchInterval: \(query\) => walkUpPollMs\(query\.state\.status, isOnline\)/);
   assert.match(hook, /useRefetchOnReturn\(\(\) => walkUpQuery\.refetch\(\{ cancelRefetch: false \}\)\);/);
   // The server's answer shows at once, and the next question stops one from before it.
   const keep = hook.slice(hook.indexOf("const keepWalkUp ="), hook.indexOf("// --- Actions"));

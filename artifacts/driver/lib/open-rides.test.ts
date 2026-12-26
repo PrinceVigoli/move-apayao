@@ -101,7 +101,11 @@ function phone({ isOnline = true, before = false } = {}) {
   });
   const watcher = reader(watching());
   const home = reader<ListTripsResponse>({ ...trikeList, enabled: before && isOnline, refetchInterval: before ? OFFER_POLL_MS : false });
-  const terminalHook = reader({ ...walkUp, refetchInterval: before ? 15_000 : (query) => walkUpPollMs(query.state.status) });
+  const watchingWalkUp = (): QueryObserverOptions<{ walkUp: null }> => ({
+    ...walkUp,
+    refetchInterval: before ? 15_000 : (query) => walkUpPollMs(query.state.status, isOnline),
+  });
+  const terminalHook = reader(watchingWalkUp());
   const homeWalkUp = reader({ ...walkUp, enabled: false });
 
   let watch: SignalWatch | null = null;
@@ -127,6 +131,7 @@ function phone({ isOnline = true, before = false } = {}) {
     goOnline: () => {
       isOnline = true;
       watcher.setOptions(watching());
+      terminalHook.setOptions(watchingWalkUp());
     },
     async pass(forSeconds: number) {
       for (let ms = 0; ms < forSeconds * 1000; ms += STEP_MS) {
@@ -149,15 +154,18 @@ test("three readers, one question: only the watcher's 3 s run out", async () => 
   assert.deepEqual(p.home().data, list());
 });
 
-test("off duty only the gate asks, every 30 s; going online asks at once", async () => {
+test("off duty only the gate asks for the list, every 30 s, and Home for the walk-up every 15 s; going online asks at once", async () => {
   const p = await phone({ isOnline: false }).pass(95);
   assert.equal(p.asked.list.length, 4);
   for (const pause of p.pauses()) assert.ok(pause >= 30 && pause <= 31, `${pause}`);
-  assert.equal(p.asked.walkUp.length, 2);
+  assert.equal(p.asked.walkUp.length, 7);
   const before = p.asked.list.length;
   p.goOnline();
   assert.equal(p.asked.list.length, before + 1);
   assert.equal(p.asked.list.at(-1), 95);
+  // Online the list tells of a dead line, and the walk-up needs no more than 60 s.
+  await p.pass(58);
+  assert.equal(p.asked.walkUp.length, 7);
 });
 
 test("with an open ride: 15 s on its page, 3 s on Home, and 3 s again as soon as its page knows that it is over", async () => {
@@ -261,9 +269,10 @@ test("wiring: declined, accepted or ended, the request leaves the list before th
 });
 
 /** Seconds from when the line went dead until Home says so, over every moment between two questions. */
-async function slowest(how: { before: boolean }, dead: "down" | "silent") {
+async function slowest(how: { before: boolean; isOnline?: boolean }, dead: "down" | "silent") {
   let worst = 0;
-  for (let at = 20; at < 24; at += 0.5) {
+  const until = how.isOnline === false ? 51 : 24;
+  for (let at = 20; at < until; at += 0.5) {
     const p = await phone(how).pass(at);
     p.line(dead);
     await p.pass(30);
@@ -312,15 +321,14 @@ test('back from the ride\'s page on a dead line: Home says "No signal" at the la
   }
 });
 
-test("off duty the gate's question tells Home as well", async () => {
-  for (const dead of ["down", "silent"] as const) {
-    const p = await phone({ isOnline: false }).pass(40);
-    p.line(dead);
-    await p.pass(45);
-    assert.equal(p.flips.length, 1, dead);
-    assert.ok(p.flips[0]!.at - 40 <= 30 + NO_ANSWER_MS / 1000, `${p.flips[0]!.at}`);
-  }
-});
+for (const dead of ["down", "silent"] as const) {
+  test(`off duty "No signal" comes as soon as before, 15 s and the wait for an answer at the latest: ${dead}`, async () => {
+    const now = await slowest({ before: false, isOnline: false }, dead);
+    assert.ok(now <= (await slowest({ before: true, isOnline: false }, dead)), `${now}`);
+    // Not the 30 s of the gate's list.
+    assert.ok(now <= (15_000 + NO_ANSWER_MS) / 1000 + 1, `${now}`);
+  });
+}
 
 test("the list is never saved on the phone", () => {
   for (const trips of [[], [ride(7, "matched")], [ride(7, "completed")]]) {

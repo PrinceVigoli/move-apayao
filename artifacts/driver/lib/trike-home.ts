@@ -23,11 +23,15 @@ export const QUEUE_POLL_MS = 15_000;
 /** How often the terminals and their lines are read, while the driver is in none. */
 export const TERMINALS_POLL_MS = 30_000;
 
-/** How often the open walk-up is read: it starts and ends by the driver's own taps, which ask as well. */
+/** How often the open walk-up is read online: it starts and ends by the driver's own taps, which ask as well. */
 export const WALK_UP_POLL_MS = 60_000;
 
-/** After a read that failed, soon again: "No signal" goes with the next answer. */
-export const walkUpPollMs = (status: string): number => (status === "error" ? QUEUE_POLL_MS : WALK_UP_POLL_MS);
+/**
+ * After a read that failed, soon again: "No signal" goes with the next answer.
+ * Off duty too: no ride requests are asked for then, so this finds a dead line.
+ */
+export const walkUpPollMs = (status: string, online: boolean): number =>
+  status === "error" || !online ? QUEUE_POLL_MS : WALK_UP_POLL_MS;
 
 /** Legacy offer length (an older server's 30 s), used only when a trip carries no offerExpiresAt. */
 export const LEGACY_OFFER_TTL_MS = 30_000;
