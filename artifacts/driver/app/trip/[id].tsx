@@ -95,6 +95,7 @@ import {
   isOfferGoneError,
   offerClock,
   offerEnded,
+  overTripPollMs,
   retryTripRead,
   tripReadFailure,
 } from "@/lib/ride-offer";
@@ -175,7 +176,7 @@ export default function DriverTripScreen() {
         const status = live?.status ?? (wasOffer ? "matched" : undefined);
         return ["matched", "accepted", "arrived", "in_progress"].includes(status ?? "")
           ? fareConfirmPollMs(live)
-          : false;
+          : overTripPollMs(query.state);
       },
     },
   });
