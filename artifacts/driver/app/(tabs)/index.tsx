@@ -51,14 +51,17 @@ import {
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { OnlineButton } from "@/components/home/OnlineButton";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useFinishedRide } from "@/hooks/useFinishedRide";
 import { useRingSilence } from "@/hooks/useRingSilence";
 import { useNoSignal } from "@/hooks/useTrikeSignal";
 import { useTrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { PaidNotice } from "@/components/PaidNotice";
 import { RingOffNotice } from "@/components/RingOffNotice";
 import { cleanAddress } from "@/lib/clean-address";
 import { pesoText } from "@/lib/earnings-view";
+import { clearFinishedRide, ratePassengerPath } from "@/lib/finished-ride";
 import { earningsPill } from "@/lib/home-pill";
 import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
 import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
@@ -236,6 +239,7 @@ function OnDemandDriveScreen() {
   const account = useAuth().user;
   const {
     data: earnings,
+    dataUpdatedAt: earningsReadAt,
     isError,
     isFetching: earningsFetching,
     refetch: refetchEarnings,
@@ -273,6 +277,7 @@ function OnDemandDriveScreen() {
   const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
   const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");
   const fareText = pesoText(incoming?.fareAmount);
+  const paid = useFinishedRide({ detailsOpen, setDetailsOpen, request: !!incoming && offerSeconds > 0 });
 
   const terminal = useTrikeTerminal({ hasActiveTrip: !!active, hasOffer: !!incoming });
 
@@ -287,11 +292,11 @@ function OnDemandDriveScreen() {
   const openEarnings = () => router.push("/earnings");
   // One trip screen per tap (rule 7): a double tap must not push two.
   const tripOpenedAt = useRef(0);
-  const openTrip = (id: number) => {
+  const openTrip = (id: number, path: string = offerPath(id)) => {
     const now = Date.now();
     if (now - tripOpenedAt.current < 1500) return;
     tripOpenedAt.current = now;
-    router.push(offerPath(id) as never);
+    router.push(path as never);
   };
 
   const myVehicle = {
@@ -339,6 +344,7 @@ function OnDemandDriveScreen() {
 
   const notice = trikeHomeNotice({
     offer: !!incoming && offerSeconds > 0,
+    paid: paid !== null,
     error: !!error,
     locationOff: useLocationSettingsNeeded(),
     offlineBlocked,
@@ -436,6 +442,17 @@ function OnDemandDriveScreen() {
                 />
               </View>
             )}
+            {notice === "paid" && paid && (
+              <PaidNotice
+                ride={paid}
+                today={{ pesos: todayRow?.totalEarnings ?? 0, trips, readAt: earningsReadAt }}
+                onRate={() => {
+                  openTrip(paid.tripId, ratePassengerPath(paid.tripId));
+                  clearFinishedRide();
+                }}
+                style={ground}
+              />
+            )}
             {notice === "error" && (
               <View style={ground}>
                 <Notice tone="error">{error}</Notice>
@@ -467,6 +484,8 @@ function OnDemandDriveScreen() {
             )}
           </>
         }
+        // These two go by themselves after some seconds.
+        noticesInFront={notice === "offer" || notice === "paid"}
         strips={terminalStrips(terminal, noSignal, () => setDetailsOpen(true))}
         primary={
           main === "trip" && active ? (

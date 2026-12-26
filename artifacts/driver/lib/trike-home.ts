@@ -123,6 +123,7 @@ export function trikeHomeMain(work: { tripId: number | undefined; walkUp: boolea
 
 export type TrikeHomeNotice =
   | "offer"
+  | "paid"
   | "error"
   | "location_off"
   | "offline_blocked"
@@ -132,11 +133,14 @@ export type TrikeHomeNotice =
   | "no_position";
 
 /**
- * The one notice over the map. What the driver can lose now comes first; the
- * two about phone settings stay until fixed, so they come last.
+ * The one notice over the map. What the driver can lose now comes first, then
+ * the fare just received, for some seconds. The two about phone settings stay
+ * until fixed, so they come last.
  */
 export function trikeHomeNotice(input: {
   offer: boolean;
+  /** A ride was just finished. */
+  paid: boolean;
   error: boolean;
   locationOff: boolean;
   offlineBlocked: boolean;
@@ -146,6 +150,7 @@ export function trikeHomeNotice(input: {
   positionKnown: boolean;
 }): TrikeHomeNotice | null {
   if (input.offer) return "offer";
+  if (input.paid) return "paid";
   if (input.error) return "error";
   if (input.locationOff) return "location_off";
   if (input.offlineBlocked) return "offline_blocked";

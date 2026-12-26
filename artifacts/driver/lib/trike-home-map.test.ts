@@ -58,6 +58,7 @@ test("the main button: the open trip, then the walk-up, else the online switch",
 test("going offline is blocked with a trip or a walk-up, and the reason shows", () => {
   const quiet = {
     offer: false,
+    paid: false,
     error: false,
     locationOff: false,
     needsAlwaysLocation: false,
@@ -73,6 +74,7 @@ test("going offline is blocked with a trip or a walk-up, and the reason shows", 
   // One at a time: a ride request first, it lasts 30 seconds.
   const all = {
     offer: true,
+    paid: true,
     error: true,
     locationOff: true,
     needsAlwaysLocation: true,
@@ -82,8 +84,10 @@ test("going offline is blocked with a trip or a walk-up, and the reason shows", 
     positionKnown: false,
   };
   assert.equal(trikeHomeNotice(all), "offer");
-  assert.equal(trikeHomeNotice({ ...all, offer: false }), "error");
-  assert.equal(trikeHomeNotice({ ...all, offer: false, error: false }), "location_off");
+  // The fare just received, for some seconds.
+  assert.equal(trikeHomeNotice({ ...all, offer: false }), "paid");
+  assert.equal(trikeHomeNotice({ ...all, offer: false, paid: false }), "error");
+  assert.equal(trikeHomeNotice({ ...all, offer: false, paid: false, error: false }), "location_off");
   // The settings prompt stays until fixed: it must not hide these.
   assert.equal(trikeHomeNotice({ ...quiet, needsAlwaysLocation: true, offlineBlocked: true }), "offline_blocked");
   assert.equal(trikeHomeNotice({ ...quiet, needsAlwaysLocation: true, queueDropped: true }), "queue_dropped");

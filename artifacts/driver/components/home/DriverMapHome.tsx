@@ -57,6 +57,8 @@ interface DriverMapHomeProps {
   };
   /** Under the top bar. Show at most one. */
   notices?: React.ReactNode;
+  /** For a notice with a button that stays only for seconds: with large text it lies over the small cards, not under them. */
+  noticesInFront?: boolean;
   /** Small cards above the buttons; at most two show. */
   strips?: HomeStrip[];
   /** The big button or switch. */
@@ -88,6 +90,7 @@ export function DriverMapHome({
   avatarA11y,
   pill,
   notices,
+  noticesInFront = false,
   strips = [],
   primary,
   secondary,
@@ -183,6 +186,11 @@ export function DriverMapHome({
   const covered = open
     ? ({ accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const)
     : undefined;
+  const noticeLayer = notices ? (
+    <View pointerEvents="box-none" style={[styles.notices, { top: belowTopBar }]} {...covered}>
+      {notices}
+    </View>
+  ) : null;
 
   return (
     <View
@@ -194,11 +202,7 @@ export function DriverMapHome({
         {map(padding)}
       </View>
 
-      {notices ? (
-        <View pointerEvents="box-none" style={[styles.notices, { top: belowTopBar }]} {...covered}>
-          {notices}
-        </View>
-      ) : null}
+      {!noticesInFront && noticeLayer}
 
       <View
         pointerEvents={open ? "none" : "box-none"}
@@ -252,6 +256,8 @@ export function DriverMapHome({
           )}
         </ScrollView>
       </View>
+
+      {noticesInFront && noticeLayer}
 
       {(sheetShown || open) && (
         <Animated.View

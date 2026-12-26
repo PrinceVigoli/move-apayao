@@ -113,6 +113,16 @@ test("wiring: the sheet is part of the page, SOS is the shell's own and only one
   assert.doesNotMatch(shell, /request\w*Permission/);
 });
 
+test("wiring: a notice that stays only for seconds can lie over the small cards, and never over the open sheet", () => {
+  const shell = read("../components/home/DriverMapHome.tsx");
+  const under = shell.indexOf("{!noticesInFront && noticeLayer}");
+  const over = shell.indexOf("{noticesInFront && noticeLayer}");
+  const cards = shell.indexOf("styles.bottom, { bottom }");
+  assert.ok(0 < under && under < cards, "under the cards, as in the LGU app");
+  assert.ok(cards < over && over < shell.indexOf("(sheetShown || open) &&"), "over the cards, under the sheet");
+  assert.match(shell, /noticesInFront = false,/);
+});
+
 test("wiring: the frame of the app adds the height of the bars to every screen's inset, and they are outside it", () => {
   // Seen on a phone (26 Dec 2026): "Location is off" lay over the name and the SOS button in the chat.
   const layout = read("../app/_layout.tsx");
