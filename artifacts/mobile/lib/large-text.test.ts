@@ -56,6 +56,13 @@ test("the live ride: the driver's message and the three buttons under it stay wh
   for (const title of [105, 210, 334, 460]) assert.ok(trackSheetMaxHeight(640, title, foot) >= foot, String(title));
 });
 
+test("a word to tap is never wider than its row: it breaks, also beside its check mark", () => {
+  const chip = read("../components/ui/ChoiceChip.tsx");
+  assert.match(chip, /<View style=\{block \? styles\.blockText : styles\.pillText\}>/);
+  assert.match(chip, /\n  pill: \{[^}]*maxWidth: "100%",[^}]*\}/);
+  assert.match(chip, /\n  pillText: \{ flexShrink: 1 \}/);
+});
+
 test("the tab bar's words and the map's credit", () => {
   assert.match(read("../app/(tabs)/_layout.tsx"), /tabBarLabel: \(props\) => <TabLabel \{\.\.\.props\} \/>/);
   assert.ok(limit(read("../app/(tabs)/_layout.tsx"), "tabLabel") <= 1.3);

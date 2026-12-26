@@ -33,6 +33,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
 import { PlateBoxes } from "@/components/PlateBoxes";
+import { RatingWords } from "@/components/RatingWords";
 import { RouteMap } from "@/components/RouteMap";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -80,7 +81,8 @@ import {
   tripNoDriverMessage,
   tripNoDriverTitle,
 } from "@/lib/ctrike-view";
-import { oldServerCodeText } from "@/lib/old-server";
+import { oldServerCodeText, orOldRatingWords } from "@/lib/old-server";
+import { stillShown } from "@/lib/rating-words";
 import { freshPosition } from "@/lib/tracking-retry";
 import { updatedText } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
@@ -108,15 +110,6 @@ function openInMaps(lat: number, lon: number, label: string) {
     ),
   );
 }
-
-const RATING_TAGS = [
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-] as const;
 
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -163,7 +156,10 @@ export default function TripDetailScreen() {
     mutation: { mutationFn: ({ id, data }) => answerWithin(sendCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
   });
   const rateTrip = useRateTrip({
-    mutation: { mutationFn: ({ id, data }) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS) },
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS)),
+    },
   });
 
   const trip = data?.trip;
@@ -868,33 +864,13 @@ export default function TripDetailScreen() {
             onChange={(star) => {
               Haptics.selectionAsync();
               setRating(star);
+              setRatingTags((chosen) => stillShown(chosen, star));
               starNeeded.clear();
             }}
             style={styles.starsRow}
           />
 
-          <View style={styles.tagWrap}>
-            {RATING_TAGS.map((tag) => {
-              const selected = ratingTags.includes(tag);
-              return (
-                <ChoiceChip
-                  key={tag}
-                  role="checkbox"
-                  label={tag}
-                  selected={selected}
-                  onPress={() =>
-                    setRatingTags((current) =>
-                      selected
-                        ? current.filter((item) => item !== tag)
-                        : current.length < 5
-                          ? [...current, tag]
-                          : current,
-                    )
-                  }
-                />
-              );
-            })}
-          </View>
+          <RatingWords stars={rating} chosen={ratingTags} setChosen={setRatingTags} />
 
           <TextInput
             value={comment}
@@ -1011,7 +987,6 @@ const styles = StyleSheet.create({
   starsRow: {
     marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
     minHeight: 88,
     borderWidth: 1,
