@@ -302,7 +302,7 @@ test("assignment rules", { skip }, async () => {
     assert.equal(audit?.target_user_id, d.id);
     assert.deepEqual(audit?.metadata, { routeId: r.id, vehicleId: vehicle!.id });
     assert.deepEqual(await t.loadDriverEtrikeAssignment(d.id), {
-      vehicleId: vehicle!.id, routeId: r.id, stopsVersion: 1, routeActive: true, onShift: false, serviceClass: "etrike",
+      vehicleId: vehicle!.id, routeId: r.id, stopsVersion: 1, routePolyline: null, routeActive: true, onShift: false, serviceClass: "etrike",
     });
 
     const refused = [

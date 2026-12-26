@@ -41,6 +41,7 @@ const StoredProgress = z.object({
     atLast: z.literal(true).optional(),
     away: z.literal(true).optional(),
   }).optional(),
+  unseenStopId: z.number().int().optional(),
 });
 
 /** A stored progress value, or null when it is missing or not one (a hand-edited key, an older shape). */
