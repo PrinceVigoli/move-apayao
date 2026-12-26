@@ -119,7 +119,7 @@ test("an e-trike that turned round before the last stop, or was not seen there, 
 });
 test("progress stored before the update works, and only a road used both ways is noted", () => {
   const stops = twoWayRoad(400, 20);
-  // Stored by the version before the notes, half-way to D: at D, C2 and B2 it goes on as always.
+  // Stored by the version before the notes, half-way to D: at D and C2 it goes on as always.
   let progress: EtrikeProgress = { ...at(3, 0), seen: { ...alongRoad(150, 0), atMs: 5_000 } };
   const reached = [200, 260, 320, 380, 400, 340, 280, 220, 160, 100, 40, -20].map((x, i) => {
     const q = advanceProgress(progress, R, stops, alongRoad(x, 0), 10_000 + i * 5_000);
@@ -127,7 +127,7 @@ test("progress stored before the update works, and only a road used both ways is
     return q.reachedStopId;
   });
   assert.deepEqual(reached.filter((id) => id !== null), [4, 5]);
-  // Nothing in it says that they turned: near C2 is not at C2, and two positions further back tell.
+  // Nothing in it says that they turned: near C2 is not at C2.
   const old = advanceProgress(at(3, 0), R, stops, alongRoad(70, 0), 60_000);
   assert.equal(old.reachedStopId, null);
   assert.deepEqual(old.progress.wayBack, { leftM: { least: 330, most: 330 } });
