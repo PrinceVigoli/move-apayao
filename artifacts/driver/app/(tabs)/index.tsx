@@ -51,6 +51,7 @@ import {
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { OnlineButton } from "@/components/home/OnlineButton";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useRingSilence } from "@/hooks/useRingSilence";
 import { useNoSignal } from "@/hooks/useTrikeSignal";
 import { useTrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
@@ -227,6 +228,7 @@ function OnDemandDriveScreen() {
   // No "Go online" while a saved shift is being restored either (review M2).
   const toggling = dutyBusy({ duty, toggling: switching, restoring });
   const position = useHomePosition();
+  const ring = useRingSilence();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Manila day (final review B minor 4): the UTC date is yesterday before 08:00.
   const today = getManilaDate();
@@ -368,7 +370,7 @@ function OnDemandDriveScreen() {
         />
       </StatRow>
       <AlwaysLocationNotice />
-      {isOnline && <RingOffNotice />}
+      {isOnline && <RingOffNotice ring={ring} />}
       <Card style={styles.vehicle} accessible accessibilityLabel={`Your vehicle: ${vehicleLabel}, Registered MOVE vehicle`}>
         <View style={[styles.vehicleIcon, { backgroundColor: colors.secondary }]}>
           <MaterialCommunityIcons name={vehicleIcon} size={24} color={colors.accent} />
@@ -445,7 +447,7 @@ function OnDemandDriveScreen() {
               </View>
             )}
             {notice === "always_location" && <AlwaysLocationNotice style={[ground, styles.noticePadding]} />}
-            {notice === "ring_off" && <RingOffNotice style={[ground, styles.noticePadding]} />}
+            {notice === "ring_off" && <RingOffNotice ring={ring} style={[ground, styles.noticePadding]} />}
             {notice === "no_position" && (
               <View style={ground}>
                 <Notice tone="info" icon="map-pin">

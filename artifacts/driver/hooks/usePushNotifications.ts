@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
@@ -186,10 +186,15 @@ export function usePushNotifications(enabled: boolean) {
         void queryClient.invalidateQueries({ queryKey: getListTripMessagesQueryKey(tripId) });
       }
     });
+    // Requests that ended while the app was behind another one: no longer true.
+    const back = AppState.addEventListener("change", (state) => {
+      if (state === "active") void clearOldRings();
+    });
     return () => {
       active = false;
       subscription.remove();
       received.remove();
+      back.remove();
     };
   }, [enabled, router, queryClient]);
 }

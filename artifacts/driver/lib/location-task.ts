@@ -22,6 +22,7 @@ import {
   type LocationReason,
 } from "@/lib/location-mode";
 import { navigationNotice, noticeRestartWanted, type NavLeg } from "@/lib/navigation";
+import { clearOldRingsNowAndThen } from "@/lib/offer-ring";
 import { recheckRunTaps } from "@/lib/run-taps";
 import { drainSos, readSos } from "@/lib/sos-outbox";
 import { sosIsActive, type SosFix } from "@/lib/sos-core";
@@ -164,6 +165,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   const { locations } = data as LocationTaskData;
   if (!locations?.length || !API_BASE_URL) return;
   lastTaskFixAtMs = Date.now();
+  void clearOldRingsNowAndThen();
 
   try {
     // In a headless runtime nothing else stops this task when the session

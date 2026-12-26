@@ -6,12 +6,13 @@ import { readFileSync } from "node:fs";
 import {
   OfferRing,
   RING_CHANNEL_ID,
+  RING_NOTICE,
   RING_VIBRATION,
   foregroundBehaviour,
   offerPushOf,
   ringContent,
-  ringHeard,
   ringId,
+  ringSilence,
   type RingDevice,
   type ShownNotification,
 } from "./offer-ring-core";
@@ -21,16 +22,19 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const trip = (id: number) => ({ id, pickupLegKm: 1.4, pickupLegApproximate: false, distanceKm: 2, fareAmount: 67 });
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+const NOW = Date.parse("2026-12-26T10:00:00Z");
 const push = (tripId: number, id = `push-${tripId}`): ShownNotification => ({
   id,
   title: "New ride request",
   data: { type: "trip_offer", tripId },
+  shownAtMs: NOW,
 });
 /** A push Android showed by itself while the app was closed: its data cannot be read back. */
 const closedAppPush: ShownNotification = {
   id: "expo-notifications://foreign_notifications?tag=FCM-Notification%3A1&id=0",
   title: "New ride request",
   data: { "android.title": "New ride request" },
+  shownAtMs: NOW,
 };
 
 /** A phone whose slow steps finish when the test says so. */
@@ -55,7 +59,7 @@ class FakePhone implements RingDevice {
   async present(id: string, content: { title: string; data: unknown }) {
     await this.gates.present;
     this.log.push(`ring ${id}`);
-    const show = () => void this.tray.set(id, { id, title: content.title, data: content.data });
+    const show = () => void this.tray.set(id, { id, title: content.title, data: content.data, shownAtMs: NOW });
     if (this.showLate) this.late.push(show);
     else show();
   }
@@ -97,7 +101,7 @@ test("stop takes the ring away at once, and the offer's push with it", async () 
   const ring = new OfferRing(phone);
   await ring.start(trip(7));
   phone.tray.set("push-7", push(7));
-  phone.tray.set("chat", { id: "chat", title: "Passenger", data: { type: "trip_chat", tripId: 7 } });
+  phone.tray.set("chat", { id: "chat", title: "Passenger", data: { type: "trip_chat", tripId: 7 }, shownAtMs: NOW });
   void ring.stop(7);
   // Before anything is waited for: the tap itself silences it.
   assert.deepEqual(phone.ringing, []);
@@ -196,12 +200,41 @@ test("a new offer takes over from the one before", async () => {
 });
 
 test("a ring left by an app that was closed goes at the next start, a live one stays", async () => {
-  const old = { id: "offer-ring-3", title: "New ride request", data: { type: "trip_offer_ring", tripId: 3 } };
+  const old = { ...push(3, "offer-ring-3"), data: { type: "trip_offer_ring", tripId: 3 } };
   const phone = new FakePhone(old);
   const ring = new OfferRing(phone);
   await ring.start(trip(7));
-  await ring.clearOld();
+  await ring.clearOld(NOW);
   assert.deepEqual([...phone.tray.keys()], ["offer-ring-7"]);
+});
+
+test("a request nobody answered in time leaves the phone's list, one of this moment stays", async () => {
+  const ago = (seconds: number, n: ShownNotification) => ({ ...n, shownAtMs: NOW - seconds * 1000 });
+  const service = { ...closedAppPush, id: `${closedAppPush.id}&service`, title: "You are online" };
+  const chat = { ...push(7, "chat"), title: "Passenger", data: { type: "trip_chat", tripId: 7 } };
+  const phone = new FakePhone(
+    ago(36, push(4)),
+    ago(3600, { ...closedAppPush, id: `${closedAppPush.id}&old` }),
+    ago(35, push(5)),
+    ago(12, closedAppPush),
+    // The phone's clock was set back in between.
+    ago(-3600, push(6)),
+    ago(3600, chat),
+    ago(3600, service),
+  );
+  await new OfferRing(phone).clearOld(NOW);
+  assert.deepEqual([...phone.tray.keys()], ["push-5", closedAppPush.id, "push-6", "chat", service.id]);
+});
+
+test("with every position the list is looked at only now and then", async () => {
+  const phone = new FakePhone();
+  const ring = new OfferRing(phone);
+  let looks = 0;
+  phone.shown = async () => (looks++, []);
+  for (let s = 0; s <= 60; s += 4) await ring.clearOldNowAndThen(NOW + s * 1000);
+  assert.equal(looks, 2);
+  await ring.clearOldNowAndThen(NOW - 3_600_000);
+  assert.equal(looks, 3, "a clock that was set back does not stop it for an hour");
 });
 
 test("the LGU build never rings", async () => {
@@ -209,7 +242,8 @@ test("the LGU build never rings", async () => {
   const ring = new OfferRing(phone, false);
   await ring.start(trip(7));
   await ring.stop(7);
-  await ring.clearOld();
+  phone.tray.set("push-7", push(7));
+  await ring.clearOld(NOW + 60_000);
   assert.deepEqual(phone.log, []);
   const data = { type: "trip_offer_ring", tripId: 7 };
   assert.deepEqual(foregroundBehaviour({ variant: "ejeep", data, chatOnScreen: false, ringWanted: true }), {
@@ -226,7 +260,7 @@ test("which offer push belongs to a trip", () => {
   // A driver has one offer at a time, so an unreadable one is this one.
   assert.equal(offerPushOf(closedAppPush, 7), true);
   assert.equal(offerPushOf({ ...closedAppPush, title: "Trip chat" }, 7), false);
-  assert.equal(offerPushOf({ id: "offer-ring-7", title: "New ride request", data: { type: "trip_offer_ring", tripId: 7 } }, 7), false);
+  assert.equal(offerPushOf({ ...push(7, "offer-ring-7"), data: { type: "trip_offer_ring", tripId: 7 } }, 7), false);
 });
 
 test("in front: the ring sounds, the server's offer push stays quiet, chat and the rest are as before", () => {
@@ -264,14 +298,56 @@ test("tapping the ring does nothing when the offer is on screen, else opens it o
   assert.equal(auto.take({ online: true, offerId: 11, showing: false }), false);
 });
 
-test("whether a ring can be heard: permission, and the channel not turned down", () => {
-  const channel = { importance: 7, sound: "custom" };
-  assert.equal(ringHeard(true, channel), true);
-  assert.equal(ringHeard(true, null), true);
-  assert.equal(ringHeard(false, channel), false);
-  assert.equal(ringHeard(true, { importance: 2, sound: "custom" }), false);
-  assert.equal(ringHeard(true, { importance: 4, sound: "custom" }), false);
-  assert.equal(ringHeard(true, { importance: 5, sound: null }), false);
+
+test("what keeps this phone from ringing", () => {
+  const channel = { importance: 7, sound: "custom", bypassDnd: false };
+  const sound = { on: true, volume: 1, filter: 1 };
+  const why = (more: Partial<Parameters<typeof ringSilence>[0]> = {}) =>
+    ringSilence({ allowed: true, channel, sound, ...more });
+  assert.equal(why(), null);
+  assert.equal(why({ channel: null }), null);
+  assert.equal(why({ allowed: false }), "notifications_off");
+  // Only the ride requests were turned down in the phone's settings.
+  assert.equal(why({ channel: { ...channel, sound: null } }), "requests_muted");
+  assert.equal(why({ channel: { ...channel, importance: 4 } }), "requests_muted");
+  assert.equal(why({ channel: { ...channel, importance: 5 } }), null);
+  // On silent or on vibrate.
+  assert.equal(why({ sound: { ...sound, on: false } }), "too_quiet");
+  assert.equal(why({ sound: { ...sound, volume: 0 } }), "too_quiet");
+  assert.equal(why({ sound: { ...sound, volume: 3 / 15 } }), "too_quiet");
+  assert.equal(why({ sound: { ...sound, volume: 4 / 15 } }), null);
+  for (const filter of [2, 3, 4]) assert.equal(why({ sound: { ...sound, filter } }), "do_not_disturb");
+  // Ride requests are one of the driver's exceptions; the stricter ones have none. Android says "silent" meanwhile.
+  const exception = { ...channel, bypassDnd: true };
+  assert.equal(why({ channel: exception, sound: { ...sound, on: false, filter: 2 } }), null);
+  assert.equal(why({ channel: exception, sound: { on: false, volume: 0, filter: 2 } }), "too_quiet");
+  assert.equal(why({ channel: exception, sound: { ...sound, on: false, filter: 3 } }), "do_not_disturb");
+  // A phone that does not tell gets no notice.
+  assert.equal(why({ sound: { ...sound, filter: 0 } }), null);
+  assert.equal(why({ sound: null }), null);
+});
+
+test("wiring: the app and its native reader use the same names", () => {
+  const module = "../modules/phone-sound/";
+  const [className] = JSON.parse(read(`${module}expo-module.config.json`)).android.modules as string[];
+  const kotlin = read(`${module}android/src/main/java/${className.replaceAll(".", "/")}.kt`);
+  assert.match(kotlin, /Name\("PhoneSound"\)/);
+  assert.match(read("./offer-ring.ts"), /requireOptionalNativeModule<.*>\("PhoneSound"\)/);
+  for (const name of ["read", "turnOn"]) assert.match(kotlin, new RegExp(`Function\\("${name}"\\)`));
+  for (const value of ["on", "volume", "filter"]) assert.match(kotlin, new RegExp(`"${value}" to `));
+  // Since Android 16 the ring volume no longer counts for a notification.
+  assert.match(kotlin, /SDK_INT >= 36\) AudioManager\.STREAM_NOTIFICATION else AudioManager\.STREAM_RING/);
+});
+
+test("wiring: old requests go when the app comes back, and behind the lock screen with the positions", () => {
+  const hook = read("../hooks/usePushNotifications.ts");
+  assert.match(hook, /if \(state === "active"\) void clearOldRings\(\);/);
+  assert.match(hook, /back\.remove\(\);/);
+  const task = read("./location-task.ts");
+  const body = task.slice(task.indexOf("TaskManager.defineTask("));
+  // Before anything that can wait for the network.
+  assert.ok(body.indexOf("void clearOldRingsNowAndThen();") > 0);
+  assert.ok(body.indexOf("void clearOldRingsNowAndThen();") < body.indexOf("await "));
 });
 
 test("the channel id is the server's, and the phone buzzes for the whole offer", () => {
@@ -364,9 +440,26 @@ test("wiring: in the phone's settings the other notifications are not called rid
 });
 
 test("wiring: Home says so while online when no ring can be heard", () => {
-  assert.match(read("../app/(tabs)/index.tsx"), /\{isOnline && <RingOffNotice /);
+  const home = read("../app/(tabs)/index.tsx");
+  assert.match(home, /const ring = useRingSilence\(\);/);
+  assert.match(home, /\{isOnline && <RingOffNotice ring=\{ring\} \/>\}/);
+  assert.match(home, /notice === "ring_off" && <RingOffNotice ring=\{ring\} /);
+  assert.deepEqual(
+    Object.values(RING_NOTICE).map((n) => [n.text, n.button]),
+    [
+      ["Turn on notifications to hear ride requests", "Open settings"],
+      ["The sound of “Ride requests” is off on this phone", "Open settings"],
+      ["“Do not disturb” is on. Ride requests make no sound.", "Open settings"],
+      ["Your phone is too quiet for ride requests", "Turn on sound"],
+    ],
+  );
   const notice = read("../components/RingOffNotice.tsx");
-  assert.match(notice, /Turn on notifications to hear ride requests/);
-  assert.match(notice, /title="Open settings"/);
-  assert.match(notice, /Linking\.openSettings\(\)/);
+  // Without notifications no request comes at all: that notice stays.
+  assert.match(notice, /onDismiss=\{ring\.why === "notifications_off" \? undefined : ring\.close\}/);
+  const hook = read("../hooks/useRingSilence.ts");
+  // The phone's volume bar and quick settings tell the app nothing: it looks again by itself.
+  assert.match(hook, /if \(!visible\) return;\s*check\(\);\s*const timer = setInterval\(check, 3_000\);/);
+  assert.match(hook, /CHANNEL_NOTIFICATION_SETTINGS/);
+  assert.match(hook, /turnOnSound\(\);\s*if \(\(await look\(\)\) !== why\) return;/);
+  assert.match(hook, /await Linking\.openSettings\(\);/);
 });
