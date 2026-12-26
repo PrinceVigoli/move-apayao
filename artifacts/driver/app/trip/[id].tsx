@@ -344,7 +344,7 @@ export default function DriverTripScreen() {
   const myId = useSessionData(profileQuery, CHAT_TRIP_CHAT)?.user.id ?? null;
   const myTrip = !!myId && !!sessionTrip?.driverId && sessionTrip.driverId === myId;
   const passengerPhoto = useGetTripPassengerPhoto(tripId, {
-    query: passengerPhotoQuery(tripId, myTrip ? sessionStatus : undefined),
+    query: passengerPhotoQuery(tripId, sessionStatus),
   }).data?.avatarUrl;
   const chatStatus =
     CHAT_TRIP_CHAT && myTrip && sessionStatus && CHAT_QUERY_STATUSES.includes(sessionStatus) ? sessionStatus : null;

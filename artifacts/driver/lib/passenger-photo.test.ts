@@ -148,8 +148,9 @@ test("the photo is never saved on the phone", () => {
 
 test("wiring: the photo lies over the letter, so the letter stays when there is none or it cannot be shown", () => {
   const page = read("../app/trip/[id].tsx");
-  // The ride as read in this session, and only this driver's.
-  assert.match(page, /query: passengerPhotoQuery\(tripId, myTrip \? sessionStatus : undefined\)/);
+  // The ride as read in this session. The server gives it only to its own
+  // driver, so the photo waits for nothing else.
+  assert.match(page, /query: passengerPhotoQuery\(tripId, sessionStatus\),/);
   const avatar = page.slice(page.indexOf("styles.passengerAvatar,"), page.indexOf("styles.passengerText,"));
   const letter = avatar.indexOf("{driverGreeting(passengerName).initial}");
   const photo = avatar.indexOf("{!!passengerPhoto && (");
