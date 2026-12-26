@@ -44,7 +44,7 @@ test("the page around it keeps clear of the clock instead", () => {
     // A view with the clock's height above it, still open where the scrolling part begins.
     assert.match(
       read(page),
-      /\bpaddingTop: (insets\.top|top) \}(?:(?!<\/View>|<\/KeyboardAvoidingView>)[\s\S])*?<(Form)?ScrollView\b/,
+      /\bpaddingTop: (insets\.top( \+ barHeight)?|top) \}(?:(?!<\/View>|<\/KeyboardAvoidingView>)[\s\S])*?<(Form)?ScrollView\b/,
       page,
     );
   }

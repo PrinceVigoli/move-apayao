@@ -223,7 +223,7 @@ export function LguRouteMap({
           </Pressable>
         )}
         {line.some((l) => l.style === "road") && (
-          <Text pointerEvents="none" style={styles.attribution}>
+          <Text pointerEvents="none" maxFontSizeMultiplier={1.2} style={styles.attribution}>
             {MAP_ATTRIBUTION}
           </Text>
         )}

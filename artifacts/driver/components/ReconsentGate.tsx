@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -60,6 +60,8 @@ export function ReconsentGate({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
+  // This page is outside the frame that moves the other screens below the bar.
+  const barHeight = useSyncExternalStore(topBanners.subscribe, topBanners.height, topBanners.height);
   const record = useRecordConsent({
     mutation: { mutationFn: ({ data }) => withinTime(recordConsent(data), ANSWER_TIMEOUT_MS) },
   });
@@ -87,7 +89,7 @@ export function ReconsentGate({
     if (!consentComplete(consent, showAge)) {
       // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
-      openBox.show(topBanners.height());
+      openBox.show(0); // the page begins below the bar
       return;
     }
     inFlight.current = true;
@@ -128,7 +130,7 @@ export function ReconsentGate({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + barHeight }}>
       <ScrollView
         {...openBox.scroll}
         style={{ flex: 1 }}

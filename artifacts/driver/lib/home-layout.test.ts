@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   HOME_GAP,
-  OFFLINE_BANNER_HEIGHT,
+
   TopBanners,
   homeBottomMaxHeight,
   homeBottomOffset,
@@ -16,10 +16,8 @@ import {
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-test("the top bar sits below the phone's bar, and below each banner that shows", () => {
-  const inset = 32;
-  assert.equal(homeTopOffset(inset, 0), 32 + HOME_GAP);
-  assert.equal(homeTopOffset(inset, OFFLINE_BANNER_HEIGHT), 32 + 30 + HOME_GAP);
+test("the top bar sits below the phone's bar, and the screens below each banner that shows", () => {
+  assert.equal(homeTopOffset(32), 32 + HOME_GAP);
 
   const banners = new TopBanners();
   let told = 0;
@@ -31,6 +29,7 @@ test("the top bar sits below the phone's bar, and below each banner that shows",
   // Both: the gate notice is under the signal bar, two lines tall.
   banners.set("gate", 49);
   assert.equal(banners.height(), 79);
+  assert.equal(banners.signalHeight(), 30);
   // Signal is back: only the gate notice.
   banners.set("signal", 0);
   assert.equal(banners.height(), 49);
@@ -100,7 +99,7 @@ test("wiring: the sheet is part of the page, SOS is the shell's own and only one
   const shell = read("../components/home/DriverMapHome.tsx");
   assert.doesNotMatch(shell, /\bModal\b|BottomSheet/);
   assert.equal(shell.match(/<SosButton/g)?.length, 1);
-  assert.match(shell, /homeTopOffset\(insets\.top, banners\)/);
+  assert.match(shell, /homeTopOffset\(insets\.top\)/);
   assert.match(shell, /homeBottomOffset\(insets\.bottom/);
   // Back closes the sheet, only while this tab is in front.
   assert.match(shell, /hardwareBackPress/);
@@ -110,9 +109,54 @@ test("wiring: the sheet is part of the page, SOS is the shell's own and only one
     assert.match(shell, new RegExp(`${prop}\\?:`), prop);
   }
   assert.doesNotMatch(shell, /request\w*Permission/);
-  // Both banners tell the shell how tall they are.
-  assert.match(read("../components/OfflineBanner.tsx"), /topBanners\.set\("signal"/);
-  assert.match(read("../components/DeferredGateBanner.tsx"), /topBanners\.set\("gate"/);
+});
+
+test("wiring: the frame of the app adds the height of the bars to every screen's inset, and they are outside it", () => {
+  // Seen on a phone (26 Dec 2026): "Location is off" lay over the name and the SOS button in the chat.
+  const layout = read("../app/_layout.tsx");
+  assert.match(layout, /top: insets\.top \+ barsHeight \}/);
+  assert.match(layout, /<SafeAreaInsetsContext\.Provider value=\{screenInsets\}>\s*<Stack [\s\S]*<\/Stack>\s*<\/SafeAreaInsetsContext\.Provider>/);
+  // Both say how tall they are, and stay below the phone's own bar themselves.
+  for (const [file, slot] of [["OfflineBanner", "signal"], ["DeferredGateBanner", "gate"]]) {
+    const bar = read(`../components/${file}.tsx`);
+    assert.match(bar, new RegExp(`topBanners\\.set\\("${slot}", e\\.nativeEvent\\.layout\\.height\\)`));
+    assert.match(bar, /top: insets\.top/);
+    assert.ok(layout.search(new RegExp(`<${file}\\s`)) > layout.indexOf("</SafeAreaInsetsContext.Provider>"), file);
+  }
+  assert.match(read("../components/DeferredGateBanner.tsx"), /top: insets\.top \+ signalBar/);
+  // Their words grow with the phone's text up to 1.3: more would leave a small phone no room for the page.
+  for (const file of ["OfflineBanner", "DeferredGateBanner"]) {
+    const texts = read(`../components/${file}.tsx`).match(/<Text\b[^>]*>/g) ?? [];
+    assert.ok(texts.length > 0 && texts.every((text) => text.includes("maxFontSizeMultiplier={1.3}")), file);
+  }
+});
+
+test("wiring: a box over the page is over the bars too, so it keeps the phone's own inset", () => {
+  assert.match(read("../app/_layout.tsx"), /<PhoneInsets\.Provider value=\{insets\}>\s*<SafeAreaInsetsContext\.Provider/);
+  assert.match(read("../hooks/useModalInsets.ts"), /const now = useContext\(PhoneInsets\) \?\? here;/);
+});
+
+test("wiring: with the keyboard open the chat's button about Location makes room, else 'Send' is behind the keys", () => {
+  const chat = read("../app/trip/[id]/chat.tsx");
+  assert.match(chat, /const keyboardOpen = useKeyboardState\(\(state\) => state\.isVisible\);/);
+  assert.equal(chat.match(/<LocationSettingsChip/g)?.length, 1);
+  assert.match(chat, /\{!keyboardOpen && <LocationSettingsChip /);
+  // So does the line that only repeats the bar. The screen reader and the photo page still get it.
+  assert.match(chat, /\{composer\.notice && !\(keyboardOpen && composer\.notice === OFFLINE_TEXT\) && \(\s*<View/);
+  assert.equal(chat.match(/keyboardOpen/g)?.length, 3);
+});
+
+test("'Online' and 'Walk-up' side by side: neither breaks on a phone 360 dp wide, whatever the text size", () => {
+  const limit = (file: string, style: string) => {
+    const text = new RegExp(`<Text maxFontSizeMultiplier=\\{([\\d.]+)\\} style=\\{\\[styles\\.${style},`);
+    return Number(text.exec(read(`../components/${file}.tsx`))?.[1]);
+  };
+  // Measured in the app's own font files: "Online" (bold 20) and "Walk-up" (semibold 16), each with its limit.
+  const online = 3.153 * 20 * limit("home/OnlineButton", "title");
+  const walkUp = 4.125 * 16 * limit("TrikeTerminalPanel", "walkUpText") + 2 * 8 + 2 * 1.5;
+  const row = 360 - 2 * 12 - 8;
+  // In the switch: its edge and padding, the round sign, the small switch and the gaps between them.
+  assert.ok(online <= row - walkUp - (2 * 2 + 2 * 12 + 44 + 52 + 2 * 12));
 });
 
 test("wiring: the online button is one big switch that cannot be pressed twice", () => {

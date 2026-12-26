@@ -55,7 +55,8 @@ export function OnlineButton({ kind, title, subtitle, busy, disabled, onPress, a
         )}
       </View>
       <View style={styles.textCol}>
-        <Text style={[styles.title, { color: textColor }]}>{title}</Text>
+        {/* Beside "Walk-up" a larger "Online" would break in two. */}
+        <Text maxFontSizeMultiplier={1.2} style={[styles.title, { color: textColor }]}>{title}</Text>
         {subtitle ? (
           <Text style={[styles.subtitle, { color: on ? colors.secondaryForeground : textColor }]}>{subtitle}</Text>
         ) : null}

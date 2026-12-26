@@ -278,7 +278,7 @@ test("wiring: the charging map shows its stations, and navigation starts at the 
 });
 
 test("wiring: the offer and trip map is one of them; a finger on it wins, also when the panel changes size", () => {
-  assert.match(read("../app/trip/[id].tsx"), /<RouteMap\b[\s\S]*?mapPadding=\{\{/);
+  assert.match(read("../app/trip/[id].tsx"), /<RouteMap\b[\s\S]*?mapPadding=\{homeMapPadding\(/);
   const map = read("../components/RouteMap.tsx");
   assert.match(map, /onRegionChangeStart=\{\(e\) => \{\s*if \(!e\.nativeEvent\.isGesture\) return;\s*camera\.stop\(\);\s*movedFrom\.current = frame && places;/);
   // Not the frame: the vehicle is part of it, and it would take the driver's own view away every ten metres.

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   BackHandler,
@@ -27,7 +27,6 @@ import {
   homeTopOffset,
   settleDetails,
   sheetProgress,
-  topBanners,
   type HomeMapPadding,
 } from "@/lib/home-layout";
 import { driverTabBarHeight } from "@/lib/tab-bar";
@@ -101,7 +100,7 @@ export function DriverMapHome({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const banners = useSyncExternalStore(topBanners.subscribe, topBanners.height, topBanners.height);
+
   const [pageHeight, setPageHeight] = useState(window.height);
   const [topBarHeight, setTopBarHeight] = useState(HOME_TOP_BAR_HEIGHT);
   const [bottomHeight, setBottomHeight] = useState(0);
@@ -109,7 +108,7 @@ export function DriverMapHome({
   const bottomScroll = useRef<ScrollView>(null);
 
   const isWeb = Platform.OS === "web";
-  const top = homeTopOffset(insets.top, banners);
+  const top = homeTopOffset(insets.top);
   const belowTopBar = top + topBarHeight + HOME_GAP;
   // The scroll area reaches HOME_GAP lower than the buttons: room for their shadow.
   const bottom = homeBottomOffset(insets.bottom, isWeb) - HOME_GAP;

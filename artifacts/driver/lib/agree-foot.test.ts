@@ -16,8 +16,10 @@ test("the buttons of the agree page stand under the part that scrolls, above the
     /^<\/ScrollView>\s*(\{\/\*[^\n]*\*\/\}\s*)?<View style=\{\[styles\.foot, \{ borderTopColor: colors\.border, paddingBottom: insets\.bottom \+ space\.lg \}\]\}>[\s\S]*\{error\}[\s\S]*title="Agree and continue"[\s\S]*title="Sign out"/,
   );
   assert.match(gate, /foot: \{\s*borderTopWidth: StyleSheet\.hairlineWidth,/);
-  // The offline bar lies at the top of the page, over what scrolls.
+  // The offline bar lies at the top, and the page begins below it: this gate is outside the frame of the screens.
   assert.match(below, /<\/View>\s*<OfflineBanner status=\{bannerStatus\} \/>\s*<\/View>/);
+  assert.match(gate, /const barHeight = useSyncExternalStore\(topBanners\.subscribe, topBanners\.height, topBanners\.height\);/);
+  assert.match(gate, /paddingTop: insets\.top \+ barHeight \}/);
 });
 
 test("with large text the buttons do not take the page", () => {
@@ -29,7 +31,7 @@ test("with large text the buttons do not take the page", () => {
 
 test("'Please tick every box' comes with the first box that is not ticked: the button is in view without it", () => {
   assert.match(gate, /const openBox = useOpenBox\(consent, showAge\);/);
-  assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*openBox\.show\(topBanners\.height\(\)\);\s*return;/);
+  assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*openBox\.show\(0\);[^\n]*\s*return;/);
   assert.match(gate, /<ScrollView\s+\{\.\.\.openBox\.scroll\}/);
   assert.match(scrolls, /<ConsentBlock\s[\s\S]*\sonPlace=\{openBox\.onPlace\}/);
   // Each part of the block says where it stands.

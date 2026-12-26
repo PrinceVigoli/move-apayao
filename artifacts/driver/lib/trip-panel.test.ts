@@ -93,15 +93,18 @@ test("the other second buttons stay above Cancel trip, with every rule they had"
 test("the panel's height follows what is measured; offers and ended trips keep theirs", () => {
   assert.match(
     page,
-    /const sheetHeight = isRunning\s*\? \{ maxHeight: tripPanelHeight\(\{ pageHeight, footHeight, passengerEnd, placesEnd \}\) \}\s*: styles\.endedSheet;/,
+    /const sheetHeight = isRunning\s*\? \{ maxHeight: tripPanelHeight\(\{ pageHeight, top: controlsEnd, footHeight, passengerEnd, placesEnd \}\) \}\s*: \[styles\.endedSheet, panelLimit\];/,
   );
-  // The second panel is the trip's; the first is the offer's.
-  assert.equal(page.match(/style=\{\[styles\.sheet, \{[^}]*\}\]\}/g)?.length, 1);
-  assert.equal(page.match(/style=\{\[styles\.sheet, \{[^}]*\}, sheetHeight\]\}/g)?.length, 1);
+  // Up to 70 %, and never over the Back and SOS buttons (lib/map-region.ts).
+  assert.match(page, /const controlsEnd = insets\.top \+ TOP_CONTROLS;/);
+  assert.match(page, /const panelLimit = \{ maxHeight: tripPanelLimit\(\{ pageHeight, top: controlsEnd \}\) \};/);
+  // The first panel is the offer's, the second is the trip's.
+  const panels = [...page.matchAll(/style=\{\[styles\.sheet, \{[^}]*\}, (\w+)\]\}/g)].map((panel) => panel[1]);
+  assert.deepEqual(panels, ["panelLimit", "sheetHeight"]);
   assert.match(scroll, /<View onLayout=\{\(e\) => setPassengerEnd\(bottomOf\(e\)\)\} style=\{styles\.passenger\}>/);
   assert.match(scroll, /<Card onLayout=\{\(e\) => setPlacesEnd\(bottomOf\(e\)\)\} style=\{styles\.detailsCard\}>/);
   assert.match(foot, /onLayout=\{\(e\) => setFootHeight\(e\.nativeEvent\.layout\.height\)\}/);
-  assert.match(part(page, "\n  sheet: {", "\n  },"), /maxHeight: "70%"/);
+  assert.doesNotMatch(part(page, "\n  sheet: {", "\n  },"), /[mM]axHeight/, "in one place only");
   // A short ended trip still reaches up to the map (52 % of the page).
   assert.match(page, /endedSheet: \{ minHeight: "50%" \}/);
   // The countdown keeps its width, so no digit moves the words to a new line and the panel with them.

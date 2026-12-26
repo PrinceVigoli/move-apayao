@@ -34,12 +34,24 @@ export function panelOverMap({ pageHeight, panelHeight }: { pageHeight: number; 
   return Math.max(0, Math.round(pageHeight * TRIP_MAP_SHARE + panelHeight - pageHeight));
 }
 
+/**
+ * The greatest height of every panel on the trip page: 70 %, and never up to
+ * the Back and SOS buttons. `top` is where those end; a bar over the page
+ * ("No signal", "Location is off") moves them down.
+ */
+export function tripPanelLimit({ pageHeight, top }: { pageHeight: number; top: number }): number | "70%" {
+  return pageHeight > 0 ? panelLimit(pageHeight, top) : "70%";
+}
+
+const panelLimit = (pageHeight: number, top: number): number =>
+  Math.min(Math.round(pageHeight * 0.7), Math.floor(pageHeight - top));
+
 /** So much of what is under a card shows that there is more: the 14 between two cards, and 20 of the next one. */
 const NEXT_CARD_PEEK = 34;
 
 /**
  * The greatest height of a running trip's panel. Half of the page, so that
- * the map stays the biggest thing; higher, up to the 70 % of the other
+ * the map stays the biggest thing; higher, up to the limit of the other
  * panels, where the passenger (with the no-show at the pickup) needs it, or
  * where the panel would end just between two cards, which looks like the end.
  * `passengerEnd` and `placesEnd` are where those cards end in the panel;
@@ -47,11 +59,13 @@ const NEXT_CARD_PEEK = 34;
  */
 export function tripPanelHeight({
   pageHeight,
+  top,
   footHeight,
   passengerEnd,
   placesEnd,
 }: {
   pageHeight: number;
+  top: number;
   footHeight: number;
   passengerEnd: number;
   placesEnd: number;
@@ -60,7 +74,7 @@ export function tripPanelHeight({
   const withPeek = (cardEnd: number) => cardEnd + NEXT_CARD_PEEK + footHeight;
   const height = Math.max(Math.round(pageHeight / 2), withPeek(passengerEnd));
   const betweenCards = height > placesEnd + footHeight && height < withPeek(placesEnd);
-  return Math.min(betweenCards ? withPeek(placesEnd) : height, Math.round(pageHeight * 0.7));
+  return Math.min(betweenCards ? withPeek(placesEnd) : height, panelLimit(pageHeight, top));
 }
 
 /** Centre of the points' box, 1.6 x its span (at least 0.01); 0.05 round the fallback when empty. */

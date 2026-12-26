@@ -5,8 +5,6 @@ import { driverTabBarHeight } from "./tab-bar";
  * Pure, so they are tested. All in dp.
  */
 
-/** The "No signal" bar at normal text size (components/OfflineBanner.tsx). */
-export const OFFLINE_BANNER_HEIGHT = 30;
 /** Space between the parts floating on the map, and to the screen's edges. */
 export const HOME_GAP = 8;
 /** The SOS button's size, the tallest thing in the top bar at normal text size. */
@@ -18,8 +16,8 @@ type BannerSlot = "signal" | "gate";
 
 /**
  * How much of the screen's top the app's own banners cover, below the phone's
- * bar. The banners are drawn over every screen and grow with the text size, so
- * they report their real height here and Home moves its top bar down.
+ * bar. They are drawn over every screen and grow with the text size, so they
+ * report their real height here, and app/_layout.tsx moves every screen down.
  */
 export class TopBanners {
   private heights: Record<BannerSlot, number> = { signal: 0, gate: 0 };
@@ -32,6 +30,8 @@ export class TopBanners {
   };
 
   height = (): number => this.heights.signal + this.heights.gate;
+  /** Of "No signal" alone: the other one sits below it. */
+  signalHeight = (): number => this.heights.signal;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -44,9 +44,9 @@ export class TopBanners {
 /** One per app: components/OfflineBanner.tsx and DeferredGateBanner.tsx write it. */
 export const topBanners = new TopBanners();
 
-/** Top of the top bar (avatar, pill, SOS). */
-export function homeTopOffset(topInset: number, bannersHeight: number): number {
-  return topInset + bannersHeight + HOME_GAP;
+/** Top of the top bar (avatar, pill, SOS). The banners are in the inset already. */
+export function homeTopOffset(topInset: number): number {
+  return topInset + HOME_GAP;
 }
 
 /** Bottom of the buttons: above the tab bar, which is above the phone's own bar. */

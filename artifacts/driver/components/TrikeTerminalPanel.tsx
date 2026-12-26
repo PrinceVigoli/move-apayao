@@ -39,7 +39,7 @@ export function WalkUpButton({ terminal }: { terminal: TrikeTerminal }) {
       ]}
     >
       <Feather name="plus" size={22} color={colors.accent} />
-      <Text style={[styles.walkUpText, { color: colors.foreground }]}>Walk-up</Text>
+      <Text maxFontSizeMultiplier={1.2} style={[styles.walkUpText, { color: colors.foreground }]}>Walk-up</Text>
     </Pressable>
   );
 }

@@ -1,10 +1,10 @@
-import React, { useEffect, useLayoutEffect } from "react";
+import React, { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
-import { OFFLINE_BANNER_HEIGHT, topBanners } from "@/lib/home-layout";
+import { topBanners } from "@/lib/home-layout";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { workVariantFor } from "@/lib/driver-mode";
 import type { DriverGate } from "@/lib/driver-gates";
@@ -27,24 +27,22 @@ const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string 
 };
 
 /**
- * Non-blocking notice for a gate deferred by active work (review B1). It
- * floats over the top of the screen, below the offline banner when that
- * shows, and never takes touches, so the header controls of the trip, run,
- * navigation and chat screens (back, recenter, the maneuver card) stay
- * usable. The location gate's "Open settings" action is a separate chip
- * placed by each screen away from its controls (LocationSettingsChip, I1).
+ * Non-blocking notice for a gate deferred by active work (review B1), at the
+ * top of the screen, below the offline banner when that shows. The screens
+ * start below it, and it never takes touches. The location gate's "Open
+ * settings" action is a separate chip placed by each screen away from its
+ * controls (LocationSettingsChip, I1).
  */
 export function DeferredGateBanner({
   gate,
   workUnknown,
-  belowOfflineBanner,
 }: {
   gate: DriverGate;
   workUnknown: boolean;
-  belowOfflineBanner: boolean;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const signalBar = useSyncExternalStore(topBanners.subscribe, topBanners.signalHeight, topBanners.signalHeight);
   const location = {
     work: locationDeferredWorkCopy(workVariantFor(useDriverGate().mode, APP_VARIANT)),
     unknown: LOCATION_DEFERRED_UNKNOWN,
@@ -65,14 +63,16 @@ export function DeferredGateBanner({
   }, [hidden]);
   if (hidden) return null;
   return (
-    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? OFFLINE_BANNER_HEIGHT : 0) }]}>
+    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + signalBar }]}>
       <View
         onLayout={(e) => topBanners.set("gate", e.nativeEvent.layout.height)}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}
       >
-        <Text style={[styles.text, { color: colors.foreground }]}>{text}</Text>
+        <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: colors.foreground }]}>
+          {text}
+        </Text>
       </View>
     </View>
   );

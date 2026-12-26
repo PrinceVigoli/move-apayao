@@ -38,9 +38,9 @@ export function useOfflineBannerStatus(): OfflineBannerStatus {
 }
 
 /**
- * Slim bar overlaid at the top of signed-in screens, below the status bar
- * (offset by the real top inset). It floats over content; only the map-first
- * Home moves its top bar down for it (lib/home-layout.ts topBanners).
+ * Slim bar at the top of signed-in screens, below the status bar (offset by
+ * the real top inset). It is drawn over them, and they start below it
+ * (lib/home-layout.ts topBanners).
  */
 export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
   const colors = useColors();
@@ -69,7 +69,8 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: background }]}
       >
-        <Text style={[styles.text, { color: foreground }]}>
+        {/* With both bars there, larger text leaves a small phone no room for its page. */}
+        <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: foreground }]}>
           {isOffline ? NO_SIGNAL_BANNER : SIGNAL_BACK_BANNER}
         </Text>
       </View>
@@ -90,7 +91,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
   },
-  // caption is 13/18: with the 6 dp padding the bar is 30 dp tall
-  // (OFFLINE_BANNER_HEIGHT), which DeferredGateBanner uses to sit below it.
   text: { ...typography.caption, textAlign: "center" },
 });

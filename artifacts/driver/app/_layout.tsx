@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   Inter_400Regular,
@@ -17,7 +17,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
+import { setBaseUrl, setDefaultHeaders, setReadTimeout } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { ReconsentGate } from "@/components/ReconsentGate";
 import { MunicipalityGate } from "@/components/MunicipalityGate";
@@ -28,6 +28,7 @@ import { SosButton } from "@/components/SosButton";
 import { SosOverlay } from "@/components/SosOverlay";
 import { SosScreen } from "@/components/SosScreen";
 import { SosProvider } from "@/contexts/SosContext";
+import { topBanners } from "@/lib/home-layout";
 import { deferredBannerGate } from "@/lib/location-gate";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
@@ -36,6 +37,7 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
 import { useColors } from "@/hooks/useColors";
+import { PhoneInsets } from "@/hooks/useModalInsets";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useChatOutboxRunner } from "@/lib/chat-outbox";
@@ -55,6 +57,9 @@ import {
 
 setBaseUrl(API_BASE_URL);
 setDefaultHeaders(appHeaders());
+// No answer in half a minute is no signal. A phone keeps five requests open to
+// one server: questions without an end would keep an SOS waiting for its turn.
+setReadTimeout(30_000);
 
 SplashScreen.preventAutoHideAsync();
 
@@ -113,6 +118,11 @@ function RootLayoutNav() {
   // their own error messages.
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
+  // Every screen and map reads its top inset from here, so neither bar covers
+  // a title, a name or the SOS button.
+  const barsHeight = useSyncExternalStore(topBanners.subscribe, topBanners.height, topBanners.height);
+  const insets = useSafeAreaInsets();
+  const screenInsets = useMemo(() => ({ ...insets, top: insets.top + barsHeight }), [insets, barsHeight]);
 
   // The cache is cleared on sign-out and session death in AuthProvider. It is
   // deliberately not cleared here: while the session loads, isAuthenticated is
@@ -199,6 +209,8 @@ function RootLayoutNav() {
       session may see, and the switch on sign-in or sign-out is not animated.
       The Terms and Privacy stay readable signed out (sign-up links to them).
     */}
+    <PhoneInsets.Provider value={insets}>
+    <SafeAreaInsetsContext.Provider value={screenInsets}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Protected guard={!isAuthenticated}>
         <Stack.Screen name="(auth)" options={{ headerShown: false, animation: "none" }} />
@@ -214,15 +226,16 @@ function RootLayoutNav() {
       </Stack.Protected>
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
     </Stack>
+    </SafeAreaInsetsContext.Provider>
+    </PhoneInsets.Provider>
     {/* Task 44 (C16): the shared SOS slot on screens without their own. */}
     {isAuthenticated && !inAuthGroup && <SosOverlay />}
-    {/* Overlay below the status bar; it never changes any screen's layout. */}
+    {/* Overlays below the status bar; the screens start under them. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
     {showDeferred && (
       <DeferredGateBanner
         gate={bannerGate!}
         workUnknown={gate.workUnknown}
-        belowOfflineBanner={showBanner}
       />
     )}
     {isAuthenticated && <SosScreen />}

@@ -94,7 +94,8 @@ import {
   tripReadFailure,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
-import { TRIP_MAP_SHARE, panelOverMap, tripPanelHeight } from "@/lib/map-region";
+import { homeMapPadding } from "@/lib/home-layout";
+import { TRIP_MAP_SHARE, panelOverMap, tripPanelHeight, tripPanelLimit } from "@/lib/map-region";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
@@ -205,7 +206,7 @@ export default function DriverTripScreen() {
   const [footHeight, setFootHeight] = useState(0);
   const [passengerEnd, setPassengerEnd] = useState(0);
   const [placesEnd, setPlacesEnd] = useState(0);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, height: windowHeight } = useWindowDimensions();
   // A driver who scrolled down to a button sees the top of the next stage.
   const panelScroll = useRef<ScrollView>(null);
   useEffect(() => {
@@ -701,10 +702,11 @@ export default function DriverTripScreen() {
     );
   };
 
+  const controlsEnd = insets.top + TOP_CONTROLS;
   if (isLoading || !trip) {
     const failed = !isLoading && isError;
     return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
+      <View style={[styles.center, { backgroundColor: colors.background, paddingTop: controlsEnd }]}>
         {failed && tripReadFailure(readErrorStatus) === "ended" ? (
           // A request tapped in the notification list after its time.
           <StateView
@@ -732,6 +734,8 @@ export default function DriverTripScreen() {
       </View>
     );
   }
+
+  const panelLimit = { maxHeight: tripPanelLimit({ pageHeight, top: controlsEnd }) };
 
   const driverCoord = location
     ? { latitude: location.lat, longitude: location.lon }
@@ -768,8 +772,8 @@ export default function DriverTripScreen() {
   const texts = tripPanelTexts(trip);
 
   const sheetHeight = isRunning
-    ? { maxHeight: tripPanelHeight({ pageHeight, footHeight, passengerEnd, placesEnd }) }
-    : styles.endedSheet;
+    ? { maxHeight: tripPanelHeight({ pageHeight, top: controlsEnd, footHeight, passengerEnd, placesEnd }) }
+    : [styles.endedSheet, panelLimit];
   const tileStyle = [styles.statTile, { flexBasis: 130 * fontScale }];
   const roundButton = ({ pressed }: { pressed: boolean }) => [
     styles.circleAction,
@@ -875,12 +879,11 @@ export default function DriverTripScreen() {
         // the whole route.
         followDriver={isAccepted ? "with_pickup" : isRunning}
         // Framed in the part that the buttons and the panel leave free.
-        mapPadding={{
-          top: insets.top + TOP_CONTROLS,
-          right: 0,
+        mapPadding={homeMapPadding({
+          pageHeight: (pageHeight || windowHeight) * TRIP_MAP_SHARE,
+          top: controlsEnd,
           bottom: panelOverMap({ pageHeight, panelHeight }),
-          left: 0,
-        }}
+        })}
         recenterTop={insets.top + 12}
         interactive
         style={styles.map}
@@ -907,7 +910,7 @@ export default function DriverTripScreen() {
       {isMatched ? (
         <View
           onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
-          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }, panelLimit]}
         >
           <LocationSettingsChip style={{ marginTop: space.md, marginHorizontal: space.xl }} />
           <RideOfferPanel
@@ -1336,7 +1339,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    maxHeight: "70%",
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     borderWidth: 1,
