@@ -279,14 +279,16 @@ test("wayLeftText: minutes and km, whole hundreds under 1 km, and the last 100 m
   assert.equal(wayLeftText(25_000), "About 1 h 15 min · 25.0 km left");
 });
 
-test("the bar goes from the middle step to the last one, and needs a first value", () => {
+test("the bar waits at the middle step for the first place, goes to the last one, and needs a road", () => {
   const seen = ride(CORNER);
-  assert.equal(rideBarPercent(seen(null)), null);
+  // Only the live stream says yet that the ride began, or the driver's phone has no signal.
+  assert.equal(rideBarPercent(seen(null)), 45);
   near(rideBarPercent(seen([0, 0], 0)), 45, 0.1);
   near(rideBarPercent(seen([2500, 0], 500)), 62.5, 0.1);
   // It stays where it was.
   near(rideBarPercent(seen(null, 600)), 62.5, 0.1);
   near(rideBarPercent(seen([3000, 2000], 1000)), 80, 0.1);
+  assert.equal(rideBarPercent({ ...seen(null, 1001), road: null }), null);
 });
 
 test("splitRoad: the driven part and the rest meet in one point", () => {

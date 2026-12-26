@@ -159,11 +159,11 @@ export function wayLeftText(left: number): string {
 
 /**
  * How much of the line under the three steps is filled: the middle step, on
- * board, stands at 45% of it and the last one at 80%. Null before the first
- * value.
+ * board, stands at 45% of it and the last one at 80%. Until the first place is
+ * known it waits at the middle step. Null without a road.
  */
 export function rideBarPercent({ road, driven }: RideMemory): number | null {
-  return road && driven !== null ? 45 + 35 * (driven / road.length) : null;
+  return road && 45 + 35 * ((driven ?? 0) / road.length);
 }
 
 /** The driven part of the road and the rest; they meet in one point. */
