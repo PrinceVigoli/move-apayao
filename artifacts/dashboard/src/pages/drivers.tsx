@@ -50,6 +50,7 @@ import { StatCard, StatGrid } from "@/components/stat-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { ratingText } from "@/lib/fleet-display"
 import { countTone } from "@/lib/status-display"
 import { SERVICE_CLASS_LABEL, classChangeWarnings, serviceClassLabel } from "@/lib/service-class"
 import { vehicleKind } from "@/lib/vehicle-icon"
@@ -590,8 +591,8 @@ export default function Drivers() {
                         <TableCell className="text-right tabular-nums">
                           <span className="inline-flex items-center gap-1">
                             <Star className="h-3.5 w-3.5 fill-accent text-accent-strong" aria-hidden="true" />
-                            <span className="sr-only">Rating </span>
-                            {driver.rating.toFixed(1)}
+                            <span className="sr-only">{ratingText(driver.rating).spoken}</span>
+                            <span aria-hidden="true">{ratingText(driver.rating).text}</span>
                           </span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{driver.totalTrips}</TableCell>

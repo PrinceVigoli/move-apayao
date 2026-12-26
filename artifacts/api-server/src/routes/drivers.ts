@@ -43,6 +43,7 @@ import {
   type EndShiftResult,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
+import { driverRatingSummary } from "../lib/driver-ratings";
 import { appForServiceClass, signInText } from "../lib/app-variant";
 import {
   applyQueueRadiusPing,
@@ -1446,7 +1447,7 @@ router.get(
       eq(tripRatingsTable.raterId, tripsTable.passengerId),
       eq(tripRatingsTable.rateeId, userId),
     );
-    const [trips, [ratings]] = await Promise.all([
+    const [trips, ratings] = await Promise.all([
       db
         .select({
           id: tripsTable.id,
@@ -1469,28 +1470,11 @@ router.get(
         .where(eq(tripsTable.driverId, userId))
         .orderBy(desc(tripsTable.createdAt), desc(tripsTable.id))
         .limit(DRIVER_DETAIL_TRIP_LIMIT),
-      db
-        .select({
-          count: sql<number>`count(*)::int`,
-          average: sql<number | null>`avg(${tripRatingsTable.rating})::float8`,
-        })
-        .from(tripRatingsTable)
-        .innerJoin(tripsTable, eq(tripsTable.id, tripRatingsTable.tripId))
-        .where(
-          and(
-            eq(tripRatingsTable.rateeId, userId),
-            eq(tripsTable.driverId, userId),
-            eq(tripRatingsTable.raterId, tripsTable.passengerId),
-          ),
-        ),
+      driverRatingSummary(userId),
     ]);
 
     await auditMunicipalView(scopedReq, { kind: "detail", driverId: userId });
-    res.json({
-      driver,
-      ratings: { count: ratings?.count ?? 0, average: ratings?.average ?? null },
-      trips,
-    });
+    res.json({ driver, ratings, trips });
   },
 );
 

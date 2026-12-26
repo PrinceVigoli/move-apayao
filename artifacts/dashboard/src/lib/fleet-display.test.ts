@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter } from "./fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, ratingText } from "./fleet-display"
 import type { FleetDriver, FleetDriverStatus } from "./fleet"
 
 test("a provincial admin sees the trip, its drop-off and the Trips link", () => {
@@ -20,6 +20,11 @@ test("a municipal admin's popup has no trip line: no passenger drop-off and no T
   assert.equal(activeTripLine({ id: 12, dropoffAddress: "Luna Plaza" }, { provincial: false }), null)
   assert.equal(activeTripLine({ id: 12, dropoffAddress: null }, { provincial: false }), null)
   assert.equal(activeTripLine(undefined, { provincial: false }), null)
+})
+
+test("a driver nobody has rated shows a dash, never 0.0", () => {
+  assert.deepEqual(ratingText(0), { text: "—", spoken: "No rating" })
+  assert.deepEqual(ratingText(4.25), { text: "4.3", spoken: "Rating 4.3 out of 5" })
 })
 
 test("the Fleet Map names the municipal admin's town; provincial roles get no scope line", () => {

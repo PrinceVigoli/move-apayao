@@ -34,6 +34,13 @@ export function fleetScopeLine(user: { role?: string | null; municipality?: stri
     : "Drivers registered in your municipality"
 }
 
+/** A driver nobody has rated is stored with 0. That is no rating: passengers give 1 to 5. */
+export function ratingText(rating: number): { text: string; spoken: string } {
+  return rating > 0
+    ? { text: rating.toFixed(1), spoken: `Rating ${rating.toFixed(1)} out of 5` }
+    : { text: "—", spoken: "No rating" }
+}
+
 export type FleetVehicleFilter = "all" | "ejeep" | "etrike" | "ctrike"
 
 type StatusFilter = "all" | FleetDriverStatus
