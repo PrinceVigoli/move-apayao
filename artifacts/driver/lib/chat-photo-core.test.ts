@@ -158,7 +158,7 @@ const waiting = (n: number, over: Partial<OutboxItem> = {}): OutboxItem => ({
 function buttons(over: { movingLocked?: boolean; offline?: boolean; chatOpen?: boolean; allowed?: boolean; tripItems?: OutboxItem[] } = {}) {
   const { movingLocked = false, offline = false, chatOpen = true, allowed = true, tripItems = [] } = over;
   const composer = composerState({
-    latched: true, offline, chatOpen, closedReason: chatOpen ? null : "expired", forbidden: false, tripItems, nowMs: 1000, text: "", movingLocked,
+    latched: true, offline, loadFailed: false, saved: true, chatOpen, closedReason: chatOpen ? null : "expired", forbidden: false, tripItems, nowMs: 1000, text: "", movingLocked,
   });
   return photoButtonsState({ allowed, composer, movingLocked, tripItems });
 }

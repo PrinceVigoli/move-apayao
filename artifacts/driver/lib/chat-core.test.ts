@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   OUTBOX_MAX_AGE_MS,
@@ -10,7 +12,9 @@ import {
   applySendFailure,
   buildTimeline,
   chatEntryVisible,
+  chatLoadFailed,
   chatPushTripId,
+  chatRefused,
   notificationRoute,
   classifyChatError,
   closeTripOutbox,
@@ -556,6 +560,8 @@ describe("composerState", () => {
   const base = {
     latched: true,
     offline: false,
+    loadFailed: false,
+    saved: true,
     chatOpen: true,
     closedReason: null,
     forbidden: false,
@@ -623,6 +629,73 @@ describe("composerState", () => {
     assert.equal(offline.canSend || offline.canQuickReply || offline.canType, false);
     assert.match(offline.notice ?? "", /reconnect/i);
     assert.equal(composerState({ ...base, latched: false }).mode, "loading");
+  });
+
+  it("a server that does not answer is no loading: the phone has a network, but the chat cannot come", () => {
+    const failed = { ...base, latched: false, loadFailed: true };
+    const offline = { ...base, latched: false, offline: true };
+    assert.deepEqual(composerState(failed), composerState(offline));
+    // Nothing saved: the page itself says that the chat did not load.
+    for (const input of [failed, offline]) assert.equal(composerState({ ...input, saved: false }).notice, null);
+    // One failed question later on changes nothing: messages wait on the phone.
+    assert.equal(composerState({ ...base, loadFailed: true }).mode, "open");
+  });
+
+  it("a chat that does not load says it once: no 'Loading' again at every new try, until the messages are there", async () => {
+    // The real React Query, and a server that answers when the test says so.
+    const asked: { answer: () => void; fail: () => void }[] = [];
+    const chat = new QueryObserver<string>(new QueryClient(), {
+      queryKey: ["chat"],
+      queryFn: () =>
+        new Promise((resolve, reject) =>
+          asked.push({ answer: () => resolve("messages"), fail: () => reject(new Error("Network request failed")) }),
+        ),
+      retry: 1,
+      retryDelay: 1,
+    });
+    const seen: string[] = [];
+    const draw = () => {
+      const query = chat.getCurrentResult();
+      const now = query.data ?? (chatLoadFailed(query, false) ? "failed" : "loading");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    const close = chat.subscribe(draw);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+    draw();
+    await settle();
+    asked[0]!.fail();
+    await settle();
+    assert.equal(asked.length, 2, "the first try failed, the second is under way");
+    assert.deepEqual(seen, ["loading", "failed"]);
+    asked[1]!.fail();
+    await settle();
+    void chat.refetch(); // the next poll
+    await settle();
+    asked[2]!.answer();
+    await settle();
+    close();
+    assert.deepEqual(seen, ["loading", "failed", "messages"]);
+    // Once the chat was there, a failed poll is no reason to stop.
+    assert.equal(chatLoadFailed({ failureCount: 2, isFetchedAfterMount: true }, true), false);
+  });
+
+  it("the page: one answer for the text, the box and the button, which is busy only after a tap", () => {
+    const page = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8");
+    assert.match(page, /const loadFailed = chatLoadFailed\(chatQuery, latched\);/);
+    // With one's own waiting message in the list the page has no text of its own.
+    assert.match(page, /\bloadFailed,\s*saved: !!snapshot \|\| tripItems\.length > 0,/);
+    assert.match(page, /: loadFailed \? \([\s\S]{0,200}Couldn't load the chat\.[\s\S]{0,120}\btryAgain\b/);
+    assert.doesNotMatch(page, /chatQuery\.(isError|isFetching)/);
+    assert.match(page, /setRetrying\(true\);\s*void chatQuery\.refetch\(\)\.finally\(\(\) => setRetrying\(false\)\);/);
+  });
+
+  it("a chat that is not this person's is asked for once, not every 15 seconds", () => {
+    for (const status of [403, 404]) assert.equal(chatRefused({ status, data: null }), true);
+    for (const other of [null, new Error("Network request failed"), { status: 401, data: null }, { status: 429, data: null }, { status: 503, data: null }]) {
+      assert.equal(chatRefused(other), false);
+    }
+    const hook = readFileSync(new URL("../hooks/useTripChat.ts", import.meta.url), "utf8");
+    assert.match(hook, /refetchInterval: \(query\) => \{\s*if \(chatRefused\(query\.state\.error\)\) return false;/);
   });
 
   it("offline after a fetch this session: still sends (queued), with a notice", () => {

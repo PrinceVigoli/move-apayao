@@ -543,6 +543,24 @@ const PHOTO_REFUSALS: Record<string, string> = {
   PHOTO_TYPE_UNSUPPORTED: PHOTO_TYPE_TEXT,
 };
 
+/** This chat is not for this person, now or later: no use in asking for it again. */
+export function chatRefused(error: unknown): boolean {
+  const { kind } = classifyChatError(error);
+  return kind === "forbidden" || kind === "not_found";
+}
+
+/**
+ * One try has failed, and the chat has not come since the app was started. Not
+ * `isError`: without messages React Query counts each new try as a first one,
+ * so the page went back to "Loading" at every poll.
+ */
+export function chatLoadFailed(
+  query: { failureCount: number; isFetchedAfterMount: boolean },
+  latched: boolean,
+): boolean {
+  return !latched && (query.failureCount > 0 || query.isFetchedAfterMount);
+}
+
 /** Classifies a failed chat request (the generated client's ApiError carries status and data). */
 export function classifyChatError(error: unknown): ChatFailure {
   const e = error as { status?: unknown; data?: unknown } | null | undefined;
@@ -584,6 +602,10 @@ export interface ComposerInput {
   /** The chat was fetched successfully this app session (rule 16). */
   latched: boolean;
   offline: boolean;
+  /** The last try to fetch it failed, though the phone has a network. */
+  loadFailed: boolean;
+  /** The phone has messages of this chat to show. */
+  saved: boolean;
   chatOpen: boolean;
   closedReason: string | null;
   /** A chat request answered 403: no longer on this trip. */
@@ -614,7 +636,7 @@ const codePoints = (s: string) => [...s].length;
 
 export function composerState(input: ComposerInput): ComposerState {
   const remaining = CHAT_BODY_MAX_CHARS - codePoints(input.text.trim());
-  const shut = (mode: ComposerState["mode"], notice: string): ComposerState => ({
+  const shut = (mode: ComposerState["mode"], notice: string | null): ComposerState => ({
     mode,
     canType: false,
     canSend: false,
@@ -631,7 +653,11 @@ export function composerState(input: ComposerInput): ComposerState {
   if (input.latched && !input.chatOpen) return shut("closed", closedReasonText(input.closedReason));
   if (closedItem) return shut("closed", closedReasonText(closedItem.failureMessage));
   if (input.tripItems.some((i) => i.failure === "forbidden")) return shut("closed", FORBIDDEN_TEXT);
-  if (!input.latched) return shut(input.offline ? "saved" : "loading", input.offline ? SAVED_TEXT : LOADING_TEXT);
+  if (!input.latched) {
+    if (!input.offline && !input.loadFailed) return shut("loading", LOADING_TEXT);
+    // With nothing saved the page itself says that the chat did not load.
+    return shut("saved", input.saved ? SAVED_TEXT : null);
+  }
   if (input.tripItems.some((i) => i.failure === "trip_limit")) {
     return { ...shut("open", TRIP_LIMIT_TEXT), canType: false };
   }

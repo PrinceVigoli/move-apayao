@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
@@ -69,7 +69,8 @@ import {
   CHAT_PAGE_SIZE,
   CHAT_POLL_MS,
   buildTimeline,
-  classifyChatError,
+  chatLoadFailed,
+  chatRefused,
   composerState,
   counterAnnouncement,
   noticeAnnouncement,
@@ -79,6 +80,7 @@ import {
 } from "@/lib/chat-core";
 import {
   DRIVER_QUICK_REPLIES,
+  OFFLINE_TEXT,
   PHOTOS_WAITING_TEXT,
   PHOTO_INVALID_TEXT,
   PHOTO_NOT_SAVED_TEXT,
@@ -164,6 +166,7 @@ export default function DriverTripChatScreen() {
   const queryClient = useQueryClient();
   const offline = useIsOffline();
   const visible = useScreenVisible();
+  const keyboardOpen = useKeyboardState((state) => state.isVisible);
 
   const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled, refetchInterval: visible ? 10_000 : false },
@@ -184,10 +187,16 @@ export default function DriverTripChatScreen() {
       visible && (!data || data.chatOpen || data.closedReason === "not_started") ? CHAT_POLL_MS : false,
   });
   const snapshot = chatQuery.data;
-  const queryFailure = chatQuery.error ? classifyChatError(chatQuery.error).kind : null;
-  const forbidden = notMine || streamForbidden || queryFailure === "forbidden" || queryFailure === "not_found";
+  const forbidden = notMine || streamForbidden || chatRefused(chatQuery.error);
   // Rule 16: sending, reporting and read receipts need the chat fetched this session.
   const latched = enabled && chatFetchedThisSession(tripId) && !!snapshot;
+  const loadFailed = chatLoadFailed(chatQuery, latched);
+  // Busy only after the driver's own tap, not at every poll.
+  const [retrying, setRetrying] = useState(false);
+  const tryAgain = () => {
+    setRetrying(true);
+    void chatQuery.refetch().finally(() => setRetrying(false));
+  };
 
   const outbox = useChatOutbox();
   const tripItems = useMemo(
@@ -214,6 +223,8 @@ export default function DriverTripChatScreen() {
   const composer = composerState({
     latched,
     offline,
+    loadFailed,
+    saved: !!snapshot || tripItems.length > 0,
     chatOpen: snapshot?.chatOpen ?? false,
     closedReason: snapshot?.closedReason ?? null,
     forbidden,
@@ -838,11 +849,11 @@ export default function DriverTripChatScreen() {
           title="No signal"
           body="The chat will load when it's back."
         />
-      ) : chatQuery.isError ? (
+      ) : loadFailed ? (
         <StateView
           kind="error"
-          title={offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
-          action={{ title: "Try again", onPress: () => void chatQuery.refetch() }}
+          title="Couldn't load the chat."
+          action={{ title: "Try again", onPress: tryAgain, loading: retrying }}
         />
       ) : (
         <StateView kind="loading" title="Loading chat" />
@@ -920,10 +931,13 @@ export default function DriverTripChatScreen() {
         {/* Task 41 (I1): in the column's flow between the messages and the
             notice and composer, so it covers neither the back button at the
             top nor the composer below. Nothing unless location is off during
-            active work. */}
-        <LocationSettingsChip style={{ marginHorizontal: 12, marginVertical: 6 }} />
+            active work. With the keyboard open its room is the composer's:
+            on a small phone "Send" was behind the keyboard. */}
+        {!keyboardOpen && <LocationSettingsChip style={{ marginHorizontal: 12, marginVertical: 6 }} />}
 
-        {composer.notice && (
+        {/* The bar at the top says "No signal" too: with the keyboard open and
+            large text it would push "Send" behind the keys. */}
+        {composer.notice && !(keyboardOpen && composer.notice === OFFLINE_TEXT) && (
           <View
             style={[
               styles.notice,

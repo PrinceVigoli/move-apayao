@@ -73,7 +73,8 @@ import {
   CHAT_POLL_MS,
   CHAT_ACTIVE_STATUSES,
   buildTimeline,
-  classifyChatError,
+  chatLoadFailed,
+  chatRefused,
   composerState,
   counterAnnouncement,
   noticeAnnouncement,
@@ -176,10 +177,16 @@ export default function TripChatScreen() {
       visible && (!data || data.chatOpen || data.closedReason === "not_started") ? CHAT_POLL_MS : false,
   });
   const snapshot = chatQuery.data;
-  const queryFailure = chatQuery.error ? classifyChatError(chatQuery.error).kind : null;
-  const forbidden = streamForbidden || queryFailure === "forbidden" || queryFailure === "not_found";
+  const forbidden = streamForbidden || chatRefused(chatQuery.error);
   // Rule 16: sending, reporting and read receipts need the chat fetched this session.
   const latched = validTrip && chatFetchedThisSession(tripId) && !!snapshot;
+  const loadFailed = chatLoadFailed(chatQuery, latched);
+  // Busy only after the passenger's own tap, not at every poll.
+  const [retrying, setRetrying] = useState(false);
+  const tryAgain = () => {
+    setRetrying(true);
+    void chatQuery.refetch().finally(() => setRetrying(false));
+  };
 
   const outbox = useChatOutbox();
   const tripItems = useMemo(
@@ -203,6 +210,8 @@ export default function TripChatScreen() {
   const composer = composerState({
     latched,
     offline,
+    loadFailed,
+    saved: !!snapshot || tripItems.length > 0,
     chatOpen: snapshot?.chatOpen ?? false,
     closedReason: snapshot?.closedReason ?? null,
     forbidden,
@@ -777,17 +786,22 @@ export default function TripChatScreen() {
           No signal. The chat will load when it's back.
         </Text>
       </View>
-    ) : chatQuery.isError ? (
+    ) : loadFailed ? (
       <View style={styles.empty}>
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          {offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
-        </Text>
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>Couldn't load the chat.</Text>
         <Pressable
-          onPress={() => void chatQuery.refetch()}
+          onPress={tryAgain}
+          disabled={retrying}
           accessibilityRole="button"
+          accessibilityLabel="Try again"
+          accessibilityState={{ disabled: retrying, busy: retrying }}
           style={[styles.retryButton, { borderColor: colors.borderStrong }]}
         >
-          <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Try again</Text>
+          {retrying ? (
+            <ActivityIndicator color={colors.primaryStrong} />
+          ) : (
+            <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Try again</Text>
+          )}
         </Pressable>
       </View>
     ) : (
@@ -1078,6 +1092,7 @@ const styles = StyleSheet.create({
   },
   loadEarlierText: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
   retryButton: {
+    minWidth: 112,
     minHeight: MIN_TARGET,
     paddingHorizontal: 20,
     borderRadius: 22,
