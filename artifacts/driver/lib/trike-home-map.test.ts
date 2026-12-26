@@ -149,6 +149,25 @@ test("wiring: the online button says what is happening, for the eye and for the 
   assert.match(trike, /besideButton=\{terminal\.walkUpOffered\}/);
 });
 
+test("wiring: only a driver in a terminal line is asked before going offline, and never over a ride request", () => {
+  const toggle = trike.slice(trike.indexOf("const toggle = () => {"), trike.indexOf("const main ="));
+  assert.match(
+    toggle,
+    /if \(offlineBlocked\) return;\s*if \(!on\) void goOnline\(\);\s*else if \(terminal\.card\.kind === "queued"\) setAsked\(true\);\s*else void goOffline\(\);/,
+  );
+  assert.match(
+    trike,
+    /goOfflineQuestion\(\{\s*asked,\s*canEnd: on && !offlineBlocked,\s*request: notice === "offer",\s*inFront: useScreenVisible\(\),\s*card: terminal\.card,\s*\}\)/,
+  );
+  // What closed by itself stays closed, also when the request is over.
+  assert.match(trike, /if \(asked && question === null\) setAsked\(false\);\s*\}, \[asked, question\]\);/);
+  // It cannot be asked over a request, so then the switch waits.
+  assert.match(trike, /disabled=\{toggling \|\| offlineBlocked \|\| \(terminal\.card\.kind === "queued" && notice === "offer"\)\}/);
+  const sheet = trike.slice(trike.indexOf("<QuestionSheet"));
+  assert.match(sheet, /visible=\{question !== null\}\s*title="Go offline\?"\s*body=\{question \?\? ""\}\s*keepTitle="Stay online"\s*endTitle="Go offline"/);
+  assert.match(sheet, /onKeep=\{\(\) => setAsked\(false\)\}\s*onEnd=\{\(\) => \{\s*setAsked\(false\);\s*void goOffline\(\);\s*\}\}/);
+});
+
 test("wiring: both phone-settings prompts can be found in the details", () => {
   const details = trike.slice(trike.indexOf("const details = ("), trike.indexOf("return ("));
   assert.match(details, /<AlwaysLocationNotice/);

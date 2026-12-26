@@ -6,6 +6,7 @@ import {
   createSingleFlight,
   formatDistance,
   formatElapsed,
+  goOfflineQuestion,
   httpStatus,
   offlineBlockedMessage,
   offerSecondsLeft,
@@ -54,7 +55,7 @@ describe("queueCardState", () => {
       terminals: undefined,
       queue: { queue: { terminal: { id: 1, name: "Luna Terminal" }, place: 2, waitingCount: 5 } },
     });
-    assert.deepEqual(state, { kind: "queued", terminalName: "Luna Terminal", label: "In queue · #2 of 5" });
+    assert.deepEqual(state, { kind: "queued", terminalName: "Luna Terminal", place: 2, label: "In queue · #2 of 5" });
   });
 
   it("enables Join only inside the radius", () => {
@@ -310,6 +311,37 @@ describe("onlineButtonLine", () => {
     // Without signal that can take long.
     assert.equal(onlineButtonLine({ ...comingBack, noSignal: true }), "No signal. Requests can't reach you.");
     assert.equal(onlineButtonLine({ ...comingBack, workOpen: true }), null);
+  });
+});
+
+describe("goOfflineQuestion", () => {
+  const inLine = (place: number) =>
+    queueCardState({ ...base, queue: { queue: { terminal: { id: 1, name: "Luna Terminal" }, place, waitingCount: 5 } } });
+  const tapped = { asked: true, canEnd: true, request: false, inFront: true, card: inLine(2) };
+
+  it("names the place that would be lost, as it is now", () => {
+    assert.equal(goOfflineQuestion(tapped), "You are #2 in line at Luna Terminal. You will lose your place.");
+    assert.equal(goOfflineQuestion({ ...tapped, card: inLine(1) }), "You are #1 in line at Luna Terminal. You will lose your place.");
+  });
+
+  it("is asked only after a tap, and only in a line", () => {
+    assert.equal(goOfflineQuestion({ ...tapped, asked: false }), null);
+    const others: QueueCardInput[] = [
+      { ...base, online: false },
+      { ...base, queue: undefined },
+      { ...base, terminals: [] },
+      base,
+    ];
+    for (const other of others) {
+      const card = queueCardState(other);
+      assert.equal(goOfflineQuestion({ ...tapped, card }), null, card.kind);
+    }
+  });
+
+  it("goes by itself: a ride request, no way to go offline any more, another page", () => {
+    assert.equal(goOfflineQuestion({ ...tapped, request: true }), null);
+    assert.equal(goOfflineQuestion({ ...tapped, canEnd: false }), null);
+    assert.equal(goOfflineQuestion({ ...tapped, inFront: false }), null);
   });
 });
 

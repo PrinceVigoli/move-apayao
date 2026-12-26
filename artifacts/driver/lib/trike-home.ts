@@ -54,7 +54,7 @@ export type QueueCardState =
   | { kind: "hidden" }
   | { kind: "loading" }
   | { kind: "no_terminal" }
-  | { kind: "queued"; terminalName: string; label: string }
+  | { kind: "queued"; terminalName: string; place: number; label: string }
   | {
       kind: "nearest";
       terminal: TerminalLike;
@@ -77,6 +77,7 @@ export function queueCardState(input: QueueCardInput): QueueCardState {
     return {
       kind: "queued",
       terminalName: queued.terminal.name,
+      place: queued.place,
       label: queueLabel(queued.place, queued.waitingCount),
     };
   }
@@ -198,6 +199,26 @@ export function onlineButtonLine(input: {
   if (input.locationOff) return "Turn on Location to get requests";
   if (input.noSignal) return "No signal. Requests can't reach you.";
   return input.isOnline ? "Waiting for ride requests" : "One moment…";
+}
+
+/**
+ * What is asked before a driver in a terminal line goes offline; null when
+ * there is nothing to ask, or not any more: then the question goes by itself.
+ */
+export function goOfflineQuestion(input: {
+  /** The online button was tapped. */
+  asked: boolean;
+  /** Still online, and no trip keeps the driver online. */
+  canEnd: boolean;
+  /** A ride request waits: nothing may cover it. */
+  request: boolean;
+  /** Home is in front. */
+  inFront: boolean;
+  card: QueueCardState;
+}): string | null {
+  const { asked, canEnd, request, inFront, card } = input;
+  if (!asked || !canEnd || request || !inFront || card.kind !== "queued") return null;
+  return `You are #${card.place} in line at ${card.terminalName}. You will lose your place.`;
 }
 
 /**

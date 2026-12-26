@@ -37,6 +37,7 @@ import { dutyBusy } from "@/lib/shown-duty";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
+import { QuestionSheet } from "@/components/ui/QuestionSheet";
 import { StateView, type StateAction } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography } from "@/constants/theme";
@@ -53,6 +54,7 @@ import { OnlineButton } from "@/components/home/OnlineButton";
 import { useHomePosition } from "@/hooks/useHomePosition";
 import { useFinishedRide } from "@/hooks/useFinishedRide";
 import { useRingSilence } from "@/hooks/useRingSilence";
+import { useScreenVisible } from "@/hooks/useTripChat";
 import { useNoSignal } from "@/hooks/useTrikeSignal";
 import { useTrikeTerminal } from "@/hooks/useTrikeTerminal";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
@@ -67,7 +69,13 @@ import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
 import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
-import { offlineBlockedMessage, onlineButtonLine, trikeHomeMain, trikeHomeNotice } from "@/lib/trike-home";
+import {
+  goOfflineQuestion,
+  offlineBlockedMessage,
+  onlineButtonLine,
+  trikeHomeMain,
+  trikeHomeNotice,
+} from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 const WORDS = shiftWords(APP_VARIANT);
@@ -314,11 +322,36 @@ function OnDemandDriveScreen() {
   const tripOpen = !!active || (work !== "unknown" && work.trip);
   const walkUpOpen = !!terminal.walkUp || (work !== "unknown" && work.walkUp);
   const offlineBlocked = on && (tripOpen || walkUpOpen);
+  const [asked, setAsked] = useState(false);
   const toggle = () => {
     if (offlineBlocked) return;
-    if (on) void goOffline();
-    else void goOnline();
+    if (!on) void goOnline();
+    else if (terminal.card.kind === "queued") setAsked(true);
+    else void goOffline();
   };
+
+  const notice = trikeHomeNotice({
+    offer: !!incoming && offerSeconds > 0,
+    paid: paid !== null,
+    error: !!error,
+    locationOff: useLocationSettingsNeeded(),
+    offlineBlocked,
+    queueDropped: !!terminal.droppedNotice,
+    needsAlwaysLocation,
+    isOnline: duty !== "off",
+    positionKnown: position.point !== null,
+  });
+  const question = goOfflineQuestion({
+    asked,
+    canEnd: on && !offlineBlocked,
+    request: notice === "offer",
+    inFront: useScreenVisible(),
+    card: terminal.card,
+  });
+  // Gone by itself: it does not come back when the request is over.
+  useEffect(() => {
+    if (asked && question === null) setAsked(false);
+  }, [asked, question]);
 
   const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
   const line = onlineButtonLine({
@@ -335,24 +368,14 @@ function OnDemandDriveScreen() {
       title={on ? "Online" : "Go online"}
       subtitle={line ?? undefined}
       busy={toggling}
-      disabled={toggling || offlineBlocked}
+      // In a line the driver is asked first, and that would cover the ride request.
+      disabled={toggling || offlineBlocked || (terminal.card.kind === "queued" && notice === "offer")}
       onPress={toggle}
       a11yLabel={["Online for ride requests", line].filter(Boolean).join(". ")}
       besideButton={terminal.walkUpOffered}
     />
   );
 
-  const notice = trikeHomeNotice({
-    offer: !!incoming && offerSeconds > 0,
-    paid: paid !== null,
-    error: !!error,
-    locationOff: useLocationSettingsNeeded(),
-    offlineBlocked,
-    queueDropped: !!terminal.droppedNotice,
-    needsAlwaysLocation,
-    isOnline: duty !== "off",
-    positionKnown: position.point !== null,
-  });
   // Notices are see-through: over the map they need a ground.
   const ground = [styles.noticeGround, { backgroundColor: colors.background }];
   const blockedText = offlineBlockedMessage({ trip: tripOpen, walkUp: walkUpOpen });
@@ -519,6 +542,18 @@ function OnDemandDriveScreen() {
         onDetailsOpenChange={setDetailsOpen}
       />
       <TrikeTerminalSheets terminal={terminal} />
+      <QuestionSheet
+        visible={question !== null}
+        title="Go offline?"
+        body={question ?? ""}
+        keepTitle="Stay online"
+        endTitle="Go offline"
+        onKeep={() => setAsked(false)}
+        onEnd={() => {
+          setAsked(false);
+          void goOffline();
+        }}
+      />
     </>
   );
 }
