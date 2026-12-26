@@ -131,6 +131,8 @@ export interface TrackInput {
 export interface TrackView {
   title: string;
   detail: string | null;
+  /** When the e-jeep was last seen, while that is old. */
+  seen?: string;
   /** This trip's own e-jeep; never one that is on another trip. */
   vehicle: MapVehiclePin | null;
 }
@@ -227,11 +229,11 @@ export function ticketTrack({ ticket, ticketKnown, service, answer, line, nowMs 
     aboard && ticket.dropoff?.kind === "tell_driver" && "Tell the driver where to stop.",
     boarding && `Leaves at ${formatManilaTime(run.departureAt)}.`,
     !service.location && "Waiting for the e-jeep's position.",
-    old && `Last seen at ${formatManilaTime(service.location!.updatedAt)}.`,
   ];
   return {
     title: boarding ? `Boarding at ${run.stops[run.currentStopIndex]?.name ?? "the first stop"}` : whereText(ticket, run, service, line, nowMs),
     detail: detail.filter(Boolean).join(" ") || null,
+    ...(old && { seen: `Last seen at ${formatManilaTime(service.location!.updatedAt)}.` }),
     vehicle: pin && { ...pin, old },
   };
 }

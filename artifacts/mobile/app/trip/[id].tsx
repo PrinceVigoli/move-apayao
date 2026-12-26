@@ -94,10 +94,11 @@ import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
   CHAT_QUERY_STATUSES,
+  chatAskOnReturn,
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
-import { chatButtonText, chatOpenAfterRide } from "@/lib/chat-copy";
+import { chatButtonText } from "@/lib/chat-copy";
 import { cleanAddress } from "@/lib/place-label";
 
 function openInMaps(lat: number, lon: number, label: string) {
@@ -336,6 +337,11 @@ export default function TripDetailScreen() {
       : null;
   const view = trip ? tripScreenView(trip, data?.driver, pickupEta) : null;
   const driver = view?.driver ?? null;
+  const lines = view?.lines.map((line) => (
+    <AppText key={line} variant="body" tone="muted">
+      {line}
+    </AppText>
+  ));
   const oldServerCode = trip ? oldServerCodeText(trip) : null;
   const waiting = view?.stage === "searching" || view?.stage === "offered";
   // Driver chat (Part 26, trike trips only): the button and its unread badge.
@@ -343,15 +349,22 @@ export default function TripDetailScreen() {
   // re-read every 15 s for the badge (a push refreshes it sooner). Paused
   // under the chat screen (which polls and streams itself) and in the
   // background, so the two screens never poll together (review m5).
-  // Also after the ride until the chat closes: the button says that it is open.
+  // Also after the ride until the server says that the chat is closed: the button
+  // says that it is open, and the phone's clock can be wrong.
   const chatQuery = useTripChatQuery(tripId, {
     enabled: !!tripId && driver !== null && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
     refetchInterval: (data) =>
       tripScreenVisible &&
-      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || chatOpenAfterRide(trip, data, Date.now()))
+      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || (trip?.status === "completed" && data?.chatOpen))
         ? CHAT_POLL_MS
         : false,
   });
+  // The timer begins anew when the page comes to the front: do not wait for it.
+  const inFrontAfterRide = tripScreenVisible && trip?.status === "completed";
+  useEffect(() => {
+    if (inFrontAfterRide && chatAskOnReturn(chatQuery, Date.now())) void chatQuery.refetch({ cancelRefetch: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inFrontAfterRide]);
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
     status: trip?.status,
@@ -361,7 +374,14 @@ export default function TripDetailScreen() {
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
   const chatText =
-    trip && chatButtonText({ trip, chat, firstName: driver?.firstName ?? null, nowMs: Date.now() });
+    trip &&
+    chatButtonText({
+      trip,
+      chat,
+      answeredAt: chatQuery.dataUpdatedAt,
+      firstName: driver?.firstName ?? null,
+      nowMs: Date.now(),
+    });
   // Spinner only for a user pull, not for the 5s background poll.
   const pull = usePullToRefresh(() => refetch());
 
@@ -435,16 +455,14 @@ export default function TripDetailScreen() {
                   <Feather name="x-circle" size={22} color={colors.mutedForeground} />
                 )}
                 <View style={[{ gap: 2 }, (waiting || view.stage === "cancelled") && { flex: 1 }]}>
-                  <View accessibilityLiveRegion="polite" style={{ gap: 2 }}>
+                  <View accessibilityLiveRegion="polite" collapsable={false} style={{ gap: 2 }}>
                     <AppText variant={waiting ? "subtitle" : "headline"} accessibilityRole="header">
                       {view.title}
                     </AppText>
-                    {view.lines.map((line) => (
-                      <AppText key={line} variant="body" tone="muted">
-                        {line}
-                      </AppText>
-                    ))}
+                    {/* Not "3 min away": it would be read out again with each new minute. */}
+                    {view.stage !== "accepted" && lines}
                   </View>
+                  {view.stage === "accepted" && lines}
                   {waiting && (
                     <SearchTime trip={trip} answeredAt={tripQuery.dataUpdatedAt} visible={tripScreenVisible} />
                   )}

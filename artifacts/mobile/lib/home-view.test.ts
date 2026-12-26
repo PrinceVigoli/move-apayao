@@ -9,6 +9,7 @@ import {
   linesText,
   servicePress,
   sheetMaxHeight,
+  tripSheetMaxHeight,
   trackSheetMaxHeight,
   type HomeSheet,
 } from "./home-view";
@@ -250,6 +251,26 @@ describe("the sheet's height", () => {
     // A small phone with large text.
     assert.equal(sheetMaxHeight(640, 300, 88), 228);
     assert.equal(sheetMaxHeight(640, 500, 88), 192);
+  });
+
+  it("with both places set it may be higher, as long as 120 dp of map stay under the bars at the top", () => {
+    // The owner's phone, and a tall narrow one: 68% of the screen, or up to that map.
+    assert.equal(tripSheetMaxHeight(891, 163), 891 * 0.68);
+    assert.equal(tripSheetMaxHeight(780, 163), 780 - 163 - 120);
+    // A small phone: 60% leaves less map than that already. As it was.
+    assert.equal(tripSheetMaxHeight(640, 163), 640 * 0.6);
+    // Notices or large text at the top.
+    assert.equal(tripSheetMaxHeight(891, 220), 891 - 220 - 120);
+    for (const [height, top] of [[891, 240], [891, 420], [780, 200], [640, 300], [640, 500]] as const) {
+      assert.equal(tripSheetMaxHeight(height, top), sheetMaxHeight(height, top, 0), `${height}, ${top}`);
+    }
+    for (let top = 60; top < 600; top += 7) {
+      for (const height of [640, 780, 891, 1000]) {
+        const [before, now] = [sheetMaxHeight(height, top, 0), tripSheetMaxHeight(height, top)];
+        assert.ok(now >= before && now <= Math.max(before, height * 0.68));
+        assert.ok(now === before || height - top - now >= 120, `${height}, ${top}`);
+      }
+    }
   });
 
   it("grows for a pinned bar with very large text, but never over the back button", () => {

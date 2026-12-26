@@ -333,7 +333,7 @@ export default function HomeScreen() {
             <ScrollView contentContainerStyle={styles.sheetContent} bounces={false}>
               <ActiveRideList limit={1} {...rides} />
 
-              <View style={styles.words} accessibilityLiveRegion="polite">
+              <View style={styles.words} accessibilityLiveRegion="polite" collapsable={false}>
                 <AppText variant="headline" accessibilityRole="header">
                   {sheet.title}
                 </AppText>

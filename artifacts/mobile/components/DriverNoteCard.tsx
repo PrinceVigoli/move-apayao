@@ -33,7 +33,7 @@ export function DriverNoteCard({ trip, stage }: { trip: Trip; stage: TripStage }
     <>
       {waiting && note && (
         <Card tone="outlined" style={styles.card}>
-          <View accessibilityLiveRegion="polite" style={styles.words}>
+          <View accessibilityLiveRegion="polite" collapsable={false} style={styles.words}>
             <AppText>{`Your note: “${note.text}”`}</AppText>
             <AppText variant="bodySm" tone="muted">
               We send it when a driver accepts.

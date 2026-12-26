@@ -1,4 +1,4 @@
-const WORDS = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
+const WORDS = ["", "Poor", "Fair", "OK", "Very good", "Excellent"];
 
 export const STAR_NEEDED = "Please tap a star from 1 to 5.";
 

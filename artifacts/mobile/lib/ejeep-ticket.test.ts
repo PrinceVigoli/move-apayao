@@ -269,7 +269,7 @@ describe("the e-jeep on the ticket's map", () => {
   it("an old position is grey with its time; none is said", () => {
     const old = onRoad(1, {}, { service: service(running(1), 1.5, minutes(-2)) });
     assert.equal(old.vehicle?.old, true);
-    assert.equal(old.detail, "Last seen at 4:58 PM.");
+    assert.deepEqual([old.seen, old.detail], ["Last seen at 4:58 PM.", null]);
     const none = onRoad(1, {}, { service: service(running(1), null) });
     assert.equal(none.vehicle, null);
     assert.equal(none.detail, "Waiting for the e-jeep's position.");

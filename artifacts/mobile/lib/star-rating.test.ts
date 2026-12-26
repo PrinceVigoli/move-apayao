@@ -8,7 +8,7 @@ test("the line under the stars says what is chosen, and asks for a star when the
   assert.equal(STAR_NEEDED, "Please tap a star from 1 to 5.");
   assert.deepEqual(
     [1, 2, 3, 4, 5].map((star) => starLine(star, false).text),
-    ["1 out of 5 · Poor", "2 out of 5 · Fair", "3 out of 5 · Good", "4 out of 5 · Very good", "5 out of 5 · Excellent"],
+    ["1 out of 5 · Poor", "2 out of 5 · Fair", "3 out of 5 · OK", "4 out of 5 · Very good", "5 out of 5 · Excellent"],
   );
   // A tapped star takes the red words away.
   assert.deepEqual(starLine(4, true), { text: "4 out of 5 · Very good", tone: "primary" });

@@ -81,7 +81,6 @@ function StateCard({
         },
         style,
       ]}
-      accessibilityLiveRegion={live ? "polite" : undefined}
     >
       <View style={[styles.iconWrap, { backgroundColor: tone.bg }]}>
         {icon === "jeepney" ? (
@@ -90,14 +89,17 @@ function StateCard({
           <Feather name={icon} size={26} color={tone.fg} />
         )}
       </View>
-      <AppText variant="subtitle" center accessibilityRole="header">
-        {title}
-      </AppText>
-      {!!body && (
-        <AppText variant="bodySm" tone="muted" center>
-          {body}
+      {/* Not the button: it turns with each try to load again. */}
+      <View style={styles.words} accessibilityLiveRegion={live ? "polite" : undefined} collapsable={false}>
+        <AppText variant="subtitle" center accessibilityRole="header">
+          {title}
         </AppText>
-      )}
+        {!!body && (
+          <AppText variant="bodySm" tone="muted" center>
+            {body}
+          </AppText>
+        )}
+      </View>
       {children}
     </View>
   );
@@ -194,5 +196,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: spacing.xxs,
   },
+  words: { alignItems: "center", gap: spacing.xs },
   action: { alignSelf: "stretch", marginTop: spacing.xs },
 });

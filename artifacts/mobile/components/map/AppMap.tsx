@@ -525,6 +525,7 @@ export function AppMap({
           style={[styles.failed, { top: padding.top, bottom: padding.bottom }]}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
+          collapsable={false}
         >
           <Text style={[styles.failedText, { color: colors.foreground }]}>The map did not load.</Text>
         </View>

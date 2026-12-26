@@ -60,9 +60,10 @@ test("on the ride page it stands under the words, where a screen reader does not
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const page = read("../app/trip/[id].tsx");
   const spoken = page.match(/<View accessibilityLiveRegion="polite"[^>]*>[\s\S]*?<\/View>/)?.[0] ?? "";
-  assert.match(spoken, /\{view\.title\}[\s\S]*\{view\.lines\.map\(/);
+  assert.match(spoken, /\{view\.title\}[\s\S]*\{view\.stage !== "accepted" && lines\}/);
   assert.doesNotMatch(spoken, /SearchTime/);
   assert.ok(page.includes(`${spoken}
+                  {view.stage === "accepted" && lines}
                   {waiting && (
                     <SearchTime trip={trip} answeredAt={tripQuery.dataUpdatedAt} visible={tripScreenVisible} />
                   )}`));

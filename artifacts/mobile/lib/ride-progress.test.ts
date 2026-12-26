@@ -30,15 +30,22 @@ function encode(spots: Spot[]): string {
   return out;
 }
 
-/** A ride on one road; every call is a new position, `seconds` after the start. */
-function ride(road: Spot[] | null, tripId = 7) {
+const START = 1_766_700_000_000;
+
+/**
+ * A ride on one road; every call is a new position, `seconds` after the start.
+ * `started`: the ride has its start time. "later": only the live stream said so far that it began.
+ */
+function ride(road: Spot[] | null, started: boolean | "later" = false) {
   let memory: RideMemory | null = null;
   const polyline = road && encode(road);
-  return (spot: Spot | null, seconds = 0) => {
+  return (spot: Spot | null, seconds = 0, now = started) => {
     memory = rememberRide(memory, {
-      tripId,
+      tripId: 7,
       polyline,
-      position: spot && { ...at(spot), ts: 1_766_700_000_000 + seconds * 1000 },
+      startKnown: now !== "later",
+      startedAt: now === true ? new Date(START).toISOString() : null,
+      position: spot && { ...at(spot), ts: START + seconds * 1000 },
     });
     return memory;
   };
@@ -54,6 +61,20 @@ const OUT_AND_BACK: Spot[] = [[0, 0], [700, 0], [2000, 0], [900, 0], [0, 0]];
 const SHORT_PIECES: Spot[] = Array.from({ length: 121 }, (_, i) => [i * 25, 0]);
 /** Down a hill: two long parts, 60 m apart. */
 const HAIRPIN: Spot[] = [[0, 0], [600, 0], [600, 60], [0, 60]];
+/** Up a mountain: ten legs of 300 m, 40 m apart, 3360 m in all. */
+const HAIRPINS: Spot[] = Array.from({ length: 10 }, (_, leg): Spot[] => {
+  const ends: Spot[] = [[0, leg * 40], [300, leg * 40]];
+  return leg % 2 === 0 ? ends : ends.reverse();
+}).flat();
+/** Round the block: 2385 m, and it ends 15 m beside its start. */
+const LOOP: Spot[] = [[0, 0], [600, 0], [600, 600], [0, 600], [0, 15]];
+/** The place after so many metres on the road with hairpins. */
+function onHairpins(driven: number): Spot {
+  const leg = Math.min(9, Math.floor(driven / 340));
+  const along = driven - leg * 340;
+  const east = Math.min(300, along);
+  return [leg % 2 === 0 ? east : 300 - east, leg * 40 + Math.max(0, along - 300)];
+}
 
 test("the way left is counted along the road, from beside it too", () => {
   const seen = ride(CORNER);
@@ -111,6 +132,81 @@ test("where two parts of the road lie near each other, the one that fits the way
   near(seen([500, 25], 110).driven, 760);
 });
 
+test("opened in the middle of a road with hairpins, it begins at the place nearest to the vehicle", () => {
+  for (let first = 0; first < 3360; first += 70) {
+    const seen = ride(HAIRPINS);
+    for (let driven = first; driven <= 3360; driven += 28) {
+      near(seen(onHairpins(driven), (driven - first) / 5.6).left, 3360 - driven, 45);
+    }
+  }
+  // 250 m after a hairpin, right on the road.
+  near(ride(HAIRPINS)(onHairpins(930)).left, 2430);
+});
+
+test("the start time of the ride does not move the place where the page is opened", () => {
+  // From 7 km/h, with long stops, to 45 km/h.
+  for (const speed of [2, 5.6, 12.5]) {
+    for (let first = 0; first < 3360; first += 70) {
+      const seen = ride(HAIRPINS, true);
+      near(seen(onHairpins(first), first / speed).left, 3360 - first);
+      const [east, north] = onHairpins(first);
+      near(ride(HAIRPINS, true)([east, north + 12], first / speed).left, 3360 - first, 45);
+    }
+  }
+});
+
+test("at the start of a ride a later part of the road is too far to be there already", () => {
+  // It waits in a yard 22 m beside the first leg, on the side of the second.
+  let seen = ride(HAIRPINS, true);
+  for (const [i, spot] of ([[60, 22], [60, 22], [90, 2], [120, 0], [280, 0]] as Spot[]).entries()) {
+    near(seen(spot, 5 + i * 8).driven, spot[0]);
+  }
+  // The end of this road is nearer than its start.
+  seen = ride(LOOP, true);
+  near(seen([-4, 12], 5).left, 2385, 13);
+  near(seen([60, 3], 15).driven, 60);
+  near(seen([600, 300], 120).driven, 900);
+  // A position from just before the start.
+  near(ride(LOOP, true)([-4, 12], -20).left, 2385, 13);
+  // The driver had driven on before the start was pressed.
+  near(ride(CORNER, true)([1200, 10], 5).driven, 1200);
+});
+
+test("no place is fixed until the start time is here; a ride that has none goes on without it", () => {
+  const seen = ride(LOOP, "later");
+  for (const seconds of [2, 7]) {
+    const { left, driven } = seen([-4, 12], seconds);
+    assert.deepEqual([left, driven], [null, null]);
+  }
+  near(seen([-4, 12], 7, true).left, 2385, 13);
+  // The place is known by now.
+  near(seen([90, 0], 20, "later").driven, 90);
+  near(ride(HAIRPINS, false)(onHairpins(930)).left, 2430);
+});
+
+test("shortly before a hairpin it does not jump over to the next leg", () => {
+  const seen = ride(HAIRPINS, true);
+  near(seen([255, 0], 60).driven, 255);
+  near(seen([260, 25], 65).driven, 260);
+  near(seen([272, 4], 70).driven, 272);
+  near(seen([280, 38], 90).driven, 360);
+});
+
+test("after a gap on a road with hairpins, it goes on where the vehicle can be by then", () => {
+  // Two minutes at 20 km/h: 670 m.
+  for (let before = 0; before <= 2600; before += 70) {
+    const seen = ride(HAIRPINS);
+    near(seen(onHairpins(before), 0).driven, before);
+    near(seen(onHairpins(before + 670), 120).left, 3360 - before - 670);
+    near(seen(onHairpins(before + 690), 124).left, 3360 - before - 690);
+  }
+  // It stood still all that time, and a little beside the road.
+  const seen = ride(HAIRPINS);
+  seen(onHairpins(900), 0);
+  const [east, north] = onHairpins(900);
+  near(seen([east, north + 15], 120).driven, 900);
+});
+
 test("it goes back by 50 m at most, also in small steps", () => {
   const seen = ride(SHORT_PIECES);
   seen([1000, 0], 0);
@@ -154,14 +250,15 @@ test("opened on the way back, it corrects itself after 50 m", () => {
 });
 
 test("another ride or another road begins anew", () => {
-  let memory = rememberRide(null, { tripId: 1, polyline: encode(CORNER), position: { ...at([2500, 0]), ts: 0 } });
+  const start = { startKnown: true, startedAt: null };
+  let memory = rememberRide(null, { ...start, tripId: 1, polyline: encode(CORNER), position: { ...at([2500, 0]), ts: 0 } });
   near(memory.driven, 2500);
-  memory = rememberRide(memory, { tripId: 1, polyline: encode(CORNER), position: null });
+  memory = rememberRide(memory, { ...start, tripId: 1, polyline: encode(CORNER), position: null });
   near(memory.driven, 2500);
   const road = encode([[0, 0], [4000, 0]]);
-  assert.equal(rememberRide(memory, { tripId: 1, polyline: road, position: null }).driven, null);
-  assert.equal(rememberRide(memory, { tripId: 2, polyline: encode(CORNER), position: null }).driven, null);
-  near(rememberRide(memory, { tripId: 1, polyline: road, position: { ...at([100, 0]), ts: 0 } }).left, 3900);
+  assert.equal(rememberRide(memory, { ...start, tripId: 1, polyline: road, position: null }).driven, null);
+  assert.equal(rememberRide(memory, { ...start, tripId: 2, polyline: encode(CORNER), position: null }).driven, null);
+  near(rememberRide(memory, { ...start, tripId: 1, polyline: road, position: { ...at([100, 0]), ts: 0 } }).left, 3900);
 });
 
 test("wayLeftText: minutes and km, whole hundreds under 1 km, and the last 100 m", () => {
@@ -182,14 +279,16 @@ test("wayLeftText: minutes and km, whole hundreds under 1 km, and the last 100 m
   assert.equal(wayLeftText(25_000), "About 1 h 15 min · 25.0 km left");
 });
 
-test("the bar goes from the middle step to the last one, and needs a first value", () => {
+test("the bar waits at the middle step for the first place, goes to the last one, and needs a road", () => {
   const seen = ride(CORNER);
-  assert.equal(rideBarPercent(seen(null)), null);
+  // Only the live stream says yet that the ride began, or the driver's phone has no signal.
+  assert.equal(rideBarPercent(seen(null)), 45);
   near(rideBarPercent(seen([0, 0], 0)), 45, 0.1);
   near(rideBarPercent(seen([2500, 0], 500)), 62.5, 0.1);
   // It stays where it was.
   near(rideBarPercent(seen(null, 600)), 62.5, 0.1);
   near(rideBarPercent(seen([3000, 2000], 1000)), 80, 0.1);
+  assert.equal(rideBarPercent({ ...seen(null, 1001), road: null }), null);
 });
 
 test("splitRoad: the driven part and the rest meet in one point", () => {

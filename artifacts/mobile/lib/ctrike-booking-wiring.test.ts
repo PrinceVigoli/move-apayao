@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MIN_TARGET, radius, spacing, type, type TypeVariant } from "../constants/theme";
-import { sheetMaxHeight } from "./home-view";
+import { tripSheetMaxHeight } from "./home-view";
 
 // Phone test fixes, 2026-12-23. Source checks: these screens need React
 // Native, which these node tests cannot load.
@@ -233,7 +233,7 @@ test("a dead connection never leaves the fare, a search or Book waiting forever"
   assert.match(screen, /if \(check === bookCheckRef\.current\) setCheckingFare\(false\);/);
 });
 
-test("both places set and priced: the note and the whole card are in view above the button on the owner's phone", () => {
+test("both places set and priced: the places, the note and the whole card are in view above the button on the owner's phone", () => {
   const screen = booking();
   // The page's own styles, for 411 x 891 dp, text size 1.1 and the phone's three buttons (48 dp).
   const stylesOf = (source: string) =>
@@ -261,11 +261,17 @@ test("both places set and priced: the note and the whole card are in view above 
     line("headline") +
     line("bodySm", 2);
   const around = s.sheet.paddingTop + s.slimHit.minHeight + s.bookButton.marginTop + 48 + 48 + spacing.sm;
-  // The panel stays at 60 % of the screen: the map keeps its room. The end of
-  // the list is in view with the price (showPriceEnd), the places are above it.
+  // The second field has the thick edge of the place that a tap sets.
+  const fields = 48 + 10 + 50;
   const seats = 48;
-  const inList = seats + s.list.gap + note + s.list.gap + card;
-  assert.ok(around + inList <= sheetMaxHeight(891, 163, 0), `${around + inList}`);
+  const inList = fields + s.list.gap + seats + s.list.gap + note + s.list.gap + card;
+  assert.ok(around + inList <= tripSheetMaxHeight(891, 163), `${around + inList}`);
+  // From the moment both places are set, so also while the price is asked. Not while
+  // typing, and not under the card of a c-trike, which stands on the panel.
+  assert.match(
+    screen,
+    /const maxHeight = typingIn\s*\? sheetMaxHeight\(windowHeight, insets\.top \+ TOP_BARS_HEIGHT, keyboardHeight\)\s*: bothSet && !popupDriver\s*\? tripSheetMaxHeight\(windowHeight, topBarsBottom\)\s*: sheetMaxHeight\(windowHeight, topBarsBottom, 0\);/,
+  );
   // The parts that this sum is made of. One gap for the whole list, and no margins beside it.
   assert.match(screen, /contentContainerStyle=\{styles\.list\}/);
   for (const part of ["inputWrapper", "terminalNote", "approxCard", "predictions", "noMatch", "seatRow", "vehicleCard"]) {

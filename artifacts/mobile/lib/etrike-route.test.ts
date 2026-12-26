@@ -101,7 +101,7 @@ test("the e-trike screen: a live wait that is gone without a word is said to hav
   assert.match(source, /const view = etrikeWaitView\(wait, routeId, stopName, nowMs, \{[^}]*\bgone,\s*\}\);/);
   // Where "Your wait ended after 20 minutes" stands, above "I'm waiting here".
   const panel = readFileSync(new URL("../components/EtrikeWaitPanel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /\{view\.text != null && <AppText variant="bodyStrong">\{view\.text\}<\/AppText>\}/);
+  assert.match(panel, /const end = view\.text != null && <AppText variant="bodyStrong">\{view\.text\}<\/AppText>;/);
 });
 
 // P20: the route opens from the saved lines, and nothing old is shown as now.

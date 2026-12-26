@@ -82,7 +82,8 @@ describe("the chat button on the page of a ride", () => {
   const trip = { status: "completed", completedAt: DONE };
   const open = { chatOpen: true, closesAt: new Date(at(30)).toISOString() };
   const text = (over: Partial<Parameters<typeof chatButtonText>[0]> = {}) =>
-    chatButtonText({ trip, chat: open, firstName: "Ramon", nowMs: at(1), ...over });
+    chatButtonText({ trip, chat: open, answeredAt: 0, firstName: "Ramon", nowMs: at(1), ...over });
+  const LEFT = "Left something behind? Message Ramon";
 
   it("after the ride it asks about something left behind while the driver can be written to", () => {
     assert.equal(text(), "Left something behind? Message Ramon");
@@ -108,16 +109,45 @@ describe("the chat button on the page of a ride", () => {
     assert.equal(text({ trip: { status: "cancelled", completedAt: null }, chat: { chatOpen: true, closesAt: null } }), "View chat");
   });
 
-  it("is asked for as long as it is open, so that the words change when it closes", () => {
-    assert.equal(chatOpenAfterRide(trip, open, at(1)), true);
-    assert.equal(chatOpenAfterRide(trip, open, at(30)), false);
-    assert.equal(chatOpenAfterRide(undefined, open, at(1)), false);
-    assert.equal(chatOpenAfterRide({ ...trip, status: "in_progress" }, open, at(1)), false);
+  it("the server's answer of just now counts, whatever date the phone has", () => {
+    // Both times are the phone's own: 31 minutes fast and slow, one minute after the ride.
+    for (const wrong of [31, -31, 60 * 24 * 400]) {
+      const nowMs = at(1 + wrong);
+      for (const age of [0, 15_000, 59_999]) {
+        assert.equal(text({ nowMs, answeredAt: nowMs - age }), LEFT, `${wrong} min, ${age} ms`);
+        // A chat read right before the ride's end, too.
+        assert.equal(text({ nowMs, answeredAt: nowMs - age, chat: { chatOpen: true, closesAt: null } }), LEFT);
+        // It ends when the server says so.
+        assert.equal(text({ nowMs, answeredAt: nowMs - age, chat: { ...open, chatOpen: false } }), "View chat");
+      }
+    }
+  });
+
+  it("an older copy is judged by the time it closes and the phone's clock", () => {
+    for (const age of [60_000, 10 * 60_000]) {
+      assert.equal(text({ nowMs: at(20), answeredAt: at(20) - age }), LEFT);
+      assert.equal(text({ nowMs: at(31), answeredAt: at(31) - age }), "View chat");
+    }
+    // Restored from the phone the next day, or with a clock that was put back since: its time says nothing.
+    assert.equal(text({ nowMs: at(60 * 24), answeredAt: at(1) }), "View chat");
+    assert.equal(text({ nowMs: at(45), answeredAt: at(50) }), "View chat");
+    assert.equal(text({ nowMs: at(5), answeredAt: at(50) }), LEFT);
+  });
+
+  it("is asked for until the server says that it is closed, so that the words change then", () => {
+    assert.equal(chatOpenAfterRide(trip, open, 0, at(1)), true);
+    assert.equal(chatOpenAfterRide(trip, open, 0, at(30)), false);
+    for (const answeredAt of [0, at(1)]) {
+      assert.equal(chatOpenAfterRide(undefined, open, answeredAt, at(1)), false);
+      assert.equal(chatOpenAfterRide({ ...trip, status: "in_progress" }, open, answeredAt, at(1)), false);
+      assert.equal(chatOpenAfterRide({ ...trip, status: "cancelled" }, open, answeredAt, at(1)), false);
+    }
     const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
     assert.match(
       page,
-      /refetchInterval: \(data\) =>\s*tripScreenVisible &&\s*\(CHAT_ACTIVE_STATUSES\.includes\(trip\?\.status \?\? ""\) \|\| chatOpenAfterRide\(trip, data, Date\.now\(\)\)\)\s*\? CHAT_POLL_MS\s*: false,/,
+      /refetchInterval: \(data\) =>\s*tripScreenVisible &&\s*\(CHAT_ACTIVE_STATUSES\.includes\(trip\?\.status \?\? ""\) \|\| \(trip\?\.status === "completed" && data\?\.chatOpen\)\)\s*\? CHAT_POLL_MS\s*: false,/,
     );
+    assert.match(page, /chatButtonText\(\{\s*trip,\s*chat,\s*answeredAt: chatQuery\.dataUpdatedAt,/);
     // The eye and the ear get the same words.
     assert.match(page, /accessibilityLabel=\{\s*unread > 0 \? `\$\{chatText\}, \$\{unread\} unread \$\{unread === 1 \? "message" : "messages"\}` : chatText\s*\}/);
     assert.match(page, /<AppText variant="bodyStrong" style=\{\{ flex: 1 \}\}>\s*\{chatText\}\s*<\/AppText>/);

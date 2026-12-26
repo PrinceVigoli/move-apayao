@@ -28,6 +28,7 @@ export function DeferredReconsentBanner({
       <View
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
+        collapsable={false}
         style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}
       >
         <Text style={[styles.text, { color: colors.foreground }]}>{text}</Text>

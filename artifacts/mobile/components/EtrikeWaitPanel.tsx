@@ -28,6 +28,10 @@ export interface EtrikeWaitPanelProps {
  * The bar under an e-trike route: "I'm waiting here", which tells the
  * e-trike drivers where someone is waiting, or the live wait with Cancel. The
  * screen owns the requests; this only renders.
+ *
+ * A screen reader reads the words that change. Their area has the same key in
+ * each state, so it stays the same one when the state changes; the minutes are
+ * beside it, or each new minute would be read out.
  */
 export function EtrikeWaitPanel({
   view,
@@ -69,12 +73,14 @@ export function EtrikeWaitPanel({
   if (view.state === "waiting" && moving) {
     return (
       <View style={styles.bar}>
-        <View accessibilityLiveRegion="polite">
-          <AppText variant="bodyStrong">Move my wait here?</AppText>
-          <AppText>{place}</AppText>
-          <AppText variant="bodySm" tone="muted">
-            Now: {view.text}
-          </AppText>
+        <View>
+          <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
+            <AppText variant="bodyStrong">Move my wait here?</AppText>
+            <AppText>{place}</AppText>
+            <AppText variant="bodySm" tone="muted">
+              Now: {view.text}
+            </AppText>
+          </View>
           <AppText variant="bodySm" tone="muted">
             {view.ends}
           </AppText>
@@ -89,9 +95,11 @@ export function EtrikeWaitPanel({
   if (view.state === "waiting") {
     return (
       <View style={styles.bar}>
-        <View accessibilityLiveRegion="polite">
-          <AppText variant="bodyStrong">{view.title}</AppText>
-          <AppText>{view.text}</AppText>
+        <View>
+          <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
+            <AppText variant="bodyStrong">{view.title}</AppText>
+            <AppText>{view.text}</AppText>
+          </View>
           <AppText>{view.ends}</AppText>
         </View>
         {why}
@@ -107,11 +115,17 @@ export function EtrikeWaitPanel({
     );
   }
 
+  const end = view.text != null && <AppText variant="bodyStrong">{view.text}</AppText>;
+  // The page announces how a wait ended by itself: in the area it would be read twice.
+  const announced = view.state !== "cancelled";
   return (
     <View style={styles.bar}>
-      <View accessibilityLiveRegion="polite">
-        {view.text != null && <AppText variant="bodyStrong">{view.text}</AppText>}
-        <AppText>{place ?? "Choose your stop first."}</AppText>
+      <View>
+        {announced && end}
+        <View key="words" accessibilityLiveRegion="polite" collapsable={false}>
+          {!announced && end}
+          <AppText>{place ?? "Choose your stop first."}</AppText>
+        </View>
       </View>
       {why}
       <Button
