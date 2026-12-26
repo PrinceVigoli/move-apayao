@@ -41,6 +41,18 @@ describe("order", () => {
     assert.deepEqual(out.map((c) => c.href), ["/trip/7", "/etrike/12", "/reservation/23", "/reservation/22", "/reservation/21"]);
   });
 
+  it("says in which of them the passenger is: not while one is still looked for or waited for", () => {
+    const riding = (i: Partial<Parameters<typeof activeRideCards>[0]>) => cards(i).map((c) => c.riding);
+    for (const status of ["accepted", "arrived", "in_progress"] as const) assert.deepEqual(riding({ trips: [trip({ status })] }), [true], status);
+    assert.deepEqual(riding({ trips: [trip()] }), [false]);
+    assert.deepEqual(riding({ trips: [trip({ status: "requested", offerPending: true } as Partial<Trip>)] }), [false]);
+    assert.deepEqual(riding({ trips: [trip({ status: "matched", driverId: "d" } as Partial<Trip>)] }), [false]);
+    assert.deepEqual(riding({ wait: wait() }), [false]);
+    // "Right now" too, but the e-jeep has not come yet.
+    assert.deepEqual(riding({ reservations: [ticket(1), ticket(2, { run: run({ status: "on_route" }) })] }), [false, false]);
+    assert.deepEqual(riding({ reservations: [ticket(1, { status: "boarded", run: run({ status: "on_route" }) })] }), [true]);
+  });
+
   it("nothing active, or nothing loaded yet: no cards", () => {
     assert.deepEqual(cards({}), []);
     assert.deepEqual(cards({ trips: [], wait: null, reservations: [] }), []);

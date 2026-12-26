@@ -120,6 +120,27 @@ function stillAhead(line: RouteLine, spot: RoutePoint, run: FixedLoopRun, servic
   return !left || spot.alongM >= left.alongM;
 }
 
+/**
+ * Nothing to show, and the phone could not get it. A new try clears `isError`:
+ * by that alone the text and its button would come and go with every poll.
+ */
+export function couldNotLoad(query: {
+  data: unknown;
+  failureCount: number;
+  isFetchedAfterMount: boolean;
+  isError: boolean;
+  isPending: boolean;
+  fetchStatus: string;
+}): boolean {
+  if (query.data !== undefined) return false;
+  return (
+    query.failureCount > 0 ||
+    query.isFetchedAfterMount ||
+    query.isError ||
+    (query.isPending && query.fetchStatus === "paused")
+  );
+}
+
 const byDeparture = (a: FixedLoopRun, b: FixedLoopRun) => Date.parse(a.departureAt) - Date.parse(b.departureAt);
 
 function tripForSpot(
@@ -165,11 +186,23 @@ export function findTrip(input: {
   service: FixedLoopService;
   /** Of the day that is looked at; undefined while loading. */
   runs: FixedLoopRun[] | undefined;
+  /**
+   * What the phone kept, while a new answer is on its way: it must not be the
+   * reason to say no, nor choose the trip. Only a tapped e-jeep opens at once.
+   */
+  oldRuns?: boolean;
   /** Undefined while loading, null when they could not be loaded. */
   routes: MapRoutesResponse | undefined | null;
   lastDay: boolean;
   nowMs: number;
 }): FoundTrip {
+  const found = searchTrip(input);
+  const mayBeOver =
+    found.kind === "none" || found.kind === "next_day" || (found.kind === "run" && input.start.runId === null);
+  return input.oldRuns && mayBeOver ? { kind: "wait" } : found;
+}
+
+function searchTrip(input: Parameters<typeof findTrip>[0]): FoundTrip {
   const { start, service, runs, routes, lastDay, nowMs } = input;
   if (routes === undefined) return { kind: "wait" };
   if (start.runId !== null) {

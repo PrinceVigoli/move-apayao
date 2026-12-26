@@ -318,6 +318,7 @@ export default function TrackDriverScreen() {
                           )}
                         </View>
                         <Text
+                          maxFontSizeMultiplier={1.4}
                           style={[
                             styles.progressLabel,
                             { color: colors.mutedForeground },
@@ -420,7 +421,7 @@ export default function TrackDriverScreen() {
               ]}
             >
               <Feather name="phone" size={18} color={colors.primary} />
-              <Text style={[styles.actionText, { color: colors.foreground }]}>
+              <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
                 Call
               </Text>
             </TapOnce>
@@ -438,12 +439,12 @@ export default function TrackDriverScreen() {
               ]}
             >
               <Feather name="message-circle" size={18} color={colors.primary} />
-              <Text style={[styles.actionText, { color: colors.foreground }]}>
+              <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
                 Message
               </Text>
               {unread > 0 && (
                 <View style={[styles.badge, { backgroundColor: colors.destructive }]}>
-                  <Text style={[styles.badgeText, { color: colors.destructiveForeground }]}>
+                  <Text maxFontSizeMultiplier={1.3} style={[styles.badgeText, { color: colors.destructiveForeground }]}>
                     {unread > 9 ? "9+" : unread}
                   </Text>
                 </View>
@@ -467,7 +468,7 @@ export default function TrackDriverScreen() {
             ]}
           >
             <Feather name="alert-triangle" size={18} color="#fff" />
-            <Text style={styles.emergencyText}>Emergency</Text>
+            <Text maxFontSizeMultiplier={1.2} style={styles.emergencyText}>Emergency</Text>
           </TapOnce>
         </View>
       </View>

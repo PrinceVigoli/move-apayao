@@ -332,6 +332,15 @@ describe("rating a ride", () => {
     );
   });
 
+  it("a ride under way says when MOVE does not answer though the phone has a network", () => {
+    // Like the e-jeep reservation. A ride that is over does not change any more. After two tries of up to
+    // half a minute each: the error itself comes only after the last of them, minutes later.
+    assert.match(
+      screen,
+      /\{\(tripQuery\.isError \|\| tripQuery\.failureCount > 1\) && !offline && tripPollMs\(trip\) !== false && \(\s*<InlineNotice tone="warning">\s*\{`Can't update right now\. \$\{updatedText\(tripQuery\.dataUpdatedAt, Date\.now\(\)\)\}`\}/,
+    );
+  });
+
   it("the rating page says what is wrong above its button, until a star is tapped", () => {
     // Under the last button of the page it can be out of sight.
     assert.match(prompt, /\{!!error && \(\s*<InlineNotice tone="error"[^>]*>\s*\{error\}\s*<\/InlineNotice>\s*\)\}\s*<Button\s+title="Submit rating"/);

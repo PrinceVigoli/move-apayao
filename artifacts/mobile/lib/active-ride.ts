@@ -35,6 +35,8 @@ export interface ActiveRideCard {
   /** When a wait ends: a line of its own, never cut off. */
   ends?: string;
   href: string;
+  /** A driver has accepted, or the passenger is on board: this vehicle is taken. */
+  riding: boolean;
 }
 
 export interface ActiveRideInput {
@@ -59,6 +61,7 @@ function tripCard(trip: Trip, driverName: string | null | undefined): ActiveRide
     title,
     detail,
     href: `/trip/${trip.id}`,
+    riding: trip.status !== "requested" && !offerOut(trip),
   });
   // An offer is out: no driver has accepted, so none is named.
   if (offerOut(trip)) {
@@ -93,6 +96,7 @@ function waitCard(wait: EtrikeWait, saved: boolean, nowMs: number): ActiveRideCa
     detail: wait.spot?.label ?? null,
     ends: waitEndsText(wait, nowMs),
     href: `/etrike/${wait.routeId}`,
+    riding: false,
   };
 }
 
@@ -115,10 +119,10 @@ function isOpenTicket(ticket: FixedLoopReservation, saved: boolean, nowMs: numbe
 function ticketCard(ticket: FixedLoopReservation, known: boolean, nowMs: number): ActiveRideCard {
   const { run } = ticket;
   const late = didNotLeave(ticket, known, nowMs);
-  const link = { kind: "ticket" as const, id: ticket.id, href: `/reservation/${ticket.id}` };
+  const aboard = ticket.status === "boarded";
+  const link = { kind: "ticket" as const, id: ticket.id, href: `/reservation/${ticket.id}`, riding: aboard };
   if (late && known) return { ...link, heading: "Late", ...didNotLeaveText(run, nowMs) };
   const town = directionTown(run.direction);
-  const aboard = ticket.status === "boarded";
   const running = run.status === "boarding" || run.status === "on_route";
   const when =
     run.status === "boarding" ? "boarding now" : run.status === "on_route" ? "on the road" : departureText(run.departureAt, nowMs);

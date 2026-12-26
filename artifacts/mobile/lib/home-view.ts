@@ -3,6 +3,7 @@
  * frames first. Pure, so it is unit tested with node:test.
  */
 import { directionTown, type MapLiveResponse, type MapRoutesResponse } from "@workspace/api-client-react";
+import type { ActiveRideCard } from "./active-ride";
 import { NO_ETRIKE_COPY } from "./etrike-route";
 import {
   homeLines,
@@ -76,11 +77,13 @@ export function homeSheet(input: {
   view: HomeView;
   /** An e-jeep is on the road, so its direction is known. */
   running: boolean;
+  /** The ride the passenger is in: its card is just above. */
+  riding: ActiveRideCard["kind"] | null;
 }): HomeSheet {
   const { routes, live, view } = input;
   const empty = nothingOnline(live);
   const emptyWords = {
-    title: "No rides online right now",
+    title: input.riding ? "No other rides online right now" : "No rides online right now",
     text: live && [nextDepartureText(live), linesText(routes, view)].filter(Boolean).join(" "),
   };
   const timetable = { title: "See the e-jeep timetable", href: SERVICE_SCREENS.ejeep };
@@ -89,7 +92,8 @@ export function homeSheet(input: {
     const known = live && !live.unavailable.includes("ejeep") ? live : null;
     const none = known?.ejeep.online === 0;
     const words = {
-      title: none ? "No e-jeep online right now" : SERVICE_NAMES.ejeep,
+      // On board, "You are on the e-jeep" stands just above: only its phone is silent.
+      title: none && input.riding !== "ticket" ? "No e-jeep online right now" : SERVICE_NAMES.ejeep,
       text: known && !input.running ? nextDepartureText(known) : null,
     };
     const both = (routes?.ejeep?.directions.length ?? 0) > 1;
@@ -123,7 +127,8 @@ export function homeSheet(input: {
     view.filter === "ctrike" && live && !live.unavailable.includes("ctrikes") && live.ctrikes.online === 0;
   return {
     title: "Where to?",
-    text: noCtrike ? "No c-trike online right now" : null,
+    // The passenger's own c-trike is not free for others, but it is there.
+    text: noCtrike ? `No ${input.riding === "trip" ? "other " : ""}c-trike online right now` : null,
     search: true,
     choose: null,
     button: null,

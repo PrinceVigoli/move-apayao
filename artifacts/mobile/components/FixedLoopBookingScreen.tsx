@@ -47,6 +47,7 @@ import {
   CASH_COPY,
   CLOSED_COPY,
   closedWord,
+  couldNotLoad,
   ejeepPin,
   findTrip,
   keepPlaces,
@@ -154,6 +155,19 @@ export default function FixedLoopBookingScreen({
       refetchInterval: useFixedLoopPoll(10_000),
     },
   });
+  // The first answer since the page opened, or none in the end. `isFetchedAfterMount`
+  // does not tell for this one: a live position is written into the kept answer
+  // (useFixedLoopLive) and counts as fetched.
+  const [fleetAsked, setFleetAsked] = useState(false);
+  useEffect(() => {
+    // Without signal the first question still waits to go out ("paused").
+    if (fleet.fetchStatus === "idle") setFleetAsked(true);
+  }, [fleet.fetchStatus]);
+  const [retrying, setRetrying] = useState(false);
+  const tryAgain = (query: { refetch: () => Promise<unknown> }) => {
+    setRetrying(true);
+    void query.refetch().finally(() => setRetrying(false));
+  };
   const offline = useIsOffline();
   const noPosition = !positionKnown({ offline, isError: fleet.isError, dataUpdatedAt: fleet.dataUpdatedAt }, nowMs);
   const service = useMemo(() => {
@@ -306,6 +320,10 @@ export default function FixedLoopBookingScreen({
           way,
           service,
           runs,
+          // The first try only: on a bad line what the phone kept is better than waiting on.
+          oldRuns:
+            (departures.isFetching && !departures.isFetchedAfterMount && departures.failureCount === 0) ||
+            (fleet.isFetching && !fleetAsked && fleet.failureCount === 0),
           routes: mapRoutes.data ?? (noAnswer(mapRoutes) ? null : undefined),
           lastDay: date >= manilaDatePlus(today, service.bookingDays - 1),
           nowMs: Date.now(),
@@ -498,7 +516,7 @@ export default function FixedLoopBookingScreen({
           subtitle="Your daily loop. Your place, reserved."
           onBack={onBack}
         />
-        {fleet.isLoading ? (
+        {fleet.isLoading && !couldNotLoad(fleet) ? (
           <LoadingState label="Finding the e-jeep…" />
         ) : !service ? (
           fleet.isError || !fleet.data ? (
@@ -506,8 +524,8 @@ export default function FixedLoopBookingScreen({
               icon="jeepney"
               title="Could not find the e-jeep"
               message="Could not find the fixed-loop vehicle. Check your connection."
-              onRetry={() => fleet.refetch()}
-              retrying={fleet.isRefetching}
+              onRetry={() => tryAgain(fleet)}
+              retrying={retrying}
             />
           ) : (
             <EmptyState
@@ -536,12 +554,12 @@ export default function FixedLoopBookingScreen({
                 ))}
               </View>
             </View>
-          ) : !runs && noAnswer(departures) ? (
+          ) : couldNotLoad(departures) ? (
             <ErrorState
               title="Could not load departures"
               message="Check your connection and try again."
-              onRetry={() => departures.refetch()}
-              retrying={departures.isRefetching}
+              onRetry={() => tryAgain(departures)}
+              retrying={retrying}
             />
           ) : (
             <LoadingState label="Finding your trip…" />
@@ -593,14 +611,14 @@ export default function FixedLoopBookingScreen({
                   {formatManilaDay(date)} · Philippine time
                 </AppText>
               </View>
-              {departures.isLoading ? (
+              {departures.isLoading && !couldNotLoad(departures) ? (
                 <LoadingState inline label="Loading departures…" />
               ) : departures.isError || !runs ? (
                 <ErrorState
                   title="Could not load departures"
                   message="Check your connection and try again."
-                  onRetry={() => departures.refetch()}
-                  retrying={departures.isRefetching}
+                  onRetry={() => tryAgain(departures)}
+                  retrying={retrying}
                 />
               ) : (
                 <>

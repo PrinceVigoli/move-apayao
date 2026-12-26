@@ -535,6 +535,7 @@ export function AppMap({
       {showCredit && (
         <Text
           pointerEvents="none"
+          maxFontSizeMultiplier={1.2}
           style={[
             styles.credit,
             { color: colors.foreground, left: insets.left + 8, bottom: insets.bottom + CREDIT.bottom },

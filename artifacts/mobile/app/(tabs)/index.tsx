@@ -122,12 +122,13 @@ export default function HomeScreen() {
     () => homeFocus(routes, view, user, askedForMe, chipPresses),
     [routes, view, user, askedForMe, chipPresses],
   );
-  const sheet = homeSheet({ routes, live, view, running });
 
   const [popup, setPopup] = useState<Popup | null>(null);
   const closePopup = () => setPopup(null);
   // An open card hides the rides: it closes when a ride begins, so Home shows the ride.
   const rides = useActiveRide(closePopup);
+  const riding = rides.cards.find((ride) => ride.riding)?.kind ?? null;
+  const sheet = homeSheet({ routes, live, view, running, riding });
   const showVehicle = (pinId: string) => {
     const open = live && openVehicle(live, pinId);
     setPopup(open && { kind: "vehicle", open });

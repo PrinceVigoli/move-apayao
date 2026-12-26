@@ -43,7 +43,7 @@ const routes = (ejeepLine: boolean, etrikes: number): MapRoutesResponse => ({
 });
 const view = (over: Partial<HomeView> = {}): HomeView => ({ filter: "all", routeId: null, direction: "to_asc", ...over });
 const sheet = (over: Partial<Parameters<typeof homeSheet>[0]> = {}): HomeSheet =>
-  homeSheet({ routes: routes(true, 1), live: live({ ctrikes: vehicles([ctrike]) }), view: view(), running: false, ...over });
+  homeSheet({ routes: routes(true, 1), live: live({ ctrikes: vehicles([ctrike]) }), view: view(), running: false, riding: null, ...over });
 
 describe("the sheet", () => {
   it("asks where to go", () => {
@@ -65,6 +65,27 @@ describe("the sheet", () => {
       sheet({ live: live({ nextEjeepDeparture: null }) }).text,
       "No more e-jeep trips today. The lines show where the e-jeep and e-trikes pass.",
     );
+  });
+
+  it("nothing online below the passenger's own ride: no other rides", () => {
+    // Seen on a phone (26 Dec 2026): "Right now: C-trike ride" and under it "No rides online right now".
+    for (const filter of ["all", "ejeep", "etrike", "ctrike"] as const) {
+      assert.equal(sheet({ live: live(), riding: "trip", view: view({ filter }) }).title, "No other rides online right now");
+      assert.equal(sheet({ live: live(), riding: "ticket", view: view({ filter }) }).title, "No other rides online right now");
+    }
+    assert.equal(sheet({ riding: "trip" }).title, "Where to?");
+    // In a c-trike, with an e-trike on the map; on board of the e-jeep there is no c-trike yet.
+    const none = { view: view({ filter: "ctrike" }), live: live({ etrikes: vehicles([etrike]) }) };
+    assert.equal(sheet({ ...none, riding: "trip" }).text, "No other c-trike online right now");
+    assert.equal(sheet({ ...none, riding: "ticket" }).text, "No c-trike online right now");
+    // On board of an e-jeep whose phone is silent, with an e-trike on the map.
+    const silent = { view: view({ filter: "ejeep" }), live: live({ etrikes: vehicles([etrike]) }) };
+    assert.equal(sheet({ ...silent, riding: "ticket" }).title, "E-jeep");
+    assert.equal(sheet({ ...silent, riding: "trip" }).title, "No e-jeep online right now");
+    // Not for a ride that is only booked, looked for or waited for (active-ride.test.ts).
+    const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8");
+    assert.match(home, /const riding = rides\.cards\.find\(\(ride\) => ride\.riding\)\?\.kind \?\? null;/);
+    assert.match(home, /homeSheet\(\{ routes, live, view, running, riding \}\)/);
   });
 
   it("promises only the lines that are on the map", () => {

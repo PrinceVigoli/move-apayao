@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { FixedLoopRun, FixedLoopService, MapRoutesResponse } from "@workspace/api-client-react";
 import {
   alongOf,
   bookingPath,
   bookingProblem,
   closedWord,
+  couldNotLoad,
   ejeepPin,
   ejeepStart,
   findTrip,
@@ -167,6 +169,58 @@ describe("the road line of a trip", () => {
   });
 });
 
+const screen = readFileSync(new URL("../components/FixedLoopBookingScreen.tsx", import.meta.url), "utf8");
+
+describe("a list that cannot be loaded", () => {
+  it("says so once: no 'Loading' again at every poll, until the trips are there", async () => {
+    // The real React Query, and a server that answers when the test says so.
+    const asked: ((ok: boolean) => void)[] = [];
+    const list = new QueryObserver<string>(new QueryClient(), {
+      queryKey: ["runs"],
+      queryFn: () =>
+        new Promise((resolve, reject) =>
+          asked.push((ok) => (ok ? resolve("trips") : reject(new Error("Network request failed")))),
+        ),
+      retry: 1,
+      retryDelay: 1,
+    });
+    const seen: string[] = [];
+    const draw = () => {
+      const query = list.getCurrentResult();
+      const now = query.data ?? (couldNotLoad(query) ? "failed" : "loading");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    const close = list.subscribe(draw);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+    draw();
+    await settle();
+    asked[0]!(false);
+    await settle();
+    asked[1]!(false);
+    await settle();
+    void list.refetch(); // the next poll
+    await settle();
+    assert.equal(list.getCurrentResult().isError, false, "a new try takes it away again");
+    asked[2]!(true);
+    await settle();
+    close();
+    assert.deepEqual(seen, ["loading", "failed", "trips"]);
+  });
+
+  it("at once without signal, and never over what the phone kept", () => {
+    const query = { data: undefined, failureCount: 0, isFetchedAfterMount: false, isError: false, isPending: true, fetchStatus: "fetching" };
+    assert.equal(couldNotLoad(query), false);
+    assert.equal(couldNotLoad({ ...query, fetchStatus: "paused" }), true);
+    assert.equal(couldNotLoad({ ...query, data: { runs: [] }, failureCount: 2, isError: true, isPending: false }), false);
+  });
+
+  it("the page: the e-jeep, the search and the timetable, with a button that is busy only after a tap", () => {
+    assert.equal(screen.match(/couldNotLoad\((fleet|departures)\)/g)?.length, 3);
+    assert.equal(screen.match(/onRetry=\{\(\) => tryAgain\((fleet|departures)\)\}\s*retrying=\{retrying\}/g)?.length, 3);
+    assert.match(screen, /setRetrying\(true\);\s*void query\.refetch\(\)\.finally\(\(\) => setRetrying\(false\)\);/);
+  });
+});
+
 describe("which trip", () => {
   const find = (over: Partial<Parameters<typeof findTrip>[0]>) =>
     findTrip({ start: { runId: null, spot: at(1500, 10) }, way: null, service: service(null), runs: [run()], routes: routes(), lastDay: false, nowMs: NOW, ...over });
@@ -187,6 +241,48 @@ describe("which trip", () => {
     assert.equal(chosen({ start, runs: [run()] }), "next_day");
     assert.deepEqual(find({ start, runs: [run()], lastDay: true }), { kind: "none", message: "This trip is closed. Choose another." });
     assert.deepEqual(find({ start, runs: [running({ pickupOpen: false })] }), { kind: "none", message: "This trip is closed. Choose another." });
+  });
+
+  it("an old list is no reason to say no: a trip that left very late is open again", () => {
+    const start = { runId: 39, spot: null };
+    const late = run({ id: 39, departureAt: minutes(-25), bookingOpen: false, pickupOpen: false });
+    const now = running({ status: "boarding", currentStopIndex: 0 });
+    // What the phone kept says closed, or knows no trip at all.
+    assert.equal(chosen({ start, runs: [late], service: service(now), oldRuns: true }), "wait");
+    assert.equal(chosen({ start, runs: [], lastDay: true, oldRuns: true }), "wait");
+    assert.equal(chosen({ start, runs: [], oldRuns: true }), "wait");
+    assert.equal(chosen({ runs: [], oldRuns: true }), "wait");
+    // The new answer decides.
+    assert.equal(chosen({ start, runs: [now], service: service(now), oldRuns: false }), 39);
+    assert.equal(find({ start, runs: [late], service: service(null), oldRuns: false }).kind, "none");
+    // A tapped e-jeep opens from the old list too: the page follows the newest copy.
+    assert.equal(chosen({ start, runs: [now], oldRuns: true }), 39);
+    assert.match(
+      screen,
+      /oldRuns:\s*\(departures\.isFetching && !departures\.isFetchedAfterMount && departures\.failureCount === 0\) \|\|\s*\(fleet\.isFetching && !fleetAsked && fleet\.failureCount === 0\),/,
+    );
+  });
+
+  it("a live position is not the answer the page waits for", () => {
+    const client = new QueryClient();
+    client.setQueryData(["service"], { run: 38 });
+    const fleet = new QueryObserver(client, { queryKey: ["service"], queryFn: () => new Promise(() => undefined) });
+    const close = fleet.subscribe(() => undefined);
+    client.setQueryData(["service"], { run: 38, moved: true }); // hooks/useFixedLoopLive.tsx
+    const { isFetching, isFetchedAfterMount } = fleet.getCurrentResult();
+    close();
+    assert.deepEqual([isFetching, isFetchedAfterMount], [true, true], "React Query counts it as fetched");
+    // So the page looks at the end of its own first question.
+    assert.match(screen, /if \(fleet\.fetchStatus === "idle"\) setFleetAsked\(true\);\s*\}, \[fleet\.fetchStatus\]\);/);
+  });
+
+  it("a tapped place on the route: the trip comes from the new list, not from one that has left since", () => {
+    // Kept an hour ago: the 9:30 still open. By now it is over, and the next one is the 11:00.
+    const gone = run({ id: 38, departureAt: minutes(-5) });
+    const next = run({ id: 40, departureAt: minutes(60) });
+    assert.equal(chosen({ runs: [gone, next], oldRuns: false }), 38, "what the old list alone would say");
+    assert.equal(chosen({ runs: [gone, next], oldRuns: true }), "wait");
+    assert.equal(chosen({ runs: [{ ...gone, status: "completed", bookingOpen: false }, next], oldRuns: false }), 40);
   });
 
   it("a tapped place: the running e-jeep while the place is ahead, else the next departure", () => {

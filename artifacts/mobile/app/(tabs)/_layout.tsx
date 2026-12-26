@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, StyleSheet, useColorScheme, View } from "react-native";
+import { Platform, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
@@ -23,6 +23,27 @@ function NativeTabLayout() {
   );
 }
 
+/** The bar has a fixed height, so its words follow the phone's text size only up to 1.3 times. */
+function TabLabel({
+  color,
+  position,
+  children,
+}: {
+  color: string;
+  position: "beside-icon" | "below-icon";
+  children: string;
+}) {
+  return (
+    <Text
+      maxFontSizeMultiplier={1.3}
+      numberOfLines={1}
+      style={[styles.tabLabel, { color }, position === "beside-icon" && styles.tabLabelBeside]}
+    >
+      {children}
+    </Text>
+  );
+}
+
 function ClassicTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -39,7 +60,7 @@ function ClassicTabLayout() {
         tabBarInactiveTintColor: colors.mutedForeground,
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+        tabBarLabel: (props) => <TabLabel {...props} />,
         tabBarStyle: {
           position: "absolute",
           backgroundColor: isIOS ? "transparent" : colors.card,
@@ -93,3 +114,8 @@ export default function TabLayout() {
   }
   return <ClassicTabLayout />;
 }
+
+const styles = StyleSheet.create({
+  tabLabel: { fontFamily: "Inter_600SemiBold", fontSize: 12, textAlign: "center" },
+  tabLabelBeside: { fontSize: 13, marginStart: 5 },
+});

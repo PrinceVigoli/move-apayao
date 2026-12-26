@@ -82,6 +82,8 @@ import {
 } from "@/lib/ctrike-view";
 import { oldServerCodeText } from "@/lib/old-server";
 import { freshPosition } from "@/lib/tracking-retry";
+import { updatedText } from "@/lib/live-map";
+import { useIsOffline } from "@/lib/network";
 import { alreadyRated, tripPollMs, tripScreenView } from "@/lib/trip-view";
 import { rebookParams } from "@/lib/rebook";
 import {
@@ -155,6 +157,7 @@ export default function TripDetailScreen() {
     },
   });
   const { data, isLoading, isRefetching, refetch } = tripQuery;
+  const offline = useIsOffline();
   // The sheet stays closed to Back while it sends, so never without a limit.
   const cancelTrip = useCancelTrip({
     mutation: { mutationFn: ({ id, data }) => answerWithin(sendCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
@@ -407,6 +410,12 @@ export default function TripDetailScreen() {
           </View>
         ) : (
           <>
+            {/* The phone has a network, but MOVE did not answer. Without signal the banner says so. */}
+            {(tripQuery.isError || tripQuery.failureCount > 1) && !offline && tripPollMs(trip) !== false && (
+              <InlineNotice tone="warning">
+                {`Can't update right now. ${updatedText(tripQuery.dataUpdatedAt, Date.now())}`}
+              </InlineNotice>
+            )}
             {/* Where the ride is now, in words. */}
             {!isNoDriverCancel(trip) && (
               <View
