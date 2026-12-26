@@ -158,6 +158,15 @@ test("the safety report scopes each source by the right link to a driver", async
   assert.match(alerts!.text, /scope_vda\.unassigned_at >= "tracker_alerts"\."started_at"/);
 });
 
+test("the safety report asks for complaints on trike trips and on e-jeep reservations", async () => {
+  const { data } = await recordReport("safety", PROVINCE);
+  for (const table of ["trip_ratings", "fixed_loop_reservation_ratings"]) {
+    const query = data.find((q) => q.text.includes(`from "${table}"`))!;
+    assert.ok(query.text.includes(`to_jsonb("${table}"."tags") ?| array[`), query.text);
+    assert.ok(query.params.includes("Left me at the wrong place"), table);
+  }
+});
+
 test("the trips report scopes trike trips, reservations and walk-ups by their driver", async () => {
   const { data } = await recordReport("trips", LUNA);
   assert.equal(data.length, 3);

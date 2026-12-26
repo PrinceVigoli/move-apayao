@@ -59,6 +59,7 @@ import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
 import { FARE_ASK_OVER_PESOS, bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
 import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
+import { DRIVER_FEEDBACK_TAGS, PASSENGER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
@@ -1057,21 +1058,6 @@ const RateTripBody = z.object({
   comment: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(5).default([]),
 });
-export const DRIVER_FEEDBACK_TAGS = new Set([
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-]);
-const PASSENGER_FEEDBACK_TAGS = new Set([
-  "Ready at pickup",
-  "Polite",
-  "Clear directions",
-  "Late pickup",
-  "Unsafe behavior",
-]);
 
 router.post("/trips/:id/rate", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
