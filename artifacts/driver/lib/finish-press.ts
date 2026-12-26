@@ -5,6 +5,7 @@
  * ride that the office or another phone finished.
  */
 import type { TripStatus } from "@workspace/api-client-react";
+import { openRide } from "./open-rides";
 
 /** Trip → the cash on the sheet when the driver confirmed it. */
 const presses = new Map<number, number | null>();
@@ -19,17 +20,64 @@ export function forgetFinishPress(tripId: number): void {
   presses.delete(tripId);
 }
 
+/** The rides whose press has no answer yet, the newest first. */
+export const unansweredPresses = (): number[] => [...presses.keys()].reverse();
+
+type RideLike = { id: number; status: string };
+
+/** What the driver looks at. */
+interface Front {
+  /** The page in front. */
+  pathname: string;
+  /** False while the app is put away. */
+  active: boolean;
+}
+
+/** A ride's own page tells what became of its ride itself, and nothing may disturb a request. */
+const looksAtHome = ({ pathname, active }: Front): boolean => active && pathname === "/";
+
+/**
+ * The driver left the ride's page before the answer came. The ride to read
+ * again now, the newest first and one at a time: the list (undefined before its
+ * first answer) does not have it in progress any more. It waits until he looks
+ * at Home, because there it is told, and only for a short time.
+ */
+export function pressToRead(
+  input: Front & { presses: readonly number[]; trips: readonly RideLike[] | undefined },
+): number | undefined {
+  const { presses: open, trips } = input;
+  if (!trips || !looksAtHome(input)) return undefined;
+  return open.find((id) => !trips.some((trip) => trip.id === id && trip.status === "in_progress"));
+}
+
+/**
+ * What to do with the press when its ride was read. "tell": Home says it.
+ * "count": only today's sum is read again, because the driver is with another
+ * ride by now, or Home tells of another one. "forget": it was cancelled.
+ */
+export function pressEnd(
+  input: Front & {
+    tripId: number;
+    status: TripStatus;
+    trips: readonly RideLike[] | undefined;
+    /** The finished ride that Home tells of now. */
+    onHome: number | null;
+  },
+): "tell" | "count" | "forget" | "keep" {
+  const { tripId, status, trips, onHome } = input;
+  if (!looksAtHome(input)) return "keep";
+  if (status === "cancelled") return "forget";
+  if (status !== "completed") return "keep";
+  const another = openRide(trips?.filter((trip) => trip.id !== tripId));
+  return another || (onHome !== null && onHome !== tripId) ? "count" : "tell";
+}
+
 /** For the ride that reads as finished: what this driver took for it, once. Null when there is nothing to tell. */
 export function takeFinishPress(tripId: number): { cash: number | null } | null {
   const cash = presses.get(tripId);
   if (cash === undefined) return null;
   presses.delete(tripId);
   return { cash };
-}
-
-/** Home's list of rides, read some seconds ago, with this one finished. */
-export function finishedInList<T extends { id: number; status: string }>(trips: readonly T[], tripId: number): T[] {
-  return trips.map((trip) => (trip.id === tripId ? { ...trip, status: "completed" } : trip));
 }
 
 /**

@@ -9,7 +9,6 @@ import {
   useCompleteTrip,
   type Trip,
   type GetTripQueryResult,
-  type ListTripsQueryResult,
   type TripStatus,
 } from "@workspace/api-client-react";
 import type { FinishTripSheetProps } from "@/components/FinishTripSheet";
@@ -18,12 +17,12 @@ import { usePageInFront } from "@/hooks/usePageInFront";
 import { useScreenVisible } from "@/hooks/useTripChat";
 import {
   finishRefused,
-  finishedInList,
   forgetFinishPress,
   noteFinishPress,
   takeFinishPress,
 } from "@/lib/finish-press";
 import { showFinishedRide } from "@/lib/finished-ride";
+import { closeInList } from "@/lib/open-rides";
 import { finishFailure, sendTripStep } from "@/lib/trip-stage";
 import { keepTripStep } from "@/lib/trip-step-cache";
 
@@ -79,12 +78,7 @@ export function useFinishTrip(
     const press = takeFinishPress(tripId);
     if (!press) return;
     setAsked(false);
-    const listKey = offerTripsQueryKey();
-    queryClient.setQueryData<ListTripsQueryResult>(
-      listKey,
-      (list) => list && { ...list, trips: finishedInList(list.trips, tripId) },
-      { updatedAt: queryClient.getQueryState(listKey)?.dataUpdatedAt },
-    );
+    closeInList(queryClient, offerTripsQueryKey(), { id: tripId, status: "completed" });
     refresh();
     showFinishedRide({ tripId, fareAmount: press.cash, finishedAt: Date.now() });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);

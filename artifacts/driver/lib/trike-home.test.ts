@@ -186,12 +186,14 @@ describe("terminalsFrom", () => {
 });
 
 describe("how often Home asks", () => {
-  it("the place in line every 15 s, the terminals every 30 s, the walk-up every 60 s", () => {
+  it("the place in line every 15 s, the terminals every 30 s, the walk-up every 60 s, off duty every 15 s", () => {
     assert.deepEqual([QUEUE_POLL_MS, TERMINALS_POLL_MS, WALK_UP_POLL_MS], [15_000, 30_000, 60_000]);
-    assert.equal(walkUpPollMs("success"), 60_000);
-    assert.equal(walkUpPollMs("pending"), 60_000);
+    assert.equal(walkUpPollMs("success", true), 60_000);
+    assert.equal(walkUpPollMs("pending", true), 60_000);
     // After a question that failed: soon again, so "No signal" goes when the signal is back.
-    assert.equal(walkUpPollMs("error"), 15_000);
+    assert.equal(walkUpPollMs("error", true), 15_000);
+    // Off duty no other question comes so often: it is the one that finds a dead line.
+    for (const status of ["success", "pending", "error"]) assert.equal(walkUpPollMs(status, false), 15_000, status);
   });
 });
 

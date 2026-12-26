@@ -90,7 +90,7 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
   // Always on in the trike app: an open walk-up must show after a restart,
   // online or not (rule 13: going offline never closes it).
   const walkUpQuery = useGetCurrentWalkUpTrip({
-    query: { queryKey: walkUpKey, refetchInterval: (query) => walkUpPollMs(query.state.status) },
+    query: { queryKey: walkUpKey, refetchInterval: (query) => walkUpPollMs(query.state.status, isOnline) },
   });
   useRefetchOnReturn(() => walkUpQuery.refetch({ cancelRefetch: false }));
   const walkUpData = useSessionData(walkUpQuery, true);

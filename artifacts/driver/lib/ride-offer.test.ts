@@ -21,6 +21,7 @@ import {
   offerPath,
   offerPushSilentInForeground,
   offerSecondsLeftSince,
+  overTripPollMs,
   receivesRideOffers,
   resetTripScreen,
   retryTripRead,
@@ -127,6 +128,23 @@ test("a trip that was never read: refused means the request has ended, all else 
   for (const error of [{ status: 500 }, new TypeError("Network request failed"), null]) {
     assert.deepEqual([0, 1, 2, 3].map((failures) => retryTripRead(failures, error)), [true, true, true, false]);
   }
+});
+
+test("a ride that is over is asked for again only after a read that failed for a reason that can pass", () => {
+  const data = { trip: { status: "completed" } };
+  for (const error of [new TypeError("Network request failed"), { status: 500 }, { status: 503 }]) {
+    assert.equal(overTripPollMs({ data, status: "error", error }), 5_000);
+  }
+  for (const status of [403, 404]) assert.equal(overTripPollMs({ data, status: "error", error: { status } }), false);
+  assert.equal(overTripPollMs({ data, status: "success", error: null }), false);
+  // Nothing to show yet: "Couldn't load this trip" stays, with its button, and does not turn into "Loading trip…".
+  assert.equal(overTripPollMs({ data: undefined, status: "error", error: new TypeError("Network request failed") }), false);
+  assert.equal(overTripPollMs({ data: undefined, status: "pending", error: null }), false);
+
+  const screen = read("../app/trip/[id].tsx");
+  const poll = screen.slice(screen.indexOf("refetchInterval: (query) => {"), screen.indexOf("const { data, isLoading, isError } = tripQuery;"));
+  assert.match(poll, /if \(leaving\) return false;/);
+  assert.match(poll, /\? fareConfirmPollMs\(live\)\s*: overTripPollMs\(query\.state\);/);
 });
 
 test("wiring: a late tap on the notification says the request has ended, with one way on: Home", () => {

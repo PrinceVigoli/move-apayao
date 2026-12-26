@@ -27,6 +27,7 @@ import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { MapStatusBar } from "@/components/MapStatusBar";
 import { RideOfferPanel } from "@/components/RideOfferPanel";
+import { offerTripsQueryKey } from "@/components/RideOfferWatcher";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
@@ -95,9 +96,11 @@ import {
   isOfferGoneError,
   offerClock,
   offerEnded,
+  overTripPollMs,
   retryTripRead,
   tripReadFailure,
 } from "@/lib/ride-offer";
+import { answerInList } from "@/lib/open-rides";
 import { requestPanelLimit } from "@/lib/request-panel";
 import { newerReadError } from "@/lib/ride-request";
 import { passengerMessages } from "@/lib/passenger-messages";
@@ -175,7 +178,7 @@ export default function DriverTripScreen() {
         const status = live?.status ?? (wasOffer ? "matched" : undefined);
         return ["matched", "accepted", "arrived", "in_progress"].includes(status ?? "")
           ? fareConfirmPollMs(live)
-          : false;
+          : overTripPollMs(query.state);
       },
     },
   });
@@ -263,6 +266,7 @@ export default function DriverTripScreen() {
     const { front, next } = around.current;
     if (front) Vibration.cancel();
     void stopOfferRing(tripId);
+    answerInList(queryClient, offerTripsQueryKey(), tripId);
     invalidate();
     if (!quiet && front && !next) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
     setLeaving("home");
@@ -568,6 +572,7 @@ export default function DriverTripScreen() {
     if (result.done) {
       // The button stays busy until the trip reads as accepted.
       offerAnswered.current = true;
+      answerInList(queryClient, offerTripsQueryKey(), tripId, true);
       invalidate();
       return;
     }
@@ -628,6 +633,7 @@ export default function DriverTripScreen() {
       {
         onSuccess: () => {
           offerAnswered.current = true;
+          answerInList(queryClient, offerTripsQueryKey(), tripId);
           invalidate();
           // The offer ended first and the screen is already closing.
           if (offerClosed.current) return;

@@ -265,6 +265,15 @@ export function retryTripRead(failures: number, error: unknown): boolean {
 }
 
 /**
+ * How soon the page of a ride that is over reads it again. Only while the last
+ * read failed for lack of signal: the page may show a saved copy, and the
+ * rating needs the server's answer.
+ */
+export function overTripPollMs(read: { data: unknown; status: string; error: unknown }): number | false {
+  return read.data !== undefined && read.status === "error" && retryTripRead(0, read.error) ? 5_000 : false;
+}
+
+/**
  * Whether the offer on screen has ended. `wasOffer`: this screen showed the
  * trip as an offer to this driver. It ends when the countdown reaches 0,
  * when the trip is no longer this driver's offer (the server let it go to

@@ -8,7 +8,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ListTripsQueryResult, Trip } from "@workspace/api-client-react";
 import { ACTIVE_TRIP_STATUSES } from "./driver-gates";
-import { OFFER_POLL_MS, offerPath } from "./ride-offer";
+import { OFFER_POLL_MS, liveOffer, offerClock, offerPath } from "./ride-offer";
 
 /** An older server does not know `open` and sends the last ten rides, over or not: always look at the status. */
 export const OFFER_TRIPS_PARAMS = { open: true, limit: 10 } as const;
@@ -42,5 +42,25 @@ export function closeInList(client: QueryClient, key: QueryKey, ride: Pick<Trip,
       return { ...list, trips: list.trips.map((t) => (t.id === ride.id ? { ...t, status: ride.status } : t)) };
     },
     { updatedAt: client.getQueryState(key)?.dataUpdatedAt },
+  );
+}
+
+/**
+ * The same for a ride request that the driver declined or that ended: it goes.
+ * `accepted`: it is the open ride now. One whose time is over stays: nobody
+ * shows it, and a new list would end "No signal" on a dead line.
+ */
+export function answerInList(client: QueryClient, key: QueryKey, tripId: number, accepted = false): void {
+  const updatedAt = client.getQueryState(key)?.dataUpdatedAt;
+  client.setQueryData<ListTripsQueryResult>(
+    key,
+    (list) => {
+      const request = list?.trips.find((t) => t.id === tripId && t.status === "matched");
+      if (!list || !request) return undefined;
+      if (accepted) return { ...list, trips: list.trips.map((t) => (t === request ? { ...t, status: "accepted" } : t)) };
+      if (!liveOffer([request], Date.now(), offerClock, updatedAt)) return undefined;
+      return { ...list, trips: list.trips.filter((t) => t !== request) };
+    },
+    { updatedAt },
   );
 }
