@@ -427,7 +427,8 @@ export default function TrackDriverScreen() {
           onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
           style={[styles.actions, { paddingBottom: insets.bottom + 18 }]}
         >
-          <View accessibilityLiveRegion="polite">
+          {/* Kept as a view of its own, or nothing would read the message out when it comes. */}
+          <View accessibilityLiveRegion="polite" collapsable={false}>
             {message && (
               <TapOnce
                 onPress={() => router.push(`/trip/${tripId}/chat`)}

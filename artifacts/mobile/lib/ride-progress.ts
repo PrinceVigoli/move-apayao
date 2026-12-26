@@ -9,7 +9,7 @@ import { distanceMeters } from "./terminal-pickup";
 import type { DriverLocation } from "./tracking-retry";
 import { minutesForKm, minutesText } from "./trip-minutes";
 
-export interface RoadPoint {
+interface RoadPoint {
   latitude: number;
   longitude: number;
 }
