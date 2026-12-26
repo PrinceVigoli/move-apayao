@@ -1032,7 +1032,7 @@ export default function NavigateScreen() {
         )}
 
         {offRoute && !routeProblem && (
-          <View style={[styles.notice, { backgroundColor: colors.warning }]} accessibilityLiveRegion="polite">
+          <View style={[styles.notice, { backgroundColor: colors.warning }]} collapsable={false} accessibilityLiveRegion="polite">
             <Feather name="alert-triangle" size={18} color={colors.warningForeground} />
             <Text style={styles.noticeTextDark}>Off route — finding a new route…</Text>
           </View>

@@ -382,6 +382,22 @@ test("wiring: every 'End duty' of the e-trike asks first, on every page", () => 
   assert.match(panel, /if \(control !== "go_offline"\) setAsking\(false\);\s*\}, \[control\]\);/);
   assert.match(panel, /useTouchGuard\(`\$\{asking\}\|\$\{control\}`\)/);
   assert.doesNotMatch(read("../components/FixedLoopOperatorPanel.tsx"), /QuestionSheet/, "the e-jeep does not ask");
+
+  // The pages before the vehicle is known, when this phone has the driver's e-trike route.
+  const home = read("../app/(tabs)/index.tsx").replace(/\r\n/g, "\n");
+  const before = home.slice(home.indexOf("function useEtrikeEndDuty"), home.indexOf("function EjeepRunsContent"));
+  assert.match(
+    before,
+    /<QuestionSheet\s*visible=\{asking && asks && !!endDuty\}\s*title="End duty\?"\s*body=\{endDutyBody\(null\)\}\s*keepTitle="Keep driving"\s*endTitle=\{WORDS\.end\}/,
+  );
+  assert.match(before, /onEnd=\{press\(\(\) => \{\s*setAsking\(false\);\s*endDuty\?\.onPress\(\);\s*\}\)\}/);
+  assert.doesNotMatch(before, /goOffline/);
+  // It closes when the duty ended by itself or another page comes.
+  assert.match(before, /useEffect\(\(\) => setAsking\(false\), \[onDuty, page\]\);/);
+  assert.match(before, /useTouchGuard\(`\$\{asking\}\|\$\{onDuty\}\|\$\{page\}`\)/);
+  const lgu = before.slice(before.indexOf("function LguDriveContent"));
+  assert.equal(lgu.match(/<WithLocationChip>/g)?.length, 3, "error, no signal and loading");
+  assert.equal(lgu.match(/\{question\}\s*<\/WithLocationChip>/g)?.length, 3);
 });
 
 test("wiring: Full is a switch of its own beside the duty button, only on duty and when known", () => {

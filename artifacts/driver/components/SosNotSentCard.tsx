@@ -63,7 +63,7 @@ export function SosNotSentCard() {
     ]);
 
   return (
-    <View style={styles.card} accessibilityLiveRegion="polite">
+    <View style={styles.card} collapsable={false} accessibilityLiveRegion="polite">
       <Text style={styles.title} accessibilityRole="header">
         {SOS_NOT_SENT_TITLE}
       </Text>

@@ -265,6 +265,7 @@ export function EtrikeRoutePanel() {
         <StatePage
           driverError={driver.error}
           kind="error"
+          announce={false}
           title={ETRIKE_LOAD_ERROR_TITLE}
           body="Please try again."
           action={{ title: "Try again", onPress: () => { void routeQuery.refetch(); } }}

@@ -193,6 +193,7 @@ export default function DriverSignupScreen() {
         {info ? (
           <View
             style={[styles.successCard, { borderColor: colors.warning, backgroundColor: colors.card }]}
+            collapsable={false}
             accessibilityLiveRegion="polite"
           >
             <View

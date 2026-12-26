@@ -140,6 +140,7 @@ export function EjeepSheet({
         <Card padding={0}>
           <StateView
             kind="error"
+            announce={false}
             title="Couldn't load this trip."
             body={manifestView === "saved" ? "Check your signal and try again." : "Please try again."}
             action={{ title: "Try again", onPress: onRetryManifest }}
@@ -204,6 +205,7 @@ export function EjeepSheet({
           <Card padding={0}>
             <StateView
               kind="error"
+              announce={false}
               title="Couldn't load the trips."
               body="Please try again."
               action={{ title: "Try again", onPress: onRetryTrips }}
