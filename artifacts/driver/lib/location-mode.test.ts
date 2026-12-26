@@ -152,9 +152,15 @@ test("needsLocationRestart: only a running task in another mode restarts (idempo
 test("stationaryKeepaliveDue: after 45 s without a fix", () => {
   const now = 1_000_000;
   assert.equal(KEEPALIVE_AFTER_MS, 45_000);
-  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: now - 45_001, nowMs: now }), true);
-  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: now - 10_000, nowMs: now }), false);
-  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: null, nowMs: now }), true);
+  const due = (...sentAtMs: (number | null)[]) => stationaryKeepaliveDue({ sentAtMs, nowMs: now });
+  assert.equal(due(null, null), true);
+  assert.equal(due(now - 45_001, null), true);
+  assert.equal(due(null, now - 45_000), false);
+  assert.equal(due(now - 60_000, now - 10_000), false, "the newer of the two counts");
+  assert.equal(due(now - 10_000, now - 60_000), false);
+  // The phone's clock was an hour ahead and was put right: what was sent before lies in the future.
+  assert.equal(due(now + 3_600_000, now + 3_500_000), true, "not silent for an hour");
+  assert.equal(due(now + 3_600_000, now - 10_000), false, "and then every 45 s again, not at every look");
 });
 
 test("wiring: a driver who stands and waits for a ride goes on sending, not only during one", () => {
@@ -162,7 +168,7 @@ test("wiring: a driver who stands and waits for a ride goes on sending, not only
   // the server offered such a driver no ride any more, while the page said "Online".
   const ctx = readFileSync(new URL("../contexts/DriverStatusContext.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const backstop = ctx.match(/useEffect\(\(\) => \{\n {4}if \(!isOnline\) return;\n {4}let inFlight = false;[\s\S]*?\n {2}\}, \[isOnline, precise\]\);/)?.[0] ?? "";
-  assert.match(backstop, /if \(!stationaryKeepaliveDue\(\{ lastFixAtMs, nowMs: Date\.now\(\) \}\)\) return;/);
+  assert.match(backstop, /const sentAtMs = \[lastBackgroundFixAtMs\(\), lastForegroundSentAtRef\.current\];\s*if \(!stationaryKeepaliveDue\(\{ sentAtMs, nowMs: Date\.now\(\) \}\)\) return;/);
   assert.match(backstop, /if \(point\) void sendLivePosition\(point\);/);
   assert.match(backstop, /mayShowUserSettingsDialog: false/);
   assert.match(backstop, /\}, 15_000\);/);
@@ -171,7 +177,7 @@ test("wiring: a driver who stands and waits for a ride goes on sending, not only
 test("positionIsLate: one that waited on the phone, not one of a clock that was put right", () => {
   const now = 10_000_000;
   const late = (takenAgo: number, newestAgo: number | null) =>
-    positionIsLate({ takenAtMs: now - takenAgo, newestAtMs: newestAgo === null ? null : now - newestAgo, nowMs: now });
+    positionIsLate({ takenAtMs: now - takenAgo, newestAtMs: newestAgo === null ? null : now - newestAgo, nowMs: now, lastWasLate: false });
   assert.equal(late(300_000, 2_000), true, "five minutes old, after one of just now");
   assert.equal(late(0, 5_000), false, "the next one");
   assert.equal(late(300_000, null), false, "the first one at all: better than none");

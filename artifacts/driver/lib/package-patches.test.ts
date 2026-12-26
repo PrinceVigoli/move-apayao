@@ -33,6 +33,9 @@ test("positions of a driver on duty reach the app without a job of Android", () 
   const consumer = read("../node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt");
   const report = consumer.slice(consumer.indexOf("private fun maybeReportDeferredLocations()"), consumer.indexOf("private fun stayAwake("));
   assert.match(report, /if \(mService != null\) \{[^}]*executeTaskNow\(context, data\)\s*\} else \{[^}]*taskManagerUtils\.scheduleJob\(context, mTask, data\)\s*\}/, "run pnpm install");
+  // By the time since the phone was started: once its clock had been put back, no position was newer for as long.
+  assert.match(report, /val timestamp = location\.elapsedRealtimeNanos/);
+  assert.doesNotMatch(consumer, /[lL]ocation\.time\b/);
   // The job also kept the processor awake until the task was done.
   assert.match(report, /val wakeLock = stayAwake\(context\)\s*executeTaskWithLocationBundles\(toLocationBundles\(data\)\) \{ wakeLock\?\.release\(\) \}/);
   assert.match(read("../node_modules/expo-location/android/src/main/AndroidManifest.xml"), /android\.permission\.WAKE_LOCK/);

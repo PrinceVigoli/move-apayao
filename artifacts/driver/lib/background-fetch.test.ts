@@ -291,7 +291,7 @@ describe("what is sent with a locked phone", () => {
     const asked: { point: number; end: (ok: boolean) => void }[] = [];
     const send = new Function(
       "API_BASE_URL", "LIVE_PUT_TIMEOUT_MS", "appHeaders", "getAccessToken", "backgroundFetch", "console", "positionIsLate",
-      `let livePutRunning = false; let leftOut = null; let newestLiveAtMs = null;
+      `let livePutRunning = false; let leftOut = null; let newestLiveAtMs = null; let lastWasLate = false;
        async function sendLivePosition(point) ${text}
        return sendLivePosition;`,
     )(
@@ -314,11 +314,30 @@ describe("what is sent with a locked phone", () => {
     await send(now - 400_000); // while the newest one is on its way
     asked[0]!.end(true);
     await settle();
-    await send(now - 300_000); // and after it
     assert.equal(asked.length, 1);
+    void send(now - 1_000);
+    await settle();
+    asked[1]!.end(true);
+    await settle();
+    await send(now - 300_000); // and after it
     void send(now);
     await settle();
-    assert.deepEqual(asked.map((x) => x.point), [now - 5_000, now]);
+    assert.deepEqual(asked.map((x) => x.point), [now - 5_000, now - 1_000, now]);
+  });
+
+  test("a phone with a wrong clock stays on the map, whichever clock a position brings", async () => {
+    // The phone is five minutes ahead. A position of the network has the phone's time, one of the satellites the true one.
+    const { asked, send, settle } = liveSender();
+    const phone = Date.now();
+    const real = phone - 300_000;
+    const times = [phone, real + 5_000, real + 10_000, real + 15_000, phone + 20_000, real + 25_000, real + 30_000];
+    for (const time of times) {
+      void send(time);
+      await settle();
+      asked.at(-1)!.end(true);
+      await settle();
+    }
+    assert.deepEqual(asked.map((x) => x.point), [phone, real + 10_000, real + 15_000, phone + 20_000, real + 30_000]);
   });
 
   test("one live position at a time, and the last one before a stop is not lost", async () => {
@@ -352,7 +371,7 @@ describe("what is sent with a locked phone", () => {
     assert.doesNotMatch(push, /flushLocationQueue|drainSos/);
     assert.equal(task.match(/livePutRunning/g)?.length, 4);
     // One that comes late is left out before it can take the place of a newer one that waits.
-    assert.match(push, /if \(positionIsLate\(\{[^}]*\}\)\) return;\s*newestLiveAtMs = takenAtMs;\s*if \(livePutRunning\)/);
+    assert.match(push, /lastWasLate = positionIsLate\(\{[^}]*\}\);\s*if \(lastWasLate\) return;\s*newestLiveAtMs = takenAtMs;\s*if \(livePutRunning\)/);
     assert.match(task, /await sendLivePosition\(latest\);\s*(\/\/[^\n]*\s*)*await flushLocationQueue\(\);/);
     // The open app sends too: every fix without "Allow all the time", and the backstop of 45 s.
     const status = read("../contexts/DriverStatusContext.tsx");

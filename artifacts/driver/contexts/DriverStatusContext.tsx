@@ -674,10 +674,8 @@ export function DriverStatusProvider({
       if (inFlight) return;
       // No signal: the point would not be queued, so it would be lost.
       if (deviceOfflineRef.current) return;
-      const sent = [lastBackgroundFixAtMs(), lastForegroundSentAtRef.current]
-        .filter((t): t is number => t !== null);
-      const lastFixAtMs = sent.length ? Math.max(...sent) : null;
-      if (!stationaryKeepaliveDue({ lastFixAtMs, nowMs: Date.now() })) return;
+      const sentAtMs = [lastBackgroundFixAtMs(), lastForegroundSentAtRef.current];
+      if (!stationaryKeepaliveDue({ sentAtMs, nowMs: Date.now() })) return;
       inFlight = true;
       Location.getCurrentPositionAsync({
         accuracy: precise ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,

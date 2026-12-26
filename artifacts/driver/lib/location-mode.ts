@@ -173,9 +173,9 @@ export function needsLocationRestart(state: {
  */
 export const KEEPALIVE_AFTER_MS = 45_000;
 
-export function stationaryKeepaliveDue(state: { lastFixAtMs: number | null; nowMs: number }): boolean {
-  if (state.lastFixAtMs === null) return true;
-  return state.nowMs - state.lastFixAtMs > KEEPALIVE_AFTER_MS;
+export function stationaryKeepaliveDue(state: { sentAtMs: (number | null)[]; nowMs: number }): boolean {
+  // A time after now does not count: the phone's clock was put back since then.
+  return !state.sentAtMs.some((t) => t !== null && t <= state.nowMs && state.nowMs - t <= KEEPALIVE_AFTER_MS);
 }
 
 /**
@@ -198,11 +198,17 @@ export const LATE_POSITION_MS = 30_000;
  * Whether a position waited on the phone and comes after newer ones (without
  * the notification of the shift Android hands them over only when it has
  * time). The live address takes each for the newest: the vehicle would jump
- * back. Two signs are needed: on a phone whose clock was put right all later
- * positions carry an earlier time, and they are not late.
+ * back. Never two in a row: then it is a clock. The time comes from the phone
+ * or from the satellites, and the phone's can be wrong or be put right.
  */
-export function positionIsLate(state: { takenAtMs: number; newestAtMs: number | null; nowMs: number }): boolean {
+export function positionIsLate(state: {
+  takenAtMs: number;
+  newestAtMs: number | null;
+  nowMs: number;
+  lastWasLate: boolean;
+}): boolean {
   return (
+    !state.lastWasLate &&
     state.newestAtMs !== null &&
     state.takenAtMs < state.newestAtMs &&
     state.nowMs - state.takenAtMs > LATE_POSITION_MS

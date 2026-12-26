@@ -77,6 +77,7 @@ const LIVE_PUT_TIMEOUT_MS = 20_000;
 let livePutRunning = false;
 let leftOut: QueuedPoint | null = null;
 let newestLiveAtMs: number | null = null;
+let lastWasLate = false;
 
 /**
  * The newest position, so the map stays real-time. The track itself comes with
@@ -94,7 +95,8 @@ let newestLiveAtMs: number | null = null;
 export async function sendLivePosition(point: QueuedPoint): Promise<void> {
   if (!API_BASE_URL) return;
   const takenAtMs = Date.parse(point.capturedAt);
-  if (positionIsLate({ takenAtMs, newestAtMs: newestLiveAtMs, nowMs: Date.now() })) return;
+  lastWasLate = positionIsLate({ takenAtMs, newestAtMs: newestLiveAtMs, nowMs: Date.now(), lastWasLate });
+  if (lastWasLate) return;
   newestLiveAtMs = takenAtMs;
   if (livePutRunning) {
     leftOut = point;

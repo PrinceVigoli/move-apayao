@@ -157,7 +157,7 @@ overrides:
 packageExtensionsChecksum: sha256-tk2V0tBZ56v26bUoEnvQ6TaH0iwk7415y31gwwHsTwI=
 
 patchedDependencies:
-  expo-location@19.0.8: 6bacff70e98d4131e120dad7da3b453b665522b86f3c31453eef06399b80189d
+  expo-location@19.0.8: f8d218747a7619ca4ebd15d8260a060924c884c83e003c8aef0bd1e57e4c2f23
   expo-task-manager@14.0.9: e584ba10a23f0b0f5d37bc93f7e1dfcddfccefb100c844457e3edb17da591aa4
   image-size@1.2.1: 89b8437f5859974af199ad4764f1e60c3cc2ad8cac4b518e55888f7a2d4cd790
   react-native-maps@1.20.1: 7b3119cb19217dd1131ef509b573497537034b6363faaf489cb0e1f118e70c01
@@ -619,7 +619,7 @@ importers:
         version: 8.0.12(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)
       expo-location:
         specifier: ~19.0.8
-        version: 19.0.8(patch_hash=6bacff70e98d4131e120dad7da3b453b665522b86f3c31453eef06399b80189d)(expo@54.0.37)
+        version: 19.0.8(patch_hash=f8d218747a7619ca4ebd15d8260a060924c884c83e003c8aef0bd1e57e4c2f23)(expo@54.0.37)
       expo-router:
         specifier: ~6.0.24
         version: 6.0.24(17800d93b92d7f67939b0eaa9cfcf837)
@@ -874,7 +874,7 @@ importers:
         version: 8.0.12(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)
       expo-location:
         specifier: ~19.0.8
-        version: 19.0.8(patch_hash=6bacff70e98d4131e120dad7da3b453b665522b86f3c31453eef06399b80189d)(expo@54.0.37)
+        version: 19.0.8(patch_hash=f8d218747a7619ca4ebd15d8260a060924c884c83e003c8aef0bd1e57e4c2f23)(expo@54.0.37)
       expo-router:
         specifier: ~6.0.24
         version: 6.0.24(17800d93b92d7f67939b0eaa9cfcf837)
@@ -10900,7 +10900,7 @@ snapshots:
       - expo
       - supports-color
 
-  expo-location@19.0.8(patch_hash=6bacff70e98d4131e120dad7da3b453b665522b86f3c31453eef06399b80189d)(expo@54.0.37):
+  expo-location@19.0.8(patch_hash=f8d218747a7619ca4ebd15d8260a060924c884c83e003c8aef0bd1e57e4c2f23)(expo@54.0.37):
     dependencies:
       expo: 54.0.37(@babel/core@7.29.7(supports-color@8.1.1))(@expo/metro-runtime@6.1.2)(expo-router@6.0.24)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)(typescript@5.9.3)
 

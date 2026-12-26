@@ -11,7 +11,7 @@ index 2b645520b22c11a055f17ed4e7562cb4603d9296..8221d996c2472deea0802825f58e5f4c
    <application>
      <service
 diff --git a/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt b/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
-index e6592852ba2fcd97dcceee0ebd525fb5e5d68c7f..1e457c3c1b7dd6fbb2543297232bec1dea15063a 100644
+index e6592852ba2fcd97dcceee0ebd525fb5e5d68c7f..d52441684a4049e2a8bafea4bf46259c303eed6d 100644
 --- a/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
 +++ b/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
 @@ -12,6 +12,7 @@ import android.os.Build
@@ -56,7 +56,18 @@ index e6592852ba2fcd97dcceee0ebd525fb5e5d68c7f..1e457c3c1b7dd6fbb2543297232bec1d
    private fun startLocationUpdates() {
      val context = context ?: run {
        Log.w(TAG, "The context has been abandoned")
-@@ -262,8 +267,35 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+@@ -246,7 +251,9 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+     val context = context.applicationContext
+     val data: MutableList<PersistableBundle> = ArrayList()
+     for (location in mDeferredLocations) {
+-      val timestamp = location.time
++      // MOVE Apayao: the time since the phone was started, here and below. By the time of day no location was newer
++      // any more once the phone's clock had been put back, for as long as it had been ahead.
++      val timestamp = location.elapsedRealtimeNanos
+ 
+       // Some devices may broadcast the same location multiple times (mostly twice) so we're filtering out these locations,
+       // so only one location at the specific timestamp can schedule a job.
+@@ -262,8 +269,35 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
        mDeferredDistance = 0.0
        mDeferredLocations.clear()
  
@@ -94,7 +105,17 @@ index e6592852ba2fcd97dcceee0ebd525fb5e5d68c7f..1e457c3c1b7dd6fbb2543297232bec1d
      }
    }
  
-@@ -314,6 +346,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+@@ -281,7 +315,8 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+     val options: Arguments = MapHelper(task.options)
+     val distance = options.getDouble("deferredUpdatesDistance")
+     val interval = options.getLong("deferredUpdatesInterval")
+-    return newestLocation.time - oldestLocation.time >= interval && mDeferredDistance >= distance
++    val passed = (newestLocation.elapsedRealtimeNanos - oldestLocation.elapsedRealtimeNanos) / 1_000_000
++    return passed >= interval && mDeferredDistance >= distance
+   }
+ 
+   private fun preparePendingIntent(): PendingIntent {
+@@ -314,6 +349,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
    companion object {
      private const val TAG = "LocationTaskConsumer"
      private const val FOREGROUND_SERVICE_KEY = "foregroundService"
