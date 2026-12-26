@@ -78,7 +78,8 @@ export function useTypingLock(visible: boolean, status: string | null | undefine
         step();
       }
       const s = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 },
+        // Android's own "turn on location" question pauses the app: this effect would open it again and again.
+        { accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0, mayShowUserSettingsDialog: false },
         (pos) => {
           recordSpeedFix(speedFixFrom(pos));
           step();

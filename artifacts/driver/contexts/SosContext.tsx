@@ -110,13 +110,21 @@ async function quickFix(): Promise<SosFix | null> {
  * Location off sends nothing: the raise then goes without a position, and at
  * once. Android's own "turn on location" question would hold it back.
  */
-async function freshFix(): Promise<SosFix | null> {
+async function freshFix(step: "raise" | "location"): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
   const recent = await Location.getLastKnownPositionAsync({ maxAge: 20_000 }).catch(() => null);
   if (recent) return toFix(recent);
+  if ((await Location.hasServicesEnabledAsync().catch(() => null)) === false) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let left: { remove(): void } | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), FRESH_FIX_TIMEOUT_MS);
+    // Timers stand still behind the call to 911 and while the phone is locked: the alert does not wait there.
+    if (step === "raise") {
+      left = AppState.addEventListener("change", (next) => {
+        if (next !== "active") resolve(null);
+      });
+    }
   });
   const pos = await Promise.race([
     Location.getCurrentPositionAsync({
@@ -126,6 +134,7 @@ async function freshFix(): Promise<SosFix | null> {
     timeout,
   ]);
   clearTimeout(timer);
+  left?.remove();
   return toFix(pos);
 }
 

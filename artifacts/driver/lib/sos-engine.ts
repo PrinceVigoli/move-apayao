@@ -67,6 +67,9 @@ export interface SosEngineDeps {
 
 export type SosListener = (state: SosLocalState | null, event: SosEvent) => void;
 
+/** A place for the send that waits for it: the alert itself, or the next point after it. */
+export type SosFixSource = (step: "raise" | "location") => Promise<SosFix | null>;
+
 export function createSosEngine(deps: SosEngineDeps) {
   const listeners = new Set<SosListener>();
   let lock: Promise<unknown> = Promise.resolve();
@@ -169,7 +172,7 @@ export function createSosEngine(deps: SosEngineDeps) {
     return r.kind === "expired" ? { kind: "network" } : r;
   }
 
-  async function runDrain(getFix?: () => Promise<SosFix | null>): Promise<void> {
+  async function runDrain(getFix?: SosFixSource): Promise<void> {
     const ownerId = await deps.getOwnerId().catch(() => null);
     if (!ownerId) return;
     let fixAsked = false;
@@ -179,7 +182,7 @@ export function createSosEngine(deps: SosEngineDeps) {
       if (!state || step.kind === "none" || step.kind === "wait") return;
       if (getFix && !fixAsked && sosStepWantsFix(step)) {
         fixAsked = true;
-        const fix = await getFix().catch(() => null);
+        const fix = await getFix(step.kind).catch(() => null);
         if (fix) await api.recordSosFix(ownerId, fix);
       }
       const current = sosForOwner(await readRaw(), ownerId);
@@ -313,7 +316,7 @@ export function createSosEngine(deps: SosEngineDeps) {
      * time per runtime; callers during a drain share it. `getFix` is asked
      * only when a send is due. Never rejects.
      */
-    drain(getFix?: () => Promise<SosFix | null>): Promise<void> {
+    drain(getFix?: SosFixSource): Promise<void> {
       if (!draining) {
         draining = runDrain(getFix)
           .catch((e: unknown) => {

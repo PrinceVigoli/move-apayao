@@ -85,6 +85,29 @@ test("engine: a trigger is stored before sending, then raised with its id", asyn
   assert.equal(h.stored()?.sosId, 41);
 });
 
+test("engine: who gives the place is told what waits for it", async () => {
+  const h = harness();
+  const asked: string[] = [];
+  await h.engine.storeNewSos({ ownerId: OWNER, fix: null, mintId: h.mint });
+  h.replies.push(ok(OPEN));
+  await h.engine.drain(async (step) => {
+    asked.push(step);
+    return null;
+  });
+  assert.deepEqual(asked, ["raise"], "asked once; the alert goes without a place");
+  assert.equal(h.stored()?.phase, "open");
+  assert.equal(h.calls[0]?.body?.lat, undefined);
+  h.env.now += 15_000;
+  h.replies.push(ok(OPEN));
+  await h.engine.drain(async (step) => {
+    asked.push(step);
+    return { ...FIX, capturedAt: h.env.now };
+  });
+  assert.deepEqual(asked, ["raise", "location"]);
+  assert.equal(h.calls[1]?.path, "/drivers/me/sos/41/location");
+  assert.equal(h.calls[1]?.body?.lat, FIX.lat);
+});
+
 test("engine: no signal keeps the record and retries with the same id", async () => {
   const h = harness();
   await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });

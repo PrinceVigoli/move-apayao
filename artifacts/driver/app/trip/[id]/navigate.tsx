@@ -278,7 +278,13 @@ export default function NavigateScreen() {
         return;
       }
       const s = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1000, distanceInterval: 0 },
+        // Location off: the chip below asks for it, not Android's own question (over an SOS, too).
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 1000,
+          distanceInterval: 0,
+          mayShowUserSettingsDialog: false,
+        },
         (pos) => {
           const f: NavFix = {
             lat: pos.coords.latitude,

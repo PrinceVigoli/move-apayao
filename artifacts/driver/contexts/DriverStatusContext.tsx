@@ -189,6 +189,8 @@ export function DriverStatusProvider({
         accuracy: Location.Accuracy.High,
         distanceInterval: 10,
         timeInterval: 4000,
+        // It starts by itself, also behind an SOS: only going online may ask for Location.
+        mayShowUserSettingsDialog: false,
       },
       (pos) => {
         const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
@@ -432,7 +434,10 @@ export function DriverStatusProvider({
       let err: unknown = null;
       let fixed = false;
       try {
-        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+          mayShowUserSettingsDialog: false,
+        });
         const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         latestCoords.current = c;
         setLocation(c);

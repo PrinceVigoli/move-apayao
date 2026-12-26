@@ -600,15 +600,35 @@ test("wiring: a box says that the office closed the SOS; after the driver's own 
 
 test("wiring: no window of Google stands between the driver and an SOS while Location is off", () => {
   // Without this, Android asks "turn on Location?" over the SOS page, and nothing is sent until the driver answers.
-  const asks = (path: string) =>
-    [...readFileSync(new URL(path, import.meta.url), "utf8").matchAll(/getCurrentPositionAsync\(\{([\s\S]*?)\}\)/g)].map((m) => m[1]!);
-  const sos = asks("../contexts/SosContext.tsx");
-  assert.equal(sos.length, 1);
-  assert.match(sos[0]!, /mayShowUserSettingsDialog: false/);
-  // The position sent every 45 s during a ride must not open it over the SOS page either.
-  const ride = asks("../contexts/DriverStatusContext.tsx").filter((options) => /BestForNavigation/.test(options));
-  assert.equal(ride.length, 1);
-  assert.match(ride[0]!, /mayShowUserSettingsDialog: false/);
+  const noWindow = (path: string, call: RegExp) =>
+    [...readFileSync(new URL(path, import.meta.url), "utf8").matchAll(call)].map((m) =>
+      /mayShowUserSettingsDialog: false/.test(m[1]!),
+    );
+  const once = /getCurrentPositionAsync\(\{([\s\S]*?)\}\)/g;
+  const watch = /watchPositionAsync\(\s*(?:\/\/[^\n]*\s*)?\{([\s\S]*?)\},\s*\(pos\)/g;
+  assert.deepEqual(noWindow("../contexts/SosContext.tsx", once), [true]);
+  // Only going online, the driver's own tap, may open it: not a shift brought back, nor the position every 45 s of a ride.
+  assert.deepEqual(noWindow("../contexts/DriverStatusContext.tsx", once), [false, true, true]);
+  // The window pauses the app, and these begin again when it is back: in the chat it opened without end.
+  assert.deepEqual(noWindow("../contexts/DriverStatusContext.tsx", watch), [true]);
+  assert.deepEqual(noWindow("../hooks/useTypingLock.ts", watch), [true]);
+  assert.deepEqual(noWindow("../app/trip/[id]/navigate.tsx", watch), [true]);
+});
+
+test("wiring: an SOS does not wait for a place that cannot come", () => {
+  const context = readFileSync(new URL("../contexts/SosContext.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const fresh = context.match(/async function freshFix\([\s\S]*?\n\}\n/)?.[0] ?? "";
+  // Location off is known at once: Google is not asked.
+  assert.match(
+    fresh,
+    /if \(recent\) return toFix\(recent\);\s*if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return null;/,
+  );
+  // Behind the call to 911, or with the phone locked, the 10 s limit stands still: the alert goes without a place then.
+  assert.match(
+    fresh,
+    /if \(step === "raise"\) \{\s*left = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) resolve\(null\);\s*\}\);\s*\}/,
+  );
+  assert.match(fresh, /clearTimeout\(timer\);\s*left\?\.remove\(\);\s*return toFix\(pos\);/);
 });
 
 // --- Restore after restart -----------------------------------------------------------

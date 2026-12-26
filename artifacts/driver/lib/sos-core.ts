@@ -385,7 +385,7 @@ export function sosOutboxNext(state: SosLocalState | null, now: number): SosOutb
 }
 
 /** Whether a location send needs a fresh fix (the raise can go without one). */
-export function sosStepWantsFix(step: SosOutboxStep): boolean {
+export function sosStepWantsFix(step: SosOutboxStep): step is { kind: "raise" } | { kind: "location" } {
   return step.kind === "raise" || step.kind === "location";
 }
 
