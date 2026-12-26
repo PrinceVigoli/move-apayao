@@ -29,8 +29,9 @@ import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDataView } from "@/hooks/useDataView";
 import { forgetEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { useTouchGuard } from "@/hooks/useTouchGuard";
 import { ejeepHomeState, lguHomeView } from "@/lib/driver-mode";
-import { shouldRefetchProfileAfter } from "@/lib/etrike-route-view";
+import { endDutyBody, shouldRefetchProfileAfter } from "@/lib/etrike-route-view";
 import { noAnswerRetryMs } from "@/lib/lgu-signal";
 import { shiftWords } from "@/lib/shift-words";
 import { dutyBusy } from "@/lib/shown-duty";
@@ -99,6 +100,38 @@ function useEndDuty(): StateAction | undefined {
   return { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: dutyBusy(driver) };
 }
 
+/**
+ * The same while the vehicle is not known yet. `asks`: this driver's e-trike
+ * route is on the phone, so passengers may be waiting and one tap must not end
+ * the duty. `page`: what Home shows; another one takes the question away.
+ */
+function useEtrikeEndDuty(asks: boolean, page: string) {
+  const endDuty = useEndDuty();
+  const onDuty = !!endDuty;
+  const [asking, setAsking] = useState(false);
+  // The duty can also end by itself.
+  useEffect(() => setAsking(false), [onDuty, page]);
+  // The question comes where the button was: a double tap must not answer it.
+  const press = useTouchGuard(`${asking}|${onDuty}|${page}`);
+  return {
+    endDuty: endDuty && asks ? { ...endDuty, onPress: press(() => setAsking(true)) } : endDuty,
+    question: (
+      <QuestionSheet
+        visible={asking && asks && !!endDuty}
+        title="End duty?"
+        body={endDutyBody(null)}
+        keepTitle="Keep driving"
+        endTitle={WORDS.end}
+        onKeep={press(() => setAsking(false))}
+        onEnd={press(() => {
+          setAsking(false);
+          endDuty?.onPress();
+        })}
+      />
+    ),
+  };
+}
+
 /** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
 function AssignmentErrorView({ endDuty, onRetry }: { endDuty: StateAction | undefined; onRetry: () => void }) {
   return (
@@ -120,7 +153,6 @@ function LguDriveContent() {
     query: { queryKey: getGetProfileQueryKey(), refetchInterval: (query) => noAnswerRetryMs(query.state) },
   });
   const profileView = useDataView(profile);
-  const endDuty = useEndDuty();
   // The e-trike route kept on this phone, for a start without signal.
   const savedRoute = useSavedEtrikeRoute(useAuth().user?.id);
   const notEtrike = !!profile.data && profile.data.driverProfile?.serviceClass !== "etrike";
@@ -141,10 +173,12 @@ function LguDriveContent() {
     savedEjeepService: !!savedRuns.data?.service,
     savedEtrikeRoute: savedRoute === undefined ? undefined : savedRoute !== null,
   });
+  const { endDuty, question } = useEtrikeEndDuty(!!savedRoute, view);
   if (view === "error")
     return (
       <WithLocationChip>
         <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); }} />
+        {question}
       </WithLocationChip>
     );
   if (view === "waiting")
@@ -158,6 +192,7 @@ function LguDriveContent() {
           leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
           secondaryAction={endDuty}
         />
+        {question}
       </WithLocationChip>
     );
   // The mode is not known yet, so this is not "Loading your trips…".
@@ -171,6 +206,7 @@ function LguDriveContent() {
           leading={<SosButton style={{ alignSelf: "center" }} />}
           secondaryAction={endDuty}
         />
+        {question}
       </WithLocationChip>
     );
   return view === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;

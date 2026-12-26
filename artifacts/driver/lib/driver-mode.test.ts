@@ -163,6 +163,12 @@ test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SO
   // End duty always works: also while the account loads, or when it could not be loaded.
   const lgu = home.slice(home.indexOf("function useEndDuty"), home.indexOf("function OnDemandDriveScreen"));
   assert.match(lgu, /if \(driver\.duty !== "on"\) return undefined;[\s\S]{0,200}title: WORDS\.end[\s\S]{0,80}driver\.goOffline\(\)/);
+  // A driver with an e-trike route on the phone is asked first; the e-jeep is not.
+  assert.match(lgu, /const \{ endDuty, question \} = useEtrikeEndDuty\(!!savedRoute, view\);/);
+  assert.match(lgu, /endDuty: endDuty && asks \? \{ \.\.\.endDuty, onPress: press\(\(\) => setAsking\(true\)\) \} : endDuty,/);
+  const ejeep = lgu.slice(lgu.indexOf("function EjeepRunsContent"));
+  assert.match(ejeep, /const endDuty = useEndDuty\(\);/);
+  assert.doesNotMatch(ejeep, /question/);
   const views = lgu.split("<StateView").slice(1).map((v) => v.slice(0, v.indexOf("/>\n")));
   assert.equal(views.length, 5);
   for (const v of views) {
