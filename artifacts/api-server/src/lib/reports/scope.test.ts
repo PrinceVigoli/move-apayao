@@ -182,6 +182,13 @@ test("the trips report has the requests without a driver for the province only",
   assert.deepEqual(await titles(PROVINCE), [...town, "No driver found"]);
 });
 
+test("the trips report also knows the requests that the first server version ended, with the reason as text only", async () => {
+  const { data } = await recordReport("trips", PROVINCE);
+  const trike = data[0]!;
+  assert.ok(trike.text.includes(`coalesce("trips"."cancel_reason_code", case when "trips"."cancel_reason" = `), trike.text);
+  assert.ok(trike.params.includes("no_driver_available"));
+});
+
 test("the drivers report scopes the profile list by the profile's own town, and fleet vehicles by assignment", async () => {
   const { data } = await recordReport("drivers", LUNA);
   const profiles = data.find((q) => /from "driver_profiles" inner join "users"/.test(q.text))!;

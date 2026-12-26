@@ -14,7 +14,7 @@ import {
   walkUpTripsTable,
 } from "@workspace/db";
 import { driverIdScopeCondition, type AdminScope } from "../admin-scope";
-import { NO_DRIVER_REASONS } from "../cancel-reasons";
+import { LEGACY_NO_DRIVER_REASON, NO_DRIVER_REASONS } from "../cancel-reasons";
 import type { Transaction } from "../driver-lock";
 import { measuredKm } from "../earnings";
 import { manilaDate, type ManilaRange } from "../manila-time";
@@ -547,6 +547,11 @@ const runDriver = alias(usersTable, "report_run_driver");
 const walkUpDriver = alias(usersTable, "report_walk_up_driver");
 const runDriverProfile = alias(driverProfilesTable, "report_run_driver_profile");
 
+/** The reason code. Of the older text column only this one word is read: the rest of it can be a person's own words. */
+const tripCancelReason = sql<
+  string | null
+>`coalesce(${tripsTable.cancelReasonCode}, case when ${tripsTable.cancelReason} = ${LEGACY_NO_DRIVER_REASON} then ${tripsTable.cancelReason} end)`;
+
 function trikeQuery(trx: Transaction, range: ManilaRange, scope: AdminScope, extra?: SQL) {
   return trx
     .select({
@@ -571,7 +576,7 @@ function trikeQuery(trx: Transaction, range: ManilaRange, scope: AdminScope, ext
       rating: tripRatingsTable.rating,
       cancelledByRole: tripsTable.cancelledByRole,
       cancelStage: tripsTable.cancelStage,
-      cancelReasonCode: tripsTable.cancelReasonCode,
+      cancelReasonCode: tripCancelReason,
     })
     .from(tripsTable)
     .leftJoin(trikeTerminalsTable, eq(trikeTerminalsTable.id, tripsTable.terminalId))

@@ -74,6 +74,8 @@ test("trips report: the busiest hours, and the places where no driver was found"
     await noDriver(ana, "terminal", "2036-11-04T07:59:59+08:00");
     await noDriver(ben, "terminal", "2036-11-04T07:30:00+08:00", true);
     await noDriver(cora, "terminal", "2036-11-05T07:15:00+08:00");
+    // As the first server version left such a request: the reason as text, no code.
+    await db.execute(sql`update trips set cancel_reason = 'no_driver_available', cancel_reason_code = null where passenger_id = ${cora}`);
     await noDriver(ana, "point", "2036-11-04T00:00:00+08:00");
     await noDriver(ana, "point", "2036-11-05T00:30:00+08:00");
     await noDriver(ana, "point", "2036-11-03T17:00:00+08:00");
