@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { mapTap, showPriceEnd } from "./booking-panel";
+import { mapTap, showPriceEnd, typedIn } from "./booking-panel";
 
 const tap = (over: Partial<Parameters<typeof mapTap>[0]>) =>
   mapTap({ chosen: "dropoff", typed: null, pickup: true, dropoff: true, ...over });
@@ -20,6 +20,17 @@ test("both places set and nothing being changed: no bar, and a tap still moves t
   assert.deepEqual(tap({}), { sets: "dropoff", hint: false });
   // The pickup field was only looked at.
   assert.deepEqual(tap({ typed: "pickup" }), { sets: "dropoff", hint: false });
+});
+
+test("while the keyboard is open the panel shows only what is typed in", () => {
+  const at = (over: Partial<Parameters<typeof typedIn>[0]>) => typedIn({ keyboard: true, searched: null, note: false, ...over });
+  assert.equal(at({ searched: "pickup" }), "pickup");
+  assert.equal(at({ searched: "dropoff" }), "dropoff");
+  assert.equal(at({ note: true }), "note");
+  // A place field that was tapped before stays the searched one, but the cursor is in the note.
+  assert.equal(at({ note: true, searched: "dropoff" }), "note");
+  assert.equal(at({}), null, "the keyboard of another page");
+  assert.equal(at({ keyboard: false, note: true, searched: "pickup" }), null);
 });
 
 /** The list of a small phone: how often it was brought to its end since the last look. */

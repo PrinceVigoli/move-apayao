@@ -9,6 +9,7 @@
  * that knows the trip only).
  */
 import type { CreateTripBody, TripFarePreviewResponse } from "@workspace/api-client-react";
+import { minutesForKm, minutesText } from "./trip-minutes";
 
 /** An older estimate is asked again: while the screen is in front, and before a booking. */
 export const FARE_MAX_AGE_MS = 60_000;
@@ -47,7 +48,9 @@ export function fareView(fare: FareEstimate): FareView {
       value: kmText(pickupLegKm, fare.pickupLegApproximate),
     });
   }
-  if (tripKm !== undefined) rows.push({ label: "Your trip", value: kmText(tripKm) });
+  if (tripKm !== undefined) {
+    rows.push({ label: "Your trip", value: `${kmText(tripKm)} · about ${minutesText(minutesForKm(tripKm))}` });
+  }
   rows.push({ label: "Fare estimate (cash)", value: peso(fare.fareAmount) });
   return {
     rows,

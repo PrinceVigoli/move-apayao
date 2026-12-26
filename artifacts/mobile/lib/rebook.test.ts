@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBookingStart, parseRebookParams, rebookParams } from "./rebook";
+import { noteToFillIn, parseBookingStart, parseRebookParams, rebookParams } from "./rebook";
 
 const trip = {
   id: 7,
@@ -76,6 +76,24 @@ test("after a wrong pickup, Book again asks for the pickup", () => {
   assert.equal(parsed?.dropoff.label, "Pudtol Municipal Hall");
   assert.equal(parsed?.passengerCount, 2);
   assert.ok(parseRebookParams({ ...rebookParams({ ...trip, cancelReasonCode: "changed_mind" }, 5) })?.pickup);
+});
+
+test("Book again fills in the note for the driver of that ride, while the pickup is the same", () => {
+  const pickup = { latitude: 18.2851, longitude: 121.3712 };
+  const rebook = parseRebookParams({ ...rebookParams(trip, 1000) });
+  const note = { tripId: 7, text: "Beside the blue store" };
+  assert.equal(noteToFillIn(note, rebook, pickup), "Beside the blue store");
+  // Moved or emptied: the note is about another spot. Put back: it is there again.
+  assert.equal(noteToFillIn(note, rebook, { ...pickup, latitude: 18.2852 }), "");
+  assert.equal(noteToFillIn(note, rebook, null), "");
+  // The note of another ride, or none.
+  assert.equal(noteToFillIn({ ...note, tripId: 70 }, rebook, pickup), "");
+  assert.equal(noteToFillIn(null, rebook, pickup), "");
+  assert.equal(noteToFillIn(undefined, rebook, pickup), "", "not read from the phone yet");
+  // A plain booking, and one whose last pickup was wrong.
+  assert.equal(noteToFillIn(note, null, pickup), "");
+  const wrong = parseRebookParams({ ...rebookParams({ ...trip, cancelReasonCode: "wrong_pickup" }, 5) });
+  assert.equal(noteToFillIn(note, wrong, pickup), "");
 });
 
 test("'Where to?' on Home opens the destination field", () => {

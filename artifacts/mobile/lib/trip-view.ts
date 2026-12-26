@@ -12,6 +12,7 @@ import { tripClassLabel, tripSearchingTitle } from "./ctrike-view";
 import { kmText, peso } from "./fare-view";
 import { offerOut } from "./old-server";
 import { cleanAddress } from "./place-label";
+import { hasSearchTime } from "./search-time";
 
 export type TripStage = "searching" | "offered" | "accepted" | "arrived" | "riding" | "completed" | "cancelled";
 
@@ -167,7 +168,8 @@ export function tripScreenView(
   const view: TripScreenView = {
     stage,
     title: tripSearchingTitle(trip.requestedClass),
-    lines: ["We keep searching for up to 5 minutes as drivers come online nearby."],
+    // How long we search stands under the title by itself (components/SearchTime).
+    lines: hasSearchTime(trip) ? [] : ["We keep searching for up to 5 minutes as drivers come online nearby."],
     driver: shown,
     fare: { label: "Fare estimate", value: fareText(trip.estimatedFareAmount ?? trip.fareAmount) },
     distances,

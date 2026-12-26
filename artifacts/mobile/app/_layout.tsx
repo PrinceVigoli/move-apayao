@@ -33,6 +33,7 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
 import { ReconsentGate } from "@/components/ReconsentGate";
 import { FareConfirmPrompt } from "@/components/FareConfirmPrompt";
+import { DriverNoteSender } from "@/components/DriverNoteSender";
 import { DeferredReconsentBanner } from "@/components/DeferredReconsentBanner";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { usePendingRating } from "@/hooks/usePendingRating";
@@ -133,7 +134,8 @@ function RootLayoutNav() {
   const profile = useGetProfile({
     query: { queryKey: getGetProfileQueryKey(), enabled: isAuthenticated },
   });
-  useChatOutboxRunner(isAuthenticated ? (profile.data?.user.id ?? null) : null);
+  const passengerId = isAuthenticated ? (profile.data?.user.id ?? null) : null;
+  useChatOutboxRunner(passengerId);
   const bannerStatus = useOfflineBannerStatus();
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
@@ -270,6 +272,7 @@ function RootLayoutNav() {
       />
     )}
     {decision.gate === "rating" && !decision.deferred && <RequiredRatingPrompt />}
+    <DriverNoteSender ownerId={passengerId} />
     </FixedLoopLiveProvider>
   );
 }

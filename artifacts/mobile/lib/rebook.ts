@@ -109,6 +109,20 @@ export function parseRebookParams(params: RawParams): Rebook | null {
   };
 }
 
+/**
+ * The passenger's note for the driver of the ride that is booked again. It is
+ * about one spot, so only while the pickup is still that one.
+ */
+export function noteToFillIn(
+  note: { tripId: number; text: string } | null | undefined,
+  rebook: Rebook | null,
+  pickup: { latitude: number; longitude: number } | null,
+): string {
+  if (!note || !pickup || !rebook?.key.startsWith(`${note.tripId}-`)) return "";
+  const same = rebook.pickup?.latitude === pickup.latitude && rebook.pickup.longitude === pickup.longitude;
+  return same ? note.text : "";
+}
+
 export interface BookingStart {
   key: string;
   /** Open the destination field with the keyboard up. */

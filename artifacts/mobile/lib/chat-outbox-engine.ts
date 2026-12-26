@@ -68,6 +68,8 @@ export interface OutboxEngineDeps<M extends ChatMessage = ChatMessage> {
   storage: OutboxStorage;
   /** Sends the text or the photo as `ownerId`, who wrote it; resolves with the server's message. */
   send(tripId: number, body: SendBody, ownerId: string): Promise<M>;
+  /** The ride is this driver's and has not started. Asks the server; throws without an answer. */
+  pickingUp(tripId: number, driverId: string): Promise<boolean>;
   getAccessToken(): Promise<string | null>;
   isOnline(): boolean;
   /** Applies a patch to the trip's cached chat (the echo, or the close). */
@@ -101,8 +103,9 @@ export interface EnqueueInput {
   fileUri?: string | null;
   photoWidth?: number | null;
   photoHeight?: number | null;
-  /** When the photo's file is already named with it. */
+  /** When it is known already: a photo's file is named with it, a note for the driver is saved with it. */
   clientMessageId?: string;
+  onlyDriverId?: string;
 }
 
 export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: OutboxEngineDeps<M>) {
@@ -205,6 +208,15 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
         lon: item.kind === "location" ? item.lon : null,
         fileUri: item.kind === "photo" ? item.fileUri : null,
       };
+      if (item.onlyDriverId !== undefined) {
+        const wanted = await deps.pickingUp(item.tripId, item.onlyDriverId);
+        // Taken back or signed out meanwhile.
+        if (!items.some((i) => i.clientMessageId === item.clientMessageId)) return;
+        if (!wanted) {
+          update((c) => removeItem(c, item.clientMessageId));
+          return;
+        }
+      }
       const message = await deps.send(item.tripId, body, item.ownerId);
       if (gen !== generation) return; // signed out meanwhile: keep nothing
       deps.patchCache(item.tripId, { messages: [message] });
@@ -385,7 +397,7 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
       });
     },
 
-    /** Resolves once queued storage writes are done (tests). */
+    /** Resolves once queued storage writes are done. */
     flushWrites: (): Promise<void> => writeChain,
   };
 }

@@ -302,6 +302,14 @@ describe("outbox: chat closed, forbidden and persistence", () => {
     assert.deepEqual(parseStoredOutbox({ v: 2, items: [good] }), [], "unknown version");
   });
 
+  it("a message for one driver is still for that driver after a restart", () => {
+    const one = newOutboxItem({ ownerId: A, tripId: 7, kind: "text", body: "x", clientMessageId: CID(1), nowMs: 1, onlyDriverId: "d1" });
+    assert.equal(one.onlyDriverId, "d1");
+    assert.equal("onlyDriverId" in item(2), false);
+    const saved = JSON.parse(JSON.stringify({ v: 1, items: [one, item(2), { ...item(3), onlyDriverId: 5 }] }));
+    assert.deepEqual(parseStoredOutbox(saved), [one, item(2)], "a broken mark is not a message for everybody");
+  });
+
   it("reconcileOutbox drops messages whose echo arrived (case-insensitive id)", () => {
     const items = [item(1), item(2)];
     const echo = mine(40, 1, { clientMessageId: CID(1).toUpperCase() });

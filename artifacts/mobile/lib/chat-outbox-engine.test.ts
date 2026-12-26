@@ -90,12 +90,14 @@ interface HarnessOptions {
   online?: boolean;
   failReads?: boolean;
   send?: (tripId: number, body: SendBody) => Promise<ChatMessage>;
+  pickingUp?: (tripId: number, driverId: string) => Promise<boolean>;
 }
 
 function harness(opts: HarnessOptions = {}) {
   const mem = memoryStorage(opts.stored);
   const state = { session: opts.session === undefined ? "A" : opts.session, online: opts.online ?? true, now: T0 };
   const sends: { tripId: number; body: SendBody; as: string }[] = [];
+  const asked: { tripId: number; driverId: string }[] = [];
   const patches: { tripId: number; patch: ChatPatch }[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
   const deleted: string[] = [];
@@ -109,6 +111,10 @@ function harness(opts: HarnessOptions = {}) {
       sends.push({ tripId, body, as });
       if (opts.send) return opts.send(tripId, body);
       return serverMessage(tripId, body, nextServerId++);
+    },
+    pickingUp: async (tripId, driverId) => {
+      asked.push({ tripId, driverId });
+      return opts.pickingUp ? opts.pickingUp(tripId, driverId) : true;
     },
     getAccessToken: async () => (state.session ? token(state.session) : null),
     isOnline: () => state.online,
@@ -128,7 +134,7 @@ function harness(opts: HarnessOptions = {}) {
       if (i >= 0) timers.splice(i, 1);
     },
   });
-  return { engine, mem, state, sends, patches, timers, deleted, sweeps };
+  return { engine, mem, state, sends, asked, patches, timers, deleted, sweeps };
 }
 
 /** Lets every pending promise (storage, token, send) settle. */
@@ -627,4 +633,87 @@ test("a photo that cannot be saved, or is one too many, is refused with the reas
   assert.deepEqual(h.deleted, ["file:///p4.jpg"]);
   h.engine.clear();
   assert.deepEqual(await queuePhoto(h, {}), { ok: false, reason: "signed_out" });
+});
+
+// --- A message for one driver, before the ride starts -----------------------------------
+
+const NOTE_ID = "bbbbbbbb-0000-4000-8000-000000000001";
+const forDriver = { tripId: 7, kind: "text" as const, body: "Beside the blue store", clientMessageId: NOTE_ID, onlyDriverId: "d1" };
+
+test("a message for one driver goes with its given id, after a look at who has the ride", async () => {
+  const h = await ready();
+  assert.deepEqual(h.engine.enqueue(forDriver), { ok: true, clientMessageId: NOTE_ID });
+  await settle();
+  assert.deepEqual(h.asked, [{ tripId: 7, driverId: "d1" }]);
+  assert.equal(h.sends.length, 1);
+  assert.equal(h.sends[0]!.body.clientMessageId, NOTE_ID);
+  assert.equal(h.sends[0]!.body.body, "Beside the blue store");
+  assert.equal("onlyDriverId" in h.sends[0]!.body, false, "the server is not told");
+  // What the passenger writes in the chat goes without that question.
+  h.engine.enqueue({ tripId: 7, kind: "text", body: "hello" });
+  await settle();
+  assert.equal(h.sends.length, 2);
+  assert.equal(h.asked.length, 1);
+});
+
+test("once the ride started or is another driver's, it leaves the queue unsent, also after a restart", async () => {
+  const h = await ready({ online: false });
+  h.engine.enqueue(forDriver);
+  await h.engine.flushWrites();
+  const again = await ready({ stored: Object.fromEntries(h.mem.data), pickingUp: async () => false });
+  assert.deepEqual(again.asked, [{ tripId: 7, driverId: "d1" }]);
+  assert.equal(again.sends.length, 0);
+  assert.equal(again.engine.getItems().length, 0);
+  await again.engine.flushWrites();
+  assert.equal(again.mem.data.has(OUTBOX_STORAGE_KEY), false);
+});
+
+test("nobody can say who has the ride: it waits like a message that did not get through", async () => {
+  let signal = false;
+  const h = await ready({
+    pickingUp: async () => {
+      if (!signal) throw new TypeError("Network request failed");
+      return true;
+    },
+  });
+  h.engine.enqueue(forDriver);
+  await settle();
+  assert.equal(h.sends.length, 0);
+  assert.equal(h.engine.getItems()[0]!.attempts, 1);
+  assert.equal(h.timers.length, 1);
+  signal = true;
+  h.state.now += h.timers[0]!.ms;
+  h.timers[0]!.fn();
+  await settle();
+  assert.equal(h.sends[0]!.body.clientMessageId, NOTE_ID);
+  assert.equal(h.engine.getItems().length, 0);
+});
+
+test("taken back, or signed out, while that question is out: not sent", async () => {
+  for (const stop of ["discard", "clear"] as const) {
+    let answer!: (yes: boolean) => void;
+    const h = await ready({ pickingUp: () => new Promise((r) => (answer = r)) });
+    h.engine.enqueue(forDriver);
+    await settle();
+    if (stop === "discard") h.engine.discard(NOTE_ID);
+    else h.engine.clear();
+    answer(true);
+    await settle();
+    assert.equal(h.sends.length, 0, stop);
+    assert.equal(h.engine.getItems().length, 0, stop);
+  }
+});
+
+test("trying again a message that did not give up writes and draws nothing", async () => {
+  const h = await ready({ online: false });
+  h.engine.enqueue({ ...forDriver, onlyDriverId: undefined });
+  await h.engine.flushWrites();
+  const writes = h.mem.log.length;
+  let draws = 0;
+  h.engine.subscribe(() => draws++);
+  h.engine.retry(NOTE_ID);
+  h.engine.retry("no such message");
+  await h.engine.flushWrites();
+  assert.equal(h.mem.log.length, writes);
+  assert.equal(draws, 0);
 });

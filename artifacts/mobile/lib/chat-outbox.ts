@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   getListTripMessagesQueryKey,
+  getTrip,
   sendTripMessage,
   type TripChatMessage,
   type TripChatQuickReplyCode,
@@ -20,6 +21,7 @@ import {
   storePhotoForOutbox,
   sweepPhotoFiles,
 } from "@/lib/chat-photo";
+import { noteDriver } from "@/lib/driver-note";
 import type { SmallPhoto } from "@/lib/photo-shrink";
 
 /**
@@ -60,6 +62,7 @@ const engine = createOutboxEngine<TripChatMessage>({
     });
     return message;
   },
+  pickingUp: async (tripId, driverId) => noteDriver((await getTrip(tripId)).trip) === driverId,
   getAccessToken,
   isOnline: () => onlineManager.isOnline(),
   patchCache: (tripId, patch) => {
@@ -98,9 +101,16 @@ export function enqueueChatMessage(input: {
   lat?: number | null;
   lon?: number | null;
   accuracyM?: number | null;
+  /** When it has an id already: the server takes a message with the same id once. */
+  clientMessageId?: string;
+  /** For this driver only, and only until the ride starts. */
+  onlyDriverId?: string;
 }): EnqueueResult {
   return engine.enqueue(input);
 }
+
+/** Resolves once what is in the queue is saved on the phone. */
+export const chatOutboxSaved = (): Promise<void> => engine.flushWrites();
 
 /**
  * Queues a photo that is ready to send. It is copied to a folder that lasts

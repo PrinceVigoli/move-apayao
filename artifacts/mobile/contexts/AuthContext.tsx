@@ -10,6 +10,7 @@ import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearChatOutbox } from "@/lib/chat-outbox";
+import { driverNote } from "@/lib/driver-note-store";
 import { startSession, tokenForRequest } from "@/lib/session-core";
 import {
   finishSignOuts,
@@ -146,6 +147,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // (the session died) keeps them, owner-tagged (rule 18).
         clearChatOutbox();
         await apiSignOut();
+        // The same for the note for the driver. Not before: a booking that is
+        // answered while the sign-out takes its time can still save one.
+        driverNote.clear();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);

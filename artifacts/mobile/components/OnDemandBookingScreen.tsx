@@ -42,6 +42,7 @@ import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useLocation, type LocationState } from "@/hooks/useLocation";
 import { isForegroundAppState } from "@/lib/screen-visibility";
 import { ActiveRideCards } from "@/components/ActiveRideCard";
+import { DriverNoteField } from "@/components/DriverNoteField";
 import { TrikeLocationGate } from "@/components/TrikeLocationGate";
 import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
 import {
@@ -64,7 +65,8 @@ import {
   fareMayWorkLater,
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
-import { mapTap, showPriceEnd } from "@/lib/booking-panel";
+import { mapTap, showPriceEnd, typedIn } from "@/lib/booking-panel";
+import { driverNote, useDriverNote } from "@/lib/driver-note-store";
 import { RouteMap } from "@/components/RouteMap";
 import { ctrikeVehiclePins, withSelected, type TerminalPin } from "@/lib/map-pins";
 import {
@@ -90,7 +92,7 @@ import {
   NO_ANSWER_TITLE,
 } from "@/lib/offline-errors";
 import { bookedAddress, cleanAddress, LOCATING, placeLabel, searchNote } from "@/lib/place-label";
-import { parseBookingStart, parseRebookParams } from "@/lib/rebook";
+import { noteToFillIn, parseBookingStart, parseRebookParams } from "@/lib/rebook";
 import { within } from "@/lib/session-core";
 import {
   mayApplyTerminalDefault,
@@ -322,7 +324,7 @@ function BookRideScreen({
 
   // The field typed in last; stays set when only the keyboard closes.
   const [searchField, setSearchField] = useState<SelectMode | null>(null);
-  const [focusedField, setFocusedField] = useState<SelectMode | null>(null);
+  const [focusedField, setFocusedField] = useState<SelectMode | "note" | null>(null);
   const [searchResult, setSearchResult] = useState<
     (PlaceSearchResult & { field: SelectMode; text: string }) | null
   >(null);
@@ -344,8 +346,14 @@ function BookRideScreen({
   // Latched once a destination has been chosen, for this booking (the preview
   // and dropoff state flip on every route change).
   const destinationChosenRef = useRef(false);
+  // The note for the driver as it is in the field now.
+  const noteRef = useRef("");
   const createTrip = useCreateTrip({
-    mutation: { mutationFn: ({ data }) => answerWithin(sendCreateTrip(data), ANSWER_TIMEOUT_MS) },
+    mutation: {
+      mutationFn: ({ data }) => answerWithin(sendCreateTrip(data), ANSWER_TIMEOUT_MS),
+      // Also when the passenger has left this page by then.
+      onSuccess: ({ trip }) => driverNote.save(trip, noteRef.current),
+    },
   });
 
   // Where the pickup came from (Part 24): the device fix, the terminal
@@ -689,6 +697,12 @@ function BookRideScreen({
   // moves it.
   const rebook = parseRebookParams(useLocalSearchParams());
   const appliedRebookRef = useRef<string | null>(null);
+  // How the driver finds the passenger: what they typed for this booking, or
+  // the note of the ride that is booked again.
+  const [typedNote, setTypedNote] = useState<string | null>(null);
+  const savedNote = useDriverNote();
+  const noteText = typedNote ?? noteToFillIn(savedNote, rebook, pickupCoord);
+  noteRef.current = noteText;
   useEffect(() => {
     if (!rebook || appliedRebookRef.current === rebook.key) return;
     appliedRebookRef.current = rebook.key;
@@ -715,6 +729,7 @@ function BookRideScreen({
     });
     setDropoffLabel(rebook.dropoff.label);
     setPassengerCount(rebook.passengerCount);
+    setTypedNote(null);
     setSelectMode(rebook.pickup ? "dropoff" : "pickup");
     setSheetCollapsed(false);
     setUnmatched(false);
@@ -879,6 +894,7 @@ function BookRideScreen({
     setPickupFixAccuracyM(null);
     setConfirmedPinKey(null);
     setPickupOrigin(null);
+    setTypedNote(null);
   };
 
   // The confirm belongs to one pin position; moving the pin clears it.
@@ -1098,6 +1114,7 @@ function BookRideScreen({
 
     const clientRequestId = (bookingRequestIdRef.current ??=
       `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    sentNotesRef.current.set(clientRequestId, noteRef.current);
     const wasDisconnected = isDeviceDisconnected();
     createTrip.mutate(
       {
@@ -1168,6 +1185,8 @@ function BookRideScreen({
   // The ride of a booking without an answer shows in the list that the ride
   // card asks for: that booking is made, so its places leave the fields.
   const unansweredRef = useRef(new Map<string, string>());
+  // The note as it was when that booking was sent.
+  const sentNotesRef = useRef(new Map<string, string>());
   const { data: tripList } = useListTrips(
     { limit: 5 },
     { query: { queryKey: getListTripsQueryKey({ limit: 5 }), enabled: false } },
@@ -1184,6 +1203,7 @@ function BookRideScreen({
     }
     const sentKey = unansweredRef.current.get(sentId);
     unansweredRef.current.clear();
+    driverNote.save(booked, sentKey === routeKey ? noteText : (sentNotesRef.current.get(sentId) ?? ""));
     // Other places since then are the next booking.
     if (sentKey !== routeKey) return;
     dropPoint("dropoff", "");
@@ -1284,11 +1304,15 @@ function BookRideScreen({
     setSheetCollapsed(false);
   };
 
-  // While typing, the sheet keeps only the two fields and the results, so
-  // they fit above the keyboard.
+  // While typing, the sheet keeps only the two fields and the results, or only
+  // the note, so they fit above the keyboard.
   const { height: windowHeight } = useWindowDimensions();
   const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0));
-  const typingIn = keyboardHeight > 0 ? searchField : null;
+  const typingIn = typedIn({
+    keyboard: keyboardHeight > 0,
+    searched: searchField,
+    note: bothSet && focusedField === "note",
+  });
   const maxHeight = typingIn
     ? sheetMaxHeight(windowHeight, insets.top + TOP_BARS_HEIGHT, keyboardHeight)
     : sheetMaxHeight(windowHeight, topBarsBottom, 0);
@@ -1548,146 +1572,148 @@ function BookRideScreen({
             <>
               <PanelList card={bothSet} priceFor={priceFor} fare={!!farePreview}>
                 {!typingIn && <ActiveRideCards limit={1} />}
-                <View style={styles.inputWrapper}>
-                  <View style={styles.dotLine}>
-                    <View
-                      style={[styles.dot, { backgroundColor: colors.success }]}
-                    />
-                    <View
-                      style={[styles.line, { backgroundColor: colors.border }]}
-                    />
-                    <View
-                      style={[styles.square, { backgroundColor: colors.primary }]}
-                    />
-                  </View>
-                  <View style={styles.inputs}>
-                    {/* Pickup row */}
-                    <View
-                      style={[
-                        styles.fieldRow,
-                        {
-                          borderColor:
-                            selectMode === "pickup" || searchField === "pickup"
-                              ? colors.primary
-                              : colors.borderStrong,
-                          borderWidth:
-                            selectMode === "pickup" || searchField === "pickup" ? 2 : 1,
-                          backgroundColor: colors.background,
-                        },
-                      ]}
-                    >
-                      <TextInput
-                        style={[styles.fieldInput, { color: colors.foreground }]}
-                        placeholder="Search or tap map for pickup"
-                        accessibilityLabel="Pickup"
-                        placeholderTextColor={colors.mutedForeground}
-                        value={pickupLabel}
-                        selection={selectionOf("pickup")}
-                        onChangeText={(t) => runSearch("pickup", t)}
-                        onFocus={() => {
-                          setFocusedField("pickup");
-                          setSearchField("pickup");
-                          setSelectMode("pickup");
-                        }}
-                        onBlur={() => setFocusedField((f) => (f === "pickup" ? null : f))}
+                {typingIn !== "note" && (
+                  <View style={styles.inputWrapper}>
+                    <View style={styles.dotLine}>
+                      <View
+                        style={[styles.dot, { backgroundColor: colors.success }]}
                       />
-                      {searching && searchField === "pickup" ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : pickupCoord || pickupLabel ? (
-                        <IconButton
-                          icon="x-circle"
-                          accessibilityLabel="Clear pickup"
-                          onPress={() => clearPoint("pickup")}
-                          size={36}
-                          iconSize={18}
-                          color={colors.mutedForeground}
-                        />
-                      ) : (
-                        <Feather
-                          name="crosshair"
-                          size={18}
-                          color={
-                            selectMode === "pickup"
-                              ? colors.successText
-                              : colors.mutedForeground
-                          }
-                        />
-                      )}
+                      <View
+                        style={[styles.line, { backgroundColor: colors.border }]}
+                      />
+                      <View
+                        style={[styles.square, { backgroundColor: colors.primary }]}
+                      />
                     </View>
-
-                    {chooseNote("pickup")}
-                    {canUseMyLocation && (selectMode === "pickup" || !pickupCoord) && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Use my current location"
-                        onPress={useMyLocation}
-                        style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
+                    <View style={styles.inputs}>
+                      {/* Pickup row */}
+                      <View
+                        style={[
+                          styles.fieldRow,
+                          {
+                            borderColor:
+                              selectMode === "pickup" || searchField === "pickup"
+                                ? colors.primary
+                                : colors.borderStrong,
+                            borderWidth:
+                              selectMode === "pickup" || searchField === "pickup" ? 2 : 1,
+                            backgroundColor: colors.background,
+                          },
+                        ]}
                       >
-                        <Feather name="crosshair" size={18} color={colors.primaryStrong} />
-                        <AppText variant="label" tone="primary" style={styles.shrink}>
-                          Use my current location
-                        </AppText>
-                      </Pressable>
-                    )}
+                        <TextInput
+                          style={[styles.fieldInput, { color: colors.foreground }]}
+                          placeholder="Search or tap map for pickup"
+                          accessibilityLabel="Pickup"
+                          placeholderTextColor={colors.mutedForeground}
+                          value={pickupLabel}
+                          selection={selectionOf("pickup")}
+                          onChangeText={(t) => runSearch("pickup", t)}
+                          onFocus={() => {
+                            setFocusedField("pickup");
+                            setSearchField("pickup");
+                            setSelectMode("pickup");
+                          }}
+                          onBlur={() => setFocusedField((f) => (f === "pickup" ? null : f))}
+                        />
+                        {searching && searchField === "pickup" ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : pickupCoord || pickupLabel ? (
+                          <IconButton
+                            icon="x-circle"
+                            accessibilityLabel="Clear pickup"
+                            onPress={() => clearPoint("pickup")}
+                            size={36}
+                            iconSize={18}
+                            color={colors.mutedForeground}
+                          />
+                        ) : (
+                          <Feather
+                            name="crosshair"
+                            size={18}
+                            color={
+                              selectMode === "pickup"
+                                ? colors.successText
+                                : colors.mutedForeground
+                            }
+                          />
+                        )}
+                      </View>
 
-                    {/* Dropoff row */}
-                    <View
-                      style={[
-                        styles.fieldRow,
-                        {
-                          marginTop: 10,
-                          borderColor:
-                            selectMode === "dropoff" || searchField === "dropoff"
-                              ? colors.primary
-                              : colors.borderStrong,
-                          borderWidth:
-                            selectMode === "dropoff" || searchField === "dropoff" ? 2 : 1,
-                          backgroundColor: colors.background,
-                        },
-                      ]}
-                    >
-                      <TextInput
-                        ref={dropoffInputRef}
-                        style={[styles.fieldInput, { color: colors.foreground }]}
-                        placeholder="Search or tap map for destination"
-                        accessibilityLabel="Destination"
-                        placeholderTextColor={colors.mutedForeground}
-                        value={dropoffLabel}
-                        selection={selectionOf("dropoff")}
-                        onChangeText={(t) => runSearch("dropoff", t)}
-                        onFocus={() => {
-                          setFocusedField("dropoff");
-                          setSearchField("dropoff");
-                          setSelectMode("dropoff");
-                        }}
-                        onBlur={() => setFocusedField((f) => (f === "dropoff" ? null : f))}
-                      />
-                      {geocoding || (searching && searchField === "dropoff") ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : dropoffCoord || dropoffLabel ? (
-                        <IconButton
-                          icon="x-circle"
-                          accessibilityLabel="Clear destination"
-                          onPress={() => clearPoint("dropoff")}
-                          size={36}
-                          iconSize={18}
-                          color={colors.mutedForeground}
-                        />
-                      ) : (
-                        <Feather
-                          name="map-pin"
-                          size={18}
-                          color={
-                            selectMode === "dropoff"
-                              ? colors.primary
-                              : colors.mutedForeground
-                          }
-                        />
+                      {chooseNote("pickup")}
+                      {canUseMyLocation && (selectMode === "pickup" || !pickupCoord) && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Use my current location"
+                          onPress={useMyLocation}
+                          style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
+                        >
+                          <Feather name="crosshair" size={18} color={colors.primaryStrong} />
+                          <AppText variant="label" tone="primary" style={styles.shrink}>
+                            Use my current location
+                          </AppText>
+                        </Pressable>
                       )}
+
+                      {/* Dropoff row */}
+                      <View
+                        style={[
+                          styles.fieldRow,
+                          {
+                            marginTop: 10,
+                            borderColor:
+                              selectMode === "dropoff" || searchField === "dropoff"
+                                ? colors.primary
+                                : colors.borderStrong,
+                            borderWidth:
+                              selectMode === "dropoff" || searchField === "dropoff" ? 2 : 1,
+                            backgroundColor: colors.background,
+                          },
+                        ]}
+                      >
+                        <TextInput
+                          ref={dropoffInputRef}
+                          style={[styles.fieldInput, { color: colors.foreground }]}
+                          placeholder="Search or tap map for destination"
+                          accessibilityLabel="Destination"
+                          placeholderTextColor={colors.mutedForeground}
+                          value={dropoffLabel}
+                          selection={selectionOf("dropoff")}
+                          onChangeText={(t) => runSearch("dropoff", t)}
+                          onFocus={() => {
+                            setFocusedField("dropoff");
+                            setSearchField("dropoff");
+                            setSelectMode("dropoff");
+                          }}
+                          onBlur={() => setFocusedField((f) => (f === "dropoff" ? null : f))}
+                        />
+                        {geocoding || (searching && searchField === "dropoff") ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : dropoffCoord || dropoffLabel ? (
+                          <IconButton
+                            icon="x-circle"
+                            accessibilityLabel="Clear destination"
+                            onPress={() => clearPoint("dropoff")}
+                            size={36}
+                            iconSize={18}
+                            color={colors.mutedForeground}
+                          />
+                        ) : (
+                          <Feather
+                            name="map-pin"
+                            size={18}
+                            color={
+                              selectMode === "dropoff"
+                                ? colors.primary
+                                : colors.mutedForeground
+                            }
+                          />
+                        )}
+                      </View>
+                      {chooseNote("dropoff")}
                     </View>
-                    {chooseNote("dropoff")}
                   </View>
-                </View>
+                )}
 
                 {!typingIn && defaultedLive && (
                   <AppText
@@ -1859,48 +1885,61 @@ function BookRideScreen({
                         />
                       </View>
                     </View>
-
-                    {bothSet && (
-                      <Card
-                        tone="outlined"
-                        style={[styles.vehicleCard, { borderColor: colors.primary }]}
-                      >
-                        <AppText variant="bodyStrong">C-trike · first available driver</AppText>
-                        {card ? (
-                          <>
-                            {card.rows.map((row, i, { length }) => (
-                              <View
-                                key={row.label}
-                                style={[styles.fareRow, i === length - 1 && [styles.fareTotal, { borderTopColor: colors.border }]]}
-                                accessible
-                              >
-                                <AppText variant={i === length - 1 ? "subtitle" : "body"} style={styles.shrink}>
-                                  {row.label}
-                                </AppText>
-                                <AppText
-                                  variant={i === length - 1 ? "headline" : "bodyStrong"}
-                                  style={styles.fareValue}
-                                >
-                                  {row.value}
-                                </AppText>
-                              </View>
-                            ))}
-                            {card.notes.map((note) => (
-                              <AppText key={note} variant="bodySm" tone="muted">
-                                {note}
-                              </AppText>
-                            ))}
-                          </>
-                        ) : farePreviewError ? (
-                          <InlineNotice tone="warning" icon="alert-circle" live="polite">
-                            {farePreviewError}
-                          </InlineNotice>
-                        ) : (
-                          <AppText tone="muted">{ROUTE_UNAVAILABLE}</AppText>
-                        )}
-                      </Card>
-                    )}
                   </>
+                )}
+
+                {/* Always at this place in the list: it keeps the cursor while the rest goes and comes back. */}
+                {bothSet && (!typingIn || typingIn === "note") && (
+                  <DriverNoteField
+                    value={noteText}
+                    onChangeText={setTypedNote}
+                    onFocus={() => {
+                      setFocusedField("note");
+                      setSearchField(null);
+                    }}
+                    onBlur={() => setFocusedField((f) => (f === "note" ? null : f))}
+                  />
+                )}
+
+                {!typingIn && bothSet && (
+                  <Card
+                    tone="outlined"
+                    style={[styles.vehicleCard, { borderColor: colors.primary }]}
+                  >
+                    <AppText variant="bodyStrong">C-trike · first available driver</AppText>
+                    {card ? (
+                      <>
+                        {card.rows.map((row, i, { length }) => (
+                          <View
+                            key={row.label}
+                            style={[styles.fareRow, i === length - 1 && [styles.fareTotal, { borderTopColor: colors.border }]]}
+                            accessible
+                          >
+                            <AppText variant={i === length - 1 ? "subtitle" : "body"} style={styles.fareLabel}>
+                              {row.label}
+                            </AppText>
+                            <AppText
+                              variant={i === length - 1 ? "headline" : "bodyStrong"}
+                              style={styles.fareValue}
+                            >
+                              {row.value}
+                            </AppText>
+                          </View>
+                        ))}
+                        {card.notes.map((note) => (
+                          <AppText key={note} variant="bodySm" tone="muted">
+                            {note}
+                          </AppText>
+                        ))}
+                      </>
+                    ) : farePreviewError ? (
+                      <InlineNotice tone="warning" icon="alert-circle" live="polite">
+                        {farePreviewError}
+                      </InlineNotice>
+                    ) : (
+                      <AppText tone="muted">{ROUTE_UNAVAILABLE}</AppText>
+                    )}
+                  </Card>
                 )}
               </PanelList>
 
@@ -2105,14 +2144,16 @@ const styles = StyleSheet.create({
   seatStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatCount: { minWidth: 28 },
   vehicleCard: { paddingVertical: 10, gap: spacing.xxs, borderWidth: 1.5 },
+  // With large text a value goes under its label.
   fareRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    columnGap: spacing.sm,
   },
+  fareLabel: { flexShrink: 1 },
   fareTotal: { borderTopWidth: 1, paddingTop: spacing.xxs },
-  fareValue: { flexShrink: 1, textAlign: "right" },
+  fareValue: { flexShrink: 1, marginLeft: "auto", textAlign: "right" },
   fareChanged: { marginTop: spacing.sm },
   bookButton: { marginTop: spacing.xs },
 });
