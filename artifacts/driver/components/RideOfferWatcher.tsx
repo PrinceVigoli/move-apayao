@@ -1,8 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { usePathname, useRouter } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { getGetTripQueryKey, getListTripsQueryKey, useGetTrip, useListTrips } from "@workspace/api-client-react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  getGetEarningsQueryKey,
+  getGetMyEarningsQueryKey,
+  getGetTripQueryKey,
+  getListTripsQueryKey,
+  getTrip,
+  useGetTrip,
+  useListTrips,
+  type ListTripsQueryResult,
+} from "@workspace/api-client-react";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { forgetFinishPress, pressEnd, pressesToRead, takeFinishPress, unansweredPresses } from "@/lib/finish-press";
+import { getFinishedRide, showFinishedRide } from "@/lib/finished-ride";
 import { OFFER_TRIPS_PARAMS, closeInList, offerPollMs, openRide } from "@/lib/open-rides";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { liveOffer, offerAutoOpen, offerClock, offerPath, retryTripRead, tripScreenShowing } from "@/lib/ride-offer";
@@ -10,6 +21,44 @@ import { liveOffer, offerAutoOpen, offerClock, offerPath, retryTripRead, tripScr
 /** The list that Home, the ride page and the driver gate read too (one key: one question, one answer). */
 export { OFFER_TRIPS_PARAMS };
 export const offerTripsQueryKey = () => [...getListTripsQueryKey(OFFER_TRIPS_PARAMS), LIVE_QUERY_TAG];
+
+/** The rides that readFinish is reading. */
+const asking = new Set<number>();
+
+/**
+ * "Cash received" got no answer and the driver went Home himself: reads the
+ * ride once and says there what its page would have said (lib/finish-press.ts).
+ */
+async function readFinish(client: QueryClient, tripId: number, front: RefObject<string>): Promise<void> {
+  if (asking.has(tripId)) return;
+  asking.add(tripId);
+  try {
+    const { trip } = await client.fetchQuery({
+      queryKey: getGetTripQueryKey(tripId),
+      queryFn: ({ signal }) => getTrip(tripId, { signal }),
+    });
+    const end = pressEnd({
+      tripId,
+      status: trip.status,
+      trips: client.getQueryData<ListTripsQueryResult>(offerTripsQueryKey())?.trips,
+      pathname: front.current,
+      onHome: getFinishedRide()?.tripId ?? null,
+    });
+    if (end === "forget") forgetFinishPress(tripId);
+    if (end !== "tell" && end !== "count") return;
+    const press = takeFinishPress(tripId);
+    if (!press) return;
+    closeInList(client, offerTripsQueryKey(), trip);
+    void client.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
+    void client.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
+    if (end === "tell") showFinishedRide({ tripId, fareAmount: press.cash, finishedAt: Date.now() });
+  } catch (error) {
+    // Without signal the next answer of the list asks again. Refused, it is not this driver's ride.
+    if (!retryTripRead(0, error)) forgetFinishPress(tripId);
+  } finally {
+    asking.delete(tripId);
+  }
+}
 
 /**
  * C-trike only (mounted by the tabs layout, so it runs whichever tab is
@@ -57,6 +106,15 @@ export function RideOfferWatcher() {
     if (ride) closeInList(queryClient, offerTripsQueryKey(), ride);
     // `data`: an answer that was on its way has the ride open again.
   }, [ride, data, queryClient]);
+
+  const front = useRef(pathname);
+  useEffect(() => {
+    front.current = pathname;
+    for (const tripId of pressesToRead({ presses: unansweredPresses(), trips: data?.trips, pathname })) {
+      void readFinish(queryClient, tripId, front);
+    }
+    // `dataUpdatedAt`: an answer that says the same as the last one asks again too.
+  }, [data, dataUpdatedAt, pathname, queryClient]);
 
   return null;
 }
