@@ -12,7 +12,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
-import { setSosLocationReason } from "@/lib/location-task";
+import { askForPositionsAgain, setSosLocationReason } from "@/lib/location-task";
 import { getSessionUserId } from "@/lib/session";
 import { uuidV4 } from "@/lib/trike-home";
 import {
@@ -104,6 +104,12 @@ async function quickFix(): Promise<SosFix | null> {
   return toFix(await Location.getLastKnownPositionAsync({ maxAge: 60_000 }).catch(() => null));
 }
 
+/** A place came, so Location is on: updates that began without it ask now, before the phone goes back into a pocket. */
+function here(pos: Location.LocationObject): SosFix | null {
+  void askForPositionsAgain().catch(() => undefined);
+  return toFix(pos);
+}
+
 /**
  * A fresh fix for a due send. One-off reads, never a watch, so no second
  * watcher runs beside the shift's (the background task covers the rest).
@@ -113,7 +119,7 @@ async function quickFix(): Promise<SosFix | null> {
 async function freshFix(step: "raise" | "location"): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
   const recent = await Location.getLastKnownPositionAsync({ maxAge: 20_000 }).catch(() => null);
-  if (recent) return toFix(recent);
+  if (recent) return here(recent);
   if ((await Location.hasServicesEnabledAsync().catch(() => null)) === false) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let left: { remove(): void } | undefined;
@@ -135,7 +141,7 @@ async function freshFix(step: "raise" | "location"): Promise<SosFix | null> {
   ]);
   clearTimeout(timer);
   left?.remove();
-  return toFix(pos);
+  return pos && here(pos);
 }
 
 /**

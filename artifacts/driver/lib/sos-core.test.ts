@@ -621,14 +621,20 @@ test("wiring: an SOS does not wait for a place that cannot come", () => {
   // Location off is known at once: Google is not asked.
   assert.match(
     fresh,
-    /if \(recent\) return toFix\(recent\);\s*if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return null;/,
+    /if \(recent\) return here\(recent\);\s*if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return null;/,
   );
   // Behind the call to 911, or with the phone locked, the 10 s limit stands still: the alert goes without a place then.
   assert.match(
     fresh,
     /if \(step === "raise"\) \{\s*left = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) resolve\(null\);\s*\}\);\s*\}/,
   );
-  assert.match(fresh, /clearTimeout\(timer\);\s*left\?\.remove\(\);\s*return toFix\(pos\);/);
+  // A place came, so Location is on: the updates behind the page ask at once too, not at the next check within 30 s.
+  // The driver may put the phone away now, and the office must go on getting places.
+  assert.match(fresh, /clearTimeout\(timer\);\s*left\?\.remove\(\);\s*return pos && here\(pos\);/);
+  assert.match(
+    context,
+    /function here\(pos: Location\.LocationObject\): SosFix \| null \{\s*void askForPositionsAgain\(\)\.catch\(\(\) => undefined\);\s*return toFix\(pos\);\s*\}/,
+  );
 });
 
 // --- Restore after restart -----------------------------------------------------------
