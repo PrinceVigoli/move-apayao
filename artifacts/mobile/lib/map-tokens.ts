@@ -8,8 +8,9 @@ import type { VehicleKind } from "./vehicle-icon";
 const c = colors.light;
 const WHITE = "#FFFFFF";
 const INK = "#33413B";
+const DRIVEN = "#6B7772";
 
-export type MapLineKind = "ejeep" | "etrike" | "trip" | "walk";
+export type MapLineKind = "ejeep" | "etrike" | "trip" | "driven" | "walk";
 
 export interface MapLineLook {
   fill: string;
@@ -24,6 +25,8 @@ export interface MapLineLook {
 
 export const MAP_LINES: Record<MapLineKind, MapLineLook> = {
   trip: { fill: c.mapRoute, width: 6, edge: WHITE, edgeWidth: 10, dotted: false, arrow: c.mapRoute },
+  // The part of the trip that lies behind the vehicle.
+  driven: { fill: DRIVEN, width: 6, edge: WHITE, edgeWidth: 10, dotted: false, arrow: DRIVEN },
   // Amber alone is too faint on a light map, so it gets a dark edge.
   ejeep: { fill: c.warning, width: 6, edge: c.warningStrong, edgeWidth: 9, dotted: false, arrow: c.warningStrong },
   etrike: { fill: c.tones.info.fg, width: 6, edge: WHITE, edgeWidth: 10, dotted: false, arrow: c.tones.info.fg },

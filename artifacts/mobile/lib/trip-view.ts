@@ -91,6 +91,8 @@ export function spokenPlate(plate: string): string {
 
 export interface TripDriverView {
   name: string;
+  /** For short words such as "Message Ramon"; null when there is no name. */
+  firstName: string | null;
   /** "★ 4.9 · 12 trips", or "New driver". */
   ratingText: string;
   plate: string | null;
@@ -119,8 +121,10 @@ export function acceptedDriver(
   const plate = driver.plateNumber?.trim() || null;
   const colour = driver.vehicleColor?.trim() || null;
   const vehicle = tripClassLabel(trip) ?? "C-trike";
+  const name = driver.fullName?.trim() || null;
   return {
-    name: driver.fullName?.trim() || "Your driver",
+    name: name ?? "Your driver",
+    firstName: name && name.split(/\s+/)[0]!,
     ratingText: driverRatingText(driver),
     plate,
     colour,
@@ -188,7 +192,7 @@ export function tripScreenView(
     case "accepted":
       return {
         ...view,
-        title: `${shown && driver?.fullName?.trim() ? shown.name.split(/\s+/)[0] : "Your driver"} is on the way`,
+        title: `${shown?.firstName ?? "Your driver"} is on the way`,
         lines: [
           ...(etaSeconds !== null && Number.isFinite(etaSeconds)
             ? [`${Math.max(1, Math.round(etaSeconds / 60))} min away`]

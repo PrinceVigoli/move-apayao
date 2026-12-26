@@ -11,6 +11,7 @@ import {
 import { boundsCorners, routeMapFocus, type MapRegion } from "@/lib/map-focus";
 import type { MapStopPin, MapVehiclePin, TerminalPin } from "@/lib/map-pins";
 import { STREET_ZOOM_DELTA } from "@/lib/pickup-precision";
+import { splitRoad } from "@/lib/ride-progress";
 import { vehicleKindLabel, type VehicleKind } from "@/lib/vehicle-icon";
 
 interface RouteMapProps {
@@ -29,6 +30,8 @@ interface RouteMapProps {
   dropoff?: LatLng;
   /** Road geometry returned by the server-side Google Routes calculation. */
   routePolyline?: string | null;
+  /** So many metres of it are driven: that part is grey. */
+  drivenMetres?: number | null;
   /** Assigned driver being tracked (single moving pin). */
   driver?: LatLng | null;
   /** Kind of the tracked vehicle, which picks the driver pin's icon. */
@@ -125,6 +128,7 @@ export function RouteMap({
   pickupAsked,
   dropoff,
   routePolyline,
+  drivenMetres = null,
   driver,
   driverKind = "unknown",
   driverOld = false,
@@ -158,7 +162,11 @@ export function RouteMap({
 
   const lines: MapLineSpec[] = [{ id: "path", kind: "etrike", coords: path, arrows: true }];
   if (pickup && dropoff) {
-    lines.push({ id: "trip", kind: "trip", coords: road.length >= 2 ? road : [pickup, dropoff] });
+    const [driven, ahead] = splitRoad(road, drivenMetres);
+    lines.push(
+      { id: "driven", kind: "driven", coords: driven },
+      { id: "trip", kind: "trip", coords: road.length >= 2 ? ahead : [pickup, dropoff] },
+    );
   }
 
   const points: MapPointPin[] = [];

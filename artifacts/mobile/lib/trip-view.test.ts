@@ -156,6 +156,13 @@ describe("after a driver accepted", () => {
     ]);
   });
 
+  it("the first name for short words, or none", () => {
+    const first = (fullName: string | null) => tripScreenView(taken("accepted"), driver({ fullName })).driver?.firstName;
+    assert.equal(first("Ramon Santos"), "Ramon");
+    assert.equal(first("  Ramon  "), "Ramon");
+    for (const none of [" ", "", null]) assert.equal(first(none), null, String(none));
+  });
+
   it("new drivers and one trip read well", () => {
     const rating = (over: Partial<TripDriver>) => tripScreenView(taken("accepted"), driver(over)).driver?.ratingText;
     assert.equal(rating({}), "★ 4.9 · 12 trips");

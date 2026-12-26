@@ -5,6 +5,7 @@
  * node:test. The app has no language setting yet, so labels are English; the
  * quick replies are keyed by code so a Filipino table can be added here.
  */
+import type { ChatMessage } from "./chat-core";
 
 export interface QuickReply {
   code: string;
@@ -94,6 +95,32 @@ export function messageText(message: MessageContent): string {
 /** What the screen reader says when a message from the other side arrives. */
 export function arrivalAnnouncement(sender: string, message: MessageContent): string {
   return message.photo ? `${sender} sent a photo` : `${sender} says: ${messageText(message)}`;
+}
+
+/**
+ * The driver's newest unread message in one line, for the tracking page:
+ * "Ramon: I will stop at the main gate". During the ride only one that was
+ * sent after it began: an older one was about the pickup.
+ */
+export function driverMessageLine(input: {
+  messages: readonly ChatMessage[];
+  myLastReadId: number;
+  driverId: string | null | undefined;
+  firstName: string | null;
+  riding: boolean;
+  startedAt: string | null | undefined;
+}): string | null {
+  const from = input.riding ? Date.parse(input.startedAt ?? "") : 0;
+  let newest: ChatMessage | null = null;
+  for (const m of input.messages) {
+    if (m.mine || m.kind === "deleted" || m.driverId !== input.driverId || m.id <= input.myLastReadId) continue;
+    if (Date.parse(m.createdAt) >= from && (!newest || m.id > newest.id)) newest = m;
+  }
+  if (!newest) return null;
+  const name = input.firstName ?? "Your driver";
+  if (newest.photo) return `${name} sent a photo`;
+  if (newest.kind === "location") return `${name} shared a location`;
+  return `${name}: ${messageText(newest).replace(/\s+/g, " ")}`;
 }
 
 /** Why the chat is read-only. `reassigned` comes from the stream when the trip moved to another driver. */

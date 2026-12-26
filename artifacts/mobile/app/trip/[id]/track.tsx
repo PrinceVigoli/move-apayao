@@ -33,10 +33,12 @@ import {
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
+import { driverMessageLine } from "@/lib/chat-copy";
 import { pickupEtaSeconds } from "@/lib/ctrike-view";
 import { trackSheetMaxHeight } from "@/lib/home-view";
 import { cleanAddress } from "@/lib/place-label";
 import { rebookParams } from "@/lib/rebook";
+import { rememberRide, rideBarPercent, wayLeftText, type RideMemory } from "@/lib/ride-progress";
 import {
   connectionText,
   fixAgeMs,
@@ -84,6 +86,7 @@ export default function TrackDriverScreen() {
     stream: tripStatus,
   });
   const status = (statusMemory.current.status ?? "requested") as Trip["status"];
+  const rideMemory = useRef<RideMemory | null>(null);
 
   // A new status also brings a new driver, fare or reason: ask for the trip.
   useEffect(() => {
@@ -140,6 +143,11 @@ export default function TrackDriverScreen() {
   const location = tracking.location?.driverId === trip.driverId ? tracking.location : null;
   const age = location ? fixAgeMs(tracking, now) : null;
   const look = ongoing ? vehicleLook(age) : "gone";
+  const riding = view.stage === "riding";
+  if (riding) {
+    rideMemory.current = rememberRide(rideMemory.current, { tripId, polyline: trip.routePolyline, position: fresh });
+  }
+  const ride = riding ? rideMemory.current : null;
   const subtitle =
     view.stage === "accepted"
       ? eta !== null
@@ -147,7 +155,9 @@ export default function TrackDriverScreen() {
         : null
       : view.stage === "arrived"
         ? "Meet at pickup"
-        : null;
+        : ride && ride.left !== null
+          ? wayLeftText(ride.left)
+          : null;
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
     status,
@@ -155,8 +165,18 @@ export default function TrackDriverScreen() {
     messageCount: chat?.messages.length ?? 0,
     chatOpen: chat?.chatOpen ?? false,
   });
-  const progress = progressPercent(status);
+  const progress = (ride && rideBarPercent(ride)) ?? progressPercent(status);
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  const message =
+    chat && driver && ongoing
+      ? driverMessageLine({
+          ...chat,
+          driverId: trip.driverId,
+          firstName: driver.firstName,
+          riding,
+          startedAt: trip.startedAt,
+        })
+      : null;
   const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const bookAgain = () =>
     router.dismissTo({ pathname: "/ctrike", params: { ...rebookParams(trip, Date.now()) } });
@@ -171,6 +191,7 @@ export default function TrackDriverScreen() {
         pickup={{ latitude: trip.pickupLat, longitude: trip.pickupLon }}
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
+        drivenMetres={ride?.driven}
         driver={location && look !== "gone" ? { latitude: location.lat, longitude: location.lon } : null}
         driverOld={look === "old"}
         driverKind={vehicleKind({
@@ -206,7 +227,9 @@ export default function TrackDriverScreen() {
           >
             {view.title}
           </Text>
-          {subtitle && <Text style={[styles.eta, { color: colors.accent }]}>{subtitle}</Text>}
+          {subtitle && (
+            <Text style={[riding ? styles.wayLeft : styles.eta, { color: colors.accent }]}>{subtitle}</Text>
+          )}
         </View>
         <View style={styles.topIcon}>
           {ongoing && (
@@ -404,72 +427,97 @@ export default function TrackDriverScreen() {
           onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
           style={[styles.actions, { paddingBottom: insets.bottom + 18 }]}
         >
-          {driver && ongoing && (
+          <View accessibilityLiveRegion="polite">
+            {message && (
+              <TapOnce
+                onPress={() => router.push(`/trip/${tripId}/chat`)}
+                accessibilityRole="button"
+                accessibilityLabel={message}
+                accessibilityHint="Opens the chat"
+                style={({ pressed }) => [
+                  styles.message,
+                  { backgroundColor: pressed ? colors.border : colors.secondary },
+                ]}
+              >
+                <Feather name="message-circle" size={18} color={colors.primary} />
+                <Text
+                  maxFontSizeMultiplier={1.6}
+                  numberOfLines={2}
+                  style={[styles.messageText, { color: colors.foreground }]}
+                >
+                  {message}
+                </Text>
+              </TapOnce>
+            )}
+          </View>
+          <View style={styles.buttons}>
+            {driver && ongoing && (
+              <TapOnce
+                onPress={() =>
+                  driver.phone
+                    ? Linking.openURL(`tel:${driver.phone}`)
+                    : Alert.alert("Call driver", "No phone number is available for this driver.")
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Call driver"
+                hitSlop={2}
+                style={({ pressed }) => [
+                  styles.peerAction,
+                  { borderColor: colors.borderStrong },
+                  pressed && { backgroundColor: colors.secondary },
+                ]}
+              >
+                <Feather name="phone" size={18} color={colors.primary} />
+                <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
+                  Call
+                </Text>
+              </TapOnce>
+            )}
+            {showChat && (
+              <TapOnce
+                onPress={() => router.push(`/trip/${tripId}/chat`)}
+                accessibilityRole="button"
+                accessibilityLabel={unread > 0 ? `Message driver, ${unread} unread` : "Message driver"}
+                hitSlop={2}
+                style={({ pressed }) => [
+                  styles.peerAction,
+                  { borderColor: colors.borderStrong },
+                  pressed && { backgroundColor: colors.secondary },
+                ]}
+              >
+                <Feather name="message-circle" size={18} color={colors.primary} />
+                <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
+                  Message
+                </Text>
+                {unread > 0 && (
+                  <View style={[styles.badge, { backgroundColor: colors.destructive }]}>
+                    <Text maxFontSizeMultiplier={1.3} style={[styles.badgeText, { color: colors.destructiveForeground }]}>
+                      {unread > 9 ? "9+" : unread}
+                    </Text>
+                  </View>
+                )}
+              </TapOnce>
+            )}
             <TapOnce
               onPress={() =>
-                driver.phone
-                  ? Linking.openURL(`tel:${driver.phone}`)
-                  : Alert.alert("Call driver", "No phone number is available for this driver.")
+                Alert.alert("Emergency assistance", "Call 911 now. You can also report this ride to the MOVE Apayao team.", [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Report this ride", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
+                  { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
+                ])
               }
               accessibilityRole="button"
-              accessibilityLabel="Call driver"
-              hitSlop={2}
-              style={({ pressed }) => [
-                styles.peerAction,
-                { borderColor: colors.borderStrong },
-                pressed && { backgroundColor: colors.secondary },
+              accessibilityLabel="Emergency"
+              style={[
+                styles.action,
+                styles.emergency,
+                { backgroundColor: colors.destructive },
               ]}
             >
-              <Feather name="phone" size={18} color={colors.primary} />
-              <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
-                Call
-              </Text>
+              <Feather name="alert-triangle" size={18} color="#fff" />
+              <Text maxFontSizeMultiplier={1.2} style={styles.emergencyText}>Emergency</Text>
             </TapOnce>
-          )}
-          {showChat && (
-            <TapOnce
-              onPress={() => router.push(`/trip/${tripId}/chat`)}
-              accessibilityRole="button"
-              accessibilityLabel={unread > 0 ? `Message driver, ${unread} unread` : "Message driver"}
-              hitSlop={2}
-              style={({ pressed }) => [
-                styles.peerAction,
-                { borderColor: colors.borderStrong },
-                pressed && { backgroundColor: colors.secondary },
-              ]}
-            >
-              <Feather name="message-circle" size={18} color={colors.primary} />
-              <Text maxFontSizeMultiplier={1.3} style={[styles.actionText, { color: colors.foreground }]}>
-                Message
-              </Text>
-              {unread > 0 && (
-                <View style={[styles.badge, { backgroundColor: colors.destructive }]}>
-                  <Text maxFontSizeMultiplier={1.3} style={[styles.badgeText, { color: colors.destructiveForeground }]}>
-                    {unread > 9 ? "9+" : unread}
-                  </Text>
-                </View>
-              )}
-            </TapOnce>
-          )}
-          <TapOnce
-            onPress={() =>
-              Alert.alert("Emergency assistance", "Call 911 now. You can also report this ride to the MOVE Apayao team.", [
-                { text: "Cancel", style: "cancel" },
-                { text: "Report this ride", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
-                { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
-              ])
-            }
-            accessibilityRole="button"
-            accessibilityLabel="Emergency"
-            style={[
-              styles.action,
-              styles.emergency,
-              { backgroundColor: colors.destructive },
-            ]}
-          >
-            <Feather name="alert-triangle" size={18} color="#fff" />
-            <Text maxFontSizeMultiplier={1.2} style={styles.emergencyText}>Emergency</Text>
-          </TapOnce>
+          </View>
         </View>
       </View>
     </View>
@@ -496,6 +544,7 @@ const styles = StyleSheet.create({
   badge: { minWidth: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: "center" },
   badgeText: { fontFamily: "Inter_700Bold", fontSize: 13, lineHeight: 20 },
   eta: { fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 32, marginTop: 2, textAlign: "center" },
+  wayLeft: { fontFamily: "Inter_700Bold", fontSize: 17, lineHeight: 22, marginTop: 2, textAlign: "center" },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
   sheet: {
     position: "absolute",
@@ -567,7 +616,19 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   routeDot: { width: 10, height: 10, borderRadius: 5 },
   routeText: { fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20, flex: 1 },
-  actions: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 18, paddingTop: 14 },
+  actions: { paddingHorizontal: 18, paddingTop: 14 },
+  message: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  messageText: { fontFamily: "Inter_500Medium", fontSize: 15, lineHeight: 20, flex: 1 },
+  buttons: { flexDirection: "row", alignItems: "center", gap: 8 },
   action: {
     flex: 1,
     height: 46,

@@ -12,6 +12,7 @@ import {
   chatRideStatus,
   chatStatusText,
   closedReasonText,
+  driverMessageLine,
   failureText,
   locationShareDecision,
   messageText,
@@ -20,6 +21,7 @@ import {
   quickReplyLabel,
   splitLinks,
 } from "./chat-copy";
+import type { ChatMessage } from "./chat-core";
 
 describe("quick replies", () => {
   it("lists the passenger codes from the spec, with English labels", () => {
@@ -85,6 +87,67 @@ describe("the line under the driver's name", () => {
       assert.equal(chatRideStatus("in_progress", none), "in_progress");
       assert.equal(chatRideStatus("cancelled", none), "cancelled");
     }
+  });
+});
+
+describe("the driver's newest unread message on the tracking page", () => {
+  const START = "2026-12-26T02:00:00.000Z";
+  const minute = (n: number) => new Date(Date.parse(START) + n * 60_000).toISOString();
+  const message = (id: number, over: Partial<ChatMessage> = {}): ChatMessage => ({
+    id,
+    tripId: 7,
+    driverId: "d-1",
+    senderRole: "driver",
+    mine: false,
+    kind: "text",
+    body: `Text ${id}`,
+    quickReplyCode: null,
+    lat: null,
+    lon: null,
+    clientMessageId: null,
+    createdAt: minute(id - 10),
+    ...over,
+  });
+  const line = (messages: ChatMessage[], over: Partial<Parameters<typeof driverMessageLine>[0]> = {}) =>
+    driverMessageLine({ messages, myLastReadId: 0, driverId: "d-1", firstName: "Ramon", riding: false, startedAt: null, ...over });
+
+  it("says who wrote and what", () => {
+    assert.equal(line([message(1, { body: "I will stop at the main gate" })]), "Ramon: I will stop at the main gate");
+    assert.equal(line([message(1, { body: "Blue roof\n\n  by the   gate" })]), "Ramon: Blue roof by the gate");
+    assert.equal(line([message(1, { kind: "quick_reply", body: "x", quickReplyCode: "on_my_way" })]), "Ramon: I'm on my way");
+    const photo = { body: "Sent a photo. Update the app to see it.", photo: { width: 4, height: 3 } };
+    assert.equal(line([message(1, photo)]), "Ramon sent a photo");
+    assert.equal(line([message(1, { kind: "location", body: null, lat: 18.2, lon: 121.4 })]), "Ramon shared a location");
+  });
+
+  it("a driver without a name", () => {
+    assert.equal(line([message(1)], { firstName: null }), "Your driver: Text 1");
+    assert.equal(line([message(1, { photo: { width: 4, height: 3 } })], { firstName: null }), "Your driver sent a photo");
+  });
+
+  it("only the newest one, and only while it is not read", () => {
+    assert.equal(line([]), null);
+    assert.equal(line([message(1), message(2), message(3)]), "Ramon: Text 3");
+    assert.equal(line([message(1), message(2)], { myLastReadId: 1 }), "Ramon: Text 2");
+    assert.equal(line([message(1), message(2)], { myLastReadId: 2 }), null);
+  });
+
+  it("never the passenger's own, a removed one, or one of the driver before", () => {
+    const own = message(2, { mine: true, senderRole: "passenger" });
+    const removed = message(3, { kind: "deleted", body: null });
+    const other = message(4, { driverId: "d-0" });
+    assert.equal(line([message(1), own, removed, other]), "Ramon: Text 1");
+    assert.equal(line([own, removed, other]), null);
+  });
+
+  it("during the ride only what was sent after it began", () => {
+    const riding = { riding: true, startedAt: START };
+    // Message 10 is as old as the start of the ride, 9 is a minute older.
+    assert.equal(line([message(8), message(9)], riding), null);
+    assert.equal(line([message(9), message(10)], riding), "Ramon: Text 10");
+    assert.equal(line([message(9), message(12)], riding), "Ramon: Text 12");
+    // The start is not here yet: better none than an old one.
+    for (const startedAt of [null, undefined]) assert.equal(line([message(12)], { riding: true, startedAt }), null);
   });
 });
 
