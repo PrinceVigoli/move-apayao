@@ -25,14 +25,17 @@ const ANSWER_SHOWN_MS = 30_000;
 /**
  * LGU home for a driver the office has not assigned yet: who to ask, and a
  * check that always says what it found. `onCheck` asks the server again; when
- * it finds an assignment the parent shows that instead.
+ * it finds an assignment the parent shows that instead. `onEndDuty`: the
+ * parent asks first.
  */
 export function NotAssignedView({
   mode,
   onCheck,
+  onEndDuty,
 }: {
   mode: "ejeep" | "etrike";
   onCheck: () => Promise<DataQuery>;
+  onEndDuty?: () => void;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -104,7 +107,7 @@ export function NotAssignedView({
               title={WORDS.end}
               variant="outline"
               size="lg"
-              onPress={() => void driver.goOffline()}
+              onPress={onEndDuty ?? (() => void driver.goOffline())}
               loading={dutyBusy(driver)}
             />
           )}

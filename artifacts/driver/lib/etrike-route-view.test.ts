@@ -313,6 +313,42 @@ test("wiring: the e-trike home is the map with small parts over it", () => {
   assert.match(details, /row\.isLast && <StatusPill label="Last reached"/);
 });
 
+test("'End duty?': what the driver loses, and everybody who waits, counted once", () => {
+  // Those on the road are in the number of the stop after them.
+  const stops = [{ ...stop(1, 1, 2), spotWaitingCount: 2 }, stop(2, 2, 0), { ...stop(3, 3, 1), spotWaitingCount: 0 }];
+  assert.equal(v.waitingOnRoute(stops), 3);
+  assert.equal(v.waitingOnRoute(stops.map((s) => ({ ...s, waitingCount: null }))), null, "without signal nobody knows");
+  assert.equal(v.endDutyBody(3), "Passengers will not see your e-trike any more. 3 people are waiting on your route.");
+  assert.equal(v.endDutyBody(1), "Passengers will not see your e-trike any more. 1 person is waiting on your route.");
+  for (const nobody of [0, null, v.waitingOnRoute([])]) {
+    assert.equal(v.endDutyBody(nobody), "Passengers will not see your e-trike any more.");
+  }
+});
+
+test("wiring: every 'End duty' of the e-trike asks first, on every page", () => {
+  const panel = read("../components/EtrikeRoutePanel.tsx");
+  const question = panel.slice(panel.indexOf("<QuestionSheet"), panel.indexOf("/>", panel.indexOf("<QuestionSheet")));
+  assert.match(question, /visible=\{asking\}/);
+  assert.match(question, /title="End duty\?"\s*body=\{endDutyBody\(waitingOnRoute\(stops\)\)\}\s*keepTitle="Keep driving"\s*endTitle=\{WORDS\.end\}/);
+  assert.match(question, /onEnd=\{press\(\(\) => \{\s*setAsking\(false\);\s*void driver\.goOffline\(\);\s*\}\)\}/);
+  // Nothing else in the panel ends the duty.
+  assert.equal(panel.match(/goOffline\(/g)?.length, 1);
+  assert.match(panel, /\{ title: WORDS\.end, onPress: askEnd, loading: busy \}/, "the pages without a map");
+  assert.match(panel, /onPress=\{control === "go_offline" \? askEnd : press\(\(\) => void driver\.goOnline\(\)\)\}/, "the big switch");
+  assert.match(panel.slice(panel.indexOf("const details = ("), panel.indexOf("<DriverMapHome")), /title=\{WORDS\.end\}[\s\S]{0,80}onPress=\{askEnd\}/);
+  assert.match(panel, /<NotAssignedView\s+mode="etrike"\s+onEndDuty=\{askEnd\}/);
+  assert.match(read("../components/NotAssignedView.tsx"), /onPress=\{onEndDuty \?\? \(\(\) => void driver\.goOffline\(\)\)\}/);
+  // The sheet is on every page the driver can be on.
+  const body = panel.slice(panel.indexOf("const question = ("), panel.indexOf("function StatePage"));
+  const pages = body.match(/^ {2,4}return \(\s*<>/gm)?.length;
+  assert.equal(pages, body.match(/^ {2,4}return \(/gm)?.length);
+  assert.equal(pages, body.match(/\{question\}\s*<\/>/g)?.length);
+  // Duty that ended by itself takes the question away; the end of a double tap answers nothing.
+  assert.match(panel, /if \(control !== "go_offline"\) setAsking\(false\);\s*\}, \[control\]\);/);
+  assert.match(panel, /useTouchGuard\(`\$\{asking\}\|\$\{control\}`\)/);
+  assert.doesNotMatch(read("../components/FixedLoopOperatorPanel.tsx"), /QuestionSheet/, "the e-jeep does not ask");
+});
+
 test("wiring: Full is a switch of its own beside the duty button, only on duty and when known", () => {
   const panel = read("../components/EtrikeRoutePanel.tsx");
   assert.match(panel, /secondary=\{\s*driver\.isOnline && shown\.full !== null \? \(/);

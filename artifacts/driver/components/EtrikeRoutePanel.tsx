@@ -18,6 +18,7 @@ import { useDataView } from "@/hooks/useDataView";
 import { useHomePosition } from "@/hooks/useHomePosition";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { forgetEtrikeRoute, keepEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { useTouchGuard } from "@/hooks/useTouchGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -28,6 +29,7 @@ import { LocationSettingsChip, WithLocationChip, useLocationSettingsNeeded } fro
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
+import { QuestionSheet } from "@/components/ui/QuestionSheet";
 import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
@@ -51,6 +53,7 @@ import {
   ETRIKE_OFF_DUTY_LINE,
   ETRIKE_ROUTE_POLL_MS,
   displayedFull,
+  endDutyBody,
   etrikeHomeNotice,
   etrikeHomeState,
   etrikeOnlineControl,
@@ -64,6 +67,7 @@ import {
   routeFetchSignal,
   shownEtrikeRoute,
   sortStops,
+  waitingOnRoute,
   type RouteFetchSignal,
 } from "@/lib/etrike-route-view";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
@@ -76,7 +80,7 @@ const WORDS = shiftWords(APP_VARIANT);
  * The Route tab of MOVE LGU Driver for an e-trike account (spec §5.4): the
  * assigned route on a full-screen map with who is waiting, the next stop, the
  * duty and Full switches, and the stop list in the details. No ETA, ride
- * requests, queue or earnings.
+ * requests, queue or earnings. Nothing ends the duty without a question.
  */
 export function EtrikeRoutePanel() {
   const colors = useColors();
@@ -90,6 +94,7 @@ export function EtrikeRoutePanel() {
   const cameFrom = useCameFrom(me);
   const locationOff = useLocationSettingsNeeded();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   // Live and never saved to the device: the tag keeps the key prefix, and every
   // cancel / set / invalidate below must use this exact key.
@@ -202,51 +207,83 @@ export function EtrikeRoutePanel() {
   const checking = driver.duty === "checking";
   const control = etrikeOnlineControl({ state, isOnline: driver.duty === "on", checking });
   const busy = dutyBusy(driver);
-  const endDuty =
-    control === "go_offline"
-      ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: busy }
-      : undefined;
+
+  // The duty can also end by itself.
+  useEffect(() => {
+    if (control !== "go_offline") setAsking(false);
+  }, [control]);
+  // The question comes where the switch was: a double tap must not answer it.
+  const press = useTouchGuard(`${asking}|${control}`);
+  const askEnd = press(() => setAsking(true));
+  const endDuty = control === "go_offline" ? { title: WORDS.end, onPress: askEnd, loading: busy } : undefined;
+  const question = (
+    <QuestionSheet
+      visible={asking}
+      title="End duty?"
+      body={endDutyBody(waitingOnRoute(stops))}
+      keepTitle="Keep driving"
+      endTitle={WORDS.end}
+      onKeep={press(() => setAsking(false))}
+      onEnd={press(() => {
+        setAsking(false);
+        void driver.goOffline();
+      })}
+    />
+  );
 
   if (state === "unassigned") {
     return (
-      <WithLocationChip>
-        <NotAssignedView
-          mode="etrike"
-          onCheck={() => {
-            // The office may have moved this account to an e-jeep instead.
-            void profile.refetch();
-            return routeQuery.refetch();
-          }}
-        />
-      </WithLocationChip>
+      <>
+        <WithLocationChip>
+          <NotAssignedView
+            mode="etrike"
+            onEndDuty={askEnd}
+            onCheck={() => {
+              // The office may have moved this account to an e-jeep instead.
+              void profile.refetch();
+              return routeQuery.refetch();
+            }}
+          />
+        </WithLocationChip>
+        {question}
+      </>
     );
   }
   if (state === "error") {
     return (
-      <StatePage
-        driverError={driver.error}
-        kind="error"
-        title={ETRIKE_LOAD_ERROR_TITLE}
-        body="Please try again."
-        action={{ title: "Try again", onPress: () => { void routeQuery.refetch(); } }}
-        secondaryAction={endDuty}
-      />
+      <>
+        <StatePage
+          driverError={driver.error}
+          kind="error"
+          title={ETRIKE_LOAD_ERROR_TITLE}
+          body="Please try again."
+          action={{ title: "Try again", onPress: () => { void routeQuery.refetch(); } }}
+          secondaryAction={endDuty}
+        />
+        {question}
+      </>
     );
   }
   if (state === "no_signal") {
     return (
-      <StatePage
-        driverError={driver.error}
-        kind="offline"
-        title="No signal"
-        body="Your route will show when it's back."
-        secondaryAction={endDuty}
-      />
+      <>
+        <StatePage
+          driverError={driver.error}
+          kind="offline"
+          title="No signal"
+          body="Your route will show when it's back."
+          secondaryAction={endDuty}
+        />
+        {question}
+      </>
     );
   }
   if (!shown) {
     return (
-      <StatePage driverError={driver.error} kind="loading" title="Loading your route…" secondaryAction={endDuty} />
+      <>
+        <StatePage driverError={driver.error} kind="loading" title="Loading your route…" secondaryAction={endDuty} />
+        {question}
+      </>
     );
   }
 
@@ -340,14 +377,14 @@ export function EtrikeRoutePanel() {
           variant="outline"
           size="lg"
           wrap
-          onPress={() => { void driver.goOffline(); }}
+          onPress={askEnd}
           loading={busy}
         />
       )}
     </View>
   );
 
-  return (
+  const home = (
     <DriverMapHome
       map={(padding) => (
         <LguRouteMap
@@ -407,9 +444,7 @@ export function EtrikeRoutePanel() {
             subtitle={busy ? "One moment…" : control === "go_offline" ? undefined : (start.note ?? ETRIKE_OFF_DUTY_LINE)}
             busy={busy}
             disabled={control === "go_online" && start.disabled}
-            onPress={() => {
-              void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
-            }}
+            onPress={control === "go_offline" ? askEnd : press(() => void driver.goOnline())}
             a11yLabel={start.note && control === "go_online" ? `${WORDS.on}. ${start.note}` : WORDS.on}
           />
         )
@@ -447,6 +482,12 @@ export function EtrikeRoutePanel() {
       detailsOpen={detailsOpen}
       onDetailsOpenChange={setDetailsOpen}
     />
+  );
+  return (
+    <>
+      {home}
+      {question}
+    </>
   );
 }
 

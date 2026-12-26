@@ -9,6 +9,7 @@ import type { DataView } from "./lgu-signal";
 import { distanceText, metresToDrive, type Way } from "./lgu-map";
 import { NO_SIGNAL_BANNER } from "./offline-errors";
 import { spotWaitsOf, waitingAt } from "./old-server";
+import { peopleText } from "./people-text";
 import { DUTY_CHECKING } from "./shown-duty";
 
 /** The Route tab polls /drivers/me/etrike-route this often (contract §3). */
@@ -299,6 +300,20 @@ export function etrikeOnlineControl(i: {
 }): "go_online" | "go_offline" | "none" {
   if (i.isOnline) return "go_offline";
   return i.state === "assigned" && !i.checking ? "go_online" : "none";
+}
+
+/** Everybody who waits on the route: a stop's number has those on the road before it in it. Null: not known now. */
+export const waitingOnRoute = (stops: readonly Pick<EtrikeStopLike, "waitingCount">[]): number | null =>
+  stops.reduce<number | null>(
+    (sum, { waitingCount }) => (sum === null || waitingCount === null ? null : sum + waitingCount),
+    0,
+  );
+
+/** Under "End duty?". */
+export function endDutyBody(waiting: number | null): string {
+  const unseen = "Passengers will not see your e-trike any more.";
+  if (!waiting) return unseen;
+  return `${unseen} ${peopleText(waiting)} ${waiting === 1 ? "is" : "are"} waiting on your route.`;
 }
 
 /** The value being sent (`pending`) wins until the PUT settles. */
