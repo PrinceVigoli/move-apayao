@@ -17,6 +17,7 @@ import type { DataView } from "./lgu-signal";
 import { distanceText, metersAhead, metresToDrive, stopPoint, type LguMapStop } from "./lgu-map";
 import type { MapPoint } from "./map-region";
 import { OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
+import { peopleText } from "./people-text";
 import { projectRun, type RunTap } from "./run-taps-core";
 import { DUTY_CHECKING } from "./shown-duty";
 import { NO_ANSWER_MESSAGE, withinTime } from "./within-time";
@@ -250,6 +251,8 @@ export function ejeepStrips(i: {
   counted: boolean;
   next: { text: string } | null;
   notMarked: number;
+  /** From `peopleBooked`. */
+  booked: number | null;
   /** Instead of a next trip. */
   noTrip: string;
   hasNextRun: boolean;
@@ -265,7 +268,10 @@ export function ejeepStrips(i: {
     const next = [i.next?.text, i.notMarked > 0 ? `${i.notMarked} not marked` : null].filter(Boolean).join("\n");
     return next ? [...strips, { key: "next", label: "Next", value: next }] : strips;
   }
-  if (i.state !== "finished" || !i.run) return [nextTrip];
+  if (i.state !== "finished" || !i.run) {
+    if (i.booked === null) return [nextTrip];
+    return [nextTrip, { key: "booked", label: "Booked", value: i.booked === 0 ? "Nobody yet" : peopleText(i.booked) }];
+  }
   const cancelled = i.run.status === "cancelled";
   const carried = !cancelled && i.counted ? i.load?.carried : undefined;
   const over = {
@@ -366,6 +372,13 @@ export type Booking = Pick<
 export const placesOf = (booking: Pick<Booking, "seats" | "standing">): number =>
   booking.seats.length + booking.standing.length;
 
+export const peopleIn = (bookings: readonly Pick<Booking, "seats" | "standing">[]): number =>
+  bookings.reduce((sum, booking) => sum + placesOf(booking), 0);
+
+/** Everyone whose booking is still open. Null: the trip's list was never loaded on this phone. */
+export const peopleBooked = (bookings: readonly Booking[] | undefined): number | null =>
+  bookings ? peopleIn(bookings.filter((booking) => booking.status === "confirmed")) : null;
+
 /** Booked on the road, not at a stop. An old server knows only stops. */
 const onRoad = (booking: Booking) => booking.pickup?.kind === "spot";
 
@@ -413,10 +426,10 @@ export function nextOnRoute<B extends Booking>(i: OnTheWay<B>): { text: string; 
     }
   }
 
-  const booked = [
+  const booked = peopleIn([
     ...open.filter((booking) => !onRoad(booking) && booking.pickupIndex === target),
     ...waiting.filter((booking) => booking.pickupIndex < target),
-  ].reduce((sum, booking) => sum + placesOf(booking), 0);
+  ]);
   const m = metresToDrive(toStop);
   const text = [`${target + 1} · ${stop.name}`, m === null ? null : distanceText(m), booked > 0 ? `${booked} booked` : null];
   return { text: text.filter(Boolean).join(" · "), booking: null };
@@ -448,9 +461,9 @@ export function ejeepLguStops(run: EjeepRun, reservations: readonly Booking[]): 
   return run.stops.flatMap((stop, index) => {
     const coordinate = stopPoint(stop);
     if (!coordinate) return [];
-    const booked = reservations
-      .filter((booking) => booking.status === "confirmed" && booking.pickupIndex === index && !onRoad(booking))
-      .reduce((sum, booking) => sum + placesOf(booking), 0);
+    const booked = peopleIn(
+      reservations.filter((booking) => booking.status === "confirmed" && booking.pickupIndex === index && !onRoad(booking)),
+    );
     return {
       key: stop.key,
       ordinal: index + 1,

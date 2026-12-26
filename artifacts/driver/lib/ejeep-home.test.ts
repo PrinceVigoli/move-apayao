@@ -19,6 +19,7 @@ import {
   nextRunAfter,
   noTripText,
   pastNextStop,
+  peopleBooked,
   pickRun,
   runsWithTaps,
   sendTripControl,
@@ -298,6 +299,7 @@ const strips = (over: Partial<Parameters<typeof ejeepStrips>[0]> = {}) =>
     counted: true,
     next: { text: "2 · Cabatacan" },
     notMarked: 0,
+    booked: null,
     noTrip: "No more trips today",
     hasNextRun: true,
     ...over,
@@ -314,6 +316,33 @@ test("ejeepStrips: the next trip before it, on board and next during it, the tot
   assert.deepEqual(strips({ state: "finished", load: load(0, { carried: 1 }) }), [["Trip finished", "1 passenger"]]);
 });
 
+test("ejeepStrips: before boarding opens, how many people booked the next trip", () => {
+  const trip = ["Next trip", "4:00 PM · Pudtol → ASC"];
+  for (const state of ["scheduled", "off_duty"] as const) {
+    assert.deepEqual(strips({ state, run: DAY[1], booked: 6 }), [trip, ["Booked", "6 people"]], state);
+    assert.deepEqual(strips({ state, run: DAY[1], booked: 1 }), [trip, ["Booked", "1 person"]]);
+    assert.deepEqual(strips({ state, run: DAY[1], booked: 0 }), [trip, ["Booked", "Nobody yet"]]);
+    assert.deepEqual(strips({ state, run: DAY[1], booked: null }), [trip], "its list was never loaded");
+  }
+  // From then on the other cards say it.
+  for (const status of ["boarding", "on_route"] as const) {
+    assert.deepEqual(strips({ state: status, run: { ...DAY[1], status }, booked: 6 }), [["On board", "12 of 29"], ["Next", "2 · Cabatacan"]]);
+  }
+  assert.deepEqual(strips({ state: "finished", booked: 6 }).map(([label]) => label), ["Trip finished"]);
+});
+
+test("peopleBooked: places of the bookings that are still open; not known for a list that was never loaded", () => {
+  const list = [
+    booking(1, "Ana", { seats: [1, 2] }),
+    booking(2, "Ben", { seats: [], standing: [1] }),
+    booking(3, "Carl", { status: "cancelled" }),
+    booking(4, "Dina", { status: "no_show" }),
+  ];
+  assert.equal(peopleBooked(list), 3);
+  assert.equal(peopleBooked([]), 0);
+  assert.equal(peopleBooked(undefined), null);
+});
+
 test("ejeepStrips: 'Late' is a word of its own, drawn in amber and spoken", () => {
   const next = (late: boolean) =>
     ejeepStrips({
@@ -324,6 +353,7 @@ test("ejeepStrips: 'Late' is a word of its own, drawn in amber and spoken", () =
       counted: true,
       next: null,
       notMarked: 0,
+      booked: null,
       noTrip: "",
       hasNextRun: false,
     })[0];
@@ -794,6 +824,12 @@ test("wiring: the taps are read where the trip is read, and 'Arrived' goes throu
   // Only the tap list moves a trip on, and it says that riders stay on board.
   assert.doesNotMatch(panel, /next_stop/);
   assert.match(read("./run-taps.ts"), /action: "next_stop", expectedStopIndex: tap\.fromIndex, keepBoarded: true/);
+});
+
+test("wiring: 'Booked' counts the list of the trip on Home, and opens Details", () => {
+  const panel = read(PANEL);
+  assert.match(panel, /booked: peopleBooked\(taps\.run\?\.reservations\),/);
+  assert.match(panel, /onPress: strip\.key === "next" \? openNext : \(\) => setDetails\(true\)/);
 });
 
 test("wiring: a refusal is a notice, never a pop-up", () => {

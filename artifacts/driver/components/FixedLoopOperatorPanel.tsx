@@ -58,6 +58,7 @@ import {
   nextRunAfter,
   noTripText,
   pastNextStop,
+  peopleBooked,
   placesOf,
   runsWithTaps,
   sendTripControl,
@@ -396,6 +397,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     counted: rules?.sendsHops ?? false,
     next,
     notMarked: unmarked.length,
+    booked: peopleBooked(taps.run?.reservations),
     noTrip: noTripText({ view: todaysView, trips: runs.length }),
     hasNextRun: nextRun !== null,
   }).map((strip) => ({ ...strip, onPress: strip.key === "next" ? openNext : () => setDetails(true) }));
