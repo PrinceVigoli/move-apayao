@@ -60,7 +60,11 @@ export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId
   /** Their last position while not Full; missing when they were Full then. */
   seen?: LinePoint & { atMs: number };
   /** They were Full at some time since the last stop. */
-  wasFull?: true };
+  wasFull?: true;
+  /** Only where the stop after next is across the road from the last one: they were clearly away from both since, or turned back. */
+  away?: true;
+  /** Only there, and only when the next stop is near: how near they came to it since the last one. */
+  nearestNextM?: number };
 
 type LatLon = LinePoint;
 type RouteRef = { id: number; stopsVersion: number };
@@ -103,10 +107,25 @@ export function isFresh(progress: EtrikeProgress | null, route: RouteRef, stops:
 const within = (a: LatLon, b: LatLon, radiusM: number) => haversineMeters(a, b) <= radiusM;
 
 /**
+ * What to remember on the way from a stop to the turning place and back to its twin across the road. The e-trike is on
+ * the way back at the earliest once it was more than 100 m from both. The turning place can be too near for that: then
+ * going back from it by 100 m tells the same; less could be a weak signal while it stands.
+ */
+function wayBackNotes(current: EtrikeProgress, last: LatLon, next: LatLon, twin: LatLon, position: LatLon): Pick<EtrikeProgress, "away" | "nearestNextM"> {
+  if (current.away || (!within(position, last, ETRIKE_TWIN_STOP_RADIUS_M) && !within(position, twin, ETRIKE_TWIN_STOP_RADIUS_M))) return { away: true };
+  // Farther than this, they are more than 100 m from both before they reach the next stop.
+  if (!within(last, next, 2 * ETRIKE_TWIN_STOP_RADIUS_M + ETRIKE_STOP_RADIUS_M)) return {};
+  const nextM = Math.round(haversineMeters(position, next));
+  const nearestNextM = Math.min(current.nearestNextM ?? Infinity, nextM);
+  return nextM - nearestNextM >= ETRIKE_TWIN_STOP_RADIUS_M ? { away: true } : { nearestNextM };
+}
+
+/**
  * Moves a driver's progress for one trustworthy fix (ruling R2). A fresh start reaches the nearest stop within 60 m and
  * serves its waits only when no other stop lies within 100 m (otherwise the direction is ambiguous). Afterwards only the
- * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule), so an
- * e-trike pausing at an outbound stop never reaches its return twin.
+ * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
+ * Where the second one is the last stop's twin across the road, it counts only on the way back: until then only the very
+ * next stop can be reached, from then on also the stop after the twin, which may have been passed unseen.
  */
 export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef, stops: EtrikeStopPoint[],
   position: LatLon, atMs: number): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean } {
@@ -133,13 +152,17 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const current = progress!;
   const n = stops.length;
   const lastIdx = stops.findIndex((s) => s.id === current.lastStopId);
-  const dwelling = within(position, stops[lastIdx], ETRIKE_STOP_RADIUS_M);
-  const count = Math.min(dwelling ? 1 : ETRIKE_STOP_LOOKAHEAD, n - 1);
+  const [last, next, second] = [0, 1, 2].map((k) => stops[(lastIdx + k) % n]);
+  const notes = n > 2 && within(second, last, ETRIKE_TWIN_STOP_RADIUS_M) ? wayBackNotes(current, last, next, second, position) : null;
+  const lookahead = notes
+    ? (notes.away ? ETRIKE_STOP_LOOKAHEAD + 1 : 1)
+    : (within(position, last, ETRIKE_STOP_RADIUS_M) ? 1 : ETRIKE_STOP_LOOKAHEAD);
+  const count = Math.min(lookahead, n - 1);
   for (let k = 1; k <= count; k++) {
     const candidate = stops[(lastIdx + k) % n];
     if (within(position, candidate, ETRIKE_STOP_RADIUS_M)) return reach(candidate.id, true);
   }
-  return { progress: { ...current, ...ids }, reachedStopId: null, serve: false };
+  return { progress: { ...current, ...ids, ...notes }, reachedStopId: null, serve: false };
 }
 
 const legSeconds = (stops: EtrikeStopPoint[], from: number) =>

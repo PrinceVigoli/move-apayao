@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advanceProgress, CreateEtrikeRouteBody, CreateEtrikeWaitBody, directionLabels, directionOptions, dutySessionAction, etaSecondsTo, etaToSpot, fallbackLeg,
-  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas, waitEndedText, wentPast,
+  loopLine, ReplaceEtrikeStopsBody, type EtrikeProgress, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas, waitEndedText, wentPast,
 } from "./etrike";
 import { builtLine } from "./road-line";
 
@@ -39,6 +39,91 @@ test("look-ahead reaches only the next two stops", () => {
 test("dwelling at a stop never reaches its twin", () => {
   assert.equal(advanceProgress(at(3, 0), R, S, N(S[2], 10), 60_000).reachedStopId, null); // C' is 32 m away and in look-ahead
   assert.equal(advanceProgress(at(4, 0), R, S, S[4], 60_000).reachedStopId, 5);            // after D, C' counts
+});
+
+// One road used both ways: A, B, C, the turning place D, and C2 and B2 across the road from C and B. Metres from C along the road.
+const alongRoad = (x: number, y: number) => ({ lat: 18.33 + y / 111_195, lon: 121.37 + x / (111_195 * Math.cos((18.33 * Math.PI) / 180)) });
+const twoWayRoad = (dM: number, c2M: number) => ([["A", -900, 8], ["B", -500, -8], ["C", 0, -8], ["D", dM, 8], ["C2", c2M, 8], ["B2", -500, 8]] as const)
+  .map(([name, x, y], i) => ({ ...stop(i + 1, name, 0, 0, name === "A" || name === "D", 60), ...alongRoad(x, y) }));
+/** A round from B and back: each stop as it is reached, "'" for one reached on the way back. */
+function round(stops: ReturnType<typeof twoWayRoad>, o: { turnM: number; everyS?: number; noiseM?: number; kmh?: number; startM?: number;
+  hidden?: (x: number) => boolean; pauseM?: number }): string {
+  const { turnM, everyS = 5, noiseM = 5, kmh = 22, startM = 0, hidden = () => false, pauseM } = o;
+  let seed = 7;
+  const noise = () => { seed = (seed * 1_664_525 + 1_013_904_223) % 2 ** 32; return (seed / 2 ** 31 - 1) * noiseM; };
+  const metres: number[] = [];
+  const stepM = (kmh / 3.6) * everyS;
+  for (let m = startM - 400; m < 2 * turnM + 650; m += stepM) {
+    metres.push(m);
+    if (pauseM !== undefined && m <= pauseM && pauseM < m + stepM) for (let s = 0; s < 240; s += everyS) metres.push(pauseM);
+  }
+  let progress: EtrikeProgress = { ...at(2, 0) };
+  const reached: string[] = [];
+  metres.forEach((m, i) => {
+    const x = m <= turnM ? m : 2 * turnM - m;
+    if (hidden(x)) return;
+    const q = advanceProgress(progress, R, stops, alongRoad(x + noise(), noise()), (i + 1) * everyS * 1000);
+    progress = q.progress;
+    if (q.reachedStopId !== null) reached.push(stops[q.reachedStopId - 1].name + (m > turnM ? "'" : ""));
+  });
+  return reached.join(" ");
+}
+const eachRoad = (fn: (dM: number, c2M: number, noiseM: number, label: string) => void, ds = [120, 150, 200, 400, 1500], c2s = [-30, 0, 10, 20, 30, 50, 80]) => {
+  for (const dM of ds) for (const c2M of c2s) for (const noiseM of [5, 15]) fn(dM, c2M, noiseM, `D ${dM} m, C2 ${c2M} m after C, ${noiseM} m noise`);
+};
+/** Without the marks: on a short leg C2 can be reached between D and the turn, as the very next stop. */
+const order = (reached: string) => reached.replaceAll("'", "");
+
+test("on a road used both ways the stop across the road waits for the way back", () => {
+  eachRoad((dM, c2M, noiseM, label) => {
+    for (const kmh of [10, 22, 35]) assert.equal(order(round(twoWayRoad(dM, c2M), { turnM: dM, noiseM, kmh })), "C D C2 B2", `${label}, ${kmh} km/h`);
+  });
+  // With a position every 20 s a stop can stay unseen, but C2 is still never reached on the way out.
+  eachRoad((dM, c2M, noiseM, label) => {
+    for (const startM of [0, 15, 30, 45, 60]) {
+      const reached = round(twoWayRoad(dM, c2M), { turnM: dM, noiseM, everyS: 20, startM });
+      assert.doesNotMatch(reached, /^(C )?C2( |$)/, `${label}, from ${startM} m`);
+    }
+  });
+});
+test("a road that first leads away from a far turning place is not a way back", () => {
+  const stops = twoWayRoad(400, 50).map((s, i) => (i === 3 ? { ...s, ...alongRoad(-380, 100) } : s));
+  let progress: EtrikeProgress = at(3, 0);
+  for (let x = 0; x <= 200; x += 5) {
+    const q = advanceProgress(progress, R, stops, alongRoad(x, 0), 1_000 + x * 200);
+    assert.equal(q.reachedStopId, null, `${x} m after C`);
+    progress = q.progress;
+  }
+});
+test("a pause on such a road changes nothing", () => {
+  eachRoad((dM, c2M, noiseM, label) => {
+    for (const pauseM of [0, dM, c2M, 2 * dM - c2M]) {
+      assert.equal(order(round(twoWayRoad(dM, c2M), { turnM: dM, noiseM, pauseM })), "C D C2 B2", `${label}, pause at ${pauseM} m`);
+    }
+  });
+});
+test("an e-trike that turned round before the last stop, or was not seen there, still reaches the stops on the way back", () => {
+  eachRoad((dM, c2M, noiseM, label) => {
+    const stops = twoWayRoad(dM, c2M);
+    assert.equal(round(stops, { turnM: dM - 80, noiseM }), "C C2' B2'", `${label}, turned round`);
+    assert.equal(round(stops, { turnM: dM, noiseM, hidden: (x) => x > dM - 80 }), "C C2' B2'", `${label}, not seen`);
+  }, [400, 1500]);
+  // The last stop is so near that the e-trike is never far from C: then going back from it by 100 m tells.
+  for (const [dM, c2M] of [[120, -30], [150, -30], [150, 0], [200, 30]]) {
+    assert.equal(round(twoWayRoad(dM, c2M), { turnM: dM - 70 }), "C C2' B2'", `D ${dM} m, C2 ${c2M} m after C`);
+  }
+  // C2 itself unseen as well: B2 shows that it is on the way back.
+  eachRoad((dM, c2M, noiseM, label) => {
+    assert.equal(round(twoWayRoad(dM, c2M), { turnM: dM, noiseM, hidden: (x) => x > 40 || (x > -200 && x < -60) }).split(" ").at(-1), "B2'", label);
+  });
+});
+test("progress stored before the update works, and only a road used both ways is noted", () => {
+  const stops = twoWayRoad(400, 20);
+  assert.equal(advanceProgress(at(3, 0), R, stops, alongRoad(70, 0), 60_000).reachedStopId, null);
+  const away = advanceProgress(at(3, 0), R, stops, alongRoad(200, 0), 60_000);
+  assert.equal(away.progress.away, true);
+  assert.deepEqual(advanceProgress(away.progress, R, stops, alongRoad(20, 0), 90_000), { progress: at(5, 90_000), reachedStopId: 5, serve: true });
+  assert.deepEqual(advanceProgress(at(2, 0), R, S, N(S[1], 300), 60_000).progress, at(2, 0)); // two stops on is D, far away
 });
 // P and Q are 40 m apart: R15's zod refine refuses such a pair, so the admin site never produces it. The test pins
 // advanceProgress for stops that reach the DB another way (SQL fixtures, data saved before R15).

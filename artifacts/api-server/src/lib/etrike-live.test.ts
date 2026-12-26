@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { memoryEtrikeLiveStore } from "./etrike-live";
+import { memoryEtrikeLiveStore, parseProgress } from "./etrike-live";
 
 const progress = { routeId: 9, stopsVersion: 3, lastStopId: 2, lastStopAtMs: 1_000 };
 
@@ -38,6 +38,14 @@ test("clear removes progress and Full", async () => {
   assert.deepEqual(await store.getProgress("d2"), progress);
 });
 
+test("stored progress keeps every note, also one from before the way-back notes", () => {
+  const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, away: true as const, nearestNextM: 340 };
+  assert.deepEqual(parseProgress(JSON.stringify(onTheWay)), onTheWay);
+  assert.deepEqual(parseProgress(JSON.stringify(progress)), progress);
+  assert.equal(parseProgress("not json"), null);
+  assert.equal(parseProgress(null), null);
+});
+
 const REDIS_URL = process.env.REDIS_URL;
 const skipRedis = REDIS_URL ? false : "REDIS_URL is not set";
 
@@ -47,7 +55,7 @@ test("redis store keeps both keys for 12 hours and clear removes them", { skip: 
   const store = redisEtrikeLiveStore();
   const id = `live-test-${process.pid}-${Date.now()}`;
   try {
-    const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const };
+    const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, away: true as const, nearestNextM: 340 };
     await store.setProgress(id, onTheWay);
     assert.deepEqual(await store.getProgress(id), onTheWay, "nothing that is remembered gets lost");
     await store.setProgress(id, progress);
