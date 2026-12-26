@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import test from "node:test";
+import { inflateSync } from "node:zlib";
+import type { AdminScope } from "../admin-scope";
 import { pdfSafeText } from "../pdf-kit";
 import { REPORT_KEYS } from "./index";
 import type { ReportDocument } from "./common";
 import { pdfCellText, writeReportPdf } from "./render-pdf";
-import { summarizeTrips, tripsDocument } from "./trips";
+import { summarizeTrips, trikeTripRow, tripsDocument } from "./trips";
 
+const PROVINCE: AdminScope = { kind: "province" };
 const meta = { generatedAt: new Date("2027-03-10T16:30:00Z"), generatedBy: "Office Admin" };
 
 async function render(doc: ReportDocument): Promise<Buffer> {
@@ -22,6 +25,18 @@ async function render(doc: ReportDocument): Promise<Buffer> {
 }
 
 const pageCount = (pdf: Buffer): number => (pdf.toString("latin1").match(/\/Type \/Page\b(?!s)/g) ?? []).length;
+
+/** What is written on each page, one line per piece of text. */
+function pageTexts(pdf: Buffer): string[][] {
+  const winAnsi = new TextDecoder("windows-1252");
+  return [...pdf.toString("latin1").matchAll(/\/FlateDecode\n>>\nstream\n([\s\S]*?)\nendstream/g)]
+    .map((stream) => inflateSync(Buffer.from(stream[1]!, "latin1")).toString("latin1"))
+    .map((content) =>
+      [...content.matchAll(/\[(.*)\] TJ/g)].map((line) =>
+        winAnsi.decode(Buffer.from([...line[1]!.matchAll(/<([0-9a-f]*)>/g)].map((part) => part[1]).join(""), "hex")),
+      ),
+    );
+}
 
 function fixture(key: string, title: string): ReportDocument {
   return {
@@ -78,9 +93,58 @@ for (const key of REPORT_KEYS) {
 }
 
 test("writeReportPdf: the real trips document renders, even with no data", async () => {
-  const doc = tripsDocument({ period: { from: "2027-03-01", to: "2027-03-07" }, rows: [], totalRows: 0, truncated: false, summary: summarizeTrips([]) });
+  const doc = tripsDocument(
+    { period: { from: "2027-03-01", to: "2027-03-07" }, rows: [], totalRows: 0, truncated: false, summary: summarizeTrips([]) },
+    PROVINCE,
+  );
   const pdf = await render(doc);
   assert.equal(pdf.subarray(0, 4).toString("latin1"), "%PDF");
+  assert.equal(pageTexts(pdf).flat().filter((line) => line === "No data for this period.").length, 4, "one per small table");
+});
+
+test("writeReportPdf: every small table of the trips report is printed, each whole on one page", async () => {
+  // Ten days, ten hours, ten pickup places and ten places without a driver.
+  const rows = Array.from({ length: 10 }, (_, i) =>
+    trikeTripRow({
+      id: i + 1,
+      createdAt: new Date(Date.UTC(2027, 2, 1 + i, i)),
+      vehicleClass: null,
+      requestedClass: "ctrike",
+      passengerId: `passenger-${i}`,
+      terminalName: `Terminal ${String.fromCharCode(65 + i)}`,
+      pickupLat: 18.3,
+      pickupLon: 121.37,
+      dropoffLat: 18.2,
+      dropoffLon: 121.4,
+      driverName: null,
+      plate: null,
+      distanceKm: 2,
+      travelledKm: null,
+      travelledKmSource: null,
+      fareAmount: 40,
+      status: "cancelled",
+      rating: null,
+      cancelledByRole: "system",
+      cancelStage: "requested",
+      cancelReasonCode: "no_driver_found",
+    }),
+  );
+  const doc = tripsDocument(
+    { period: { from: "2027-02-01", to: "2027-02-28" }, rows, totalRows: rows.length, truncated: false, summary: summarizeTrips(rows) },
+    PROVINCE,
+  );
+  const pages = pageTexts(await render(doc));
+  assert.equal(doc.tops.length, 4);
+  for (const top of doc.tops) {
+    const page = pages.find((lines) => lines.includes(top.title));
+    assert.ok(page, `${top.title} is printed`);
+    const table = page.slice(page.indexOf(top.title));
+    assert.equal(top.rows.length, 10);
+    for (const row of top.rows) {
+      const label = String(row[top.columns[0]!.key]);
+      assert.ok(table.includes(label), `${top.title}: ${label} is on the page of its heading`);
+    }
+  }
 });
 
 test("writeReportPdf: a report with no top tables or no rows still renders", async () => {

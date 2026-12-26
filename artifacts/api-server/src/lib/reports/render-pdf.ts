@@ -2,9 +2,9 @@ import type { Writable } from "node:stream";
 import {
   addPageNumbers,
   createPdfDocument,
+  drawHeadedTable,
   drawHeading,
   drawParagraph,
-  drawTable,
   drawTitle,
   finishPdf,
   formatNumber,
@@ -12,6 +12,7 @@ import {
   type PdfTableColumn,
 } from "../pdf-kit";
 import {
+  NO_ROWS_TEXT,
   formatManilaDateTime,
   generatedLine,
   headerLines,
@@ -26,8 +27,9 @@ import type { RenderMeta } from "./render-xlsx";
  * The PDF writer shared by every report (Part 9): a printable A4 portrait
  * summary, text only. Title "MOVE Apayao — <Report name>", the period and
  * generated lines, the notes, the KPI tables, then the report's top-10
- * tables (at most two), with page numbers in the footer. The detail sheets
- * are not in the PDF; it says so and points to the Excel download.
+ * tables, with page numbers in the footer. A table that fits on a page is
+ * never cut in two. The detail sheets are not in the PDF; it says so and
+ * points to the Excel download.
  */
 
 /** A cell as text, in the same units the Excel writer uses. */
@@ -86,27 +88,28 @@ export async function writeReportPdf(doc: ReportDocument, meta: RenderMeta, out:
   if (doc.notes.length > 0) pdf.moveDown(0.8);
 
   for (const table of doc.kpiTables) {
-    drawHeading(pdf, table.title ?? "Key figures");
     const columns: PdfTableColumn[] = [
       { header: "Figure", weight: 1.6 },
       ...table.columns.map((header): PdfTableColumn => ({ header, weight: 1, align: "right" })),
     ];
-    drawTable(
+    drawHeadedTable(
       pdf,
+      table.title ?? "Key figures",
       columns,
       table.rows.map((row) => [row.label, ...table.columns.map((_, i) => pdfCellText(row.type, row.values[i]))]),
     );
   }
 
-  for (const top of doc.tops.slice(0, 2)) {
-    drawHeading(pdf, top.title);
+  for (const top of doc.tops) {
     if (top.rows.length === 0) {
-      drawParagraph(pdf, "No data for this period.", { muted: true });
+      drawHeading(pdf, top.title);
+      drawParagraph(pdf, NO_ROWS_TEXT, { muted: true });
       pdf.moveDown(0.8);
       continue;
     }
-    drawTable(
+    drawHeadedTable(
       pdf,
+      top.title,
       topColumns(top.columns),
       top.rows.map((row) => top.columns.map((c) => pdfCellText(c.type, row[c.key]))),
     );

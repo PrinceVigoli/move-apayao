@@ -158,12 +158,35 @@ test("the safety report scopes each source by the right link to a driver", async
   assert.match(alerts!.text, /scope_vda\.unassigned_at >= "tracker_alerts"\."started_at"/);
 });
 
+test("the safety report asks for complaints on trike trips and on e-jeep reservations", async () => {
+  const { data } = await recordReport("safety", PROVINCE);
+  for (const table of ["trip_ratings", "fixed_loop_reservation_ratings"]) {
+    const query = data.find((q) => q.text.includes(`from "${table}"`))!;
+    assert.ok(query.text.includes(`to_jsonb("${table}"."tags") ?| array[`), query.text);
+    assert.ok(query.params.includes("Left me at the wrong place"), table);
+  }
+});
+
 test("the trips report scopes trike trips, reservations and walk-ups by their driver", async () => {
   const { data } = await recordReport("trips", LUNA);
   assert.equal(data.length, 3);
   assert.match(data[0]!.text, /"trips"\."driver_id" in \(select scope_dp/);
   assert.match(data[1]!.text, /"fixed_loop_runs"\."driver_id" in \(select scope_dp/);
   assert.match(data[2]!.text, /"walk_up_trips"\."driver_id" in \(select scope_dp/);
+});
+
+test("the trips report has the requests without a driver for the province only", async () => {
+  const titles = async (scope: AdminScope) => (await recordReport("trips", scope)).doc.tops.map((t) => t.title);
+  const town = await titles(LUNA);
+  assert.ok(!town.includes("No driver found"));
+  assert.deepEqual(await titles(PROVINCE), [...town, "No driver found"]);
+});
+
+test("the trips report also knows the requests that the first server version ended, with the reason as text only", async () => {
+  const { data } = await recordReport("trips", PROVINCE);
+  const trike = data[0]!;
+  assert.ok(trike.text.includes(`coalesce("trips"."cancel_reason_code", case when "trips"."cancel_reason" = `), trike.text);
+  assert.ok(trike.params.includes("no_driver_available"));
 });
 
 test("the drivers report scopes the profile list by the profile's own town, and fleet vehicles by assignment", async () => {

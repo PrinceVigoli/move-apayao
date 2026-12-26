@@ -70,6 +70,17 @@ test("the Excel file has the header, driver, period, totals and one row per trip
   assert.ok(!header.some((h) => /passenger (name|phone|id|ref)/i.test(h)));
 });
 
+test("the Excel file has a Rating column for the office only", async () => {
+  const input = { driver, range, trips: [trip(1)], walkUps: [], generatedAt };
+  const header = async (doc: Parameters<typeof workbook>[0]) => {
+    const row = (await workbook(doc)).getWorksheet("Trips")!.getRow(1);
+    return Array.from({ length: row.cellCount }, (_, i) => String(row.getCell(i + 1).value));
+  };
+  const own = await header(buildTrikeExport(input));
+  assert.equal(own.at(-1), "Other PHP");
+  assert.deepEqual(await header(buildTrikeExport({ ...input, forOffice: true })), [...own, "Rating"]);
+});
+
 test("the Excel file says who generated it: the driver by default, the admin when given", async () => {
   const doc = buildTrikeExport({ driver, range, trips: [trip(1)], walkUps: [], generatedAt });
   const byDriver = cellTexts((await workbook(doc)).getWorksheet("Summary")!);

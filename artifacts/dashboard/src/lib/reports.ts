@@ -39,7 +39,7 @@ export const REPORTS: readonly ReportCard[] = [
   {
     key: "safety",
     title: "Incidents, feedback and tracker alerts",
-    description: "Incidents, low ratings and comments, app feedback and tracker outages.",
+    description: "Incidents, low ratings, complaints and comments, app feedback and tracker outages.",
   },
   {
     key: "sustainability",

@@ -1,6 +1,7 @@
 import type { Trip } from "@workspace/db";
 import { cancelFieldsForViewer } from "./cancel-reasons";
-import { POSITION_VISIBLE } from "./trip-status";
+import { REQUEST_TTL_MS } from "./dispatch";
+import { POSITION_VISIBLE, PRE_ACCEPT } from "./trip-status";
 
 /**
  * The one place that shapes a trip row for a viewer (release 2). Every answer
@@ -73,6 +74,21 @@ function offerSecondsLeft(trip: Trip, viewer: TripViewer, now: Date): number | n
   return Math.max(0, Math.ceil((trip.offerExpiresAt.getTime() - now.getTime()) / 1000));
 }
 
+/** For the passenger, for as long as they are told `requested`: a phone's own clock can be wrong. */
+function searchTime(
+  trip: Trip,
+  viewer: TripViewer,
+  now: Date,
+): { searchElapsedSeconds: number | null; searchLimitSeconds: number | null } {
+  if (viewer !== "passenger" || !(PRE_ACCEPT as readonly string[]).includes(trip.status)) {
+    return { searchElapsedSeconds: null, searchLimitSeconds: null };
+  }
+  return {
+    searchElapsedSeconds: Math.max(0, Math.floor((now.getTime() - trip.createdAt.getTime()) / 1000)),
+    searchLimitSeconds: REQUEST_TTL_MS / 1000,
+  };
+}
+
 /** What the passenger wrote about the ride is for the office, not for the driver (privacy text, "Ratings and comments"). */
 const RATING_FIELDS = ["driverRating", "driverRatingComment", "driverRatingTags"];
 
@@ -87,6 +103,7 @@ export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date 
     pickupCode: null,
     offerPending: trip.status === "matched",
     offerSecondsLeft: offerSecondsLeft(trip, viewer, now),
+    ...searchTime(trip, viewer, now),
     pickupLegApproximate: trip.pickupLegSource === "straight_line",
     fareConfirm: fareConfirmView(trip, now),
   };

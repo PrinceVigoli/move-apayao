@@ -122,10 +122,19 @@ export function drawTitle(doc: PdfDoc, title: string, lines: string[] = []): voi
   doc.moveDown(0.8);
 }
 
+const HEADING_FONT_SIZE = 12;
+/** Space under a heading, in lines. */
+const HEADING_GAP = 0.4;
+
 export function drawHeading(doc: PdfDoc, heading: string): void {
   ensureSpace(doc, 60);
-  doc.font(FONT_BOLD).fontSize(12).fillColor(COLOR_TEXT).text(pdfSafeText(heading), { width: contentWidth(doc) });
-  doc.moveDown(0.4);
+  doc.font(FONT_BOLD).fontSize(HEADING_FONT_SIZE).fillColor(COLOR_TEXT).text(pdfSafeText(heading), { width: contentWidth(doc) });
+  doc.moveDown(HEADING_GAP);
+}
+
+function headingHeight(doc: PdfDoc, heading: string): number {
+  doc.font(FONT_BOLD).fontSize(HEADING_FONT_SIZE);
+  return doc.heightOfString(pdfSafeText(heading), { width: contentWidth(doc) }) + doc.currentLineHeight(true) * HEADING_GAP;
 }
 
 export function drawParagraph(doc: PdfDoc, text: string, options: { muted?: boolean; size?: number } = {}): void {
@@ -155,13 +164,8 @@ const WIDE_TABLE_COLUMNS = 5;
 /** Space after a table, below its closing rule. */
 export const TABLE_GAP = 10;
 
-/**
- * A simple table: bold header row on a grey band, zebra rows, wrapped cells.
- * A table that crosses a page repeats its header. Cells are already text.
- */
-export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[][]): void {
-  if (columns.length === 0) return;
-  const left = doc.page.margins.left;
+/** The sizes of a table, and its header and rows as the text that is drawn. */
+function layOutTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[][]) {
   const fontSize = columns.length > WIDE_TABLE_COLUMNS ? WIDE_TABLE_FONT_SIZE : TABLE_FONT_SIZE;
   const totalWeight = columns.reduce((sum, c) => sum + (c.weight ?? 1), 0);
   const widths = columns.map((c) => (contentWidth(doc) * (c.weight ?? 1)) / totalWeight);
@@ -175,6 +179,25 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
     });
     return tallest + CELL_PAD_Y * 2;
   };
+
+  return {
+    fontSize,
+    widths,
+    textWidths,
+    rowHeight,
+    headerCells: columns.map((c) => pdfSafeText(c.header)),
+    rowCells: rows.map((raw) => columns.map((_, i) => pdfSafeText(raw[i] ?? "").slice(0, MAX_CELL_CHARS))),
+  };
+}
+
+/**
+ * A simple table: bold header row on a grey band, zebra rows, wrapped cells.
+ * A table that crosses a page repeats its header. Cells are already text.
+ */
+export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[][]): void {
+  if (columns.length === 0) return;
+  const left = doc.page.margins.left;
+  const { fontSize, widths, textWidths, rowHeight, headerCells, rowCells } = layOutTable(doc, columns, rows);
 
   const drawRow = (cells: string[], y: number, height: number, font: string, fill: string | null): void => {
     if (fill) doc.save().rect(left, y, contentWidth(doc), height).fill(fill).restore();
@@ -192,7 +215,6 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
     doc.y = y + height;
   };
 
-  const headerCells = columns.map((c) => pdfSafeText(c.header));
   const drawHeader = (): void => {
     const h = rowHeight(headerCells, FONT_BOLD);
     drawRow(headerCells, doc.y, h, FONT_BOLD, COLOR_HEADER_BG);
@@ -200,8 +222,7 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
 
   ensureSpace(doc, rowHeight(headerCells, FONT_BOLD) + 24);
   drawHeader();
-  rows.forEach((raw, index) => {
-    const cells = columns.map((_, i) => pdfSafeText(raw[i] ?? "").slice(0, MAX_CELL_CHARS));
+  rowCells.forEach((cells, index) => {
     const h = rowHeight(cells, FONT);
     if (doc.y + h > contentBottom(doc)) {
       doc.addPage();
@@ -213,6 +234,18 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
   doc.x = left;
   doc.y += TABLE_GAP;
   doc.fillColor(COLOR_TEXT);
+}
+
+/** A table under its heading. It starts on a new page when it would be cut here and fits on one page. */
+export function drawHeadedTable(doc: PdfDoc, heading: string, columns: PdfTableColumn[], rows: string[][]): void {
+  const { rowHeight, headerCells, rowCells } = layOutTable(doc, columns, rows);
+  const height = rowCells.reduce(
+    (sum, cells) => sum + rowHeight(cells, FONT),
+    headingHeight(doc, heading) + rowHeight(headerCells, FONT_BOLD),
+  );
+  if (height <= contentBottom(doc) - doc.page.margins.top) ensureSpace(doc, height);
+  drawHeading(doc, heading);
+  drawTable(doc, columns, rows);
 }
 
 /** Writes "<label>  Page n of N" in the bottom margin of every page. Call once, after all content. */

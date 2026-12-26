@@ -5,7 +5,7 @@ import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewa
 import { parseIdParam, parsePagination } from "../lib/http";
 import { hopTapLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
-import { DRIVER_FEEDBACK_TAGS } from "./trips";
+import { DRIVER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { z } from "zod";
 import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, tooOldFor, type RoadLines } from "../lib/fixed-loop";
 import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";

@@ -59,10 +59,12 @@ import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
 import { FARE_ASK_OVER_PESOS, bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
 import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
+import { DRIVER_FEEDBACK_TAGS, PASSENGER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
-import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
+import { isTripContactVisible, passengerPhotoRefusal, passengerPhotoVisible } from "../lib/trip-contact";
+import { tripListWhere, wantsOpenTrips } from "../lib/trip-list";
 import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
 import { firstNameOf } from "../lib/trip-share";
 
@@ -82,7 +84,7 @@ async function getTripParticipants(trip: Trip, viewer: TripViewer) {
       id: usersTable.id,
       fullName: usersTable.fullName,
       phone: usersTable.phone,
-      avatarUrl: usersTable.avatarUrl,
+      avatarUrl: passengerPhotoVisible(viewer) ? usersTable.avatarUrl : sql<null>`null`,
     })
     .from(usersTable)
     .where(eq(usersTable.id, trip.passengerId))
@@ -117,7 +119,6 @@ async function getTripParticipants(trip: Trip, viewer: TripViewer) {
           // A driver who is, or was, only asked for this ride gets the first name.
           fullName: viewer === "driver" && offerHidden(trip) ? firstNameOf(passenger.fullName) : passenger.fullName,
           phone: contactVisible ? passenger.phone : null,
-          avatarUrl: passengerPhotoVisible(viewer, trip.status) ? passenger.avatarUrl : null,
         }
       : null,
     driver: driver ? { ...driver, phone: contactVisible ? driver.phone : null } : null,
@@ -421,19 +422,15 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
 router.get("/trips", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
-
-  // Admins see every trip (the dashboard's Trips page); drivers see trips
-  // assigned to them; passengers see trips they booked.
-  const whereClause =
-    hasProvincialAdminAccess(authReq.user.role)
-      ? undefined
-      : authReq.user.role === "driver"
-        ? eq(tripsTable.driverId, authReq.user.id)
-        : eq(tripsTable.passengerId, authReq.user.id);
+  const viewer = hasProvincialAdminAccess(authReq.user.role)
+    ? "admin"
+    : authReq.user.role === "driver"
+      ? "driver"
+      : "passenger";
 
   // Attach the passenger→driver rating (if given) to each row so lists can
   // show it without N follow-up requests.
-  const baseQuery = db
+  const trips = await db
     .select({
       ...getTableColumns(tripsTable),
       driverRating: tripRatingsTable.rating,
@@ -447,18 +444,12 @@ router.get("/trips", requireAuth, async (req, res): Promise<void> => {
         eq(tripRatingsTable.tripId, tripsTable.id),
         eq(tripRatingsTable.raterId, tripsTable.passengerId),
       ),
-    );
-
-  const trips = await (whereClause ? baseQuery.where(whereClause) : baseQuery)
+    )
+    .where(tripListWhere(viewer, authReq.user.id, wantsOpenTrips(req.query)))
     .orderBy(desc(tripsTable.createdAt))
     .limit(limit)
     .offset(offset);
 
-  const viewer = hasProvincialAdminAccess(authReq.user.role)
-    ? "admin"
-    : authReq.user.role === "driver"
-      ? "driver"
-      : "passenger";
   res.json({
     trips: trips.map((trip) => tripView(trip, viewer)),
     limit,
@@ -516,6 +507,42 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
     myRating: myRating ?? null,
     ...participants,
   });
+});
+
+/**
+ * GET /api/trips/:id/passenger-photo
+ */
+router.get("/trips/:id/passenger-photo", requireAuth, requireRole("driver"), async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  res.setHeader("Cache-Control", "no-store");
+  const tripId = parseIdParam(req.params.id);
+  if (tripId === null) {
+    res.status(400).json({ error: "Invalid trip ID" });
+    return;
+  }
+
+  const [trip] = await db
+    .select({
+      driverId: tripsTable.driverId,
+      status: tripsTable.status,
+      acceptedAt: tripsTable.acceptedAt,
+      avatarUrl: usersTable.avatarUrl,
+    })
+    .from(tripsTable)
+    // A deleted or switched-off account has no photo to show.
+    .leftJoin(usersTable, and(eq(usersTable.id, tripsTable.passengerId), eq(usersTable.isActive, true)))
+    .where(eq(tripsTable.id, tripId));
+  if (!trip) {
+    res.status(404).json({ error: "Trip not found" });
+    return;
+  }
+
+  const refusal = passengerPhotoRefusal(trip, authReq.user.id);
+  if (refusal) {
+    res.status(refusal.status).json({ error: refusal.error });
+    return;
+  }
+  res.json({ avatarUrl: trip.avatarUrl });
 });
 
 /**
@@ -1031,21 +1058,6 @@ const RateTripBody = z.object({
   comment: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(5).default([]),
 });
-export const DRIVER_FEEDBACK_TAGS = new Set([
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-]);
-const PASSENGER_FEEDBACK_TAGS = new Set([
-  "Ready at pickup",
-  "Polite",
-  "Clear directions",
-  "Late pickup",
-  "Unsafe behavior",
-]);
 
 router.post("/trips/:id/rate", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;

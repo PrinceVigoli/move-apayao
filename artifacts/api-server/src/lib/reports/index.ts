@@ -64,7 +64,7 @@ function define(report: { key: ReportKey; title: string }, scopeNote: string, bu
 
 export const REPORTS: Record<ReportKey, ReportDefinition> = {
   trips: define(TRIPS_REPORT, TRIPS_SCOPE_NOTE, async (range, _now, scope, database) =>
-    tripsDocument(await loadTripsReport(range, scope, database)),
+    tripsDocument(await loadTripsReport(range, scope, database), scope),
   ),
   drivers: define(DRIVERS_REPORT, DRIVERS_SCOPE_NOTE, async (range, _now, scope, database) =>
     driversDocument(await loadDriversReport(range, scope, database)),

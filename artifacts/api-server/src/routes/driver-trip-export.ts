@@ -24,8 +24,9 @@ import { writeTripExport } from "../lib/trip-export-render";
  *   only ever the caller's own. 10 a hour per driver. Audited as
  *   `driver.trips_exported` with the period and format.
  * - GET /admin/drivers/:id/trips/export: the same file for the dashboard's
- *   driver Earnings tab. requireAdminScope(): a municipal admin gets only
- *   their own town's drivers (any other is 404). Audited as
+ *   driver Earnings tab, with the passengers' ratings (a driver's own file
+ *   has none). requireAdminScope(): a municipal admin gets only their own
+ *   town's drivers (any other is 404). Audited as
  *   `admin.driver_trips_exported`.
  *
  * Dates are Manila days, at most 366, `from` not in the future (a later `to`
