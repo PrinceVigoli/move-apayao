@@ -17,7 +17,7 @@ import { logger } from "./logger";
  * stolen token is detectable. If a token that has already been revoked is
  * presented, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine. The one exception is a retry within REFRESH_GRACE_MS
+ * which one is genuine. The one exception is a retry within the grace window
  * of the rotation whose successor is still unused: that is a lost response,
  * not theft (see classifyRefresh).
  */
@@ -190,9 +190,24 @@ export async function issueSession(
  * How long after a rotation the OLD token may be presented again and still be
  * treated as a lost-response retry rather than theft. A phone in a dead zone
  * often sends /auth/refresh, the server rotates and commits, and the response
- * never arrives; the phone then retries with the token it still holds.
+ * never arrives; the phone then retries with the token it still holds, and
+ * that arrives only when it has signal again. On a road in the mountains this
+ * takes long: with one minute the driver was signed out in the middle of a
+ * shift, and passengers lost the vehicle.
+ *
+ * A thief with an old token does not stay: the token the phone got works no
+ * more then, so its next renewal, within 15 minutes of use, counts as a
+ * replay and ends every session.
  */
-export const REFRESH_GRACE_MS = 60_000;
+export const REFRESH_GRACE_MS = 3_600_000;
+/** For office accounts. They can do much more, and a computer has a steady line. */
+export const STAFF_REFRESH_GRACE_MS = 60_000;
+
+const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
+
+/** The grace window of an account; the short one when the account is not known. */
+export const refreshGraceMs = (role: string | undefined): number =>
+  role !== undefined && PHONE_APP_ROLES.has(role) ? REFRESH_GRACE_MS : STAFF_REFRESH_GRACE_MS;
 
 export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
 
@@ -211,7 +226,7 @@ export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
 export function classifyRefresh(
   token: { revokedAt: Date | null; replacedBy: string | null },
   now: Date,
-  graceMs: number = REFRESH_GRACE_MS,
+  graceMs: number,
 ): RefreshClassification {
   if (!token.revokedAt) return "rotate";
   if (!token.replacedBy) return "replay";
@@ -258,12 +273,12 @@ export async function rotateRefreshToken(
       return { kind: "replayed" as const, userId: row.userId };
     };
 
-    const classification = classifyRefresh(row, new Date());
+    const user = await lookupUser(row.userId);
+    const classification = classifyRefresh(row, new Date(), refreshGraceMs(user?.role));
     if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
 
-    const user = await lookupUser(row.userId);
     if (!user || !user.isActive) return { kind: "inactive" as const };
 
     if (classification === "grace_reissue") {
@@ -272,7 +287,7 @@ export async function rotateRefreshToken(
       // Concurrent retries of the same old token are serialised by the row
       // lock above: each one revokes the successor the previous one minted
       // and repoints replacedBy, so at most one successor is ever live, and
-      // the window still closes REFRESH_GRACE_MS after the original rotation.
+      // the window still closes at its time after the original rotation.
       const [superseded] = await trx
         .update(refreshTokensTable)
         .set({ revokedAt: new Date() })

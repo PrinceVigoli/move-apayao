@@ -9,7 +9,7 @@ import test from "node:test";
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
 
-async function setup() {
+async function setup(role: "driver" | "admin" = "driver") {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { db, usersTable, refreshTokensTable } = await import("@workspace/db");
@@ -17,7 +17,7 @@ async function setup() {
   const tokens = await import("./tokens");
   const [user] = await db
     .insert(usersTable)
-    .values({ email: `grace-${randomUUID()}@example.test`, role: "driver" })
+    .values({ email: `grace-${randomUUID()}@example.test`, role })
     .returning();
   const lookupUser = async (id: string) => (id === user!.id ? { ...user!, isActive: true } : undefined);
   const liveCount = async () =>
@@ -66,6 +66,42 @@ test("two concurrent grace retries of one old token leave exactly one live token
     // Serialised by the row lock: both succeed, the later one supersedes the earlier.
     assert.deepEqual(results.map((r) => r.status), ["fulfilled", "fulfilled"]);
     assert.equal(await t.liveCount(), 1);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a phone that was long without signal stays signed in; an office account with an old token does not", { skip }, async () => {
+  for (const role of ["driver", "admin"] as const) {
+    const t = await setup(role);
+    try {
+      const first = await t.tokens.issueSession(t.user);
+      await t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser);
+      // The answer was lost, and the next try reaches the server 50 minutes later.
+      await t.backdateRevocation(first.refreshToken, 50 * 60_000);
+      const retry = t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser);
+      if (role === "driver") {
+        assert.ok((await t.tokens.rotateRefreshToken((await retry).refreshToken, t.lookupUser)).refreshToken);
+        assert.equal(await t.liveCount(), 1);
+      } else {
+        await assert.rejects(retry, t.tokens.RefreshTokenError);
+        assert.equal(await t.liveCount(), 0);
+      }
+    } finally {
+      await t.cleanup();
+    }
+  }
+});
+
+test("a thief with an old token is thrown out when the phone renews its own", { skip }, async () => {
+  const t = await setup();
+  try {
+    const old = await t.tokens.issueSession(t.user);
+    const phone = await t.tokens.rotateRefreshToken(old.refreshToken, t.lookupUser);
+    const thief = await t.tokens.rotateRefreshToken(old.refreshToken, t.lookupUser);
+    await assert.rejects(t.tokens.rotateRefreshToken(phone.refreshToken, t.lookupUser), t.tokens.RefreshTokenError);
+    assert.equal(await t.liveCount(), 0);
+    await assert.rejects(t.tokens.rotateRefreshToken(thief.refreshToken, t.lookupUser), t.tokens.RefreshTokenError);
   } finally {
     await t.cleanup();
   }
