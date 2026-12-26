@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { APAYAO_MUNICIPALITIES, type ETRIKE_WAIT_STATUSES } from "@workspace/db";
+import {
+  ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M, legAt, noteWayBack, reachesNext, stopsOnWayBack, type WayBackNotes,
+} from "./etrike-way-back";
 import { STOP_PIN_BOUNDS } from "./fixed-loop-stops";
 import { decodeLine, passesOf, savedLineForStops, type LinePoint, type StopLine } from "./road-line";
 import { haversineMeters } from "./trail-distance";
@@ -7,11 +10,10 @@ import { haversineMeters } from "./trail-distance";
 // Pure e-trike hop-on rules: direction labels, leg fallback, reached-stop progress (ruling R2), ETAs, the duty-session
 // decision, request bodies, and the response shapes of contract §3 (api-server does not import @workspace/api-zod).
 
+export { ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M };
 export const ETRIKE_WAIT_TTL_MS = 20 * 60 * 1000;
-export const ETRIKE_STOP_RADIUS_M = 60;
 export const ETRIKE_STOP_LOOKAHEAD = 2;
 export const ETRIKE_PROGRESS_RESET_MS = 10 * 60 * 1000;
-export const ETRIKE_TWIN_STOP_RADIUS_M = 100;
 export const ETRIKE_LEG_DETOUR = 1.3;
 export const ETRIKE_LEG_SPEED_KMH = 20;
 export const ETRIKE_MIN_ETA_SECONDS = 60;
@@ -60,7 +62,11 @@ export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId
   /** Their last position while not Full; missing when they were Full then. */
   seen?: LinePoint & { atMs: number };
   /** They were Full at some time since the last stop. */
-  wasFull?: true };
+  wasFull?: true;
+  /** When their newest position was, also one while Full. */
+  newestAtMs?: number;
+  /** Only where the road is used both ways: whether they are on the way back. */
+  wayBack?: WayBackNotes };
 
 type LatLon = LinePoint;
 type RouteRef = { id: number; stopsVersion: number };
@@ -102,17 +108,28 @@ export function isFresh(progress: EtrikeProgress | null, route: RouteRef, stops:
 
 const within = (a: LatLon, b: LatLon, radiusM: number) => haversineMeters(a, b) <= radiusM;
 
+/** Whether a position is not newer than the newest one: the phone and the vehicle's tracker both report. */
+export const isLatePosition = (progress: EtrikeProgress | null, atMs: number): boolean =>
+  atMs <= (progress?.newestAtMs ?? progress?.seen?.atMs ?? -Infinity);
+
 /**
  * Moves a driver's progress for one trustworthy fix (ruling R2). A fresh start reaches the nearest stop within 60 m and
  * serves its waits only when no other stop lies within 100 m (otherwise the direction is ambiguous). Afterwards only the
- * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule), so an
- * e-trike pausing at an outbound stop never reaches its return twin.
+ * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
+ * Where they come by the second one on the way to the next, it counts only on the way back: until then only the very next
+ * stop can be reached, from then on also the two after it, because they may have passed it unseen. Once they are past it,
+ * it does not count any more. `line` is the route's road; `nextUnseen` says that they turned, but nobody knows whether
+ * they had been at the next stop.
  */
 export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef, stops: EtrikeStopPoint[],
-  position: LatLon, atMs: number): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean } {
+  position: LatLon, atMs: number, line: StopLine | null = null): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean; nextUnseen?: true } {
   const ids = { routeId: route.id, stopsVersion: route.stopsVersion };
-  const reach = (stopId: number, serve: boolean) =>
-    ({ progress: { ...ids, lastStopId: stopId, lastStopAtMs: atMs }, reachedStopId: stopId, serve });
+  // A late position neither uses nor changes the notes of the way back.
+  const isLate = isLatePosition(progress, atMs);
+  const reach = (stopId: number, serve: boolean) => {
+    const wayBack = isLate ? undefined : noteWayBack(undefined, legAt(stops, line, stopId), position);
+    return { progress: { ...ids, lastStopId: stopId, lastStopAtMs: atMs, ...(wayBack && { wayBack }) }, reachedStopId: stopId, serve };
+  };
 
   if (isFresh(progress, route, stops, atMs)) {
     let nearest: EtrikeStopPoint | null = null;
@@ -133,13 +150,24 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const current = progress!;
   const n = stops.length;
   const lastIdx = stops.findIndex((s) => s.id === current.lastStopId);
-  const dwelling = within(position, stops[lastIdx], ETRIKE_STOP_RADIUS_M);
-  const count = Math.min(dwelling ? 1 : ETRIKE_STOP_LOOKAHEAD, n - 1);
+  const last = stops[lastIdx];
+  const leg = legAt(stops, line, last.id);
+  const { wayBack: before, ...rest } = current;
+  const wayBack = isLate ? before : noteWayBack(before, leg, position);
+  const notes = isLate ? undefined : wayBack;
+  const behind = stopsOnWayBack(leg);
+  const lookahead = behind > 0
+    ? (notes?.turned || notes?.pastThem ? behind + 3 : 1)
+    : (within(position, last, ETRIKE_STOP_RADIUS_M) ? 1 : ETRIKE_STOP_LOOKAHEAD);
+  const count = Math.min(lookahead, n - 1);
   for (let k = 1; k <= count; k++) {
+    if (notes?.pastThem && k > 1 && k <= behind + 1) continue;
     const candidate = stops[(lastIdx + k) % n];
-    if (within(position, candidate, ETRIKE_STOP_RADIUS_M)) return reach(candidate.id, true);
+    const isReached = k === 1 ? reachesNext(isLate ? undefined : before, leg, position) : within(position, candidate, ETRIKE_STOP_RADIUS_M);
+    if (!isReached) continue;
+    return { ...reach(candidate.id, true), ...(behind > 0 && k > 1 && { nextUnseen: true as const }) };
   }
-  return { progress: { ...current, ...ids }, reachedStopId: null, serve: false };
+  return { progress: { ...rest, ...ids, ...(wayBack && { wayBack }) }, reachedStopId: null, serve: false };
 }
 
 const legSeconds = (stops: EtrikeStopPoint[], from: number) =>

@@ -306,6 +306,61 @@ test("no signal at the spot: seen before it and then past it, the e-trike has se
   });
 });
 
+test("an e-trike that turned half-way serves who it was near, not everyone before the stop across the road", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    const atStop = await t.waitAt({ stopId: t.stops.c2 });
+    // They all began to wait before the e-trike left C; it turns 600 m after it, and D is 500 m further.
+    const near = await t.waitAt({ spot: { ...up(2400), nextStopId: t.stops.c2 } });
+    const beyond = await t.waitAt({ spot: { ...up(3100), nextStopId: t.stops.c2 } });
+    const beforeD = await t.waitAt({ spot: { ...up(3000), nextStopId: t.stops.d } });
+    for (const { id } of [atStop, near, beyond, beforeD]) await t.waitingSince(id, 300);
+    await t.reached(driver, t.stops.c, 80);
+    // On the way to D it may pass someone who waits for the way back.
+    for (const [metres, secondsAgo] of [[2400, 50], [2800, 40], [2650, 30], [2500, 20]] as const) {
+      assert.deepEqual(await t.drive(driver, up(metres), secondsAgo), { reachedStopId: null, served: 0 }, `${metres} m`);
+    }
+    // Two positions 100 m back: from here on it is on the way back.
+    assert.deepEqual(await t.drive(driver, up(2400), 10), { reachedStopId: null, served: 1 });
+    assert.deepEqual(await t.drive(driver, C), { reachedStopId: t.stops.c2, served: 1 });
+    assert.deepEqual(await Promise.all([atStop, near, beyond, beforeD].map(({ id }) => t.status(id))), ["served", "served", "waiting", "waiting"]);
+  });
+});
+
+test("back behind C, turned or not: who waits after the stop across the road is served, and D still counts", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    const atStop = await t.waitAt({ stopId: t.stops.c2 });
+    const after = await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.b2 } });
+    for (const { id } of [atStop, after]) await t.waitingSince(id, 300);
+    await t.reached(driver, t.stops.c, 80);
+    // 100 m after C it goes back: too soon to know at the stop across the road whether it turned.
+    for (const [metres, secondsAgo] of [[2320, 55], [2200, 50], [2050, 45], [1850, 40]] as const) {
+      assert.deepEqual(await t.drive(driver, up(metres), secondsAgo), { reachedStopId: null, served: 0 }, `${metres} m`);
+    }
+    assert.deepEqual(await t.drive(driver, SPOT, 35), { reachedStopId: null, served: 1 });
+    // It had not turned: the people across the road wait on.
+    assert.deepEqual(await t.drive(driver, C, 25), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await t.drive(driver, D), { reachedStopId: t.stops.d, served: 0 });
+    assert.deepEqual([await t.status(atStop.id), await t.status(after.id)], ["waiting", "served"]);
+  });
+});
+
+test("an older position after a newer one changes no notes, also while the e-trike is Full", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    await t.reached(driver, t.stops.c, 80);
+    await t.store.setFull(driver.id, true);
+    for (const [metres, secondsAgo] of [[2700, 20], [2800, 10]] as const) await t.drive(driver, up(metres), secondsAgo);
+    const before = await t.store.getProgress(driver.id);
+    assert.ok(before?.newestAtMs && before.wayBack?.nearestM);
+    for (const [metres, secondsAgo] of [[2400, 50], [2300, 40]] as const) {
+      assert.deepEqual(await t.drive(driver, up(metres), secondsAgo), { reachedStopId: null, served: 0 });
+    }
+    assert.deepEqual(await t.store.getProgress(driver.id), before);
+  });
+});
+
 test("a Full e-trike drives past a spot and has a place again before the next stop: they still wait", { skip }, async () => {
   await withRoute(async (t) => {
     const driver = await t.createDriver();

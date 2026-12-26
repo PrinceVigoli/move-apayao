@@ -32,10 +32,19 @@ const StoredProgress = z.object({
   unsure: z.literal(true).optional(),
   seen: z.object({ lat: z.number(), lon: z.number(), atMs: z.number() }).optional(),
   wasFull: z.literal(true).optional(),
+  newestAtMs: z.number().optional(),
+  wayBack: z.object({
+    leftM: z.object({ least: z.number(), most: z.number(), past: z.literal(true).optional() }).optional(),
+    nearestM: z.number().optional(),
+    turned: z.literal(true).optional(),
+    pastThem: z.literal(true).optional(),
+    atLast: z.literal(true).optional(),
+    away: z.literal(true).optional(),
+  }).optional(),
 });
 
 /** A stored progress value, or null when it is missing or not one (a hand-edited key, an older shape). */
-function parseProgress(raw: string | null): EtrikeProgress | null {
+export function parseProgress(raw: string | null): EtrikeProgress | null {
   if (raw === null) return null;
   try {
     const parsed = StoredProgress.safeParse(JSON.parse(raw));

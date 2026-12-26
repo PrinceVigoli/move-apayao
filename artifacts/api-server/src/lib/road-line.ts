@@ -290,6 +290,11 @@ const cut = (path: RoadPath, fromM: number, toM: number): LinePoint[] => [
   placeAt(path, toM),
 ];
 
+/** The road from one place on it to a later one; null when nothing lies between them. */
+export function partOf(path: RoadPath, fromM: number, toM: number): RoadPath | null {
+  return toM > fromM ? roadPath(cut(path, fromM, toM)) : null;
+}
+
 export interface SplitLoop {
   outbound: BuiltLine;
   return: BuiltLine;

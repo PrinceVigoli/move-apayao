@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { memoryEtrikeLiveStore } from "./etrike-live";
+import { memoryEtrikeLiveStore, parseProgress } from "./etrike-live";
 
 const progress = { routeId: 9, stopsVersion: 3, lastStopId: 2, lastStopAtMs: 1_000 };
 
@@ -38,6 +38,19 @@ test("clear removes progress and Full", async () => {
   assert.deepEqual(await store.getProgress("d2"), progress);
 });
 
+test("stored progress keeps every note, also one from before the way-back notes", () => {
+  const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, newestAtMs: 3_000 };
+  const back = { leftM: { least: 340, most: 420 }, nearestM: 300, atLast: true as const, away: true as const };
+  for (const wayBack of [back, { ...back, leftM: { least: 800, most: 800, past: true as const }, pastThem: true as const }, { turned: true as const }]) {
+    assert.deepEqual(parseProgress(JSON.stringify({ ...onTheWay, wayBack })), { ...onTheWay, wayBack });
+  }
+  assert.deepEqual(parseProgress(JSON.stringify(progress)), progress);
+  // The notes of a version that was never released are dropped, the rest stays.
+  assert.deepEqual(parseProgress(JSON.stringify({ ...onTheWay, away: true, nearestNextM: 340 })), onTheWay);
+  assert.equal(parseProgress("not json"), null);
+  assert.equal(parseProgress(null), null);
+});
+
 const REDIS_URL = process.env.REDIS_URL;
 const skipRedis = REDIS_URL ? false : "REDIS_URL is not set";
 
@@ -47,7 +60,7 @@ test("redis store keeps both keys for 12 hours and clear removes them", { skip: 
   const store = redisEtrikeLiveStore();
   const id = `live-test-${process.pid}-${Date.now()}`;
   try {
-    const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const };
+    const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, away: true as const, nearestNextM: 340 };
     await store.setProgress(id, onTheWay);
     assert.deepEqual(await store.getProgress(id), onTheWay, "nothing that is remembered gets lost");
     await store.setProgress(id, progress);

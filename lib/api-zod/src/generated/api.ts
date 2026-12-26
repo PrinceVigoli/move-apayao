@@ -1509,9 +1509,9 @@ export const GetAdminDriverWorkSummaryResponse = zod.object({
  *   trips and walk-ups) with the date and time completed, pickup and
  *   drop-off place, measured km, passengers, the cash fare, its parts
  *   (base, distance, extra passengers, minimum top-up, and "other" for
- *   rounding) and the passenger's rating of the trip. No passenger name,
- *   phone or id; places are a terminal's name or a point rounded to
- *   about 1 km, never the address the passenger typed.
+ *   rounding). No passenger name, phone or id, and no rating; places are
+ *   a terminal's name or a point rounded to about 1 km, never the
+ *   address the passenger typed.
  * - E-Jeep drivers: one row per completed run with the date, loop name,
  *   start and end time, measured km and passengers (completed
  *   reservations). No fare.
@@ -1545,11 +1545,12 @@ export const ExportMyTripsResponse = zod.unknown()
 
 
 /**
- * The same file as `GET /drivers/me/trips/export`, for the driver in the
- * path. A municipal admin gets only drivers of their own municipality;
- * any other driver, or a user with no driver profile, is 404. Each export
- * is audited as `admin.driver_trips_exported` (target user the driver;
- * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * The file of `GET /drivers/me/trips/export`, for the driver in the path.
+ * For trike drivers it has one more column, last: the passenger's rating
+ * of the driver. A municipal admin gets only drivers of their own
+ * municipality; any other driver, or a user with no driver profile, is 404.
+ * Each export is audited as `admin.driver_trips_exported` (target user the
+ * driver; metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
  * admin, like the reports.
  * @summary A driver's trip history as a file (admin or municipal admin)
  */
@@ -3217,8 +3218,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * (Incidents, feedback and tracker alerts), `sustainability`
  * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
  * anonymous). The file starts with a Summary sheet
- * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
- * then one sheet per detail table. Each detail sheet holds at most
+ * (period, "Generated <Manila time> by <admin>", notes, the key figures
+ * and, at the end, the report's small tables of at most 10 rows), then
+ * one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
@@ -3226,7 +3228,7 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * municipality }`, municipality null for the province). Limited to 10
  * downloads a minute per admin. `format=xlsx` is the full workbook;
  * `format=pdf` is a printable A4 portrait summary (title, period, key
- * figures and up to two top-10 tables, page numbers in the footer, no
+ * figures and all the small tables, page numbers in the footer, no
  * detail rows).
  *
  * Part 14: open to admins and superadmins (the whole province) and to a

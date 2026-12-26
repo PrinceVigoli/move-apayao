@@ -520,12 +520,13 @@ export async function removeEtrikeAssignment(trx: Transaction, driverId: string)
 
 /** The driver's e-trike assignment with what the live paths need to know, or null when unassigned. */
 export async function loadDriverEtrikeAssignment(driverId: string): Promise<{ vehicleId: number; routeId: number;
-  stopsVersion: number; routeActive: boolean; onShift: boolean; serviceClass: string } | null> {
+  stopsVersion: number; routePolyline: string | null; routeActive: boolean; onShift: boolean; serviceClass: string } | null> {
   const [row] = await db
     .select({
       vehicleId: loopVehiclesTable.id,
       routeId: loopVehiclesTable.routeId,
       stopsVersion: loopRoutesTable.stopsVersion,
+      routePolyline: loopRoutesTable.routePolyline,
       routeActive: loopRoutesTable.isActive,
       onShift: driverProfilesTable.isOnShift,
       serviceClass: driverProfilesTable.serviceClass,
