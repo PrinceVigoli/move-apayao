@@ -87,6 +87,17 @@ test("wiring: the e-trike map draws the route's own road, the people, and the dr
   assert.doesNotMatch(panel, /components\/RouteMap"/);
 });
 
+test("wiring: metres are from the position of now, on the part of the loop between the last stop and the next", () => {
+  const panel = read("../components/EtrikeRoutePanel.tsx");
+  // The last known place stays on the map, but the e-trike may have driven on since.
+  assert.match(panel, /const me = livePoint\(position, gate\.locationOff\);/);
+  assert.match(panel, /const cameFrom = useCameFrom\(me\);/);
+  assert.match(panel, /loopLeg\(roadPoints, inOrder, inOrder\.findIndex\(\(s\) => s\.id === nextId\)\)/);
+  assert.match(panel, /placeOnLeg\(leg, me, cameFrom\)/);
+  // A rough distance is never shown as the way to the next stop.
+  assert.match(panel, /metersAhead\(roadPoints, me, target, \{ loop: true \}\), byRoad: false \}/);
+});
+
 test("wiring: the e-trike map opens with the whole loop, and duty does not change what the driver chose", () => {
   const panel = read("../components/EtrikeRoutePanel.tsx");
   // Always the same word: the map sets its view again only when `fit` changes.

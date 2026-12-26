@@ -12,12 +12,14 @@ import {
   useSetMyEtrikeFull,
   type MyEtrikeRouteResponse,
 } from "@workspace/api-client-react";
+import { useCameFrom } from "@/hooks/useCameFrom";
 import { useColors } from "@/hooks/useColors";
 import { useDataView } from "@/hooks/useDataView";
 import { useHomePosition } from "@/hooks/useHomePosition";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { forgetEtrikeRoute, keepEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { OnlineButton } from "@/components/home/OnlineButton";
@@ -33,7 +35,8 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { startDuty } from "@/lib/driver-mode";
 import { formatPeso } from "@/lib/earnings-view";
 import { driverGreeting } from "@/lib/greeting";
-import { metersAhead, runLine, stopPoint } from "@/lib/lgu-map";
+import { livePoint } from "@/lib/home-position";
+import { loopLeg, metersAhead, placeOnLeg, runLine, stopPoint, wayOnLeg, type Way } from "@/lib/lgu-map";
 import { etrikeLine, etrikeRoad } from "@/lib/map-routes";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { shiftWords } from "@/lib/shift-words";
@@ -54,6 +57,7 @@ import {
   etrikePill,
   etrikeStaleNotice,
   etrikeStopRows,
+  nextStopId,
   nextUp,
   nextUpStrip,
   profileRefetchOnTransition,
@@ -81,6 +85,9 @@ export function EtrikeRoutePanel() {
   const driver = useDriverStatus();
   const profile = useGetProfile();
   const position = useHomePosition();
+  const gate = useDriverGate();
+  const me = livePoint(position, gate.locationOff);
+  const cameFrom = useCameFrom(me);
   const locationOff = useLocationSettingsNeeded();
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -176,10 +183,19 @@ export function EtrikeRoutePanel() {
     [drawnPolyline, places],
   );
   const roadPoints = line.find((l) => l.style === "road")?.points ?? null;
-  const metersTo = (place: { lat: number; lon: number }) => {
+  const nextId = nextStopId(stops, shown?.lastStopId ?? null);
+  const leg = useMemo(() => {
+    const inOrder = sortStops(stops);
+    return loopLeg(roadPoints, inOrder, inOrder.findIndex((s) => s.id === nextId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [line, nextId]);
+  const atM = leg && me ? placeOnLeg(leg, me, cameFrom) : null;
+  const wayTo = (place: { lat: number; lon: number }): Way | null => {
     const target = stopPoint(place);
-    if (!position.point || !target) return null;
-    return metersAhead(roadPoints, position.point, target, { loop: true }).m;
+    if (!me || !target) return null;
+    const way = leg && atM !== null ? wayOnLeg(leg, atM, me, target) : null;
+    // Where on the loop it is, is not known: a rough distance only.
+    return way ?? { ...metersAhead(roadPoints, me, target, { loop: true }), byRoad: false };
   };
 
   // The app's own online state drives the buttons; assignment.online is not used (ruling C3).
@@ -236,7 +252,7 @@ export function EtrikeRoutePanel() {
 
   const { route, lastStopId } = shown;
   const stale = etrikeStaleNotice({ view, failed: routeQuery.isError });
-  const next = driver.isOnline ? nextUp({ stops, lastStopId, live, spots: shown.spots, metersTo }) : null;
+  const next = driver.isOnline ? nextUp({ stops, lastStopId, live, spots: shown.spots, wayTo }) : null;
   const pill = etrikePill({
     onDuty: driver.duty === "on",
     checking,

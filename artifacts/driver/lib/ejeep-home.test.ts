@@ -407,13 +407,32 @@ const ahead = (over: Partial<Parameters<typeof nextOnRoute>[0]> = {}) =>
     ...over,
   })?.text;
 
-test("nextOnRoute: the next stop with its bookings", () => {
-  assert.equal(ahead(), "2 · Cabatacan");
-  assert.equal(ahead({ reservations: [booking(1, "Ana"), booking(2, "Ben", { seats: [2, 3] })] }), "2 · Cabatacan · 3 booked");
+test("nextOnRoute: the next stop, how far it is, and its bookings", () => {
+  assert.equal(ahead(), "2 · Cabatacan · 1.1 km");
+  assert.equal(ahead({ reservations: [booking(1, "Ana"), booking(2, "Ben", { seats: [2, 3] })] }), "2 · Cabatacan · 1.1 km · 3 booked");
   // Not who is on board, cancelled, or waits at a later stop.
   const others = [booking(1, "Ana", { status: "boarded" }), booking(2, "Ben", { status: "cancelled" }), booking(3, "Carl", { pickupIndex: 2 })];
-  assert.equal(ahead({ reservations: others }), "2 · Cabatacan");
+  assert.equal(ahead({ reservations: others }), "2 · Cabatacan · 1.1 km");
   assert.equal(ahead({ run: { ...DAY[1], status: "on_route", currentStopIndex: 3 } }), undefined);
+});
+
+test("nextOnRoute: along the road, not across the fields; 'here' at the stop", () => {
+  // The road leaves the straight way north, 1.1 km to the east, and comes back.
+  const detour = [point(18.2), { latitude: 18.2, longitude: 121.31 }, { latitude: 18.21, longitude: 121.31 }, point(18.21), point(18.23)];
+  assert.equal(ahead({ line: detour }), "2 · Cabatacan · 3.2 km");
+  assert.equal(ahead({ me: point(18.2082) }), "2 · Cabatacan · 200 m");
+  assert.equal(ahead({ me: point(18.2099) }), "2 · Cabatacan · here");
+  assert.equal(ahead({ me: point(18.2101), reservations: [booking(1, "Ana")] }), "2 · Cabatacan · here · 1 booked");
+});
+
+test("nextOnRoute: no distance without a position, a road or a pin, away from the road, or past the stop", () => {
+  const plain = "2 · Cabatacan";
+  assert.equal(ahead({ me: null }), plain);
+  assert.equal(ahead({ line: null }), plain);
+  assert.equal(ahead({ me: { latitude: 18.2, longitude: 121.31 } }), plain, "1 km beside the road");
+  assert.equal(ahead({ me: point(18.2112) }), plain, "'Arrived' was not tapped");
+  const stops = STOPS.map((s, i) => (i === 1 ? { ...s, lat: null, lon: null } : s));
+  assert.equal(ahead({ run: { ...DAY[1], status: "on_route", stops } }), plain);
 });
 
 test("nextOnRoute: a passenger on the road before the next stop comes first, with metres", () => {
@@ -424,10 +443,10 @@ test("nextOnRoute: a passenger on the road before the next stop comes first, wit
   // No position: the stop, without metres.
   assert.equal(ahead({ reservations: [ana], me: null }), "2 · Cabatacan · 1 booked");
   // Behind the e-jeep: not ahead any more.
-  assert.equal(ahead({ reservations: [ana], me: point(18.204) }), "2 · Cabatacan");
+  assert.equal(ahead({ reservations: [ana], me: point(18.204) }), "2 · Cabatacan · 670 m");
   // Past the next stop: that stop is first.
   const ben = booking(2, "Ben", { pickupIndex: 1, pickup: spot(18.215) });
-  assert.equal(ahead({ reservations: [ben] }), "2 · Cabatacan");
+  assert.equal(ahead({ reservations: [ben] }), "2 · Cabatacan · 1.1 km");
 });
 
 test("nextOnRoute: without a road nobody can say 'ahead', only how far", () => {
@@ -438,7 +457,7 @@ test("nextOnRoute: without a road nobody can say 'ahead', only how far", () => {
 
 test("nextOnRoute: while boarding, who gets on here", () => {
   const here = booking(1, "Ana", { pickupIndex: 0 });
-  assert.equal(ahead({ run: { ...DAY[1], status: "boarding" }, reservations: [here] }), "1 · Pudtol Terminal · 1 booked");
+  assert.equal(ahead({ run: { ...DAY[1], status: "boarding" }, reservations: [here] }), "1 · Pudtol Terminal · here · 1 booked");
 });
 
 test("nextOnRoute: a next stop without a map pin does not break it", () => {

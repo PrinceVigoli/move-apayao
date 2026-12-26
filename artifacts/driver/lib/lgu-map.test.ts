@@ -156,6 +156,108 @@ test("metersAhead on a loop: what is behind comes round again, and is never 'pas
   assert.equal(m.distanceText(m.metersAhead(line, at(210), at(200), loop).m), "here");
 });
 
+test("metersAhead: says whether the road was measured, so that nobody shows a straight distance as the way to drive", () => {
+  const line = [at(0), at(1000)];
+  assert.equal(m.metersAhead(line, at(200), at(700)).byRoad, true);
+  assert.equal(m.metersAhead(line, at(700), at(200)).byRoad, true);
+  assert.equal(m.metersAhead(null, at(200), at(700)).byRoad, false);
+  assert.equal(m.metersAhead(line, at(200, 400), at(700)).byRoad, false, "away from the road");
+  assert.equal(m.metersAhead(line, at(200), at(700, 600)).byRoad, false, "a pin that is not on this road");
+  // Only a place that is still to come has metres to drive.
+  assert.equal(m.metresToDrive(m.metersAhead(line, at(200), at(700))) !== null, true);
+  near(m.metresToDrive(m.metersAhead(line, at(200), at(700)))!, 500);
+  assert.equal(m.metresToDrive(m.metersAhead(line, at(700), at(200))), null, "behind");
+  assert.equal(m.metresToDrive(m.metersAhead(null, at(200), at(700))), null);
+  assert.equal(m.metresToDrive(null), null);
+});
+
+// An e-trike route on one road, out and back: Market at 0 m, Gym at 500 m, School at 1000 m where it turns, and the
+// Gym's other side on the way home.
+const OUT = Array.from({ length: 51 }, (_, i) => at(i * 20));
+const OUT_AND_BACK = [...OUT, ...OUT.slice(0, -1).reverse()];
+const pinAt = (east: number, north = 0) => ({ lat: at(east, north).latitude, lon: at(east, north).longitude });
+const MARKET_GYM_SCHOOL = [pinAt(0), pinAt(500), pinAt(1000), pinAt(480)];
+
+/** The way to the next stop, or to `place` before it. All in metres from the Market; `from`: where the e-trike was before. */
+const legWay = (next: number, me: number, from: number | null, place?: number, stops = MARKET_GYM_SCHOOL) => {
+  const leg = m.loopLeg(OUT_AND_BACK, stops, next)!;
+  const atM = m.placeOnLeg(leg, at(me), from === null ? null : at(from));
+  return atM === null ? null : m.wayOnLeg(leg, atM, at(me), place === undefined ? leg.next : at(place));
+};
+
+test("a loop on one road, out and back: the way to the next stop, not to its place on the other half", () => {
+  const cases: [number, number, number, number][] = [
+    [1, 300, 250, 200], // out, to the Gym
+    [2, 800, 750, 200], // out, to the School
+    [3, 900, 950, 420], // home, to the Gym's other side
+    [0, 300, 350, 300], // home, to the Market
+  ];
+  for (const [next, me, from, metres] of cases) {
+    const way = legWay(next, me, from)!;
+    near(way.m, metres);
+    assert.deepEqual([way.passed, way.byRoad], [false, true]);
+  }
+  // Reached 60 m before its pin: the rest of that way is still to drive.
+  near(legWay(2, 450, 400)!.m, 550);
+});
+
+test("on a loop a stop that was driven past is passed, also when the e-trike comes back on the same road", () => {
+  // The server has not heard of the Gym yet: it is still the next stop.
+  assert.equal(legWay(1, 600, 550)!.passed, true);
+  assert.equal(legWay(1, 520, 480)!.passed, false, "beside it");
+  // On the way home, 100 m from the Gym again, but driving away from it.
+  assert.equal(legWay(1, 400, 450)!.passed, true);
+});
+
+test("someone on the road before the next stop: ahead, then passed, never ahead again on the way back", () => {
+  near(legWay(2, 600, 550, 700)!.m, 100);
+  assert.equal(legWay(2, 600, 550, 700)!.passed, false);
+  assert.equal(legWay(2, 760, 700, 700)!.passed, true);
+  assert.equal(legWay(2, 720, 680, 700)!.passed, false, "beside them");
+  // They stand on another part of the loop.
+  assert.equal(legWay(1, 100, 50, 700), null);
+});
+
+test("between two stops that are both on the way there and back, only the way it drives says how far", () => {
+  // No stop where the road turns: from 500 m out to 480 m on the way home.
+  const noEnd = [pinAt(0), pinAt(500), pinAt(480)];
+  near(legWay(2, 800, 750, undefined, noEnd)!.m, 720);
+  near(legWay(2, 800, 850, undefined, noEnd)!.m, 320);
+  assert.equal(legWay(2, 800, null, undefined, noEnd), null, "standing since the app opened: not known");
+});
+
+test("a loop that is not one road twice, and one that is not these stops' road", () => {
+  const square = [at(0), at(500), at(500, 500), at(0, 500), at(0)];
+  const stops = [pinAt(0), pinAt(500, 100), pinAt(100, 500)];
+  const way = (next: number, me: ReturnType<typeof at>) => {
+    const leg = m.loopLeg(square, stops, next)!;
+    const atM = m.placeOnLeg(leg, me, null);
+    return atM === null ? null : m.wayOnLeg(leg, atM, me, leg.next);
+  };
+  near(way(1, at(400))!.m, 200);
+  near(way(2, at(500, 400))!.m, 500);
+  near(way(0, at(0, 300))!.m, 300, 5);
+  assert.equal(way(1, at(500, 300))!.passed, true);
+  assert.equal(way(1, at(250, 250)), null, "not on the road");
+  assert.equal(m.loopLeg(null, stops, 1), null);
+  assert.equal(m.loopLeg(square, stops, -1), null, "no next stop yet");
+  assert.equal(m.loopLeg(square, [stops[0], stops[2], stops[1]], 1), null, "driven in another order");
+  assert.equal(m.loopLeg(square, [stops[0], { lat: null, lon: null }, stops[2]], 2), null, "a stop without a pin");
+});
+
+test("trailStep: where the vehicle came from, not every jump of the position", () => {
+  const start = m.trailStep(m.NO_TRAIL, at(0));
+  assert.equal(start.from, null, "it has not moved yet");
+  assert.equal(m.trailStep(start, at(20)), start, "the same while it stands");
+  const moved = m.trailStep(start, at(35));
+  assert.deepEqual(moved.from, at(0));
+  assert.equal(m.trailStep(moved, at(50)), moved);
+  assert.deepEqual(m.trailStep(moved, at(0)).from, at(35), "it turned round");
+  // Without a position nobody knows where it drove in the meantime.
+  assert.equal(m.trailStep(moved, null), m.NO_TRAIL);
+  assert.equal(m.trailStep(m.NO_TRAIL, null), m.NO_TRAIL);
+});
+
 test("distanceText: plain and round", () => {
   assert.equal(m.distanceText(24), "here");
   assert.equal(m.distanceText(30), "30 m");

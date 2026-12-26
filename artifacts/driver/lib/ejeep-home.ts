@@ -14,7 +14,7 @@ import {
   type FixedLoopRunLoad,
 } from "@workspace/api-client-react";
 import type { DataView } from "./lgu-signal";
-import { distanceText, metersAhead, stopPoint, type LguMapStop } from "./lgu-map";
+import { distanceText, metersAhead, metresToDrive, stopPoint, type LguMapStop } from "./lgu-map";
 import type { MapPoint } from "./map-region";
 import { OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
 import { projectRun, type RunTap } from "./run-taps-core";
@@ -417,7 +417,9 @@ export function nextOnRoute<B extends Booking>(i: OnTheWay<B>): { text: string; 
     ...open.filter((booking) => !onRoad(booking) && booking.pickupIndex === target),
     ...waiting.filter((booking) => booking.pickupIndex < target),
   ].reduce((sum, booking) => sum + placesOf(booking), 0);
-  return { text: `${target + 1} · ${stop.name}${booked > 0 ? ` · ${booked} booked` : ""}`, booking: null };
+  const m = metresToDrive(toStop);
+  const text = [`${target + 1} · ${stop.name}`, m === null ? null : distanceText(m), booked > 0 ? `${booked} booked` : null];
+  return { text: text.filter(Boolean).join(" · "), booking: null };
 }
 
 /** Booked passengers at or behind the e-jeep that nobody answered. Before it leaves they may still come. */

@@ -102,23 +102,36 @@ test("an unknown count is a dash, said in words to a screen reader", () => {
 });
 
 // The next stop is stop 2; metres ahead come from the map's own road maths.
-const spotAt = (id: number, m: number | null, nextStopId = 2) => ({ id, lat: id, lon: 0, nextStopId, m });
-const ahead = (spots: ReturnType<typeof spotAt>[], stopM: number | null, over: object = {}) =>
+const wayOf = (m: number | null, over: object = {}) => (m === null ? null : { m, passed: false, byRoad: true, ...over });
+const spotAt = (id: number, m: number | null, nextStopId = 2, over: object = {}) =>
+  ({ id, lat: id, lon: 0, nextStopId, way: wayOf(m, over) });
+const ahead = (spots: ReturnType<typeof spotAt>[], stop: number | null | ReturnType<typeof wayOf>, over: object = {}) =>
   v.nextUp({
     stops: LOOP,
     lastStopId: 1,
     live: true,
     spots,
-    metersTo: (place) => ("m" in place ? (place as { m: number | null }).m : stopM),
+    wayTo: (place) => ("way" in place ? (place as ReturnType<typeof spotAt>).way : typeof stop === "object" ? stop : wayOf(stop)),
     ...over,
   });
 
-test("nextUp: the next stop, with the people at it", () => {
-  assert.deepEqual(ahead([], 900), { kind: "stop", ordinal: 2, name: "Stop 2", waiting: 0 });
-  assert.deepEqual(ahead([], null, { lastStopId: 2 }), { kind: "stop", ordinal: 3, name: "Stop 3", waiting: 2 });
+test("nextUp: the next stop, with how far it is and the people at it", () => {
+  assert.deepEqual(ahead([], 900), { kind: "stop", ordinal: 2, name: "Stop 2", waiting: 0, m: 900 });
+  assert.deepEqual(ahead([], null, { lastStopId: 2 }), { kind: "stop", ordinal: 3, name: "Stop 3", waiting: 2, m: null });
+  // Without signal the phone still knows the road and where it is.
   assert.deepEqual(ahead([], 900, { stops: LOOP.map((s) => ({ ...s, waitingCount: null })), live: false }), {
-    kind: "stop", ordinal: 2, name: "Stop 2", waiting: null,
+    kind: "stop", ordinal: 2, name: "Stop 2", waiting: null, m: 900,
   });
+});
+
+test("nextUp: no metres to a stop that was passed, or when only the straight distance is known", () => {
+  const metres = (over: object) => {
+    const next = ahead([], wayOf(300, over));
+    return next?.kind === "stop" ? next.m : "no stop";
+  };
+  assert.equal(metres({}), 300);
+  assert.equal(metres({ passed: true }), null);
+  assert.equal(metres({ byRoad: false }), null);
 });
 
 test("nextUp: someone waiting on the road before that stop comes first, the nearest of them", () => {
@@ -134,6 +147,8 @@ test("nextUp: someone waiting on the road before that stop comes first, the near
 test("nextUp: a person the e-trike already passed is not 'ahead' again after the whole loop", () => {
   assert.equal(ahead([spotAt(1, 8000)], 900)?.kind, "stop");
   assert.deepEqual(ahead([spotAt(1, 8000), spotAt(2, 300)], 900), { kind: "point", count: 1, m: 300, before: "Stop 2" });
+  // Behind it by the road, and nearer than the stop.
+  assert.equal(ahead([spotAt(1, 60, 2, { passed: true })], 900)?.kind, "stop");
 });
 
 test("nextUp: without a position the person still shows, without metres", () => {
@@ -146,10 +161,11 @@ test("nextUp: before the first stop, and nothing when nobody knows which stop wa
 });
 
 test("the strip above the buttons says it in a few words", () => {
-  assert.deepEqual(v.nextUpStrip({ kind: "stop", ordinal: 2, name: "Pudtol Market", waiting: 3 }), {
-    label: "Next stop", value: "2 · Pudtol Market · 3 waiting",
-  });
-  assert.equal(v.nextUpStrip({ kind: "stop", ordinal: 2, name: "Pudtol Market", waiting: null }).value, "2 · Pudtol Market · – waiting");
+  const market = { kind: "stop", ordinal: 3, name: "Market", waiting: 2, m: 800 } as const;
+  assert.deepEqual(v.nextUpStrip(market), { label: "Next stop", value: "3 · Market · 800 m · 2 waiting" });
+  assert.equal(v.nextUpStrip({ ...market, m: 12 }).value, "3 · Market · here · 2 waiting");
+  assert.equal(v.nextUpStrip({ ...market, m: null }).value, "3 · Market · 2 waiting");
+  assert.equal(v.nextUpStrip({ ...market, waiting: null }).value, "3 · Market · 800 m · – waiting");
   assert.deepEqual(v.nextUpStrip({ kind: "point", count: 1, m: 200, before: "Pudtol Market" }), {
     label: "Next", value: "1 waiting · 200 m ahead",
   });
