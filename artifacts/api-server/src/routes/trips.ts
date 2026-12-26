@@ -63,6 +63,7 @@ import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/servic
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
 import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
+import { tripListWhere, wantsOpenTrips } from "../lib/trip-list";
 import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
 import { firstNameOf } from "../lib/trip-share";
 
@@ -421,19 +422,15 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
 router.get("/trips", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
-
-  // Admins see every trip (the dashboard's Trips page); drivers see trips
-  // assigned to them; passengers see trips they booked.
-  const whereClause =
-    hasProvincialAdminAccess(authReq.user.role)
-      ? undefined
-      : authReq.user.role === "driver"
-        ? eq(tripsTable.driverId, authReq.user.id)
-        : eq(tripsTable.passengerId, authReq.user.id);
+  const viewer = hasProvincialAdminAccess(authReq.user.role)
+    ? "admin"
+    : authReq.user.role === "driver"
+      ? "driver"
+      : "passenger";
 
   // Attach the passenger→driver rating (if given) to each row so lists can
   // show it without N follow-up requests.
-  const baseQuery = db
+  const trips = await db
     .select({
       ...getTableColumns(tripsTable),
       driverRating: tripRatingsTable.rating,
@@ -447,18 +444,12 @@ router.get("/trips", requireAuth, async (req, res): Promise<void> => {
         eq(tripRatingsTable.tripId, tripsTable.id),
         eq(tripRatingsTable.raterId, tripsTable.passengerId),
       ),
-    );
-
-  const trips = await (whereClause ? baseQuery.where(whereClause) : baseQuery)
+    )
+    .where(tripListWhere(viewer, authReq.user.id, wantsOpenTrips(req.query)))
     .orderBy(desc(tripsTable.createdAt))
     .limit(limit)
     .offset(offset);
 
-  const viewer = hasProvincialAdminAccess(authReq.user.role)
-    ? "admin"
-    : authReq.user.role === "driver"
-      ? "driver"
-      : "passenger";
   res.json({
     trips: trips.map((trip) => tripView(trip, viewer)),
     limit,
