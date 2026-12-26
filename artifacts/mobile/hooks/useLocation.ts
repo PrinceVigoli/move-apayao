@@ -222,6 +222,8 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
 
       const pos = await Location.getCurrentPositionAsync({
         accuracy: precise ? Location.Accuracy.High : Location.Accuracy.Balanced,
+        // The watch above has asked for Google's better location; after a "No thanks" the GPS alone must do.
+        mayShowUserSettingsDialog: !precise,
       });
       if (!mountedRef.current) return;
       applyFix(fixFrom(pos));

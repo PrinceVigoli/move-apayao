@@ -35,6 +35,6 @@ test("setting a point closes the c-trike pop-up", () => {
   // The one whose pop-up is open has a ring.
   assert.match(
     screen,
-    /vehicles=\{withSelected\(ctrikeVehiclePins\(nearbyData\?\.drivers \?\? \[\]\), popupDriver\?\.userId\)\}/,
+    /vehicles=\{withSelected\(ctrikeVehiclePins\(nearbyLate \? \[\] : \(nearbyData\?\.drivers \?\? \[\]\)\), popupDriver\?\.userId\)\}/,
   );
 });

@@ -354,7 +354,17 @@ test("a list of c-trikes older than 30 seconds says nothing about now, as on Hom
   // While the list of a new pickup loads, the last one that came counts.
   assert.match(
     screen,
-    /const nearbyLate = nearbyNowMs - \(nearbyIsOld \? \(countedAt\?\.ms \?\? 0\) : nearbyUpdatedAt\) >= LIVE_STALE_MS;/,
+    /const nearbyListMs = nearbyIsOld \? \(countedAt\?\.ms \?\? 0\) : nearbyUpdatedAt;\s*const nearbyLate = nearbyNowMs - nearbyListMs >= LIVE_STALE_MS;/,
+  );
+  // They leave on time, not at the next poll.
+  assert.match(
+    screen,
+    /useEffect\(\(\) => \{\s*if \(!nearbyListMs\) return;\s*const timer = setTimeout\(\s*\(\) => setNearbyNowMs\(Date\.now\(\)\),\s*Math\.max\(0, nearbyListMs \+ LIVE_STALE_MS - Date\.now\(\)\),\s*\);\s*return \(\) => clearTimeout\(timer\);\s*\}, \[nearbyListMs\]\);/,
+  );
+  // One lost request must not hide them for long: it is given up at the next poll.
+  assert.match(
+    screen,
+    /queryFn: \(\{ signal \}\) =>\s*limited\(\(s\) => getNearbyDrivers\(nearbyAsk, \{ signal: s \}\), LIVE_TIMEOUT_MS, signal\),/,
   );
   // The clock goes on with every poll, also the one at the return to the app.
   assert.match(
@@ -561,6 +571,14 @@ test("a new search for the position is not called done because the one before it
   );
 });
 
+test("a 'No thanks' to Google's better location is not asked again, and GPS alone still finds the pickup", () => {
+  // The watch asked first. The second try takes the phone as it is.
+  assert.match(
+    read("../hooks/useLocation.ts"),
+    /getCurrentPositionAsync\(\{\s*accuracy: precise \? Location\.Accuracy\.High : Location\.Accuracy\.Balanced,\s*(\/\/[^\n]*\s*)?mayShowUserSettingsDialog: !precise,\s*\}\)/,
+  );
+});
+
 test("a booking without an answer that was made all the same is not left in the fields", () => {
   const screen = booking();
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
@@ -637,7 +655,11 @@ test("the fare refreshes every minute in front, on return, and not while typing"
 test("the pop-up price is for this pickup, trip and count, never an older one", () => {
   const screen = booking();
   const query = block(screen, /useGetNearbyDrivers\([\s\S]*?\n {2}\);/, "the nearby query");
-  assert.match(query, /tripKm, passengerCount/);
+  assert.match(query, /useGetNearbyDrivers\(\s*nearbyAsk,/);
+  assert.match(
+    screen,
+    /const nearbyAsk: GetNearbyDriversParams = \{\s*lat: nearLat,\s*lon: nearLon,[^}]*\.\.\.\(tripKm === undefined \? \{\} : \{ tripKm, passengerCount \}\),\s*\};/,
+  );
   assert.match(query, /queryKey: \["nearby-drivers", nearLat, nearLon, "ctrike", tripKm \?\? null, tripKm === undefined \? null : passengerCount\]/);
   assert.match(screen, /isPlaceholderData: nearbyIsOld/);
   assert.match(screen, /farePreviewing \|\| \(tripKm !== undefined && \(nearbyLoading \|\| nearbyIsOld\)\)/);

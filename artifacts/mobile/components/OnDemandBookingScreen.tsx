@@ -26,6 +26,7 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
   createTrip as sendCreateTrip,
+  getNearbyDrivers,
   useGetNearbyDrivers,
   useCreateTrip,
   useListTerminals,
@@ -33,6 +34,7 @@ import {
   getListTerminalsQueryKey,
   getListTripsQueryKey,
   previewTripFare,
+  type GetNearbyDriversParams,
   type NearbyDriver,
   type TripFarePreviewResponse,
 } from "@workspace/api-client-react";
@@ -76,7 +78,7 @@ import {
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
 import { sheetMaxHeight } from "@/lib/home-view";
-import { LIVE_STALE_MS } from "@/lib/live-map";
+import { limited, LIVE_STALE_MS, LIVE_TIMEOUT_MS } from "@/lib/live-map";
 import {
   ANSWER_TIMEOUT_MS,
   answerWithin,
@@ -504,6 +506,13 @@ function BookRideScreen({
   const nearLat = pickupCoord?.latitude ?? lat;
   const nearLon = pickupCoord?.longitude ?? lon;
   const tripKm = farePreview?.tripKm;
+  const nearbyAsk: GetNearbyDriversParams = {
+    lat: nearLat,
+    lon: nearLon,
+    radius: CTRIKE_NEARBY_RADIUS_KM,
+    vehicleClass: "ctrike",
+    ...(tripKm === undefined ? {} : { tripKm, passengerCount }),
+  };
   const {
     data: nearbyData,
     isPlaceholderData: nearbyIsOld,
@@ -512,16 +521,12 @@ function BookRideScreen({
     isError: nearbyError,
     refetch: refetchNearby,
   } = useGetNearbyDrivers(
-    {
-      lat: nearLat,
-      lon: nearLon,
-      radius: CTRIKE_NEARBY_RADIUS_KM,
-      vehicleClass: "ctrike",
-      ...(tripKm === undefined ? {} : { tripKm, passengerCount }),
-    },
+    nearbyAsk,
     {
       query: {
         queryKey: ["nearby-drivers", nearLat, nearLon, "ctrike", tripKm ?? null, tripKm === undefined ? null : passengerCount],
+        queryFn: ({ signal }) =>
+          limited((s) => getNearbyDrivers(nearbyAsk, { signal: s }), LIVE_TIMEOUT_MS, signal),
         // The pins stay while the list for a new point or trip loads.
         placeholderData: keepPreviousData,
         // An answer kept from before the trip was priced would count as the list of now.
@@ -561,7 +566,16 @@ function BookRideScreen({
   /** Where and when the last list came. */
   const [countedAt, setCountedAt] = useState<{ lat: number; lon: number; ms: number } | null>(null);
   // As on Home: after half a minute without an answer nobody knows where the c-trikes are now.
-  const nearbyLate = nearbyNowMs - (nearbyIsOld ? (countedAt?.ms ?? 0) : nearbyUpdatedAt) >= LIVE_STALE_MS;
+  const nearbyListMs = nearbyIsOld ? (countedAt?.ms ?? 0) : nearbyUpdatedAt;
+  const nearbyLate = nearbyNowMs - nearbyListMs >= LIVE_STALE_MS;
+  useEffect(() => {
+    if (!nearbyListMs) return;
+    const timer = setTimeout(
+      () => setNearbyNowMs(Date.now()),
+      Math.max(0, nearbyListMs + LIVE_STALE_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [nearbyListMs]);
   // Only a list of this pickup that came can say that nobody is online: not one that failed, and none is asked offline.
   const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyLate && !nearbyError && !isDeviceOffline();
   useEffect(() => {
