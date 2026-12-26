@@ -29,6 +29,7 @@ import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDataView } from "@/hooks/useDataView";
 import { forgetEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { useTouchGuard } from "@/hooks/useTouchGuard";
 import { ejeepHomeState, lguHomeView } from "@/lib/driver-mode";
 import { shouldRefetchProfileAfter } from "@/lib/etrike-route-view";
 import { noAnswerRetryMs } from "@/lib/lgu-signal";
@@ -340,6 +341,8 @@ function OnDemandDriveScreen() {
   useEffect(() => {
     if (asked && question === null) setAsked(false);
   }, [asked, question]);
+  // The question comes where the switch is: a double tap must neither answer it nor ask it again.
+  const press = useTouchGuard(String(question !== null));
 
   const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
   const line = onlineButtonLine({
@@ -358,7 +361,7 @@ function OnDemandDriveScreen() {
       busy={toggling}
       // In a line the driver is asked first, and that would cover the ride request.
       disabled={toggling || offlineBlocked || (terminal.card.kind === "queued" && notice === "offer")}
-      onPress={toggle}
+      onPress={press(toggle)}
       a11yLabel={["Online for ride requests", line].filter(Boolean).join(". ")}
       besideButton={terminal.walkUpOffered}
     />
@@ -537,11 +540,11 @@ function OnDemandDriveScreen() {
         body={question ?? ""}
         keepTitle="Stay online"
         endTitle="Go offline"
-        onKeep={() => setAsked(false)}
-        onEnd={() => {
+        onKeep={press(() => setAsked(false))}
+        onEnd={press(() => {
           setAsked(false);
           void goOffline();
-        }}
+        })}
       />
     </>
   );

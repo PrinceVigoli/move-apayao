@@ -214,7 +214,10 @@ test("wiring: only a driver in a terminal line is asked before going offline, an
   assert.match(trike, /disabled=\{toggling \|\| offlineBlocked \|\| \(terminal\.card\.kind === "queued" && notice === "offer"\)\}/);
   const sheet = trike.slice(trike.indexOf("<QuestionSheet"));
   assert.match(sheet, /visible=\{question !== null\}\s*title="Go offline\?"\s*body=\{question \?\? ""\}\s*keepTitle="Stay online"\s*endTitle="Go offline"/);
-  assert.match(sheet, /onKeep=\{\(\) => setAsked\(false\)\}\s*onEnd=\{\(\) => \{\s*setAsked\(false\);\s*void goOffline\(\);\s*\}\}/);
+  // It comes where the switch is: the second half of a double tap must neither answer it nor ask it again.
+  assert.match(trike, /const press = useTouchGuard\(String\(question !== null\)\);/);
+  assert.match(trike, /onPress=\{press\(toggle\)\}/);
+  assert.match(sheet, /onKeep=\{press\(\(\) => setAsked\(false\)\)\}\s*onEnd=\{press\(\(\) => \{\s*setAsked\(false\);\s*void goOffline\(\);\s*\}\)\}/);
 });
 
 test("wiring: both phone-settings prompts can be found in the details", () => {
