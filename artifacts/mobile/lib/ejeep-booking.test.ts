@@ -672,7 +672,8 @@ describe("the e-jeep screens", () => {
 
   it("no answer yet is never shown as 'no service' or 'no departures'", () => {
     assert.match(screen, /!service \? \(\s*fleet\.isError \|\| !fleet\.data \? \(\s*<ErrorState/);
-    assert.match(screen, /departures\.isError \|\| !runs \? \(\s*<ErrorState/);
+    // And a list the phone has stays when the next question gets no answer.
+    assert.match(screen, /\) : !runs \? \(\s*<ErrorState/);
   });
 
   it("a double tap does not answer the next question too", () => {

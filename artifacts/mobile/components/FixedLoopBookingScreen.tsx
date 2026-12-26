@@ -613,7 +613,7 @@ export default function FixedLoopBookingScreen({
               </View>
               {departures.isLoading && !couldNotLoad(departures) ? (
                 <LoadingState inline label="Loading departures…" />
-              ) : departures.isError || !runs ? (
+              ) : !runs ? (
                 <ErrorState
                   title="Could not load departures"
                   message="Check your connection and try again."

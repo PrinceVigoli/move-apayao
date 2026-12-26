@@ -763,6 +763,10 @@ describe("composerState", () => {
       assert.equal(why({ tripItems: [1, 2, 3].map((n) => waiting(n)) }), PHOTOS_WAITING_TEXT);
       assert.equal(why({}, false), PHOTO_NOT_YET_TEXT);
       assert.equal(why({ offline: true }, false), PHOTO_NOT_YET_TEXT);
+      // A photo that came back after Android closed the app, and nothing of the chat was saved.
+      for (const over of [{ offline: true }, { loadFailed: true }]) {
+        assert.equal(why({ latched: false, saved: false, ...over }), PHOTO_NOT_YET_TEXT);
+      }
     });
 
     it("after the server's photo limit only photos stop", () => {

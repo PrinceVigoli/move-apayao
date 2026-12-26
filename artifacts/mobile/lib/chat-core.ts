@@ -699,7 +699,8 @@ export function photoBlockedText(
   allowed: boolean,
 ): string | null {
   if (composer.canSendPhoto) return allowed ? null : PHOTO_NOT_YET_TEXT;
-  return composer.photoNotice ?? composer.notice;
+  // Nothing of the chat on the phone: the page has a text for that, this sheet has not.
+  return composer.photoNotice ?? composer.notice ?? PHOTO_NOT_YET_TEXT;
 }
 
 /**
