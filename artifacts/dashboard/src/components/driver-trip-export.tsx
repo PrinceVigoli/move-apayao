@@ -74,7 +74,7 @@ export function DriverTripExport({ driverId }: { driverId: string }) {
           Trip history export
         </span>
       }
-      description="The same file the driver can download in their app. Manila days, up to 366 days."
+      description="The driver's trips by Manila day, up to 366 days. For C-trike drivers it also has the passengers' ratings. The driver's own file in the app does not have them."
     >
       <div className="space-y-3">
         <FilterChips<DriverExportPeriod>
