@@ -327,6 +327,25 @@ test("an e-trike that turned half-way serves who it was near, not everyone befor
   });
 });
 
+test("back behind C, turned or not: who waits after the stop across the road is served, and D still counts", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    const atStop = await t.waitAt({ stopId: t.stops.c2 });
+    const after = await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.b2 } });
+    for (const { id } of [atStop, after]) await t.waitingSince(id, 300);
+    await t.reached(driver, t.stops.c, 80);
+    // 100 m after C it goes back: too soon to know at the stop across the road whether it turned.
+    for (const [metres, secondsAgo] of [[2320, 55], [2200, 50], [2050, 45], [1850, 40]] as const) {
+      assert.deepEqual(await t.drive(driver, up(metres), secondsAgo), { reachedStopId: null, served: 0 }, `${metres} m`);
+    }
+    assert.deepEqual(await t.drive(driver, SPOT, 35), { reachedStopId: null, served: 1 });
+    // It had not turned: the people across the road wait on.
+    assert.deepEqual(await t.drive(driver, C, 25), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await t.drive(driver, D), { reachedStopId: t.stops.d, served: 0 });
+    assert.deepEqual([await t.status(atStop.id), await t.status(after.id)], ["waiting", "served"]);
+  });
+});
+
 test("an older position after a newer one changes no notes, also while the e-trike is Full", { skip }, async () => {
   await withRoute(async (t) => {
     const driver = await t.createDriver();

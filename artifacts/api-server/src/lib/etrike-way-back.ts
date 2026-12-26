@@ -18,12 +18,17 @@ const PAST_NEXT_M = 1_000_000;
 
 /** What is known since the last stop, for the way to the next one. */
 export type WayBackNotes = {
-  /** Metres still to go at the newest position: the least and the most, where the road comes by it more than once. */
-  leftM?: { least: number; most: number };
+  /**
+   * Metres still to go at the newest position: the least and the most, where the road comes by it more than once.
+   * `past`: it is farther back than every stop of the way back that they come by before the next one.
+   */
+  leftM?: { least: number; most: number; past?: true };
   /** The fewest metres to go that two positions in a row both reached. */
   nearestM?: number;
   /** They went back, or past the next stop: they are on the way back. */
   turned?: true;
+  /** They are past those stops: they turned and nobody saw it in time, or they went back behind the last stop and will come again. */
+  pastThem?: true;
   /** They were nearer to the last stop than to the next. */
   atLast?: true;
   /** Their newest position was more than 100 m from the last stop, on the side of the next. */
@@ -88,26 +93,41 @@ export function reachesNext(before: WayBackNotes | undefined, leg: EtrikeLeg, po
     : before?.away === true && isAway(leg, position);
 }
 
-/** The stops they can be on the way to: a point before one of these is served when they are there. */
+/**
+ * The stops they can be on the way to: a point before one of these is served when they are there. On the way back also
+ * the stop after those they come by twice, because they may have passed the last of them unseen.
+ */
 export function nextStopIds(notes: WayBackNotes | undefined, leg: EtrikeLeg): number[] {
-  const count = notes?.turned ? 1 + stopsOnWayBack(leg) : 1;
-  return Array.from({ length: count }, (_, i) => leg.stop(i + 1).id);
+  const after = stopsOnWayBack(leg) + 2;
+  const steps = [1];
+  if (notes?.turned) for (let k = 2; k < after; k++) steps.push(k);
+  if ((notes?.turned || notes?.pastThem) && after < leg.stopCount) steps.push(after);
+  return steps.map((k) => leg.stop(k).id);
 }
 
 /** Metres still to go to the next stop; null where the position does not tell, as in a side street. */
 function metresLeft(leg: EtrikeLeg, behind: number, position: LinePoint): WayBackNotes["leftM"] | null {
   const road = leg.road(0);
-  if (!road) {
-    const straightM = Math.round(haversineMeters(position, leg.stop(1)));
-    return { least: straightM, most: straightM };
+  let left: number[];
+  let past = false;
+  if (road) {
+    left = passesOf(road, position).map(({ measureM }) => road.lengthM - measureM);
+    if (left.length > 0) {
+      // The last stop counts 60 m before it: there, too, they have the whole way to go.
+      if (within(position, leg.stop(0), ETRIKE_STOP_RADIUS_M)) left.push(road.lengthM);
+    } else {
+      // Beside which road after the next stop they are; of two as near, the first.
+      const besideM = Array.from({ length: behind + 2 }, (_, i) => leg.road(i + 1)).map((r) => (r ? nearestOn(r, position).distanceM : Infinity));
+      const nearest = Math.min(...besideM);
+      if (nearest > HOP_RADIUS_M) return null;
+      left = [PAST_NEXT_M];
+      past = besideM.indexOf(nearest) >= behind;
+    }
+  } else {
+    left = [haversineMeters(position, leg.stop(1))];
+    past = left[0]! > haversineMeters(leg.stop(behind + 1), leg.stop(1)) + ETRIKE_STOP_RADIUS_M;
   }
-  const left = passesOf(road, position).map(({ measureM }) => Math.round(road.lengthM - measureM));
-  if (left.length > 0) return { least: Math.min(...left), most: Math.max(...left) };
-  for (let k = 1; k <= behind + 2; k++) {
-    const past = leg.road(k);
-    if (past && passesOf(past, position).length > 0) return { least: PAST_NEXT_M, most: PAST_NEXT_M };
-  }
-  return null;
+  return { least: Math.round(Math.min(...left)), most: Math.round(Math.max(...left)), ...(past && { past: true as const }) };
 }
 
 /** Two positions in a row must say the same: one alone can be a jump of the signal. */
@@ -119,7 +139,9 @@ function noteMetresLeft(notes: WayBackNotes, leg: EtrikeLeg, behind: number, pos
   const atMostM = (leg.road(0)?.lengthM ?? haversineMeters(leg.stop(0), leg.stop(1))) + ETRIKE_STOP_RADIUS_M;
   const nearestM = Math.round(Math.min(notes.nearestM ?? atMostM, Math.max(notes.leftM.most, leftM.most)));
   if (Math.min(notes.leftM.least, leftM.least) < nearestM + TURNED_M) return { ...notes, leftM, nearestM };
-  const { leftM: _left, nearestM: _nearest, ...rest } = notes;
+  // Whether they turned or only went back for something does not show here: the next stop may still come.
+  if (notes.leftM.past || leftM.past) return { ...notes, leftM, nearestM, pastThem: true };
+  const { leftM: _left, nearestM: _nearest, pastThem: _past, ...rest } = notes;
   return { ...rest, turned: true };
 }
 

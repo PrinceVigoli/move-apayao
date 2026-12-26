@@ -117,8 +117,9 @@ export const isLatePosition = (progress: EtrikeProgress | null, atMs: number): b
  * serves its waits only when no other stop lies within 100 m (otherwise the direction is ambiguous). Afterwards only the
  * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
  * Where they come by the second one on the way to the next, it counts only on the way back: until then only the very next
- * stop can be reached, from then on also the two after it, because they may have passed it unseen. `line` is the
- * route's road; `nextUnseen` says that they turned, but nobody knows whether they had been at the next stop.
+ * stop can be reached, from then on also the two after it, because they may have passed it unseen. Once they are past it,
+ * it does not count any more. `line` is the route's road; `nextUnseen` says that they turned, but nobody knows whether
+ * they had been at the next stop.
  */
 export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef, stops: EtrikeStopPoint[],
   position: LatLon, atMs: number, line: StopLine | null = null): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean; nextUnseen?: true } {
@@ -153,12 +154,14 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const leg = legAt(stops, line, last.id);
   const { wayBack: before, ...rest } = current;
   const wayBack = isLate ? before : noteWayBack(before, leg, position);
+  const notes = isLate ? undefined : wayBack;
   const behind = stopsOnWayBack(leg);
   const lookahead = behind > 0
-    ? (wayBack?.turned && !isLate ? behind + 3 : 1)
+    ? (notes?.turned || notes?.pastThem ? behind + 3 : 1)
     : (within(position, last, ETRIKE_STOP_RADIUS_M) ? 1 : ETRIKE_STOP_LOOKAHEAD);
   const count = Math.min(lookahead, n - 1);
   for (let k = 1; k <= count; k++) {
+    if (notes?.pastThem && k > 1 && k <= behind + 1) continue;
     const candidate = stops[(lastIdx + k) % n];
     const isReached = k === 1 ? reachesNext(isLate ? undefined : before, leg, position) : within(position, candidate, ETRIKE_STOP_RADIUS_M);
     if (!isReached) continue;

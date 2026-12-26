@@ -34,9 +34,10 @@ const StoredProgress = z.object({
   wasFull: z.literal(true).optional(),
   newestAtMs: z.number().optional(),
   wayBack: z.object({
-    leftM: z.object({ least: z.number(), most: z.number() }).optional(),
+    leftM: z.object({ least: z.number(), most: z.number(), past: z.literal(true).optional() }).optional(),
     nearestM: z.number().optional(),
     turned: z.literal(true).optional(),
+    pastThem: z.literal(true).optional(),
     atLast: z.literal(true).optional(),
     away: z.literal(true).optional(),
   }).optional(),
