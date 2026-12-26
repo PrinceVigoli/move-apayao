@@ -97,7 +97,7 @@ import {
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
-import { chatButtonText, chatOpenAfterRide } from "@/lib/chat-copy";
+import { chatButtonText } from "@/lib/chat-copy";
 import { cleanAddress } from "@/lib/place-label";
 
 function openInMaps(lat: number, lon: number, label: string) {
@@ -348,12 +348,13 @@ export default function TripDetailScreen() {
   // re-read every 15 s for the badge (a push refreshes it sooner). Paused
   // under the chat screen (which polls and streams itself) and in the
   // background, so the two screens never poll together (review m5).
-  // Also after the ride until the chat closes: the button says that it is open.
+  // Also after the ride until the server says that the chat is closed: the button
+  // says that it is open, and the phone's clock can be wrong.
   const chatQuery = useTripChatQuery(tripId, {
     enabled: !!tripId && driver !== null && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
     refetchInterval: (data) =>
       tripScreenVisible &&
-      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || chatOpenAfterRide(trip, data, Date.now()))
+      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || (trip?.status === "completed" && data?.chatOpen))
         ? CHAT_POLL_MS
         : false,
   });
@@ -366,7 +367,14 @@ export default function TripDetailScreen() {
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
   const chatText =
-    trip && chatButtonText({ trip, chat, firstName: driver?.firstName ?? null, nowMs: Date.now() });
+    trip &&
+    chatButtonText({
+      trip,
+      chat,
+      answeredAt: chatQuery.dataUpdatedAt,
+      firstName: driver?.firstName ?? null,
+      nowMs: Date.now(),
+    });
   // Spinner only for a user pull, not for the 5s background poll.
   const pull = usePullToRefresh(() => refetch());
 

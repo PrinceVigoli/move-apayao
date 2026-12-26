@@ -64,13 +64,25 @@ interface ChatEnd {
 }
 
 const OPEN_AFTER_RIDE_MS = 30 * 60_000;
+/** The page asks every 15 s. An older answer is a copy: it can have closed since. */
+const FRESH_ANSWER_MS = 60_000;
 
 /**
- * Whether the driver can still be written to after the ride. A chat that was
- * last read before the ride ended does not say when it closes.
+ * Whether the driver can still be written to after the ride. `answeredAt`:
+ * when the server's answer came, by the phone's clock. A fresh answer is
+ * right also when that clock is wrong; only an older one is judged by the
+ * clock. A chat that was last read before the ride ended does not say when it
+ * closes.
  */
-export function chatOpenAfterRide(trip: RideEnd | undefined, chat: ChatEnd | undefined, nowMs: number): boolean {
+export function chatOpenAfterRide(
+  trip: RideEnd | undefined,
+  chat: ChatEnd | undefined,
+  answeredAt: number,
+  nowMs: number,
+): boolean {
   if (trip?.status !== "completed" || !chat?.chatOpen) return false;
+  const age = nowMs - answeredAt;
+  if (age >= 0 && age < FRESH_ANSWER_MS) return true;
   return nowMs < (chat.closesAt ? Date.parse(chat.closesAt) : Date.parse(trip.completedAt ?? "") + OPEN_AFTER_RIDE_MS);
 }
 
@@ -78,10 +90,11 @@ export function chatOpenAfterRide(trip: RideEnd | undefined, chat: ChatEnd | und
 export function chatButtonText(input: {
   trip: RideEnd;
   chat: ChatEnd | undefined;
+  answeredAt: number;
   firstName: string | null;
   nowMs: number;
 }): string {
-  if (chatOpenAfterRide(input.trip, input.chat, input.nowMs)) {
+  if (chatOpenAfterRide(input.trip, input.chat, input.answeredAt, input.nowMs)) {
     return `Left something behind? Message ${input.firstName ?? "your driver"}`;
   }
   return isTripEnded(input.trip.status) ? "View chat" : "Message your driver";
