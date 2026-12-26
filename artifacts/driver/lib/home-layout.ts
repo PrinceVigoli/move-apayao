@@ -66,7 +66,7 @@ export function homeBottomMaxHeight(input: { pageHeight: number; top: number; bo
 
 /**
  * Whether the online button has its round sign. Beside "Walk-up" on a narrow
- * phone, larger words need that room, or they break in two.
+ * phone, larger words need that room, or the button grows over the map.
  */
 export function onlineSignShows(input: { besideButton: boolean; fontScale: number }): boolean {
   return !input.besideButton || input.fontScale <= 1.3;
