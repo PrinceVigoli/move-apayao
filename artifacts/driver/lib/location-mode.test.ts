@@ -62,6 +62,29 @@ test("wiring: go-offline keeps the trail for active work, the Home toggle is blo
   assert.match(home, /disabled=\{toggling \|\| offlineBlocked\}/);
 });
 
+test("wiring: updates that began with Location off ask for positions once it is on", () => {
+  // expo-location then runs them without asking Google, and nobody asks later: after an SOS held with Location
+  // off the office got no place from a locked phone, also when the driver had turned Location on.
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const task = read("./location-task.ts");
+  const start = task.match(/async function startUpdates\(\)[\s\S]*?\n\}\n/)?.[0] ?? "";
+  // Looked at before the start: Location coming on in between means asked twice, not never.
+  assert.match(
+    start,
+    /^async function startUpdates\(\): Promise<void> \{\s*const locationOn = \(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) !== false;/,
+  );
+  assert.match(start, /startedSosOnly = sosOnly;\s*startedUnasked = !locationOn;\n\}\n$/);
+  const again = task.match(/export function askForPositionsAgain\(\)[\s\S]*?\n\}\n/)?.[0] ?? "";
+  assert.match(again, /if \(!startedUnasked\) return;[\s\S]*?if \(running\) await startUpdates\(\);/);
+  // Never stopped first: a start that Android refuses (the app is not in front) must leave the updates as they are.
+  assert.doesNotMatch(again, /stopLocationUpdatesAsync/);
+  // At every check that finds Location on: at each return to the app, and every 30 s.
+  assert.match(
+    read("../hooks/useLocationGateCheck.ts"),
+    /return null;\s*(\/\/[^\n]*\s*)?if \(locationGateState\(next\) === "ok"\) \{\s*askForPositionsAgain\(\)\.catch\(/,
+  );
+});
+
 test("locationOptionsFor: precise is BestForNavigation on the 5 s timer with no distance interval", () => {
   // Fix round 1 (I1): a distance interval would stop updates while a vehicle
   // stands still (e-jeep boarding, long stops, a trike waiting at pickup).

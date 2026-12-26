@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Location from "expo-location";
-import { onBackgroundLocationError } from "@/lib/location-task";
+import { askForPositionsAgain, onBackgroundLocationError } from "@/lib/location-task";
 import {
   LOCATION_RECHECK_MS,
+  locationGateState,
   shouldAskLocationPermission,
   type LocationCheck,
 } from "@/lib/location-gate";
@@ -50,6 +51,12 @@ export function useLocationGateCheck(enabled: boolean): {
       }
       const next: LocationCheck = { permission: perm.status, servicesEnabled };
       if (!enabledRef.current || session !== sessionRef.current) return null;
+      // An SOS or a ride whose positions began while Location was off.
+      if (locationGateState(next) === "ok") {
+        askForPositionsAgain().catch((e: unknown) =>
+          console.warn("[bg-location] asking again failed:", e instanceof Error ? e.message : e),
+        );
+      }
       setCheck((prev) =>
         prev && prev.permission === next.permission && prev.servicesEnabled === next.servicesEnabled
           ? prev

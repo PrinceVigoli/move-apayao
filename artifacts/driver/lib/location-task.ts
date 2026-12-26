@@ -203,6 +203,9 @@ let startedMode: LocationMode | null = null;
 // notification reads "MOVE: Navigating to pickup — tap to return".
 let navigationLeg: NavLeg | null = null;
 let startedNavigationLeg: NavLeg | null = null;
+// The running updates began while Location was off: expo-location then asks
+// the phone for nothing, and never does later (askForPositionsAgain).
+let startedUnasked = false;
 // When this JS runtime last received a fix from the task (for the
 // stationary keepalive in DriverStatusContext).
 let lastTaskFixAtMs: number | null = null;
@@ -432,7 +435,24 @@ export async function setActiveWorkLocationReason(on: boolean): Promise<void> {
   await applyMode();
 }
 
+/**
+ * Location is on: updates that began while it was off ask for positions now.
+ * Called at every check that finds it on (useLocationGateCheck). Without a
+ * stop first: Android refuses a start while the app is not in front, and the
+ * updates then stay as they are until the next check.
+ */
+export function askForPositionsAgain(): Promise<void> {
+  return serialised(async () => {
+    if (!startedUnasked) return;
+    const running = await Location.hasStartedLocationUpdatesAsync(
+      BACKGROUND_LOCATION_TASK,
+    ).catch(() => false);
+    if (running) await startUpdates();
+  });
+}
+
 async function startUpdates(): Promise<void> {
+  const locationOn = (await Location.hasServicesEnabledAsync().catch(() => null)) !== false;
   const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
@@ -479,6 +499,7 @@ async function startUpdates(): Promise<void> {
   startedMode = mode;
   startedNavigationLeg = leg;
   startedSosOnly = sosOnly;
+  startedUnasked = !locationOn;
 }
 
 /**
