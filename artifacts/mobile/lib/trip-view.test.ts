@@ -56,6 +56,17 @@ describe("before a driver accepts", () => {
     assert.equal(view.canTrack, false);
   });
 
+  it("how long we search has its own place under the title; an older server's ride keeps the old sentence", () => {
+    const old = "We keep searching for up to 5 minutes as drivers come online nearby.";
+    assert.deepEqual(tripScreenView(trip(), null).lines, [old]);
+    assert.deepEqual(tripScreenView(trip({ searchElapsedSeconds: null, searchLimitSeconds: null }), null).lines, [old]);
+    const timed = { searchElapsedSeconds: 70, searchLimitSeconds: 300 };
+    assert.deepEqual(tripScreenView(trip(timed), null).lines, []);
+    assert.deepEqual(tripScreenView(trip({ ...timed, offerPending: true }), null).lines, [
+      "We've sent your ride to a nearby c-trike.",
+    ]);
+  });
+
   it("an offer is out: the waiting words, and never the driver, even when it is sent", () => {
     // `matched`: an older server, or a copy saved by an older app.
     for (const out of [

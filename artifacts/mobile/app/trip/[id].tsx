@@ -34,6 +34,7 @@ import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
 import { PlateBoxes } from "@/components/PlateBoxes";
 import { RouteMap } from "@/components/RouteMap";
+import { SearchTime } from "@/components/SearchTime";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
@@ -419,7 +420,6 @@ export default function TripDetailScreen() {
             {/* Where the ride is now, in words. */}
             {!isNoDriverCancel(trip) && (
               <View
-                accessibilityLiveRegion="polite"
                 style={[
                   (waiting || view.stage === "cancelled") && styles.stateCard,
                   waiting && { borderColor: colors.primary, backgroundColor: colors.card },
@@ -431,14 +431,19 @@ export default function TripDetailScreen() {
                   <Feather name="x-circle" size={22} color={colors.mutedForeground} />
                 )}
                 <View style={[{ gap: 2 }, (waiting || view.stage === "cancelled") && { flex: 1 }]}>
-                  <AppText variant={waiting ? "subtitle" : "headline"} accessibilityRole="header">
-                    {view.title}
-                  </AppText>
-                  {view.lines.map((line) => (
-                    <AppText key={line} variant="body" tone="muted">
-                      {line}
+                  <View accessibilityLiveRegion="polite" style={{ gap: 2 }}>
+                    <AppText variant={waiting ? "subtitle" : "headline"} accessibilityRole="header">
+                      {view.title}
                     </AppText>
-                  ))}
+                    {view.lines.map((line) => (
+                      <AppText key={line} variant="body" tone="muted">
+                        {line}
+                      </AppText>
+                    ))}
+                  </View>
+                  {waiting && (
+                    <SearchTime trip={trip} answeredAt={tripQuery.dataUpdatedAt} visible={tripScreenVisible} />
+                  )}
                 </View>
               </View>
             )}
