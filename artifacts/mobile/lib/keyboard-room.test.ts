@@ -11,8 +11,8 @@ test("no text field is left without room for the keyboard", () => {
     readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).map((name) => join(root, dir, name)),
   );
   const pages = files.filter((file) => {
-    if (!file.endsWith(".tsx") || /(PremiumField|FormField)\.tsx$/.test(file)) return false;
-    return /<(TextInput|PremiumField|FormField)\b/.test(readFileSync(file, "utf8"));
+    if (!file.endsWith(".tsx") || /(PremiumField|FormField|DriverNoteField)\.tsx$/.test(file)) return false;
+    return /<(TextInput|PremiumField|FormField|DriverNoteField)\b/.test(readFileSync(file, "utf8"));
   });
   assert.ok(pages.length >= 11, `${pages.length} files`);
   for (const file of pages) {

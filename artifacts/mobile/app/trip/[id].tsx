@@ -32,6 +32,7 @@ import { ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
+import { DriverNoteCard } from "@/components/DriverNoteCard";
 import { PlateBoxes } from "@/components/PlateBoxes";
 import { RouteMap } from "@/components/RouteMap";
 import { SearchTime } from "@/components/SearchTime";
@@ -447,6 +448,7 @@ export default function TripDetailScreen() {
                 </View>
               </View>
             )}
+            <DriverNoteCard trip={trip} stage={view.stage} />
             {isNoDriverCancel(trip) && (
               <InlineNotice
                 tone="error"

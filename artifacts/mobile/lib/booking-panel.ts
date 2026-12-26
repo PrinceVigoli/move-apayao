@@ -28,6 +28,22 @@ export function mapTap({
   return pickup ? { sets: "dropoff", hint: false } : { sets: "pickup", hint: true };
 }
 
+/** What is typed in while the keyboard is open: the panel then shows only that. */
+export function typedIn({
+  keyboard,
+  searched,
+  note,
+}: {
+  keyboard: boolean;
+  /** The place that was typed last, until it is set. */
+  searched: PointField | null;
+  /** The cursor is in the note for the driver. */
+  note: boolean;
+}): PointField | "note" | null {
+  if (!keyboard) return null;
+  return note ? "note" : searched;
+}
+
 /** Who has moved the list this short ago is still looking at it. */
 const JUST_MOVED_MS = 3_000;
 /** No finger stays longer: Android does not always say that it is gone (a phone call). */

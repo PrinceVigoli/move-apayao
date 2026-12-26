@@ -211,6 +211,11 @@ export interface OutboxItem {
   /** The server's message (`invalid`) or the closed reason (`closed`). */
   failureMessage: string | null;
   lastError: "network" | "rate_limited" | null;
+  /**
+   * Set: it is for this driver only, and only until the ride starts. That is
+   * asked again right before it is sent, however long it waited for signal.
+   */
+  onlyDriverId?: string;
 }
 
 export function newOutboxItem(input: {
@@ -227,6 +232,7 @@ export function newOutboxItem(input: {
   fileUri?: string | null;
   photoWidth?: number | null;
   photoHeight?: number | null;
+  onlyDriverId?: string;
 }): OutboxItem {
   return {
     clientMessageId: input.clientMessageId.toLowerCase(),
@@ -248,6 +254,7 @@ export function newOutboxItem(input: {
     failure: null,
     failureMessage: null,
     lastError: null,
+    ...(input.onlyDriverId === undefined ? {} : { onlyDriverId: input.onlyDriverId }),
   };
 }
 
@@ -401,11 +408,13 @@ export function resumeNow(items: readonly OutboxItem[], nowMs: number): OutboxIt
   );
 }
 
-/** "Tap to retry": only a message that gave up after the automatic attempts. */
-export function retryItem(items: readonly OutboxItem[], clientMessageId: string, nowMs: number): OutboxItem[] {
+/** "Tap to retry": only a message that gave up after the automatic attempts. The same list when it did not. */
+export function retryItem(items: OutboxItem[], clientMessageId: string, nowMs: number): OutboxItem[] {
   const id = clientMessageId.toLowerCase();
+  const gaveUp = (i: OutboxItem) => i.clientMessageId === id && i.status === "failed" && i.failure === "gave_up";
+  if (!items.some(gaveUp)) return items;
   return items.map((i) =>
-    i.clientMessageId === id && i.status === "failed" && i.failure === "gave_up"
+    gaveUp(i)
       ? { ...i, status: "pending" as const, failure: null, failureMessage: null, attempts: 0, nextAttemptAtMs: nowMs, lastError: null }
       : i,
   );
@@ -471,7 +480,8 @@ function isOutboxItem(v: unknown): v is StoredItem {
     (i.status === "pending" || i.status === "failed") &&
     (i.failure === null || (isStr(i.failure) && FAILURES.has(i.failure))) &&
     isStrOrNull(i.failureMessage) &&
-    (i.lastError === null || i.lastError === "network" || i.lastError === "rate_limited")
+    (i.lastError === null || i.lastError === "network" || i.lastError === "rate_limited") &&
+    (i.onlyDriverId === undefined || isStr(i.onlyDriverId))
   );
 }
 

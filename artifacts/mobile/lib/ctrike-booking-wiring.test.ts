@@ -233,18 +233,25 @@ test("a dead connection never leaves the fare, a search or Book waiting forever"
   assert.match(screen, /if \(check === bookCheckRef\.current\) setCheckingFare\(false\);/);
 });
 
-test("both places set and priced: the whole card is in view above the button on the owner's phone", () => {
+test("both places set and priced: the note and the whole card are in view above the button on the owner's phone", () => {
   const screen = booking();
   // The page's own styles, for 411 x 891 dp, text size 1.1 and the phone's three buttons (48 dp).
-  const styles = block(screen, /const styles = StyleSheet\.create\(\{[\s\S]*\}\);\s*$/, "styles");
-  const s = new Function("spacing", "radius", "MIN_TARGET", styles.replace("const styles = StyleSheet.create(", "return ("))(
-    spacing,
-    radius,
-    MIN_TARGET,
-  );
+  const stylesOf = (source: string) =>
+    new Function(
+      "spacing",
+      "radius",
+      "MIN_TARGET",
+      "type",
+      block(source, /const styles = StyleSheet\.create\(\{[\s\S]*\}\);\s*$/, "styles")
+        .replace("const styles = StyleSheet.create(", "return ("),
+    )(spacing, radius, MIN_TARGET, type);
+  const s = stylesOf(screen);
   const line = (variant: TypeVariant, lines = 1) => type[variant].lineHeight * 1.1 * lines;
-  // The second field has the thick edge of the place that a tap sets.
-  const fields = 48 + 10 + 50;
+  const noteField = read("../components/DriverNoteField.tsx");
+  const n = stylesOf(noteField);
+  assert.equal(n.input.padding, 0);
+  // The label and the line under it, with the thick edge of a field that has the cursor.
+  const note = 2 * (2 + n.box.paddingVertical) + line("caption") + line("body");
   const card =
     2 * (s.vehicleCard.borderWidth + s.vehicleCard.paddingVertical) +
     4 * s.vehicleCard.gap +
@@ -253,11 +260,12 @@ test("both places set and priced: the whole card is in view above the button on 
     s.fareTotal.paddingTop +
     line("headline") +
     line("bodySm", 2);
-  const panel =
-    s.sheet.paddingTop + s.slimHit.minHeight + fields + s.list.gap + 48 +
-    s.list.gap + card + s.bookButton.marginTop + 48 + 48 + spacing.sm;
-  // The panel stays at 60 % of the screen: the map keeps its room.
-  assert.ok(panel <= sheetMaxHeight(891, 163, 0), `${panel}`);
+  const around = s.sheet.paddingTop + s.slimHit.minHeight + s.bookButton.marginTop + 48 + 48 + spacing.sm;
+  // The panel stays at 60 % of the screen: the map keeps its room. The end of
+  // the list is in view with the price (showPriceEnd), the places are above it.
+  const seats = 48;
+  const inList = seats + s.list.gap + note + s.list.gap + card;
+  assert.ok(around + inList <= sheetMaxHeight(891, 163, 0), `${around + inList}`);
   // The parts that this sum is made of. One gap for the whole list, and no margins beside it.
   assert.match(screen, /contentContainerStyle=\{styles\.list\}/);
   for (const part of ["inputWrapper", "terminalNote", "approxCard", "predictions", "noMatch", "seatRow", "vehicleCard"]) {
