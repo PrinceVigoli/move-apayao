@@ -33,6 +33,7 @@ import { useColors } from "@/hooks/useColors";
 import { useDataView } from "@/hooks/useDataView";
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { useHomePosition } from "@/hooks/useHomePosition";
+import { useEjeepVoice } from "@/hooks/useLguVoice";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { usePassengerPins } from "@/hooks/usePassengerPins";
 import { useRunTaps, useUnsentTaps } from "@/hooks/useRunTaps";
@@ -51,6 +52,7 @@ import {
   ejeepTripState,
   endTripQuestion,
   firstName,
+  isDayOver,
   isLate,
   isOver,
   isUnderWay,
@@ -58,6 +60,7 @@ import {
   nextRunAfter,
   noTripText,
   pastNextStop,
+  peopleBooked,
   placesOf,
   runsWithTaps,
   sendTripControl,
@@ -357,10 +360,12 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     line: line.find((l) => l.style === "road")?.points ?? null,
     me,
   };
+  const said = useEjeepVoice({ run, reservations: tickets, ...way, places, opened: card.opened });
 
   const state = ejeepTripState({ onDuty, status });
   const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
   const dutyWaits = dutyBusy(driver);
+  const dayOver = isDayOver({ state, onDuty, runs, run, view: todaysView, nowMs });
   const bar = ejeepBar({
     state,
     onDuty,
@@ -371,6 +376,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     nowMs,
     serviceOn: service.enabled,
     pastStop: !!run && pastNextStop({ run, ...way }),
+    dayOver,
   });
   const pill = ejeepPill({
     state,
@@ -396,8 +402,10 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     counted: rules?.sendsHops ?? false,
     next,
     notMarked: unmarked.length,
+    booked: peopleBooked(taps.run?.reservations),
     noTrip: noTripText({ view: todaysView, trips: runs.length }),
     hasNextRun: nextRun !== null,
+    dayOver,
   }).map((strip) => ({ ...strip, onPress: strip.key === "next" ? openNext : () => setDetails(true) }));
   const notice = ejeepHomeNotice({
     refused: refusal !== null,
@@ -513,6 +521,13 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
             <View style={ground}>
               <Notice tone="info" icon="map-pin">
                 Start duty to show your position on the map.
+              </Notice>
+            </View>
+          )}
+          {notice === null && said && (
+            <View style={ground}>
+              <Notice tone="info" icon="volume-2" announce={!said.aloud}>
+                {said.text}
               </Notice>
             </View>
           )}

@@ -102,23 +102,37 @@ test("an unknown count is a dash, said in words to a screen reader", () => {
 });
 
 // The next stop is stop 2; metres ahead come from the map's own road maths.
-const spotAt = (id: number, m: number | null, nextStopId = 2) => ({ id, lat: id, lon: 0, nextStopId, m });
-const ahead = (spots: ReturnType<typeof spotAt>[], stopM: number | null, over: object = {}) =>
+const wayOf = (m: number | null, over: object = {}) =>
+  m === null ? null : { m, passed: false, byRoad: true, inFront: true, ...over };
+const spotAt = (id: number, m: number | null, nextStopId = 2, over: object = {}) =>
+  ({ id, lat: id, lon: 0, nextStopId, way: wayOf(m, over) });
+const ahead = (spots: ReturnType<typeof spotAt>[], stop: number | null | ReturnType<typeof wayOf>, over: object = {}) =>
   v.nextUp({
     stops: LOOP,
     lastStopId: 1,
     live: true,
     spots,
-    metersTo: (place) => ("m" in place ? (place as { m: number | null }).m : stopM),
+    wayTo: (place) => ("way" in place ? (place as ReturnType<typeof spotAt>).way : typeof stop === "object" ? stop : wayOf(stop)),
     ...over,
   });
 
-test("nextUp: the next stop, with the people at it", () => {
-  assert.deepEqual(ahead([], 900), { kind: "stop", ordinal: 2, name: "Stop 2", waiting: 0 });
-  assert.deepEqual(ahead([], null, { lastStopId: 2 }), { kind: "stop", ordinal: 3, name: "Stop 3", waiting: 2 });
+test("nextUp: the next stop, with how far it is and the people at it", () => {
+  assert.deepEqual(ahead([], 900), { kind: "stop", ordinal: 2, name: "Stop 2", waiting: 0, m: 900 });
+  assert.deepEqual(ahead([], null, { lastStopId: 2 }), { kind: "stop", ordinal: 3, name: "Stop 3", waiting: 2, m: null });
+  // Without signal the phone still knows the road and where it is.
   assert.deepEqual(ahead([], 900, { stops: LOOP.map((s) => ({ ...s, waitingCount: null })), live: false }), {
-    kind: "stop", ordinal: 2, name: "Stop 2", waiting: null,
+    kind: "stop", ordinal: 2, name: "Stop 2", waiting: null, m: 900,
   });
+});
+
+test("nextUp: no metres to a stop that was passed, or when only the straight distance is known", () => {
+  const metres = (over: object) => {
+    const next = ahead([], wayOf(300, over));
+    return next?.kind === "stop" ? next.m : "no stop";
+  };
+  assert.equal(metres({}), 300);
+  assert.equal(metres({ passed: true }), null);
+  assert.equal(metres({ byRoad: false }), null);
 });
 
 test("nextUp: someone waiting on the road before that stop comes first, the nearest of them", () => {
@@ -134,6 +148,8 @@ test("nextUp: someone waiting on the road before that stop comes first, the near
 test("nextUp: a person the e-trike already passed is not 'ahead' again after the whole loop", () => {
   assert.equal(ahead([spotAt(1, 8000)], 900)?.kind, "stop");
   assert.deepEqual(ahead([spotAt(1, 8000), spotAt(2, 300)], 900), { kind: "point", count: 1, m: 300, before: "Stop 2" });
+  // Behind it by the road, and nearer than the stop.
+  assert.equal(ahead([spotAt(1, 60, 2, { passed: true })], 900)?.kind, "stop");
 });
 
 test("nextUp: without a position the person still shows, without metres", () => {
@@ -145,11 +161,46 @@ test("nextUp: before the first stop, and nothing when nobody knows which stop wa
   assert.equal(ahead([], null, { lastStopId: null, live: false }), null, "after a start without signal");
 });
 
-test("the strip above the buttons says it in a few words", () => {
-  assert.deepEqual(v.nextUpStrip({ kind: "stop", ordinal: 2, name: "Pudtol Market", waiting: 3 }), {
-    label: "Next stop", value: "2 · Pudtol Market · 3 waiting",
+/** For the voice: the next stop is stop 2, `stop` metres ahead, with `waiting` people at it. */
+const waits = (spots: ReturnType<typeof spotAt>[], stop: ReturnType<typeof wayOf>, waiting = 2, over: object = {}) =>
+  v.waitingAhead({
+    stops: LOOP.map((s) => ({ ...s, lat: 18.3, lon: s.id, waitingCount: s.id === 2 ? waiting : 9 })),
+    lastStopId: 1,
+    spots,
+    wayTo: (place) => ("way" in place ? (place as ReturnType<typeof spotAt>).way : stop),
+    ...over,
   });
-  assert.equal(v.nextUpStrip({ kind: "stop", ordinal: 2, name: "Pudtol Market", waiting: null }).value, "2 · Pudtol Market · – waiting");
+
+test("waitingAhead: the next stop when people wait there, else nobody", () => {
+  assert.deepEqual(waits([], wayOf(280)), { stopId: 2, at: { lat: 18.3, lon: 2 }, count: 2, m: 280 });
+  assert.equal(waits([], wayOf(280), 0), null, "the 9 people at stop 3 are not next");
+  assert.equal(waits([], wayOf(280), 2, { lastStopId: null }), null, "no stop reached yet");
+});
+
+test("waitingAhead: people on the road before that stop come first, those at one place together", () => {
+  const people = [spotAt(1, 600), spotAt(2, 200), spotAt(3, 215)];
+  assert.deepEqual(waits(people, wayOf(900)), { stopId: 2, at: { lat: 2, lon: 0 }, count: 2, m: 200 });
+  // Behind the e-trike: the stop is next, with those who wait at the stop itself.
+  const stops = LOOP.map((s) => ({ ...s, lat: 18.3, lon: s.id, waitingCount: 3, spotWaitingCount: 1 }));
+  assert.equal(waits([spotAt(1, 60, 2, { passed: true, inFront: false })], wayOf(280), 0, { stops })?.count, 2);
+});
+
+test("waitingAhead: only where the road says that the place is still in front", () => {
+  for (const over of [{ passed: true, inFront: false }, { inFront: false }, { byRoad: false }]) {
+    assert.equal(waits([], wayOf(200, over)), null, JSON.stringify(over));
+    assert.equal(waits([spotAt(1, 100, 2, over)], null), null, JSON.stringify(over));
+  }
+  assert.equal(waits([], null), null, "no position");
+  // Beside someone on the road: the stop is not said yet.
+  assert.equal(waits([spotAt(1, 10, 2, { inFront: false })], wayOf(280)), null);
+});
+
+test("the strip above the buttons says it in a few words", () => {
+  const market = { kind: "stop", ordinal: 3, name: "Market", waiting: 2, m: 800 } as const;
+  assert.deepEqual(v.nextUpStrip(market), { label: "Next stop", value: "3 · Market · 800 m · 2 waiting" });
+  assert.equal(v.nextUpStrip({ ...market, m: 12 }).value, "3 · Market · here · 2 waiting");
+  assert.equal(v.nextUpStrip({ ...market, m: null }).value, "3 · Market · 2 waiting");
+  assert.equal(v.nextUpStrip({ ...market, waiting: null }).value, "3 · Market · 800 m · – waiting");
   assert.deepEqual(v.nextUpStrip({ kind: "point", count: 1, m: 200, before: "Pudtol Market" }), {
     label: "Next", value: "1 waiting · 200 m ahead",
   });
@@ -295,6 +346,42 @@ test("wiring: the e-trike home is the map with small parts over it", () => {
   assert.match(details, /ETRIKE_FULL_HINT/);
   assert.match(details, /<AlwaysLocationNotice/);
   assert.match(details, /row\.isLast && <StatusPill label="Last reached"/);
+});
+
+test("'End duty?': what the driver loses, and everybody who waits, counted once", () => {
+  // Those on the road are in the number of the stop after them.
+  const stops = [{ ...stop(1, 1, 2), spotWaitingCount: 2 }, stop(2, 2, 0), { ...stop(3, 3, 1), spotWaitingCount: 0 }];
+  assert.equal(v.waitingOnRoute(stops), 3);
+  assert.equal(v.waitingOnRoute(stops.map((s) => ({ ...s, waitingCount: null }))), null, "without signal nobody knows");
+  assert.equal(v.endDutyBody(3), "Passengers will not see your e-trike any more. 3 people are waiting on your route.");
+  assert.equal(v.endDutyBody(1), "Passengers will not see your e-trike any more. 1 person is waiting on your route.");
+  for (const nobody of [0, null, v.waitingOnRoute([])]) {
+    assert.equal(v.endDutyBody(nobody), "Passengers will not see your e-trike any more.");
+  }
+});
+
+test("wiring: every 'End duty' of the e-trike asks first, on every page", () => {
+  const panel = read("../components/EtrikeRoutePanel.tsx");
+  const question = panel.slice(panel.indexOf("<QuestionSheet"), panel.indexOf("/>", panel.indexOf("<QuestionSheet")));
+  assert.match(question, /visible=\{asking\}/);
+  assert.match(question, /title="End duty\?"\s*body=\{endDutyBody\(waitingOnRoute\(stops\)\)\}\s*keepTitle="Keep driving"\s*endTitle=\{WORDS\.end\}/);
+  assert.match(question, /onEnd=\{press\(\(\) => \{\s*setAsking\(false\);\s*void driver\.goOffline\(\);\s*\}\)\}/);
+  // Nothing else in the panel ends the duty.
+  assert.equal(panel.match(/goOffline\(/g)?.length, 1);
+  assert.match(panel, /\{ title: WORDS\.end, onPress: askEnd, loading: busy \}/, "the pages without a map");
+  assert.match(panel, /onPress=\{control === "go_offline" \? askEnd : press\(\(\) => void driver\.goOnline\(\)\)\}/, "the big switch");
+  assert.match(panel.slice(panel.indexOf("const details = ("), panel.indexOf("<DriverMapHome")), /title=\{WORDS\.end\}[\s\S]{0,80}onPress=\{askEnd\}/);
+  assert.match(panel, /<NotAssignedView\s+mode="etrike"\s+onEndDuty=\{askEnd\}/);
+  assert.match(read("../components/NotAssignedView.tsx"), /onPress=\{onEndDuty \?\? \(\(\) => void driver\.goOffline\(\)\)\}/);
+  // The sheet is on every page the driver can be on.
+  const body = panel.slice(panel.indexOf("const question = ("), panel.indexOf("function StatePage"));
+  const pages = body.match(/^ {2,4}return \(\s*<>/gm)?.length;
+  assert.equal(pages, body.match(/^ {2,4}return \(/gm)?.length);
+  assert.equal(pages, body.match(/\{question\}\s*<\/>/g)?.length);
+  // Duty that ended by itself takes the question away; the end of a double tap answers nothing.
+  assert.match(panel, /if \(control !== "go_offline"\) setAsking\(false\);\s*\}, \[control\]\);/);
+  assert.match(panel, /useTouchGuard\(`\$\{asking\}\|\$\{control\}`\)/);
+  assert.doesNotMatch(read("../components/FixedLoopOperatorPanel.tsx"), /QuestionSheet/, "the e-jeep does not ask");
 });
 
 test("wiring: Full is a switch of its own beside the duty button, only on duty and when known", () => {

@@ -148,6 +148,26 @@ const ON_ROAD_M = 100;
 /** The server takes a stop up to this far from the road. */
 const STOP_NEAR_ROAD_M = 500;
 
+/** The way to a place. */
+export interface Way {
+  m: number;
+  /** The place is behind. */
+  passed: boolean;
+  /** `m` is along the road; false: straight across. */
+  byRoad: boolean;
+  /** Not even beside the place yet. A few metres behind is neither this nor `passed`. */
+  inFront: boolean;
+}
+
+/** `gaps`: along the road, one for each time it goes by; less than zero is behind. */
+function wayByRoad(gaps: readonly number[], straight: number): Way {
+  const ahead = gaps.filter((gap) => gap > -HERE_M);
+  const passed = ahead.length === 0;
+  const along = (passed ? gaps : ahead).reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+  // The road is never shorter than the straight way.
+  return { m: Math.max(Math.abs(along), straight), passed, byRoad: true, inFront: along > 0 };
+}
+
 /**
  * How far it still is, along the road. `passed`: every way the line goes by,
  * the target is behind. Without a line, or away from it, the straight distance
@@ -159,14 +179,13 @@ export function metersAhead(
   me: MapPoint,
   target: MapPoint,
   { loop = false } = {},
-): { m: number; passed: boolean } {
+): Way {
   const straight = distanceM(latLon(me), latLon(target));
-  if (!line || line.length < 2) return { m: straight, passed: false };
+  const across: Way = { m: straight, passed: false, byRoad: false, inFront: false };
+  if (!line || line.length < 2) return across;
   const mine = passes(line, me);
   const theirs = passes(line, target);
-  if (nearest(mine).offM > ON_ROAD_M || nearest(theirs).offM > STOP_NEAR_ROAD_M) {
-    return { m: straight, passed: false };
-  }
+  if (nearest(mine).offM > ON_ROAD_M || nearest(theirs).offM > STOP_NEAR_ROAD_M) return across;
   const roundM = loop ? lengthOf(line) : 0;
   const gaps = mine.flatMap((a) =>
     theirs.map((b) => {
@@ -174,11 +193,118 @@ export function metersAhead(
       return gap > -HERE_M ? gap : gap + roundM;
     }),
   );
-  const ahead = gaps.filter((gap) => gap > -HERE_M);
-  const passed = ahead.length === 0;
-  const along = Math.min(...(passed ? gaps : ahead).map(Math.abs));
-  // The road is never shorter than the straight way.
-  return { m: Math.max(along, straight), passed };
+  return wayByRoad(gaps, straight);
+}
+
+/** For the card "Next": only the road says how far it is to drive, and only to a place still to come. */
+export const metresToDrive = (way: Way | null): number | null => (way?.byRoad && !way.passed ? way.m : null);
+
+/** For "… ahead" in the voice: only while the road says that the place is in front. */
+export const metresInFront = (way: Way | null): number | null => (way?.byRoad && way.inFront ? way.m : null);
+
+/** The part of an e-trike's loop from the last stop it reached to the next one. */
+export interface LoopLeg {
+  line: readonly MapPoint[];
+  next: MapPoint;
+  /** The last stop, along the line. */
+  startM: number;
+  /** From there to the next stop. */
+  lengthM: number;
+  /** Once round. */
+  roundM: number;
+}
+
+const roundAgain = (m: number, roundM: number) => ((m % roundM) + roundM) % roundM;
+
+/**
+ * A loop is often one road out and back, so the line goes by most places
+ * twice. The stops are on it in the order they are driven, and that tells which
+ * of the two is meant. `next`: the place of the next stop in `stops`. Null: no
+ * next stop, no road, or not the road of these stops.
+ */
+export function loopLeg(
+  line: readonly MapPoint[] | null,
+  stops: readonly MaybePinned[],
+  next: number,
+): LoopLeg | null {
+  const place = stops[next] && stopPoint(stops[next]);
+  if (!line || line.length < 2 || !place) return null;
+  const along: number[] = [];
+  for (const stop of stops) {
+    const pin = stopPoint(stop);
+    const before = along.at(-1) ?? 0;
+    const found = pin && passes(line, pin).find((p) => p.alongM >= before && p.offM <= STOP_NEAR_ROAD_M);
+    if (!found) return null;
+    along.push(found.alongM);
+  }
+  const roundM = lengthOf(line);
+  const startM = along.at(next - 1)!;
+  return { line, next: place, startM, lengthM: roundAgain(along[next] - startM, roundM), roundM };
+}
+
+/** A stop counts as reached some way before its pin. */
+const REACHED_BEFORE_M = 150;
+
+/**
+ * How far the vehicle is from the last stop, along the leg; more than the leg
+ * is long: it drove past the next stop. `from`: where it came from, so which
+ * way it drives. Null: not on the road, or it could be at two places of the leg.
+ */
+export function placeOnLeg(leg: LoopLeg, me: MapPoint, from: MapPoint | null): number | null {
+  const { line, startM, lengthM, roundM } = leg;
+  const mine = passes(line, me);
+  if (nearest(mine).offM > ON_ROAD_M) return null;
+  const before = from ? passes(line, from) : [];
+  const furthest = from ? 2 * distanceM(latLon(from), latLon(me)) + HERE_M : 0;
+  const thisWay = mine.filter((a) =>
+    before.some((b) => {
+      const driven = roundAgain(a.alongM - b.alongM, roundM);
+      return driven > 0 && driven <= furthest;
+    }),
+  );
+  const sinceLast = (thisWay.length > 0 ? thisWay : mine).map(({ alongM }) => {
+    const m = roundAgain(alongM - startM, roundM);
+    return m > lengthM + HERE_M && roundM - m <= REACHED_BEFORE_M ? m - roundM : m;
+  });
+  const onLeg = sinceLast.filter((m) => m <= lengthM + HERE_M);
+  if (onLeg.length === 0) return Math.min(...sinceLast);
+  const first = Math.min(...onLeg);
+  // Where the road turns, both are the same place.
+  return Math.max(...onLeg) - first <= 2 * HERE_M ? first : null;
+}
+
+/** The way from there (`placeOnLeg`) to the next stop, or to someone on the road before it. Null: they are not on this leg. */
+export function wayOnLeg(leg: LoopLeg, atM: number, me: MapPoint, place: MapPoint): Way | null {
+  const { line, next, startM, lengthM, roundM } = leg;
+  const isNext = place.latitude === next.latitude && place.longitude === next.longitude;
+  const places = isNext
+    ? [lengthM]
+    : passes(line, place)
+        .map(({ alongM }) => roundAgain(alongM - startM, roundM))
+        .filter((m) => m <= lengthM);
+  if (places.length === 0) return null;
+  return wayByRoad(
+    places.map((m) => m - atM),
+    distanceM(latLon(me), latLon(place)),
+  );
+}
+
+/** Where a vehicle came from. */
+export interface Trail {
+  from: MapPoint | null;
+  at: MapPoint | null;
+}
+
+export const NO_TRAIL: Trail = { from: null, at: null };
+
+/** Less than this may be the phone's position jumping, not the vehicle moving. */
+const MOVED_M = 30;
+
+/** The next one for where the vehicle is now; the same object when nothing changed. */
+export function trailStep(trail: Trail, me: MapPoint | null): Trail {
+  if (!me) return NO_TRAIL;
+  if (trail.at && distanceM(latLon(trail.at), latLon(me)) < MOVED_M) return trail;
+  return { from: trail.at, at: me };
 }
 
 /** "here", "120 m", "1.2 km". */
