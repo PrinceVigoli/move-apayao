@@ -61,6 +61,8 @@ export function Notice({
   const isAlert = announce ?? tone === "error";
   return (
     <View
+      // Without it Android has the texts beside this view, and says nothing.
+      collapsable={false}
       accessibilityRole={isAlert ? "alert" : undefined}
       accessibilityLiveRegion={isAlert ? "polite" : "none"}
       style={[

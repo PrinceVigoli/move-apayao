@@ -65,6 +65,7 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
       <View
         pointerEvents="none"
         onLayout={(e) => topBanners.set("signal", e.nativeEvent.layout.height)}
+        collapsable={false}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: background }]}

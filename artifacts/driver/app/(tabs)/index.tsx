@@ -133,11 +133,20 @@ function useEtrikeEndDuty(asks: boolean, page: string) {
 }
 
 /** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
-function AssignmentErrorView({ endDuty, onRetry }: { endDuty: StateAction | undefined; onRetry: () => void }) {
+function AssignmentErrorView({
+  endDuty,
+  announce,
+  onRetry,
+}: {
+  endDuty: StateAction | undefined;
+  announce?: boolean;
+  onRetry: () => void;
+}) {
   return (
     <StateView
       fill
       kind="error"
+      announce={announce}
       title="Couldn't load your work for today."
       body="Please try again."
       leading={<SosButton style={{ alignSelf: "center" }} />}
@@ -249,7 +258,7 @@ function EjeepRunsContent() {
           secondaryAction={endDuty}
         />
       ) : state === "error" ? (
-        <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); assignment.refetch(); }} />
+        <AssignmentErrorView endDuty={endDuty} announce={false} onRetry={() => { profile.refetch(); assignment.refetch(); }} />
       ) : (
         <NotAssignedView
           mode="ejeep"

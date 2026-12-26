@@ -1,7 +1,7 @@
 /**
  * What a screen reader calls a button. Without an accessibilityLabel Android
  * puts the texts inside it together, and an icon is a text too: a sign nobody
- * can say, then the word (", Home"; F23).
+ * can say, then the word (", Home"; F23). And what it reads out by itself.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -69,4 +69,43 @@ test("the tabs say their word only", () => {
   const named = [...layout.matchAll(/title: (.+),\s+tabBarAccessibilityLabel: (.+),/g)];
   assert.equal(named.length, tabs);
   for (const [, title, spoken] of named) assert.equal(spoken, title);
+});
+
+const at = (tag: Tag, file: string) =>
+  `${file}:${tag.getSourceFile().getLineAndCharacterOfPosition(tag.getStart()).line + 1}`;
+
+test("an area that is read out by itself keeps its texts inside", () => {
+  // React Native leaves out a plain view, or puts its texts beside it: then Android has nothing to read.
+  const silent: string[] = [];
+  let views = 0;
+  for (const { file, tags } of pages()) {
+    for (const tag of tags) {
+      if (!attribute(tag, "accessibilityLiveRegion") || nameOf(tag) === "Text") continue;
+      views += 1;
+      const kept =
+        attribute(tag, "collapsable") === "collapsable={false}" ||
+        ["accessible", "accessible={true}"].includes(attribute(tag, "accessible") ?? "");
+      if (!kept) silent.push(at(tag, file));
+    }
+  }
+  assert.ok(views > 8, String(views));
+  assert.deepEqual(silent, []);
+});
+
+test("an error on a page that asks again by itself is not read out at every try", () => {
+  const read = (path: string) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
+  assert.match(read("components/ui/StateView.tsx"), /const isRead = isProblem && announce;[\s\S]*accessibilityLiveRegion=\{isRead \? "polite" : "none"\}/);
+  const errors = (path: string) => (pages().find(({ file }) => file.replace(/\\/g, "/") === path)?.tags ?? []).filter(
+    (tag) => attribute(tag, "kind") === 'kind="error"',
+  );
+  for (const [path, count] of [["components/EtrikeRoutePanel.tsx", 1], ["components/ejeep/EjeepSheet.tsx", 2]] as const) {
+    const shown = errors(path);
+    assert.equal(shown.length, count, path);
+    for (const tag of shown) assert.equal(attribute(tag, "announce"), "announce={false}", at(tag, path));
+  }
+  // The e-jeep's trips are asked for every 15 seconds; the profile before them only once.
+  const home = read("app/(tabs)/index.tsx");
+  const trips = home.indexOf("function EjeepRunsContent");
+  assert.match(home.slice(trips), /<AssignmentErrorView endDuty=\{endDuty\} announce=\{false\}/);
+  assert.doesNotMatch(home.slice(home.indexOf("function LguDriveContent"), trips), /announce=/);
 });

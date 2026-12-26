@@ -66,6 +66,7 @@ export function DeferredGateBanner({
     <View pointerEvents="none" style={[styles.overlay, { top: insets.top + signalBar }]}>
       <View
         onLayout={(e) => topBanners.set("gate", e.nativeEvent.layout.height)}
+        collapsable={false}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}
