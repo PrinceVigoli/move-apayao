@@ -94,6 +94,7 @@ import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
   CHAT_QUERY_STATUSES,
+  chatAskOnReturn,
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
@@ -358,6 +359,12 @@ export default function TripDetailScreen() {
         ? CHAT_POLL_MS
         : false,
   });
+  // The timer begins anew when the page comes to the front: do not wait for it.
+  const inFrontAfterRide = tripScreenVisible && trip?.status === "completed";
+  useEffect(() => {
+    if (inFrontAfterRide && chatAskOnReturn(chatQuery, Date.now())) void chatQuery.refetch({ cancelRefetch: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inFrontAfterRide]);
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
     status: trip?.status,

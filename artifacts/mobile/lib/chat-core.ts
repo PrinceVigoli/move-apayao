@@ -559,6 +559,21 @@ export function chatRefused(error: unknown): boolean {
   return kind === "forbidden" || kind === "not_found";
 }
 
+const JUST_ASKED_MS = 5_000;
+
+/**
+ * Whether to ask at once when the ride's page is in front again after the
+ * ride: its last answer said that the chat is open, and it is not of just now.
+ */
+export function chatAskOnReturn(
+  query: { data: { chatOpen: boolean } | undefined; dataUpdatedAt: number; error: unknown },
+  nowMs: number,
+): boolean {
+  if (!query.data?.chatOpen || chatRefused(query.error)) return false;
+  const age = nowMs - query.dataUpdatedAt;
+  return age < 0 || age >= JUST_ASKED_MS;
+}
+
 /**
  * One try has failed, and the chat has not come since the app was started. Not
  * `isError`: without messages React Query counts each new try as a first one,

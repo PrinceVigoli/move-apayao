@@ -14,6 +14,7 @@ import {
   chatEntryVisible,
   chatLoadFailed,
   chatPushTripId,
+  chatAskOnReturn,
   chatRefused,
   isRouteOnScreen,
   notificationRefreshes,
@@ -681,6 +682,27 @@ describe("composerState", () => {
     }
     const hook = readFileSync(new URL("../hooks/useTripChat.ts", import.meta.url), "utf8");
     assert.match(hook, /refetchInterval: \(query\) => \{\s*if \(chatRefused\(query\.state\.error\)\) return false;/);
+  });
+
+  it("back on the ride's page after the ride: an open chat is asked for once at once, not when it just was", () => {
+    const now = Date.parse("2026-12-26T08:10:00Z");
+    const chat = (age: number, over: object = {}) => ({ data: { chatOpen: true }, dataUpdatedAt: now - age, error: null, ...over });
+    for (const age of [5_000, 90_000, 20 * 60_000]) assert.equal(chatAskOnReturn(chat(age), now), true, String(age));
+    for (const age of [0, 4_999]) assert.equal(chatAskOnReturn(chat(age), now), false, String(age));
+    // The phone's clock was put back since: nobody knows how old it is.
+    assert.equal(chatAskOnReturn(chat(-60_000), now), true);
+    // Closed is the end, and so is a refusal; without an answer the first question is on its way.
+    assert.equal(chatAskOnReturn(chat(90_000, { data: { chatOpen: false } }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { data: undefined }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { error: { status: 403, data: null } }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { error: new Error("Network request failed") }), now), true);
+    // Only when the page comes to the front or the ride ends, never because an answer came.
+    const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(page, /const inFrontAfterRide = tripScreenVisible && trip\?\.status === "completed";/);
+    assert.match(
+      page,
+      /useEffect\(\(\) => \{\s*if \(inFrontAfterRide && chatAskOnReturn\(chatQuery, Date\.now\(\)\)\) void chatQuery\.refetch\(\{ cancelRefetch: false \}\);\s*(\/\/[^\n]*\s*)*\}, \[inFrontAfterRide\]\);/,
+    );
   });
 
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
