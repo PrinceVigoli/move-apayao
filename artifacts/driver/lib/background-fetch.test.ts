@@ -15,6 +15,7 @@ import {
   setReadTimeout,
   type CustomFetchOptions,
 } from "@workspace/api-client-react";
+import { positionIsLate } from "./location-mode";
 import { isOfflineFailure } from "./offline-errors";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -281,15 +282,16 @@ describe("what is sent with a locked phone", () => {
     assert.doesNotMatch(read("./sos-engine.ts"), /setTimeout|AbortController/);
   });
 
-  test("one live position at a time, and the last one before a stop is not lost", async () => {
-    // The real text of the function: its file needs the phone's own modules.
+  /** The real text of the function (its file needs the phone's own modules). A point is just when it was taken. */
+  function liveSender() {
     const text = /export async function sendLivePosition\([^)]*\)[^{]*(\{[\s\S]*?\n\})/.exec(
       read("./location-task.ts").replace(/\r\n/g, "\n"),
-    )![1]!;
+    )![1]!
+      .replace("point.capturedAt", "new Date(point).toISOString()");
     const asked: { point: number; end: (ok: boolean) => void }[] = [];
     const send = new Function(
-      "API_BASE_URL", "LIVE_PUT_TIMEOUT_MS", "appHeaders", "getAccessToken", "backgroundFetch", "console",
-      `let livePutRunning = false; let leftOut = null;
+      "API_BASE_URL", "LIVE_PUT_TIMEOUT_MS", "appHeaders", "getAccessToken", "backgroundFetch", "console", "positionIsLate",
+      `let livePutRunning = false; let leftOut = null; let newestLiveAtMs = null;
        async function sendLivePosition(point) ${text}
        return sendLivePosition;`,
     )(
@@ -299,9 +301,28 @@ describe("what is sent with a locked phone", () => {
           asked.push({ point: JSON.parse(body), end: (ok) => (ok ? resolve() : reject(new TypeError("Network request failed"))) }),
         ),
       { warn: () => undefined },
+      positionIsLate,
     ) as (point: number) => Promise<void>;
-    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    return { asked, send, settle: () => new Promise((resolve) => setImmediate(resolve)) };
+  }
 
+  test("a position that waited on the phone never takes the vehicle back", async () => {
+    const { asked, send, settle } = liveSender();
+    const now = Date.now();
+    void send(now - 5_000);
+    await settle();
+    await send(now - 400_000); // while the newest one is on its way
+    asked[0]!.end(true);
+    await settle();
+    await send(now - 300_000); // and after it
+    assert.equal(asked.length, 1);
+    void send(now);
+    await settle();
+    assert.deepEqual(asked.map((x) => x.point), [now - 5_000, now]);
+  });
+
+  test("one live position at a time, and the last one before a stop is not lost", async () => {
+    const { asked, send, settle } = liveSender();
     const first = send(1);
     await settle();
     await send(2); // these two do not wait: the upload of the queue comes right after
@@ -330,6 +351,8 @@ describe("what is sent with a locked phone", () => {
     assert.match(push, /if \(livePutRunning\) \{\s*leftOut = point;\s*return;\s*\}\s*livePutRunning = true;\s*try \{/);
     assert.doesNotMatch(push, /flushLocationQueue|drainSos/);
     assert.equal(task.match(/livePutRunning/g)?.length, 4);
+    // One that comes late is left out before it can take the place of a newer one that waits.
+    assert.match(push, /if \(positionIsLate\(\{[^}]*\}\)\) return;\s*newestLiveAtMs = takenAtMs;\s*if \(livePutRunning\)/);
     assert.match(task, /await sendLivePosition\(latest\);\s*(\/\/[^\n]*\s*)*await flushLocationQueue\(\);/);
     // The open app sends too: every fix without "Allow all the time", and the backstop of 45 s.
     const status = read("../contexts/DriverStatusContext.tsx");

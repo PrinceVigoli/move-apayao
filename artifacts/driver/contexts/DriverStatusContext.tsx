@@ -657,17 +657,17 @@ export function DriverStatusProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkWanted]);
 
-  // Backstop: while precise, if the OS sent no fix for 45 s, send a one-off
-  // fix so the arrival and no-show checks see a fresh position. Runs while
-  // the app's JS is alive. A fix that lands after going offline, signing
-  // out or the work ending is dropped (latches read at send time).
+  // Backstop: while online, if nothing was sent for 45 s, send a one-off fix
+  // (stationaryKeepaliveDue has the reasons). Runs while the app is in front.
+  // A fix that lands after going offline or signing out is dropped (latches
+  // read at send time).
   const signedInRef = useRef(isAuthenticated);
   signedInRef.current = isAuthenticated;
   const onlineRef = isOnlineRef;
   const deviceOfflineRef = useRef(deviceOffline);
   deviceOfflineRef.current = deviceOffline;
   useEffect(() => {
-    if (!precise) return;
+    if (!isOnline) return;
     let inFlight = false;
     let cancelled = false;
     const timer = setInterval(() => {
@@ -677,10 +677,10 @@ export function DriverStatusProvider({
       const sent = [lastBackgroundFixAtMs(), lastForegroundSentAtRef.current]
         .filter((t): t is number => t !== null);
       const lastFixAtMs = sent.length ? Math.max(...sent) : null;
-      if (!stationaryKeepaliveDue({ precise: true, lastFixAtMs, nowMs: Date.now() })) return;
+      if (!stationaryKeepaliveDue({ lastFixAtMs, nowMs: Date.now() })) return;
       inFlight = true;
       Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.BestForNavigation,
+        accuracy: precise ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
         // Otherwise Android opens its own "turn on location" question, again and again, also over an SOS.
         mayShowUserSettingsDialog: false,
       })
@@ -714,7 +714,7 @@ export function DriverStatusProvider({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [precise]);
+  }, [isOnline, precise]);
 
   // D6: back from the phone's settings with "Allow all the time" granted,
   // the prompt goes away and the shift starts sharing in the background too.

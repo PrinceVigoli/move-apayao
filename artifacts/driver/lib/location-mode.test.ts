@@ -10,6 +10,7 @@ import {
   locationModeFor,
   locationOptionsFor,
   needsLocationRestart,
+  positionIsLate,
   preciseLocationWanted,
   stationaryKeepaliveDue,
   taskTickAction,
@@ -148,18 +149,42 @@ test("needsLocationRestart: only a running task in another mode restarts (idempo
   assert.equal(needsLocationRestart({ running: true, startedMode: null, desired: "run" }), true);
 });
 
-test("stationaryKeepaliveDue: only in precise mode, after 45 s without a fix", () => {
+test("stationaryKeepaliveDue: after 45 s without a fix", () => {
   const now = 1_000_000;
   assert.equal(KEEPALIVE_AFTER_MS, 45_000);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: now - 45_001, nowMs: now }), true);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: now - 10_000, nowMs: now }), false);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: null, nowMs: now }), true);
-  assert.equal(stationaryKeepaliveDue({ precise: false, lastFixAtMs: null, nowMs: now }), false);
+  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: now - 45_001, nowMs: now }), true);
+  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: now - 10_000, nowMs: now }), false);
+  assert.equal(stationaryKeepaliveDue({ lastFixAtMs: null, nowMs: now }), true);
+});
+
+test("wiring: a driver who stands and waits for a ride goes on sending, not only during one", () => {
+  // Without "Allow all the time" the open app's own watch waits for 10 metres: after 3 minutes at the terminal
+  // the server offered such a driver no ride any more, while the page said "Online".
+  const ctx = readFileSync(new URL("../contexts/DriverStatusContext.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const backstop = ctx.match(/useEffect\(\(\) => \{\n {4}if \(!isOnline\) return;\n {4}let inFlight = false;[\s\S]*?\n {2}\}, \[isOnline, precise\]\);/)?.[0] ?? "";
+  assert.match(backstop, /if \(!stationaryKeepaliveDue\(\{ lastFixAtMs, nowMs: Date\.now\(\) \}\)\) return;/);
+  assert.match(backstop, /if \(point\) void sendLivePosition\(point\);/);
+  assert.match(backstop, /mayShowUserSettingsDialog: false/);
+  assert.match(backstop, /\}, 15_000\);/);
+});
+
+test("positionIsLate: one that waited on the phone, not one of a clock that was put right", () => {
+  const now = 10_000_000;
+  const late = (takenAgo: number, newestAgo: number | null) =>
+    positionIsLate({ takenAtMs: now - takenAgo, newestAtMs: newestAgo === null ? null : now - newestAgo, nowMs: now });
+  assert.equal(late(300_000, 2_000), true, "five minutes old, after one of just now");
+  assert.equal(late(0, 5_000), false, "the next one");
+  assert.equal(late(300_000, null), false, "the first one at all: better than none");
+  assert.equal(late(300_000, 305_000), false, "old, but still the newest (the phone's clock is ahead of the satellites)");
+  assert.equal(late(6_000, 2_000), false, "two that changed places on the way: no matter");
+  // The clock was an hour ahead and was put right: every later one has an earlier time than the newest sent.
+  assert.equal(late(0, -3_600_000), false);
+  assert.equal(late(4_000, -3_600_000), false);
 });
 
 test("keepaliveFixMaySend: a fix landing after offline, sign-out or cleanup is dropped", () => {
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: true }), true);
-  assert.equal(keepaliveFixMaySend({ cancelled: true, signedIn: true, online: true }), false, "precise ended / unmounted");
+  assert.equal(keepaliveFixMaySend({ cancelled: true, signedIn: true, online: true }), false, "asked again meanwhile, or unmounted");
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: false, online: true }), false, "signed out");
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: false }), false, "went offline");
 });

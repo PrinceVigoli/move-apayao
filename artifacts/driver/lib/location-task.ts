@@ -13,6 +13,7 @@ import {
   activeWorkMarkerLive,
   locationTaskShouldRun,
   needsLocationRestart,
+  positionIsLate,
   taskTickAction,
   sosNoticeKey,
   type SosNoticeKey,
@@ -66,8 +67,8 @@ function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
  * after Android restarts only this headless task.
  *
  * expo-task-manager requires the task to be DEFINED at module top-level and
- * this module to be imported once at app startup (see _layout.tsx) so the task
- * is registered before Location.startLocationUpdatesAsync references it.
+ * this module to be imported once at app startup, before the pages (see
+ * index.js: without a screen no page is loaded).
  */
 
 export const BACKGROUND_LOCATION_TASK = "move-apayao-driver-location";
@@ -75,6 +76,7 @@ export const BACKGROUND_LOCATION_TASK = "move-apayao-driver-location";
 const LIVE_PUT_TIMEOUT_MS = 20_000;
 let livePutRunning = false;
 let leftOut: QueuedPoint | null = null;
+let newestLiveAtMs: number | null = null;
 
 /**
  * The newest position, so the map stays real-time. The track itself comes with
@@ -91,6 +93,9 @@ let leftOut: QueuedPoint | null = null;
  */
 export async function sendLivePosition(point: QueuedPoint): Promise<void> {
   if (!API_BASE_URL) return;
+  const takenAtMs = Date.parse(point.capturedAt);
+  if (positionIsLate({ takenAtMs, newestAtMs: newestLiveAtMs, nowMs: Date.now() })) return;
+  newestLiveAtMs = takenAtMs;
   if (livePutRunning) {
     leftOut = point;
     return;
