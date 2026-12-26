@@ -120,12 +120,29 @@ test("wiring: continue, finish walk-up and walk-up are one tap from Home", () =>
   assert.match(trike, /title="Continue active trip"/);
   assert.match(trike, /title="Finish walk-up"/);
   assert.match(trike, /"Go online"/);
-  assert.match(trike, /"Start receiving ride requests"/);
   assert.match(trike, /<WalkUpButton/);
   assert.match(trike, /New ride request · \$\{offerSeconds\} s/);
   assert.match(trike, /title="View"/);
   // The switch itself stays in reach in the details while other work has the main button.
   assert.match(trike, /main !== "switch" && onlineButton/);
+});
+
+test("wiring: the online button says what is happening, for the eye and for the screen reader", () => {
+  const line = trike.slice(trike.indexOf("onlineButtonLine({"), trike.indexOf("const onlineButton ="));
+  for (const input of [
+    /busy: toggling,/,
+    /\bon,/,
+    /\bisOnline,/,
+    /workOpen: tripOpen \|\| walkUpOpen,/,
+    // Also while the page about Location waits for the end of a ride or an SOS.
+    /locationOff: gate\.locationOff,/,
+    /\bnoSignal,/,
+  ]) {
+    assert.match(line, input);
+  }
+  assert.match(trike, /subtitle=\{line \?\? undefined\}/);
+  assert.match(trike, /a11yLabel=\{\["Online for ride requests", line\]\.filter\(Boolean\)\.join\("\. "\)\}/);
+  assert.match(trike, /besideButton=\{terminal\.walkUpOffered\}/);
 });
 
 test("wiring: both phone-settings prompts can be found in the details", () => {

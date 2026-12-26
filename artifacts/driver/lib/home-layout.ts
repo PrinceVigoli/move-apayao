@@ -64,6 +64,14 @@ export function homeBottomMaxHeight(input: { pageHeight: number; top: number; bo
   return Math.max(0, Math.min(Math.floor(pageHeight * 0.55), pageHeight - top - bottom));
 }
 
+/**
+ * Whether the online button has its round sign. Beside "Walk-up" on a narrow
+ * phone, larger words need that room, or they break in two.
+ */
+export function onlineSignShows(input: { besideButton: boolean; fontScale: number }): boolean {
+  return !input.besideButton || input.fontScale <= 1.3;
+}
+
 export interface HomeMapPadding {
   top: number;
   right: number;

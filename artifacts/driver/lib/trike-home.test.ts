@@ -9,6 +9,7 @@ import {
   httpStatus,
   offlineBlockedMessage,
   offerSecondsLeft,
+  onlineButtonLine,
   parseFare,
   queueCardState,
   queueDropNotice,
@@ -278,6 +279,37 @@ describe("createSingleFlight", () => {
       throw new Error("boom");
     }));
     assert.equal(flight.isRunning("finish"), false);
+  });
+});
+
+describe("onlineButtonLine", () => {
+  const waiting = { busy: false, on: true, isOnline: true, workOpen: false, locationOff: false, noSignal: false };
+
+  it("says what is happening, or what keeps requests away", () => {
+    assert.equal(onlineButtonLine(waiting), "Waiting for ride requests");
+    assert.equal(onlineButtonLine({ ...waiting, noSignal: true }), "No signal. Requests can't reach you.");
+    assert.equal(onlineButtonLine({ ...waiting, locationOff: true }), "Turn on Location to get requests");
+    assert.equal(onlineButtonLine({ ...waiting, workOpen: true }), null);
+    assert.equal(onlineButtonLine({ ...waiting, on: false, isOnline: false }), "Start receiving ride requests");
+    assert.equal(onlineButtonLine({ ...waiting, busy: true }), "One moment…");
+  });
+
+  it("the first that fits is said", () => {
+    const all = { busy: true, on: false, isOnline: false, workOpen: true, locationOff: true, noSignal: true };
+    assert.equal(onlineButtonLine(all), "One moment…");
+    assert.equal(onlineButtonLine({ ...all, busy: false }), "Start receiving ride requests");
+    const on = { ...all, busy: false, on: true, isOnline: true };
+    assert.equal(onlineButtonLine(on), null);
+    assert.equal(onlineButtonLine({ ...on, workOpen: false }), "Turn on Location to get requests");
+    assert.equal(onlineButtonLine({ ...on, workOpen: false, locationOff: false }), "No signal. Requests can't reach you.");
+  });
+
+  it("after an app start the shift counts as on before it runs: nothing is waiting for requests yet", () => {
+    const comingBack = { ...waiting, isOnline: false };
+    assert.equal(onlineButtonLine(comingBack), "One moment…");
+    // Without signal that can take long.
+    assert.equal(onlineButtonLine({ ...comingBack, noSignal: true }), "No signal. Requests can't reach you.");
+    assert.equal(onlineButtonLine({ ...comingBack, workOpen: true }), null);
   });
 });
 

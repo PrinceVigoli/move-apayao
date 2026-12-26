@@ -194,12 +194,13 @@ test("wiring: the requests that repeat, on and off duty, decide it", () => {
   assert.match(hook, /return offline \|\| lost;/);
 });
 
-test("wiring: the pill, the terminal line and its details say it; nothing that can be tapped changes", () => {
+test("wiring: the pill, the terminal line, its details and the online button say it; nothing that can be tapped changes", () => {
   assert.match(trike, /const pillDuty = \{ online: on, checking: duty === "checking", noSignal \};/);
   assert.equal(trike.match(/\{ \.\.\.pillDuty, state: /g)?.length, 2);
   assert.match(trike, /tone: pill\.tone,/);
   assert.match(trike, /strips=\{terminalStrips\(terminal, noSignal, /);
   assert.match(trike, /<TrikeTerminalDetails terminal=\{terminal\} offline=\{noSignal\} \/>/);
-  // Where it comes from, the pill, the line, the details.
-  assert.equal(trike.match(/\bnoSignal\b/g)?.length, 4);
+  // Where it comes from, the pill, the line, the details, the button's words (not whether it can be tapped).
+  assert.match(trike, /onlineButtonLine\(\{[^}]*\bnoSignal,\s*\}\)/);
+  assert.equal(trike.match(/\bnoSignal\b/g)?.length, 5);
 });

@@ -64,7 +64,7 @@ import { HOME_NO_POSITION_HINT } from "@/lib/home-position";
 import { OFFER_POLL_MS, offerPath } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
-import { offlineBlockedMessage, trikeHomeMain, trikeHomeNotice } from "@/lib/trike-home";
+import { offlineBlockedMessage, onlineButtonLine, trikeHomeMain, trikeHomeNotice } from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 const WORDS = shiftWords(APP_VARIANT);
@@ -304,7 +304,8 @@ function OnDemandDriveScreen() {
 
   // Final review B-I1: no go-offline while a trip or walk-up is active, as
   // the E-Jeep panel does for a run. The trail would otherwise stop mid-trip.
-  const work = useDriverGate().activeWork;
+  const gate = useDriverGate();
+  const work = gate.activeWork;
   const tripOpen = !!active || (work !== "unknown" && work.trip);
   const walkUpOpen = !!terminal.walkUp || (work !== "unknown" && work.walkUp);
   const offlineBlocked = on && (tripOpen || walkUpOpen);
@@ -315,15 +316,24 @@ function OnDemandDriveScreen() {
   };
 
   const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
+  const line = onlineButtonLine({
+    busy: toggling,
+    on,
+    isOnline,
+    workOpen: tripOpen || walkUpOpen,
+    locationOff: gate.locationOff,
+    noSignal,
+  });
   const onlineButton = duty === "checking" ? null : (
     <OnlineButton
       kind={on ? "on" : "go"}
       title={on ? "Online" : "Go online"}
-      subtitle={toggling ? "One moment…" : on ? undefined : "Start receiving ride requests"}
+      subtitle={line ?? undefined}
       busy={toggling}
       disabled={toggling || offlineBlocked}
       onPress={toggle}
-      a11yLabel="Online for ride requests"
+      a11yLabel={["Online for ride requests", line].filter(Boolean).join(". ")}
+      besideButton={terminal.walkUpOffered}
     />
   );
 

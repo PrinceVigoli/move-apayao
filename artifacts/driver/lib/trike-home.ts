@@ -173,6 +173,29 @@ export function queueDropNotice(args: {
 }
 
 /**
+ * The second line of the online button: what is happening, or what keeps ride
+ * requests away. Null while a ride or a walk-up trip is open.
+ */
+export function onlineButtonLine(input: {
+  /** The change is being sent. */
+  busy: boolean;
+  /** The button shows "Online". */
+  on: boolean;
+  /** The shift runs. After an app start it is brought back later than `on` says. */
+  isOnline: boolean;
+  workOpen: boolean;
+  locationOff: boolean;
+  noSignal: boolean;
+}): string | null {
+  if (input.busy) return "One moment…";
+  if (!input.on) return "Start receiving ride requests";
+  if (input.workOpen) return null;
+  if (input.locationOff) return "Turn on Location to get requests";
+  if (input.noSignal) return "No signal. Requests can't reach you.";
+  return input.isOnline ? "Waiting for ride requests" : "One moment…";
+}
+
+/**
  * Why the Go offline toggle is blocked: the trip wording for a trip (alone or
  * with a walk-up), the walk-up wording when only a walk-up is open.
  */

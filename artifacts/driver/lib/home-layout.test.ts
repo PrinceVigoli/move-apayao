@@ -10,9 +10,11 @@ import {
   homeBottomOffset,
   homeMapPadding,
   homeTopOffset,
+  onlineSignShows,
   settleDetails,
   sheetProgress,
 } from "./home-layout";
+import { onlineButtonLine } from "./trike-home";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -157,6 +159,37 @@ test("'Online' and 'Walk-up' side by side: neither breaks on a phone 360 dp wide
   const row = 360 - 2 * 12 - 8;
   // In the switch: its edge and padding, the round sign, the small switch and the gaps between them.
   assert.ok(online <= row - walkUp - (2 * 2 + 2 * 12 + 44 + 52 + 2 * 12));
+});
+
+test("the online button's second line beside 'Walk-up': no word breaks in two on a phone 360 dp wide, whatever the text size", () => {
+  // Every line an online driver can read, word by word, measured in the app's own font file (medium 13).
+  const em: Record<string, number> = {
+    One: 1.956, "moment…": 4.82, Turn: 2.243, on: 1.206, Location: 4.112, to: 0.944, get: 1.547, requests: 4.199,
+    No: 1.36, "signal.": 3.135, Requests: 4.46, "can't": 2.4, reach: 2.721, "you.": 2.084, Waiting: 3.636, for: 1.37, ride: 1.844,
+  };
+  const lines = new Set<string | null>();
+  for (const busy of [false, true]) {
+    for (const locationOff of [false, true]) {
+      for (const noSignal of [false, true]) {
+        lines.add(onlineButtonLine({ busy, on: true, isOnline: true, workOpen: false, locationOff, noSignal }));
+      }
+    }
+  }
+  assert.equal(lines.size, 4);
+  for (const fontScale of [0.85, 1, 1.15, 1.3, 1.5, 1.8, 2]) {
+    const walkUp = Math.max(92, 4.125 * 16 * Math.min(fontScale, 1.2) + 2 * 8 + 2 * 1.5);
+    const sign = onlineSignShows({ besideButton: true, fontScale }) ? 44 + 12 : 0;
+    const room = 360 - 2 * 12 - 8 - walkUp - (2 * 2 + 2 * 12 + sign + 12 + 52);
+    for (const word of [...lines].flatMap((line) => line!.split(" "))) {
+      assert.ok(em[word]! * 13 * fontScale <= room, `${word} at text size ${fontScale}: ${room} dp`);
+    }
+  }
+  // Alone in its row (the LGU app, off duty) it keeps the sign.
+  assert.equal(onlineSignShows({ besideButton: false, fontScale: 2 }), true);
+  const src = read("../components/home/OnlineButton.tsx");
+  assert.match(src, /\{onlineSignShows\(\{ besideButton, fontScale \}\) && \(\s*<View\s+style=\{\[\s*styles\.signal,/);
+  // Nothing cuts the line.
+  assert.match(src, /<Text style=\{\[styles\.subtitle, [^>]*>\{subtitle\}<\/Text>/);
 });
 
 test("wiring: the online button is one big switch that cannot be pressed twice", () => {
