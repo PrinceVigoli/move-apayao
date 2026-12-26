@@ -140,11 +140,20 @@ export interface EjeepBarInput {
   serviceOn: boolean;
   /** The e-jeep is well past the next stop (`pastNextStop`). */
   pastStop: boolean;
+  /** From `isDayOver`. */
+  dayOver: boolean;
 }
 
 export interface EjeepBar {
-  /** The one main button; null at a last stop that was reached. */
-  main: { action: EjeepMainAction; title: string; slim: boolean; highlighted: boolean; disabled: boolean } | null;
+  /** The one main button; null at a last stop that was reached. `toggle`: it is the on/off switch of the duty. */
+  main: {
+    action: EjeepMainAction;
+    title: string;
+    toggle: boolean;
+    slim: boolean;
+    highlighted: boolean;
+    disabled: boolean;
+  } | null;
   /** "− 1" and "+ 1". Only the count locks them, never GPS or the signal. */
   hops: { onTitle: string; onDisabled: boolean; offDisabled: boolean; note: string | null } | null;
   /** One line above the buttons. */
@@ -154,6 +163,23 @@ export interface EjeepBar {
 }
 
 export const SERVICE_OFF_HINT = "The e-jeep service is switched off. Ask the MOVE office.";
+
+const NO_MORE_TRIPS = "No more trips today";
+
+/** On duty after the last trip of the day. Not when today's trips are not known, or there were none. */
+export function isDayOver(i: {
+  state: EjeepTripState;
+  onDuty: boolean;
+  /** Today's trips. */
+  runs: readonly EjeepRun[];
+  run: Pick<EjeepRun, "id"> | null;
+  view: DataView;
+  nowMs: number;
+}): boolean {
+  if (!i.onDuty || (i.state !== "no_run" && i.state !== "finished")) return false;
+  const others = i.runs.filter((other) => other.id !== i.run?.id);
+  return pickRun(others, i.nowMs) === null && noTripText({ view: i.view, trips: i.runs.length }) === NO_MORE_TRIPS;
+}
 
 function hopButtons(load: FixedLoopRunLoad | null): EjeepBar["hops"] {
   const full = load?.full ?? false;
@@ -177,14 +203,16 @@ function barFor(i: EjeepBarInput): EjeepBar {
   const main = (action: EjeepMainAction, title: string, over: Partial<NonNullable<EjeepBar["main"]>> = {}) => ({
     action,
     title,
+    toggle: false,
     slim: false,
     highlighted: true,
     disabled: false,
     ...over,
   });
-  const startDuty = main("start_duty", "Start duty");
-  const onDuty = main("end_duty", "On duty", { highlighted: false });
+  const startDuty = main("start_duty", "Start duty", { toggle: true });
+  const onDuty = main("end_duty", "On duty", { toggle: true, highlighted: false });
   const bar: EjeepBar = { main: null, hops: null, hint: null, duty: null };
+  if (i.dayOver) return { ...bar, main: main("end_duty", "End duty"), hint: NO_MORE_TRIPS };
 
   switch (i.state) {
     case "off_duty":
@@ -256,6 +284,8 @@ export function ejeepStrips(i: {
   /** Instead of a next trip. */
   noTrip: string;
   hasNextRun: boolean;
+  /** From `isDayOver`: the line above the button says that there is no next trip. */
+  dayOver: boolean;
 }): { key: string; label: string; warning?: string; value: string }[] {
   const nextTrip = {
     key: "trip",
@@ -269,6 +299,7 @@ export function ejeepStrips(i: {
     return next ? [...strips, { key: "next", label: "Next", value: next }] : strips;
   }
   if (i.state !== "finished" || !i.run) {
+    if (i.dayOver) return [];
     if (i.booked === null) return [nextTrip];
     return [nextTrip, { key: "booked", label: "Booked", value: i.booked === 0 ? "Nobody yet" : peopleText(i.booked) }];
   }
@@ -279,7 +310,7 @@ export function ejeepStrips(i: {
     label: cancelled ? "Trip cancelled" : "Trip finished",
     value: carried === undefined ? tripName(i.run) : `${carried} ${carried === 1 ? "passenger" : "passengers"}`,
   };
-  return i.hasNextRun ? [over] : [over, nextTrip];
+  return i.hasNextRun || i.dayOver ? [over] : [over, nextTrip];
 }
 
 /** In place of a next trip. "No trips" only when the server said so. */
@@ -287,7 +318,7 @@ export function noTripText(i: { view: DataView; trips: number }): string {
   if (i.view === "no_signal" || (i.view === "saved" && i.trips === 0)) return "No signal. Trips will show when it's back.";
   if (i.view === "loading") return "Loading trips…";
   if (i.view === "error") return "Trips could not be loaded.";
-  return i.trips > 0 ? "No more trips today" : "No trips today";
+  return i.trips > 0 ? NO_MORE_TRIPS : "No trips today";
 }
 
 export function ejeepPill(i: {

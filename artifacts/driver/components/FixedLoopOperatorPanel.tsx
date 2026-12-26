@@ -51,6 +51,7 @@ import {
   ejeepTripState,
   endTripQuestion,
   firstName,
+  isDayOver,
   isLate,
   isOver,
   isUnderWay,
@@ -362,6 +363,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const state = ejeepTripState({ onDuty, status });
   const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
   const dutyWaits = dutyBusy(driver);
+  const dayOver = isDayOver({ state, onDuty, runs, run, view: todaysView, nowMs });
   const bar = ejeepBar({
     state,
     onDuty,
@@ -372,6 +374,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     nowMs,
     serviceOn: service.enabled,
     pastStop: !!run && pastNextStop({ run, ...way }),
+    dayOver,
   });
   const pill = ejeepPill({
     state,
@@ -400,6 +403,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     booked: peopleBooked(taps.run?.reservations),
     noTrip: noTripText({ view: todaysView, trips: runs.length }),
     hasNextRun: nextRun !== null,
+    dayOver,
   }).map((strip) => ({ ...strip, onPress: strip.key === "next" ? openNext : () => setDetails(true) }));
   const notice = ejeepHomeNotice({
     refused: refusal !== null,

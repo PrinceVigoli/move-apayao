@@ -38,7 +38,6 @@ export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, on
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       onHop(kind);
     });
-  const isDuty = main?.action === "start_duty" || main?.action === "end_duty";
   const ground = { backgroundColor: colors.background };
   const line = hops?.note ?? bar.hint;
   return (
@@ -66,7 +65,7 @@ export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, on
           />
         </View>
       )}
-      {main && isDuty && (
+      {main?.toggle && (
         <OnlineButton
           kind={main.action === "end_duty" ? "on" : "go"}
           title={main.title}
@@ -77,14 +76,14 @@ export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, on
           a11yLabel={main.action === "start_duty" ? `On duty. ${duty.note}` : "On duty"}
         />
       )}
-      {main && !isDuty && (
+      {main && !main.toggle && (
         <View style={[styles.main, ground]}>
           <Button
             title={main.title}
             size={main.slim ? "md" : "lg"}
             variant={main.highlighted ? "default" : "secondary"}
             wrap
-            loading={busy}
+            loading={main.action === "end_duty" ? duty.busy : busy}
             disabled={main.disabled}
             onPress={press(() => onMain(main.action))}
           />

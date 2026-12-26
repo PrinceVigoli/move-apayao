@@ -15,6 +15,7 @@ import {
   ejeepStrips,
   ejeepTripState,
   endTripQuestion,
+  isDayOver,
   nextOnRoute,
   nextRunAfter,
   noTripText,
@@ -215,6 +216,60 @@ test("ejeepBar: one button for each state", () => {
   assert.deepEqual(main({ run: { ...DAY[1], status: "on_route", currentStopIndex: 2 } }), ["arrive", "Arrived at ASC · End trip"]);
   assert.deepEqual(main({ state: "finished" }), ["next_trip", "Next trip: 4:30 PM · ASC → Pudtol"]);
   assert.deepEqual(main({ state: "finished", nextRun: null }), ["end_duty", "On duty"]);
+});
+
+/** The evening: every trip of the day was driven. */
+const DRIVEN = DAY.map((trip) => ({ ...trip, status: "completed" as const }));
+
+test("isDayOver: on duty, no trip under way, and none to come today", () => {
+  const over = (i: object = {}) =>
+    isDayOver({ state: "finished", onDuty: true, runs: DRIVEN, run: DRIVEN[3], view: "fresh", nowMs: at("17:40"), ...i });
+  assert.equal(over(), true);
+  // Duty started again after the last trip.
+  assert.equal(over({ state: "no_run", run: null }), true);
+  assert.equal(over({ view: "saved" }), true, "without signal, from the trips kept on the phone");
+  // The list still says that this trip is on the road.
+  assert.equal(over({ runs: [...DRIVEN.slice(0, 3), { ...DAY[3], status: "on_route" }] }), true);
+  assert.equal(over({ onDuty: false }), false);
+  // The last trip leaves at 5:00 PM.
+  const later = { runs: [...DRIVEN.slice(0, 3), DAY[3]], run: DRIVEN[2] };
+  assert.equal(over({ ...later, nowMs: at("16:50") }), false);
+  assert.equal(over({ ...later, nowMs: at("17:15") }), false, "late, but it can still leave");
+  assert.equal(over({ state: "scheduled", runs: DAY, run: DAY[1] }), false, "before a trip");
+  assert.equal(over({ state: "on_route", run: { ...DAY[3], status: "on_route" } }), false);
+  // Nobody knows, or the office has not put in today's trips.
+  for (const view of ["loading", "error", "no_signal", "saved", "fresh"] as const) {
+    assert.equal(over({ state: "no_run", run: null, runs: [], view }), false, view);
+  }
+});
+
+test("after the day's last trip a line says so, and the one big button ends the duty", () => {
+  const finished = { state: "finished" as const, run: DRIVEN[3], nextRun: null };
+  for (const after of [finished, { state: "no_run" as const, run: null, nextRun: null }]) {
+    const end = bar({ ...after, dayOver: true });
+    assert.deepEqual(end.main, { action: "end_duty", title: "End duty", toggle: false, slim: false, highlighted: true, disabled: false });
+    assert.deepEqual([end.hint, end.duty, end.hops], ["No more trips today", null, null]);
+    // The line says it once.
+    assert.deepEqual(strips({ ...after, hasNextRun: false, dayOver: true }).filter(([, value]) => value === end.hint), []);
+    // As long as nobody knows, the switch stays.
+    const open = bar({ ...after, dayOver: false });
+    assert.deepEqual([open.main?.title, open.main?.toggle, open.hint], ["On duty", true, null]);
+  }
+  assert.deepEqual(strips({ ...finished, load: load(0, { carried: 12 }), hasNextRun: false, dayOver: true }), [["Trip finished", "12 passengers"]]);
+  // Off duty the big switch is for starting.
+  const off = bar({ ...finished, onDuty: false });
+  assert.deepEqual([off.main?.action, off.main?.toggle], ["start_duty", true]);
+});
+
+test("wiring: the panel knows when the day is over, and the bar draws a button then", () => {
+  const panel = read(PANEL);
+  assert.match(panel, /const dayOver = isDayOver\(\{ state, onDuty, runs, run, view: todaysView, nowMs \}\);/);
+  assert.equal(panel.match(/^ {4}dayOver,$/gm)?.length, 2, "for the buttons and for the cards");
+  const view = read(BAR);
+  assert.match(view, /\{main\?\.toggle && \(\s*<OnlineButton/);
+  assert.match(view, /\{main && !main\.toggle && \([\s\S]{0,60}<Button\s+title=\{main\.title\}/);
+  // It shows that the request is on its way, like the switch.
+  assert.match(view, /loading=\{main\.action === "end_duty" \? duty\.busy : busy\}/);
 });
 
 test("ejeepBar: after a trip the button says it when the next one is late", () => {
