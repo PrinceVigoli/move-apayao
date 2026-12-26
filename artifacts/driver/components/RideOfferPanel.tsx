@@ -1,21 +1,26 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import Svg, { Circle } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { DeclineTripBodyReason, Trip } from "@workspace/api-client-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { radius, space, typography, withAlpha } from "@/constants/theme";
+import { font, radius, space, typography, withAlpha } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { cleanAddress } from "@/lib/clean-address";
 import { DECLINE_OPTIONS, offerPaymentText, offerTiles } from "@/lib/offer-view";
+import { REQUEST_TEXT, REQUEST_TEXT_MAX, WIDE, requestSizes, tilesShareEvenly } from "@/lib/request-panel";
+import { offerShare } from "@/lib/ride-request";
 
 interface RideOfferPanelProps {
   trip: Trip;
   secondsLeft: number;
-  /** Only an offer read from the server this session can be accepted. */
-  canAccept: boolean;
+  /** The greatest height of this panel (lib/request-panel.ts). */
+  limit: number;
+  /** Only an offer read from the server this session can be answered. */
+  canAnswer: boolean;
   accepting: boolean;
   declining: boolean;
   onAccept: () => void;
@@ -23,14 +28,16 @@ interface RideOfferPanelProps {
 }
 
 /**
- * A new ride request on the trip screen: where, how far, how much, and the
- * two answers. Accept stays in view above the phone's own bar; the rest
- * scrolls. The server decides when the offer ends, and the screen closes it.
+ * A new ride request on the trip screen: how much, how far, from where to
+ * where, and the two answers. The seconds and the answers stay in view; the
+ * rest scrolls when there is no room. The server decides when the offer ends,
+ * and the screen closes it.
  */
 export function RideOfferPanel({
   trip,
   secondsLeft,
-  canAccept,
+  limit,
+  canAnswer,
   accepting,
   declining,
   onAccept,
@@ -42,28 +49,55 @@ export function RideOfferPanel({
   const [declineOpen, setDeclineOpen] = useState(false);
   const [chosen, setChosen] = useState<DeclineTripBodyReason | null>(null);
   const tiles = offerTiles(trip);
+  const share = offerShare(trip, secondsLeft);
+  const sizes = requestSizes({ room: limit - insets.bottom, fontScale });
+  const tile = { padding: sizes.tilePadding, even: tilesShareEvenly(tiles.toPickup, tiles.trip) };
   const keepRequest = () => {
     if (!declining) setDeclineOpen(false);
   };
 
   return (
     <View style={styles.panel}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-            New ride request
+      <View style={[styles.header, { paddingTop: sizes.top }]}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={REQUEST_TEXT_MAX.title}
+          style={[styles.title, { color: colors.foreground }]}
+        >
+          New ride request
+        </Text>
+        <OfferTimer secondsLeft={secondsLeft} share={share} size={sizes.ring} />
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.content, { gap: sizes.gap, paddingVertical: sizes.gap }]}
+      >
+        <View>
+          <Text
+            accessibilityLabel={tiles.fareA11y}
+            maxFontSizeMultiplier={sizes.fareMax}
+            style={[styles.fare, sizes.fare, { color: colors.accent }]}
+          >
+            {tiles.fare}
           </Text>
-          <OfferTimer secondsLeft={secondsLeft} />
+          <Text style={[styles.payment, { color: colors.foreground }]}>
+            {offerPaymentText(trip.passengerCount)}
+          </Text>
         </View>
 
-        <Card style={styles.places}>
+        <View accessible accessibilityLabel={tiles.legsA11y} style={styles.tiles}>
+          <Tile label="To pickup" value={tiles.toPickup} wraps {...tile} />
+          <Tile label="Trip" value={tiles.trip} {...tile} />
+        </View>
+
+        <Card padding={sizes.placesPadding} style={{ gap: sizes.placesGap }}>
           <Place
             icon="user"
             color={colors.primaryText}
             label="Pickup"
             value={cleanAddress(trip.pickupAddress, "Pickup point")}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <Place
             icon="map-pin"
             color={colors.destructiveText}
@@ -71,24 +105,9 @@ export function RideOfferPanel({
             value={cleanAddress(trip.dropoffAddress, "Destination")}
           />
         </Card>
-
-        {/* Side by side; under each other with large text, so no number breaks. */}
-        <View
-          accessible
-          accessibilityLabel={tiles.a11y}
-          style={[styles.tiles, fontScale > 1.15 && styles.tilesStacked]}
-        >
-          <Tile label="To pickup" value={tiles.toPickup} wraps />
-          <Tile label="Trip" value={tiles.trip} />
-          <Tile label="Fare" value={tiles.fare} />
-        </View>
-
-        <Text style={[styles.payment, { color: colors.foreground }]}>
-          {offerPaymentText(trip.passengerCount)}
-        </Text>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, space.sm) + sizes.bottom }]}>
         <Button
           title="Accept ride"
           size="lg"
@@ -96,13 +115,15 @@ export function RideOfferPanel({
           loading={accepting}
           // The server decides expiry (rule 9): enabled while the offer, read
           // this session, is still open. A late tap gets the "ended" message.
-          disabled={!canAccept || declining}
+          disabled={!canAnswer || declining}
         />
         <Button
           title="Decline"
           variant="ghost"
+          size="sm"
           onPress={() => setDeclineOpen(true)}
-          disabled={accepting || declining}
+          disabled={!canAnswer || accepting || declining}
+          style={[styles.decline, { marginTop: sizes.declineGap }]}
         />
       </View>
 
@@ -113,7 +134,7 @@ export function RideOfferPanel({
         title="Why are you declining?"
         subtitle="The ride will be offered to another driver."
       >
-        <OfferTimer secondsLeft={secondsLeft} />
+        <OfferTimer secondsLeft={secondsLeft} share={share} size={WIDE.ring} />
         {DECLINE_OPTIONS.map(({ reason, label }) => (
           <Button
             key={reason}
@@ -134,22 +155,41 @@ export function RideOfferPanel({
   );
 }
 
-/** Seconds left to answer; amber for the last 10. */
-function OfferTimer({ secondsLeft }: { secondsLeft: number }) {
+const RING_LINE = 4;
+
+/** Seconds left to answer, in a ring that gets shorter; amber for the last 10. */
+function OfferTimer({ secondsLeft, share, size }: { secondsLeft: number; share: number; size: number }) {
   const colors = useColors();
   const urgent = secondsLeft <= 10;
   const color = urgent ? colors.warning : colors.accent;
+  const middle = size / 2;
+  const r = middle - RING_LINE / 2;
+  const round = 2 * Math.PI * r;
+  const ring = { cx: middle, cy: middle, r, strokeWidth: RING_LINE };
   return (
     <View
-      style={[
-        styles.timer,
-        { borderColor: color, backgroundColor: urgent ? withAlpha(colors.warning, 0.14) : "transparent" },
-      ]}
+      style={[styles.timer, { width: size, height: size }]}
       accessible
       accessibilityLabel={`${secondsLeft} seconds left to respond`}
     >
-      <Text style={[styles.timerText, { color }]}>{secondsLeft}</Text>
-      <Text style={[styles.timerUnit, { color: colors.mutedForeground }]}>sec</Text>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle {...ring} stroke={colors.border} fill={urgent ? withAlpha(colors.warning, 0.14) : "none"} />
+        {/* At 0 the round ends of the line would still draw a dot. */}
+        {share > 0 && (
+          <Circle
+            {...ring}
+            stroke={color}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray={`${round} ${round}`}
+            strokeDashoffset={round * (1 - share)}
+            transform={`rotate(-90 ${middle} ${middle})`}
+          />
+        )}
+      </Svg>
+      <Text maxFontSizeMultiplier={REQUEST_TEXT_MAX.seconds} style={[styles.seconds, { color }]}>
+        {secondsLeft}
+      </Text>
     </View>
   );
 }
@@ -177,18 +217,40 @@ function Place({
   );
 }
 
-/** `wraps`: the one that may use two lines ("about 12.3 km"), so the others keep theirs. */
-function Tile({ label, value, wraps = false }: { label: string; value: string; wraps?: boolean }) {
+/** `wraps`: the one that may use two lines ("about 12.3 km"), so the other keeps its one. */
+function Tile({
+  label,
+  value,
+  padding,
+  even,
+  wraps = false,
+}: {
+  label: string;
+  value: string;
+  padding: number;
+  even: boolean;
+  wraps?: boolean;
+}) {
   const colors = useColors();
   return (
     <View
       style={[
         styles.tile,
-        { flexShrink: wraps ? 1 : 0, backgroundColor: colors.muted, borderColor: colors.border },
+        {
+          flexBasis: even ? 0 : "auto",
+          flexShrink: wraps ? 1 : 0,
+          paddingVertical: padding,
+          backgroundColor: colors.muted,
+          borderColor: colors.border,
+        },
       ]}
     >
-      <Text style={[styles.label, { color: colors.mutedForeground }]}>{label}</Text>
-      <Text style={[styles.tileValue, { color: colors.foreground }]}>{value}</Text>
+      <Text maxFontSizeMultiplier={REQUEST_TEXT_MAX.tile} style={[styles.label, { color: colors.mutedForeground }]}>
+        {label}
+      </Text>
+      <Text maxFontSizeMultiplier={REQUEST_TEXT_MAX.tile} style={[styles.distance, { color: colors.foreground }]}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -196,46 +258,28 @@ function Tile({ label, value, wraps = false }: { label: string; value: string; w
 const styles = StyleSheet.create({
   // Shrinks inside the trip screen's sheet, which limits the height.
   panel: { flexShrink: 1 },
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { padding: space.xl, paddingBottom: space.md, gap: space.md },
   header: {
     flexDirection: "row",
-    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
     gap: space.md,
+    paddingHorizontal: space.xl,
   },
-  title: { ...typography.title, flexShrink: 1 },
-  timer: {
-    minWidth: 64,
-    minHeight: 64,
-    borderRadius: 32,
-    borderWidth: 4,
-    paddingHorizontal: space.xs,
-    alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  timerText: { ...typography.value, lineHeight: 26 },
-  timerUnit: { ...typography.overline, fontSize: 12, lineHeight: 14, letterSpacing: 0.4 },
-  places: { gap: space.md },
-  place: { flexDirection: "row", alignItems: "center", gap: space.md },
-  placeText: { flex: 1, gap: 2 },
-  placeValue: { ...typography.bodyStrong },
-  divider: { height: 1, marginLeft: 32 },
+  title: { ...typography.h2, ...REQUEST_TEXT.title, flexShrink: 1 },
+  timer: { alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  seconds: { fontFamily: font.bold, fontSize: 18, lineHeight: 22, fontVariant: ["tabular-nums"] },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { paddingHorizontal: space.xl },
+  fare: { fontFamily: font.bold, letterSpacing: -0.5 },
+  payment: { ...typography.bodyStrong, ...REQUEST_TEXT.payment },
   tiles: { flexDirection: "row", gap: space.sm },
-  tilesStacked: { flexDirection: "column" },
-  tile: {
-    flexGrow: 1,
-    flexBasis: "auto",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: space.md,
-    gap: space.xs,
-  },
-  label: { ...typography.overline },
-  tileValue: { ...typography.h2 },
-  payment: { ...typography.bodyStrong, textAlign: "center" },
-  footer: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.sm },
+  tile: { flexGrow: 1, borderRadius: radius.md, borderWidth: 1, paddingHorizontal: 10 },
+  label: { ...typography.overline, ...REQUEST_TEXT.label },
+  distance: { ...typography.h2, ...REQUEST_TEXT.distance },
+  place: { flexDirection: "row", alignItems: "center", gap: 10 },
+  placeText: { flex: 1 },
+  placeValue: { ...typography.bodyStrong, ...REQUEST_TEXT.place },
+  footer: { paddingHorizontal: space.xl },
+  // Not as wide as Accept: a thumb on its way there does not meet it.
+  decline: { alignSelf: "center", minWidth: 160 },
 });

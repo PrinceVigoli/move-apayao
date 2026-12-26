@@ -132,7 +132,7 @@ test("a trip that was never read: refused means the request has ended, all else 
 test("wiring: a late tap on the notification says the request has ended, with one way on: Home", () => {
   const screen = read("../app/trip/[id].tsx");
   assert.match(screen, /retry: retryTripRead/);
-  const noTrip = screen.slice(screen.indexOf("if (isLoading || !trip) {"), screen.indexOf('title="Loading trip…"'));
+  const noTrip = screen.slice(screen.indexOf("if (!trip) {"), screen.indexOf('title="Loading trip…"'));
   const ended = noTrip.slice(noTrip.indexOf('tripReadFailure(readErrorStatus) === "ended"'), noTrip.indexOf("Couldn't load this trip."));
   assert.match(ended, /title=\{OFFER_ENDED_TITLE\}/);
   assert.match(ended, /body=\{OFFER_ENDED_MESSAGE\}/);
@@ -319,7 +319,8 @@ test("wiring: the countdown and the offer screen use the device-measured clock",
   const countdown = read("../hooks/useOfferSecondsLeft.ts");
   assert.match(countdown, /offerClock\.secondsLeft\(/);
   // Every place that counts says when the answer it counts from came.
-  assert.match(screen, /answeredAt = tripQuery\.dataUpdatedAt/);
+  assert.match(screen, /useRideRequest\(tripId, \{ trip: data\?\.trip, answeredAt: tripQuery\.dataUpdatedAt \}\);/);
+  assert.match(screen, /const \{ trip, answeredAt \} = request;/);
   assert.match(screen, /useOfferSecondsLeft\(trip, answeredAt\)/);
   assert.doesNotMatch(screen, /offerClock\.secondsLeft\(trip, Date\.now\(\)\)/);
   assert.match(read("../app/(tabs)/index.tsx"), /useOfferSecondsLeft\(incoming, dataUpdatedAt\)/);

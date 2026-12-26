@@ -81,6 +81,7 @@ import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useNoteTripLoaded } from "@/hooks/useNoteTripLoaded";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
+import { useRideRequest } from "@/hooks/useRideRequest";
 import { uuidV4 } from "@/lib/trike-home";
 import {
   OFFER_ENDED_MESSAGE,
@@ -93,6 +94,8 @@ import {
   retryTripRead,
   tripReadFailure,
 } from "@/lib/ride-offer";
+import { requestPanelLimit } from "@/lib/request-panel";
+import { newerReadError } from "@/lib/ride-request";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { homeMapPadding } from "@/lib/home-layout";
 import { TRIP_MAP_SHARE, panelOverMap, tripPanelHeight, tripPanelLimit } from "@/lib/map-region";
@@ -142,6 +145,10 @@ export default function DriverTripScreen() {
   const gate = useDriverGate();
   const offline = useIsOffline();
 
+  // D10: an offer that ends on screen (the countdown reaches 0, or the
+  // server let it go) closes with a plain message and goes back to Home,
+  // instead of leaving an Accept button that can only fail.
+  const [wasOffer, setWasOffer] = useState(false);
   const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
@@ -151,18 +158,23 @@ export default function DriverTripScreen() {
       // up on the driver's screen within seconds.
       refetchInterval: (query) => {
         const live = query.state.data?.trip;
-        return ["matched", "accepted", "arrived", "in_progress"].includes(live?.status ?? "")
+        // An offer can be on screen from the list alone, before this answer is there.
+        const status = live?.status ?? (wasOffer ? "matched" : undefined);
+        return ["matched", "accepted", "arrived", "in_progress"].includes(status ?? "")
           ? fareConfirmPollMs(live)
           : false;
       },
     },
   });
   const { data, isLoading, isError } = tripQuery;
-  const trip = data?.trip;
-  // Rule 16: accept only an offer fetched this session, never a restored copy.
   const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
   useNoteTripLoaded(tripId, sessionTrip);
-  const offerFresh = sessionTrip?.status === "matched";
+  // The server's seconds left count from its answer (lib/ride-offer.ts OfferClock).
+  const request = useRideRequest(tripId, { trip: data?.trip, answeredAt: tripQuery.dataUpdatedAt });
+  const { trip, answeredAt } = request;
+  // Rule 16: answer only an offer fetched this session, never a restored copy.
+  // The list always is: it is not saved on the phone.
+  const offerFresh = trip?.status === "matched" && (request.listed || sessionTrip?.status === "matched");
 
   const acceptTrip = useAcceptTrip();
   const [accepting, setAccepting] = useState(false);
@@ -181,8 +193,6 @@ export default function DriverTripScreen() {
   const [rateVisible, setRateVisible] = useState(false);
   const [rating, setRating] = useState(0);
   const [ratingTags, setRatingTags] = useState<string[]>([]);
-  // The server's seconds left count from its answer (lib/ride-offer.ts OfferClock).
-  const answeredAt = tripQuery.dataUpdatedAt;
   const offerSeconds = useOfferSecondsLeft(trip, answeredAt);
 
   // This trip's screen is the one in front: a tapped "New ride request"
@@ -195,10 +205,6 @@ export default function DriverTripScreen() {
     }, [tripId]),
   );
 
-  // D10: an offer that ends on screen (the countdown reaches 0, or the
-  // server let it go) closes with a plain message and goes back to Home,
-  // instead of leaving an Accept button that can only fail.
-  const [wasOffer, setWasOffer] = useState(false);
   // The panel lies over the lower part of the map, more with a long offer.
   const [pageHeight, setPageHeight] = useState(0);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -226,11 +232,11 @@ export default function DriverTripScreen() {
     if (!quiet) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
     router.dismissTo("/");
   };
-  const readErrorStatus =
-    tripQuery.isError && typeof (tripQuery.error as { status?: unknown } | null)?.status === "number"
-      ? ((tripQuery.error as { status: number }).status)
-      : null;
+  const readErrorStatus = newerReadError(tripQuery, answeredAt);
+  // For an answer to Accept that comes after the end.
+  const requestGone = useRef(false);
   useEffect(() => {
+    requestGone.current = request.gone;
     // The ride is taken, also when the answer to Accept was lost: a cancel from
     // here on is not an ended offer.
     if (["accepted", "arrived", "in_progress"].includes(trip?.status ?? "")) offerAnswered.current = true;
@@ -245,10 +251,10 @@ export default function DriverTripScreen() {
       readErrorStatus,
     });
     // A decline on weak signal can take long: do not wait for it on a dead offer.
-    if (ended) closeEndedOffer({ quiet: declineInFlight.current });
+    if (ended || request.gone) closeEndedOffer({ quiet: declineInFlight.current });
     // closeEndedOffer is one-shot through its ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus]);
+  }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus, request.gone]);
 
   // Part 23 driver cancel (accepted or arrived) and the no-show flow.
   const cancelTrip = useCancelTrip({
@@ -314,7 +320,7 @@ export default function DriverTripScreen() {
   // Answered, and the server has not confirmed it yet: coming back to the
   // screen does not buzz or ring again.
   const answered = () => offerAnswered.current || acceptInFlight.current || declineInFlight.current;
-  const buzzing = offerFresh && trip?.status === "matched" && offerSeconds > 0 && screenVisible;
+  const buzzing = offerFresh && offerSeconds > 0 && screenVisible;
   useEffect(() => {
     if (!buzzing || answered()) return;
     Vibration.vibrate([...OFFER_VIBRATION_PATTERN], true);
@@ -548,7 +554,7 @@ export default function DriverTripScreen() {
       secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now(), answeredAt) : 0,
       readErrorStatus: typeof readError?.status === "number" ? readError.status : null,
     });
-    if (ended) {
+    if (ended || requestGone.current) {
       closeEndedOffer();
       return;
     }
@@ -579,6 +585,7 @@ export default function DriverTripScreen() {
   const onDecline = (reason: DeclineTripBodyReason) => {
     if (offerAnswered.current) return;
     if (declineInFlight.current || acceptInFlight.current) return;
+    if (!offerFresh) return;
     declineInFlight.current = true;
     // Answered: silence now, not when the server confirms.
     Vibration.cancel();
@@ -703,7 +710,7 @@ export default function DriverTripScreen() {
   };
 
   const controlsEnd = insets.top + TOP_CONTROLS;
-  if (isLoading || !trip) {
+  if (!trip) {
     const failed = !isLoading && isError;
     return (
       <View style={[styles.center, { backgroundColor: colors.background, paddingTop: controlsEnd }]}>
@@ -736,6 +743,7 @@ export default function DriverTripScreen() {
   }
 
   const panelLimit = { maxHeight: tripPanelLimit({ pageHeight, top: controlsEnd }) };
+  const requestLimit = { maxHeight: requestPanelLimit({ pageHeight: pageHeight || windowHeight, top: controlsEnd }) };
 
   const driverCoord = location
     ? { latitude: location.lat, longitude: location.lon }
@@ -910,13 +918,14 @@ export default function DriverTripScreen() {
       {isMatched ? (
         <View
           onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
-          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }, panelLimit]}
+          style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }, requestLimit]}
         >
           <LocationSettingsChip style={{ marginTop: space.md, marginHorizontal: space.xl }} />
           <RideOfferPanel
             trip={trip}
             secondsLeft={offerSeconds}
-            canAccept={offerFresh}
+            limit={requestLimit.maxHeight}
+            canAnswer={offerFresh}
             accepting={accepting}
             declining={declineTrip.isPending}
             onAccept={onAccept}

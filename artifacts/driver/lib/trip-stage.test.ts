@@ -358,7 +358,7 @@ test("a rating whose answer got lost counts as given when it is sent again", () 
     assert.equal(alreadyRated(error), false);
   }
   const screen = read("../app/trip/[id].tsx");
-  const submit = screen.slice(screen.indexOf("const submitPassengerRating"), screen.indexOf("if (isLoading || !trip)"));
+  const submit = screen.slice(screen.indexOf("const submitPassengerRating"), screen.indexOf("if (!trip) {"));
   // The same end as a rating that was answered.
   assert.match(submit, /onSuccess: rated,/);
   assert.match(submit, /if \(alreadyRated\(e\)\) return rated\(\);\s*Alert\.alert\("Could not submit rating"/);

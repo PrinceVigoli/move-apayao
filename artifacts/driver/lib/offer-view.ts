@@ -18,8 +18,9 @@ export interface OfferTiles {
   toPickup: string;
   trip: string;
   fare: string;
-  /** All three, spoken as one. */
-  a11y: string;
+  /** Spoken. Both distances as one. */
+  fareA11y: string;
+  legsA11y: string;
 }
 
 export function offerTiles(
@@ -34,7 +35,8 @@ export function offerTiles(
     toPickup,
     trip: tripKm,
     fare: pesoText(trip.fareAmount),
-    a11y: `To pickup, ${spoken(toPickup)}. Trip, ${spoken(tripKm)}. Fare, ${fare}.`,
+    fareA11y: `Fare, ${fare}`,
+    legsA11y: `To pickup, ${spoken(toPickup)}. Trip, ${spoken(tripKm)}.`,
   };
 }
 
