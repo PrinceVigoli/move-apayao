@@ -54,6 +54,18 @@ const OUT_AND_BACK: Spot[] = [[0, 0], [700, 0], [2000, 0], [900, 0], [0, 0]];
 const SHORT_PIECES: Spot[] = Array.from({ length: 121 }, (_, i) => [i * 25, 0]);
 /** Down a hill: two long parts, 60 m apart. */
 const HAIRPIN: Spot[] = [[0, 0], [600, 0], [600, 60], [0, 60]];
+/** Up a mountain: ten legs of 300 m, 40 m apart, 3360 m in all. */
+const HAIRPINS: Spot[] = Array.from({ length: 10 }, (_, leg): Spot[] => {
+  const ends: Spot[] = [[0, leg * 40], [300, leg * 40]];
+  return leg % 2 === 0 ? ends : ends.reverse();
+}).flat();
+/** The place after so many metres on that road. */
+function onHairpins(driven: number): Spot {
+  const leg = Math.min(9, Math.floor(driven / 340));
+  const along = driven - leg * 340;
+  const east = Math.min(300, along);
+  return [leg % 2 === 0 ? east : 300 - east, leg * 40 + Math.max(0, along - 300)];
+}
 
 test("the way left is counted along the road, from beside it too", () => {
   const seen = ride(CORNER);
@@ -109,6 +121,32 @@ test("where two parts of the road lie near each other, the one that fits the way
   // Round the bend: the first part is nearer to the last place, but 60 m away from here.
   near(seen([530, 60], 100).driven, 730);
   near(seen([500, 25], 110).driven, 760);
+});
+
+test("opened in the middle of a road with hairpins, it begins at the place nearest to the vehicle", () => {
+  for (let first = 0; first < 3360; first += 70) {
+    const seen = ride(HAIRPINS);
+    for (let driven = first; driven <= 3360; driven += 28) {
+      near(seen(onHairpins(driven), (driven - first) / 5.6).left, 3360 - driven, 45);
+    }
+  }
+  // 250 m after a hairpin, right on the road.
+  near(ride(HAIRPINS)(onHairpins(930)).left, 2430);
+});
+
+test("after a gap on a road with hairpins, it goes on where the vehicle can be by then", () => {
+  // Two minutes at 20 km/h: 670 m.
+  for (let before = 0; before <= 2600; before += 70) {
+    const seen = ride(HAIRPINS);
+    near(seen(onHairpins(before), 0).driven, before);
+    near(seen(onHairpins(before + 670), 120).left, 3360 - before - 670);
+    near(seen(onHairpins(before + 690), 124).left, 3360 - before - 690);
+  }
+  // It stood still all that time, and a little beside the road.
+  const seen = ride(HAIRPINS);
+  seen(onHairpins(900), 0);
+  const [east, north] = onHairpins(900);
+  near(seen([east, north + 15], 120).driven, 900);
 });
 
 test("it goes back by 50 m at most, also in small steps", () => {

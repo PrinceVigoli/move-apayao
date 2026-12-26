@@ -21,6 +21,8 @@ const BACK_M = 50;
 /** Further ahead than any tricycle can have come since then: a wrong position. */
 const AHEAD_M = 100;
 const TOP_SPEED_MS = 25;
+/** What a tricycle can well have driven since then, also after a time without signal. */
+const USUAL_SPEED_MS = 8;
 
 const metres = (a: RoadPoint, b: RoadPoint): number =>
   distanceMeters({ lat: a.latitude, lon: a.longitude }, { lat: b.latitude, lon: b.longitude });
@@ -115,8 +117,13 @@ export function rememberRide(
       at >= furthest - BACK_M &&
       at <= reach,
   );
-  // The one that fits best: near the vehicle, and near the last place.
-  const misfit = ({ at, beside }: Place) => beside + Math.abs(at - (driven ?? 0)) / 10;
+  // The one that fits best: near the vehicle, and not further on than it can well be by
+  // now. Of two that fit as well, on a road out and back, the first.
+  const soFar =
+    driven === null
+      ? Infinity
+      : driven + (ts > 0 && position.ts > 0 ? (Math.max(0, position.ts - ts) / 1000) * USUAL_SPEED_MS : 0);
+  const misfit = ({ at, beside }: Place) => beside + Math.max(0, (driven ?? 0) - at, at - soFar) / 10 + at / 1000;
   const here = places.sort((a, b) => misfit(a) - misfit(b))[0];
   if (!here) return { ...ride, left: null };
   return {
