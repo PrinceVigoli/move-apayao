@@ -19,6 +19,8 @@ interface RideOfferPanelProps {
   secondsLeft: number;
   /** The greatest height of this panel (lib/request-panel.ts). */
   limit: number;
+  /** This request's page is the one in front. */
+  inFront: boolean;
   /** Only an offer read from the server this session can be answered. */
   canAnswer: boolean;
   accepting: boolean;
@@ -37,6 +39,7 @@ export function RideOfferPanel({
   trip,
   secondsLeft,
   limit,
+  inFront,
   canAnswer,
   accepting,
   declining,
@@ -128,7 +131,7 @@ export function RideOfferPanel({
       </View>
 
       <BottomSheet
-        visible={declineOpen && secondsLeft > 0}
+        visible={inFront && declineOpen && secondsLeft > 0}
         onRequestClose={keepRequest}
         onScrimPress={keepRequest}
         title="Why are you declining?"

@@ -34,6 +34,7 @@ import palette from "@/constants/colors";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
+import { usePageInFront } from "@/hooks/usePageInFront";
 import { useDataView } from "@/hooks/useDataView";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
@@ -49,6 +50,7 @@ import { cameraForBoth, type NorthUpCamera } from "@/lib/both-in-view";
 import { useIsOffline } from "@/lib/network";
 import { isDeviceOffline } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
+import { finishPressed } from "@/lib/finish-press";
 import { fareConfirmPollMs } from "@/lib/offer-view";
 import { fareWaiting } from "@/lib/old-server";
 import { FARE_DECLINED_MESSAGE, FARE_DECLINED_TITLE, fareDeclined, fareWaitText } from "@/lib/trip-stage";
@@ -181,13 +183,22 @@ export default function NavigateScreen() {
   desiredLegRef.current = desiredLeg;
 
   // ── Leaving the screen ────────────────────────────────────────────────────
+  const inFront = usePageInFront();
   const exited = useRef(false);
-  const exitScreen = useCallback(() => {
-    if (exited.current) return;
+  const [leaving, setLeaving] = useState(false);
+  const exitScreen = useCallback(() => setLeaving(true), []);
+  // Going back takes away the page on top: the chat or a new ride request goes first.
+  useEffect(() => {
+    if (!leaving || !inFront || exited.current) return;
     exited.current = true;
     void forgetActiveNavigation(tripId);
     if (router.canGoBack()) router.back();
     else router.replace(`/trip/${tripId}` as never);
+  }, [leaving, inFront, router, tripId]);
+  const goHome = useCallback(() => {
+    exited.current = true;
+    void forgetActiveNavigation(tripId);
+    router.dismissTo("/");
   }, [router, tripId]);
 
   useEffect(() => {
@@ -201,23 +212,22 @@ export default function NavigateScreen() {
 
   const cancelShown = useRef(false);
   useEffect(() => {
-    if (phase.kind === "close") exitScreen();
+    // Finished by this driver: useFinishTrip takes him Home.
+    if (phase.kind === "close" && !finishPressed(tripId)) exitScreen();
     if (phase.kind === "cancelled" && sessionTrip && !cancelShown.current) {
       cancelShown.current = true;
       stopNavigationSpeech();
       if (fareDeclined(sessionTrip)) {
-        exited.current = true;
-        void forgetActiveNavigation(tripId);
         queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
         Alert.alert(FARE_DECLINED_TITLE, FARE_DECLINED_MESSAGE);
-        router.dismissTo("/");
+        goHome();
         return;
       }
       Alert.alert("Trip cancelled", cancelledTripNotice(sessionTrip) ?? "This trip was cancelled.", [
         { text: "OK", onPress: exitScreen },
       ]);
     }
-  }, [phase.kind, sessionTrip, exitScreen, queryClient, router, tripId]);
+  }, [phase.kind, sessionTrip, exitScreen, goHome, queryClient, tripId]);
 
   // ── Notification text and cold-start resume ──────────────────────────────
   useEffect(() => {
@@ -673,8 +683,7 @@ export default function NavigateScreen() {
   const finish = useFinishTrip(tripId, {
     trip: sessionTrip,
     readAgain: readTripAgain,
-    // The trip screen asks for the rating.
-    onFinished: exitScreen,
+    onFinished: goHome,
   });
 
   // ── Map camera: heading-up, following the driver; north up without a road ──
@@ -1102,7 +1111,7 @@ export default function NavigateScreen() {
       </View>
 
       <FinishTripSheet {...finish.sheet} />
-      <Modal visible={tipVisible} transparent animationType="fade" onRequestClose={dismissTip}>
+      <Modal visible={inFront && tipVisible} transparent animationType="fade" onRequestClose={dismissTip}>
         <View style={styles.modalOverlay}>
           <View accessibilityViewIsModal style={[styles.tipSheet, { backgroundColor: colors.card }]}>
             <Feather name="eye" size={28} color={colors.accent} />

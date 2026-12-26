@@ -37,7 +37,7 @@ test("the sheet keeps its last button above the phone's bar, also with the keybo
 
 test("the driver sees the button that cancels the trip while choosing a reason, and right above it why it is grey", () => {
   // Eight reasons fill the sheet on every phone.
-  const { foot, rest } = parts(trip, "visible={cancelVisible && !isCancelled}");
+  const { foot, rest } = parts(trip, "visible={inFront && cancelVisible && !isCancelled}");
   assert.match(foot, /title="Cancel trip"[\s\S]*title="Keep trip"/);
   // With the keyboard open nothing under the text field is in view.
   assert.match(foot, /!!cancelReason && \(\s*<Text\s[^>]*>\s*\{cancelReady\.message\}\s*<\/Text>\s*\)\}\s*<Button\s+title="Cancel trip"/);
@@ -48,7 +48,7 @@ test("the driver sees the button that cancels the trip while choosing a reason, 
 
 test("the driver sees the buttons of the rating at every text size", () => {
   // With the largest text the tags alone are longer than a small phone.
-  const { foot, rest } = parts(trip, "visible={rateVisible}");
+  const { foot, rest } = parts(trip, "visible={inFront && rateVisible}");
   assert.match(foot, /title="Submit rating" onPress=\{submitPassengerRating\}[\s\S]*title="Skip"/);
   assert.doesNotMatch(rest, /<Button\b/);
   assert.match(rest, /styles\.starsRow[\s\S]*PASSENGER_RATING_TAGS\.map/);
@@ -56,7 +56,7 @@ test("the driver sees the buttons of the rating at every text size", () => {
 
 test("the text field for another reason moves into view when it appears", () => {
   // It appears under the last reason, below the fold.
-  assert.match(parts(trip, "visible={cancelVisible && !isCancelled}").rest, /showEnd=\{cancelReason === "other" && canCancel\}/);
+  assert.match(parts(trip, "visible={inFront && cancelVisible && !isCancelled}").rest, /showEnd=\{cancelReason === "other" && canCancel\}/);
   assert.match(sheet, /<ScrollView\s+\{\.\.\.useShowEnd\(showEnd\)\}|const end = useShowEnd\(showEnd\);[\s\S]*<ScrollView\s+\{\.\.\.end\}/);
   const hook = read("../hooks/useShowEnd.ts");
   assert.match(hook, /if \(open && !was\.current\) ref\.current\?\.scrollToEnd\(\{ animated: true \}\);\s*was\.current = open;/);

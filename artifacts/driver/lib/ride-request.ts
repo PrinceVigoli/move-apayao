@@ -7,7 +7,7 @@
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 import type { Trip } from "@workspace/api-client-react";
-import { offerClock, type OfferClock } from "./ride-offer";
+import { liveOffer, offerClock, type OfferClock } from "./ride-offer";
 import { LEGACY_OFFER_TTL_MS } from "./trike-home";
 
 type OfferTimes = Pick<Trip, "matchedAt" | "offerExpiresAt" | "offerSecondsLeft">;
@@ -28,6 +28,8 @@ export interface RideRequest<T> {
   listed: boolean;
   /** A newer list shows that it is no longer offered to this driver. */
   gone: boolean;
+  /** The list has another request for this driver: RideOfferWatcher opens it over this page. */
+  next: boolean;
   /** The newest answer that had it as a request. Kept, so the page does not go blank while it closes. */
   request: Answer<T> | null;
   /** When the first such answer came. */
@@ -79,6 +81,7 @@ export function nextRideRequest<T extends RequestTrip>(
     answeredAt: shown?.answeredAt ?? 0,
     listed,
     gone,
+    next: !!liveOffer(list.trips?.filter((trip) => trip.id !== tripId), now, clock, list.answeredAt),
     request,
     since,
     listAt: list.answeredAt,

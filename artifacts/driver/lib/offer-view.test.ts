@@ -145,7 +145,7 @@ test("declining: three reasons the server knows, and a way back", () => {
   assert.match(panel, /onRequestClose=\{keepRequest\}/);
   assert.match(panel, /onScrimPress=\{keepRequest\}/);
   // The countdown shows in the sheet as well, and the sheet goes when the offer ends.
-  assert.match(panel, /visible=\{declineOpen && secondsLeft > 0\}/);
+  assert.match(panel, /visible=\{inFront && declineOpen && secondsLeft > 0\}/);
   assert.equal(panel.match(/<OfferTimer /g)?.length, 2);
 });
 

@@ -225,6 +225,19 @@ test("another ride on the same page starts from nothing", () => {
   assert.equal(other.trip?.id, 8);
 });
 
+test("the next request that came with the end of this one: it opens over this page", () => {
+  const p = page();
+  assert.equal(p.list(2, [ride("matched", 28)]).next, false);
+  const ended = p.list(5, [ride("matched", 25, 8)]);
+  assert.equal(ended.gone, true);
+  assert.equal(ended.next, true);
+  // Over, taken, or not a request: nothing opens.
+  assert.equal(p.look(at(40)).next, false);
+  for (const other of [ride("accepted", undefined, 8), ride("completed", undefined, 8), ride("cancelled", undefined, 8)]) {
+    assert.equal(p.list(8, [other]).next, false, other.status);
+  }
+});
+
 test("a wrong start never closes a live request: an answer that is 5 s old, and a phone clock 10 minutes off", () => {
   for (const skew of [0, 10 * 60, -10 * 60]) {
     // An updated server says how many seconds are left; they count from its answer.

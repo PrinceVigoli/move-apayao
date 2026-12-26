@@ -79,6 +79,7 @@ import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useNoteTripLoaded } from "@/hooks/useNoteTripLoaded";
+import { usePageInFront } from "@/hooks/usePageInFront";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { useRideRequest } from "@/hooks/useRideRequest";
@@ -96,6 +97,7 @@ import {
 } from "@/lib/ride-offer";
 import { requestPanelLimit } from "@/lib/request-panel";
 import { newerReadError } from "@/lib/ride-request";
+import { canRatePassenger } from "@/lib/passenger-rating";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { homeMapPadding } from "@/lib/home-layout";
 import { TRIP_MAP_SHARE, panelOverMap, tripPanelHeight, tripPanelLimit } from "@/lib/map-region";
@@ -129,13 +131,16 @@ const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
 /** The back button and SOS over the top of the map, below the status bar. */
 const TOP_CONTROLS = 64;
 
+/** Time for the next ride request to open over this page, more than a slow phone needs. */
+const NEXT_REQUEST_MS = 3_000;
+
 /** Where a part of the panel ends, in the panel's scroll. */
 const bottomOf = (e: LayoutChangeEvent) => e.nativeEvent.layout.y + e.nativeEvent.layout.height;
 
 const PASSENGER_RATING_TAGS = ["Ready at pickup", "Polite", "Clear directions", "Late pickup", "Unsafe behavior"];
 
 export default function DriverTripScreen() {
-  const { id } = useLocalSearchParams();
+  const { id, rate } = useLocalSearchParams();
   const tripId = Number(id);
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -144,6 +149,8 @@ export default function DriverTripScreen() {
   const { location, applyServerOffline } = useDriverStatus();
   const gate = useDriverGate();
   const offline = useIsOffline();
+  const inFront = usePageInFront();
+  const [leaving, setLeaving] = useState<"back" | "home" | null>(null);
 
   // D10: an offer that ends on screen (the countdown reaches 0, or the
   // server let it go) closes with a plain message and goes back to Home,
@@ -157,6 +164,7 @@ export default function DriverTripScreen() {
       // Poll while the trip is live so a passenger cancelling mid-ride shows
       // up on the driver's screen within seconds.
       refetchInterval: (query) => {
+        if (leaving) return false;
         const live = query.state.data?.trip;
         // An offer can be on screen from the list alone, before this answer is there.
         const status = live?.status ?? (wasOffer ? "matched" : undefined);
@@ -175,6 +183,21 @@ export default function DriverTripScreen() {
   // Rule 16: answer only an offer fetched this session, never a restored copy.
   // The list always is: it is not saved on the phone.
   const offerFresh = trip?.status === "matched" && (request.listed || sessionTrip?.status === "matched");
+
+  // Leaving takes away every page on top of this one, so the next ride request
+  // opens first and this page goes when the driver comes back to it.
+  const nextRequest = request.next;
+  useEffect(() => {
+    if (!leaving || !inFront) return;
+    const leave = () => {
+      setLeaving(null);
+      if (leaving === "home") router.dismissTo("/");
+      else router.back();
+    };
+    if (!nextRequest) return leave();
+    const timer = setTimeout(leave, NEXT_REQUEST_MS);
+    return () => clearTimeout(timer);
+  }, [leaving, inFront, nextRequest, router]);
 
   const acceptTrip = useAcceptTrip();
   const [accepting, setAccepting] = useState(false);
@@ -221,16 +244,23 @@ export default function DriverTripScreen() {
   useEffect(() => {
     if (offerFresh) setWasOffer(true);
   }, [offerFresh]);
+  // For an answer to Accept or Decline that comes late.
+  const around = useRef({ front: false, next: false });
+  useEffect(() => {
+    around.current = { front: inFront, next: nextRequest };
+  }, [inFront, nextRequest]);
   const offerClosed = useRef(false);
   /** `quiet`: the driver already said no, so there is nothing to tell. */
   const closeEndedOffer = ({ quiet = false } = {}) => {
     if (offerClosed.current) return;
     offerClosed.current = true;
-    Vibration.cancel();
+    // The next request buzzes by itself, and nothing may cover it.
+    const { front, next } = around.current;
+    if (front) Vibration.cancel();
     void stopOfferRing(tripId);
     invalidate();
-    if (!quiet) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
-    router.dismissTo("/");
+    if (!quiet && front && !next) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
+    setLeaving("home");
   };
   const readErrorStatus = newerReadError(tripQuery, answeredAt);
   // For an answer to Accept that comes after the end.
@@ -387,21 +417,16 @@ export default function DriverTripScreen() {
     router.push(`/trip/${tripId}/navigate` as never);
   };
 
-  // A trip completed from the navigation screen's drop-off nudge comes back
-  // here: ask for the passenger rating as the Finish button below does.
-  const prevSessionStatus = useRef<string | undefined>(undefined);
-  const ratePrompted = useRef(false);
+  // Home's "Rate passenger" after a ride (ratePassengerPath).
+  const fromHome = rate === "1";
+  const [ratingSent, setRatingSent] = useState(false);
+  const canRate = canRatePassenger(sessionTrip && data) && !ratingSent;
+  const rateOpened = useRef(false);
   useEffect(() => {
-    if (
-      prevSessionStatus.current === "in_progress" &&
-      sessionStatus === "completed" &&
-      !ratePrompted.current
-    ) {
-      ratePrompted.current = true;
-      setRateVisible(true);
-    }
-    prevSessionStatus.current = sessionStatus;
-  }, [sessionStatus]);
+    if (!fromHome || !canRate || rateOpened.current) return;
+    rateOpened.current = true;
+    setRateVisible(true);
+  }, [fromHome, canRate]);
 
   const openCancel = () => {
     if (!canCancel) return;
@@ -453,7 +478,7 @@ export default function DriverTripScreen() {
         cancelledTripNotice(res.trip) ?? "This trip was cancelled.",
       );
     }
-    router.back();
+    setLeaving("back");
   };
 
   const sendCancel = (reason: DriverCancelReason, details: string) => {
@@ -598,7 +623,7 @@ export default function DriverTripScreen() {
           invalidate();
           // The offer ended first and the screen is already closing.
           if (offerClosed.current) return;
-          router.back();
+          setLeaving("back");
         },
         onError: (e: any) => {
           if (offerClosed.current) return;
@@ -684,18 +709,16 @@ export default function DriverTripScreen() {
   const finish = useFinishTrip(tripId, {
     trip: sessionTrip,
     readAgain: readTripAgain,
-    onFinished: () => {
-      ratePrompted.current = true;
-      setRateVisible(true);
-    },
+    onFinished: () => router.dismissTo("/"),
   });
 
   const submitPassengerRating = () => {
     if (rating < 1) return Alert.alert("Select a rating", "Choose 1 to 5 stars.");
     const rated = () => {
       setRateVisible(false);
+      setRatingSent(true);
       invalidate();
-      router.back();
+      if (fromHome) setLeaving("back");
     };
     rateTrip.mutate(
       { id: tripId, data: { rating, tags: ratingTags } },
@@ -925,6 +948,7 @@ export default function DriverTripScreen() {
             trip={trip}
             secondsLeft={offerSeconds}
             limit={requestLimit.maxHeight}
+            inFront={inFront}
             canAnswer={offerFresh}
             accepting={accepting}
             declining={declineTrip.isPending}
@@ -1114,6 +1138,15 @@ export default function DriverTripScreen() {
             {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
             {!isRunning && chatButton}
 
+            {canRate && (
+              <Button
+                title="Rate passenger"
+                variant="outline"
+                wrap
+                onPress={() => setRateVisible(true)}
+                style={styles.secondAction}
+              />
+            )}
             {secondAction !== "none" && !atPickup && (
               <View style={styles.secondAction}>{stageButton(secondAction, false)}</View>
             )}
@@ -1156,6 +1189,7 @@ export default function DriverTripScreen() {
       <FinishTripSheet {...finish.sheet} />
       <PickupCodeSheet
         visible={codeAsked && isArrived}
+        hidden={!inFront}
         busy={starting}
         refusal={codeRefusal?.refusal ?? null}
         error={codeRefusal?.error ?? null}
@@ -1164,7 +1198,7 @@ export default function DriverTripScreen() {
       />
       <BottomSheet
         // Gone once the trip reads as cancelled, also when the answer to the cancel was lost.
-        visible={noShowVisible && !isCancelled}
+        visible={inFront && noShowVisible && !isCancelled}
         onRequestClose={closeSheets}
         title="Passenger not here?"
       >
@@ -1197,7 +1231,7 @@ export default function DriverTripScreen() {
         <Button title="Keep waiting" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
       </BottomSheet>
       <BottomSheet
-        visible={cancelVisible && !isCancelled}
+        visible={inFront && cancelVisible && !isCancelled}
         onRequestClose={closeSheets}
         title="Cancel this trip?"
         subtitle="Choose a reason. The passenger sees only a short, neutral note."
@@ -1275,7 +1309,7 @@ export default function DriverTripScreen() {
         )}
       </BottomSheet>
       <BottomSheet
-        visible={rateVisible}
+        visible={inFront && rateVisible}
         onRequestClose={() => setRateVisible(false)}
         title="Rate the passenger"
         subtitle="Feedback is private and helps resolve repeated service issues."
@@ -1283,10 +1317,18 @@ export default function DriverTripScreen() {
         footer={
           <>
             <Button title="Submit rating" onPress={submitPassengerRating} loading={rateTrip.isPending} />
-            <Button title="Skip" variant="ghost" onPress={() => { setRateVisible(false); router.back(); }} />
+            <Button
+              title="Skip"
+              variant="ghost"
+              onPress={() => {
+                setRateVisible(false);
+                if (fromHome) router.back();
+              }}
+            />
           </>
         }
       >
+        <Text style={[styles.ratedName, { color: colors.foreground }]}>{passengerName}</Text>
         <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Rating">
           {[1, 2, 3, 4, 5].map((star) => (
             <Pressable
@@ -1398,6 +1440,7 @@ const styles = StyleSheet.create({
   statsRow: { marginTop: 14, gap: space.sm },
   statTile: { padding: space.md },
   tripNumber: { ...typography.caption, marginTop: space.sm },
+  ratedName: { ...typography.h3, textAlign: "center" },
   starsRow: { flexDirection: "row", justifyContent: "center", gap: space.xs, marginVertical: space.xs },
   star: { minWidth: 52, minHeight: 52, alignItems: "center", justifyContent: "center" },
   tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
