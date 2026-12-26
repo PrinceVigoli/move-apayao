@@ -84,9 +84,9 @@ test("both screens finish through it, and nowhere else", () => {
     assert.match(src, /title="Finish trip"/, name);
     assert.doesNotMatch(src, /useCompleteTrip|Complete trip/, name);
   }
-  // The rating follows on the trip screen, also after the navigation screen.
-  assert.match(FILES.trip, /setRateVisible\(true\)/);
-  assert.match(FILES.navigate, /onFinished: exitScreen/);
+  // Home follows, from both (finish-press.test.ts); the rating waits there (passenger-rating.test.ts).
+  assert.match(FILES.trip, /onFinished: \(\) => router\.dismissTo\("\/"\)/);
+  assert.match(FILES.navigate, /onFinished: goHome/);
 });
 
 test("no pilot and no expected fare anywhere in the step", () => {

@@ -34,6 +34,7 @@ import palette from "@/constants/colors";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
+import { usePageInFront } from "@/hooks/usePageInFront";
 import { useDataView } from "@/hooks/useDataView";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
@@ -49,6 +50,7 @@ import { cameraForBoth, type NorthUpCamera } from "@/lib/both-in-view";
 import { useIsOffline } from "@/lib/network";
 import { isDeviceOffline } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
+import { finishPressed } from "@/lib/finish-press";
 import { fareConfirmPollMs } from "@/lib/offer-view";
 import { fareWaiting } from "@/lib/old-server";
 import { FARE_DECLINED_MESSAGE, FARE_DECLINED_TITLE, fareDeclined, fareWaitText } from "@/lib/trip-stage";
@@ -77,6 +79,7 @@ import {
 import { claimChatSurface } from "@/lib/chat-surface";
 import { CHAT_POLL_MS, CHAT_QUERY_STATUSES } from "@/lib/chat-core";
 import { NAV_CHAT_BANNER_MS, arrivalNotice, chatArrivals, recordSpeedFix } from "@/lib/chat-driving";
+import { noteShown, turnsAtOpening, withArrivals, without, type MessageTurn } from "@/lib/nav-messages";
 import { classifyChatError } from "@/lib/chat-core";
 import {
   FOOT_TEXT_WIDTH,
@@ -181,13 +184,22 @@ export default function NavigateScreen() {
   desiredLegRef.current = desiredLeg;
 
   // ── Leaving the screen ────────────────────────────────────────────────────
+  const inFront = usePageInFront();
   const exited = useRef(false);
-  const exitScreen = useCallback(() => {
-    if (exited.current) return;
+  const [leaving, setLeaving] = useState(false);
+  const exitScreen = useCallback(() => setLeaving(true), []);
+  // Going back takes away the page on top: the chat or a new ride request goes first.
+  useEffect(() => {
+    if (!leaving || !inFront || exited.current) return;
     exited.current = true;
     void forgetActiveNavigation(tripId);
     if (router.canGoBack()) router.back();
     else router.replace(`/trip/${tripId}` as never);
+  }, [leaving, inFront, router, tripId]);
+  const goHome = useCallback(() => {
+    exited.current = true;
+    void forgetActiveNavigation(tripId);
+    router.dismissTo("/");
   }, [router, tripId]);
 
   useEffect(() => {
@@ -201,23 +213,24 @@ export default function NavigateScreen() {
 
   const cancelShown = useRef(false);
   useEffect(() => {
-    if (phase.kind === "close") exitScreen();
+    // "Passenger on board · Start trip" is on the ride's page.
+    if (status === "arrived") exitScreen();
+    // Finished by this driver: useFinishTrip takes him Home.
+    if (phase.kind === "close" && !finishPressed(tripId)) exitScreen();
     if (phase.kind === "cancelled" && sessionTrip && !cancelShown.current) {
       cancelShown.current = true;
       stopNavigationSpeech();
       if (fareDeclined(sessionTrip)) {
-        exited.current = true;
-        void forgetActiveNavigation(tripId);
         queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
         Alert.alert(FARE_DECLINED_TITLE, FARE_DECLINED_MESSAGE);
-        router.dismissTo("/");
+        goHome();
         return;
       }
       Alert.alert("Trip cancelled", cancelledTripNotice(sessionTrip) ?? "This trip was cancelled.", [
         { text: "OK", onPress: exitScreen },
       ]);
     }
-  }, [phase.kind, sessionTrip, exitScreen, queryClient, router, tripId]);
+  }, [phase.kind, status, sessionTrip, exitScreen, goHome, queryClient, tripId]);
 
   // ── Notification text and cold-start resume ──────────────────────────────
   useEffect(() => {
@@ -241,13 +254,14 @@ export default function NavigateScreen() {
   );
 
   // ── First-use tip ─────────────────────────────────────────────────────────
-  const [tipVisible, setTipVisible] = useState(false);
+  /** Null until the phone's storage says whether it was seen. */
+  const [tipVisible, setTipVisible] = useState<boolean | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     void AsyncStorage.getItem(TIP_SEEN_KEY)
       .then((v) => {
-        if (live && v !== "1") setTipVisible(true);
+        if (live) setTipVisible(v !== "1");
       })
       .catch(() => live && setTipVisible(true));
     return () => {
@@ -508,20 +522,37 @@ export default function NavigateScreen() {
   const voiceRef = useRef(INITIAL_VOICE_STATE);
   const voiceSettingsRef = useRef(voice);
   voiceSettingsRef.current = voice;
-  const say = (text: string) => {
+  const say = (text: string, { queue = false } = {}) => {
     const v = voiceSettingsRef.current;
     // Voice pauses while the app is in the background (an OS limit).
     if (!NAV_VOICE_ENGINE_AVAILABLE || v.muted || !text || AppState.currentState !== "active") return;
-    speakNavigation(text, v.language);
+    speakNavigation(text, v.language, { queue });
   };
   const sayRef = useRef(say);
   sayRef.current = say;
+  /**
+   * The passenger's words: queued behind any direction being spoken, not
+   * cutting it off. A direction that comes meanwhile cuts them off, so they
+   * are said once more after it.
+   */
+  const sayMessage = (text: string, again = true) => {
+    const v = voiceSettingsRef.current;
+    if (!NAV_VOICE_ENGINE_AVAILABLE || v.muted || AppState.currentState !== "active") return;
+    // The chat text is English, so it is spoken with the English voice.
+    speakNavigation(text, "en", {
+      queue: true,
+      onCut: () => {
+        if (again && mountedRef.current && desiredLegRef.current) sayMessage(text, false);
+      },
+    });
+  };
 
   // ── Passenger messages (Part 26): a short banner, spoken when voice is on ─
   // The chat is read while this screen is visible: the live stream (which
   // also tells the server not to push, so no system banner covers the map)
-  // plus the 15 s safety-net poll. Only messages that arrive while the screen
-  // is open show; history and a burst after a reconnect never storm.
+  // plus the 15 s safety-net poll. Messages show that arrive while the screen
+  // is open, and at its opening the first and the newest unread one
+  // (lib/nav-messages.ts); a burst after a reconnect never storms.
   // Only this driver's trip (rule 16, profile fetched this session); a 403 or
   // 404 from the query or the stream stops it for good (review m3).
   const profileQuery = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled } });
@@ -554,37 +585,47 @@ export default function NavigateScreen() {
     return claimChatSurface(tripId, "nav");
   }, [screenVisible, chatLatched, tripId]);
 
-  const [chatBanner, setChatBanner] = useState<{ text: string; key: number } | null>(null);
+  const [turns, setTurns] = useState<readonly MessageTurn[]>([]);
+  /** The last one that was told. */
+  const begun = useRef<MessageTurn | null>(null);
   const chatPointer = useRef<number | null>(null);
   useEffect(() => {
-    if (!chatLatched || !chatSnapshot) return;
+    if (!chatLatched || !chatSnapshot || !sessionTrip) return;
+    const opening = chatPointer.current === null;
+    // What is unread is decided when the driver sees the page.
+    if (opening && !screenVisible) return;
     const r = chatArrivals(chatPointer.current, chatSnapshot.messages);
     chatPointer.current = r.pointer;
+    const told = begun.current;
     // Off screen (the chat screen is on top, or the app is in the
     // background): the pointer still moves, so nothing replays later.
-    const notice = screenVisible ? arrivalNotice(r.arrivals) : null;
-    if (!notice) return;
-    setChatBanner({ text: notice.banner, key: r.pointer });
-    AccessibilityInfo.announceForAccessibilityWithOptions(notice.announcement, { queue: true });
-    // Spoken only when voice guidance is on (an engine exists and it is not
-    // muted). The chat text is English, so it is spoken with the English voice.
-    const v = voiceSettingsRef.current;
-    if (notice.speech && NAV_VOICE_ENGINE_AVAILABLE && !v.muted && AppState.currentState === "active") {
-      // Queued behind any direction being spoken, not cutting it off.
-      speakNavigation(notice.speech, "en", { queue: true });
-    }
+    if (opening) setTurns(turnsAtOpening(sessionTrip, chatSnapshot));
+    else if (screenVisible) setTurns((all) => withArrivals(all, r.arrivals, told));
   }, [chatLatched, chatSnapshot?.messages, screenVisible]);
+  const shown = turns[0] ?? null;
+  const chatBanner = shown && arrivalNotice(shown.messages);
+  const canTell = screenVisible && tipVisible === false && voice.loaded;
   useEffect(() => {
-    if (!chatBanner) return;
-    const t = setTimeout(() => setChatBanner(null), NAV_CHAT_BANNER_MS);
+    const notice = shown && arrivalNotice(shown.messages);
+    if (!shown || !notice) return;
+    if (begun.current !== shown) {
+      // Its time does not begin under another page or the safety tip, nor
+      // before the phone says whether the voice is off.
+      if (!canTell) return;
+      begun.current = shown;
+      noteShown(tripId, shown);
+      AccessibilityInfo.announceForAccessibilityWithOptions(notice.announcement, { queue: true });
+      if (notice.speech) sayMessage(notice.speech);
+    }
+    const t = setTimeout(() => setTurns((all) => without(all, shown)), NAV_CHAT_BANNER_MS);
     return () => clearTimeout(t);
-  }, [chatBanner]);
+  }, [shown, canTell, tripId]);
   const chatOpenedAt = useRef(0);
   const openChat = () => {
     const now = Date.now();
     if (now - chatOpenedAt.current < 1500) return; // one push per tap (rule 7)
     chatOpenedAt.current = now;
-    setChatBanner(null);
+    setTurns([]);
     router.push(`/trip/${tripId}/chat` as never);
   };
 
@@ -625,6 +666,8 @@ export default function NavigateScreen() {
             { kind: v.prompt.kind, step, distanceM: v.prompt.distanceM, leg: active.route.leg },
             voiceSettingsRef.current.language,
           ),
+          // Nothing old is being said at the start, only perhaps the passenger's words.
+          { queue: v.prompt.kind === "start" },
         );
       }
     }
@@ -673,8 +716,7 @@ export default function NavigateScreen() {
   const finish = useFinishTrip(tripId, {
     trip: sessionTrip,
     readAgain: readTripAgain,
-    // The trip screen asks for the rating.
-    onFinished: exitScreen,
+    onFinished: goHome,
   });
 
   // ── Map camera: heading-up, following the driver; north up without a road ──
@@ -961,25 +1003,25 @@ export default function NavigateScreen() {
           />
         )}
 
-        {chatBanner && (
+        {shown && chatBanner && (
           <View style={[styles.chatBanner, { backgroundColor: colors.card, borderColor: colors.primary }]}>
             <Pressable
-              key={chatBanner.key}
+              key={shown.messages[0].id}
               onPress={openChat}
               accessibilityRole="button"
-              accessibilityLabel={`${chatBanner.text}. Open chat`}
+              accessibilityLabel={`${chatBanner.banner}. Open chat`}
               style={styles.chatBannerMain}
             >
               <Feather name="message-circle" size={24} color={colors.primaryStrong} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.chatBannerText, { color: colors.foreground }]} numberOfLines={2}>
-                  {chatBanner.text}
+                  {chatBanner.banner}
                 </Text>
                 <Text style={[styles.chatBannerHint, { color: colors.primaryStrong }]}>Tap to open chat</Text>
               </View>
             </Pressable>
             <Pressable
-              onPress={() => setChatBanner(null)}
+              onPress={() => setTurns((all) => without(all, shown))}
               accessibilityRole="button"
               accessibilityLabel="Dismiss message"
               style={styles.chatBannerClose}
@@ -1102,7 +1144,7 @@ export default function NavigateScreen() {
       </View>
 
       <FinishTripSheet {...finish.sheet} />
-      <Modal visible={tipVisible} transparent animationType="fade" onRequestClose={dismissTip}>
+      <Modal visible={inFront && tipVisible === true} transparent animationType="fade" onRequestClose={dismissTip}>
         <View style={styles.modalOverlay}>
           <View accessibilityViewIsModal style={[styles.tipSheet, { backgroundColor: colors.card }]}>
             <Feather name="eye" size={28} color={colors.accent} />

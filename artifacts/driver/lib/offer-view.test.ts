@@ -21,7 +21,8 @@ test("offer tiles: the server's own distances and fare", () => {
       toPickup: "1.4 km",
       trip: "2.0 km",
       fare: "₱67",
-      a11y: "To pickup, 1.4 km. Trip, 2.0 km. Fare, 67.00 pesos.",
+      fareA11y: "Fare, 67.00 pesos",
+      legsA11y: "To pickup, 1.4 km. Trip, 2.0 km.",
     },
   );
   assert.equal(offerTiles({ pickupLegKm: 1.4, distanceKm: 2, fareAmount: 67.5 }).fare, "₱67.50");
@@ -32,7 +33,7 @@ test("offer tiles: a guessed distance says about", () => {
   assert.equal(tiles.toPickup, "about 1.4 km");
   // Only the driver's own leg is guessed.
   assert.equal(tiles.trip, "2.0 km");
-  assert.match(tiles.a11y, /^To pickup, about 1\.4 km\./);
+  assert.match(tiles.legsA11y, /^To pickup, about 1\.4 km\./);
 });
 
 test("offer tiles: an old server's offer has no pickup distance: --, never 0", () => {
@@ -40,11 +41,12 @@ test("offer tiles: an old server's offer has no pickup distance: --, never 0", (
     toPickup: "--",
     trip: "2.0 km",
     fare: "₱56",
-    a11y: "To pickup, not known. Trip, 2.0 km. Fare, 56.00 pesos.",
+    fareA11y: "Fare, 56.00 pesos",
+    legsA11y: "To pickup, not known. Trip, 2.0 km.",
   });
   assert.deepEqual(
     offerTiles({ pickupLegKm: null, pickupLegApproximate: true, distanceKm: null, fareAmount: null }),
-    { toPickup: "--", trip: "--", fare: "--", a11y: "To pickup, not known. Trip, not known. Fare, not known." },
+    { toPickup: "--", trip: "--", fare: "--", fareA11y: "Fare, not known", legsA11y: "To pickup, not known. Trip, not known." },
   );
 });
 
@@ -143,7 +145,7 @@ test("declining: three reasons the server knows, and a way back", () => {
   assert.match(panel, /onRequestClose=\{keepRequest\}/);
   assert.match(panel, /onScrimPress=\{keepRequest\}/);
   // The countdown shows in the sheet as well, and the sheet goes when the offer ends.
-  assert.match(panel, /visible=\{declineOpen && secondsLeft > 0\}/);
+  assert.match(panel, /visible=\{inFront && declineOpen && secondsLeft > 0\}/);
   assert.equal(panel.match(/<OfferTimer /g)?.length, 2);
 });
 
@@ -151,7 +153,12 @@ test("wiring: the panel shows the server's numbers and works nothing out", () =>
   const panel = read("../components/RideOfferPanel.tsx");
   assert.match(panel, /offerTiles\(trip\)/);
   assert.doesNotMatch(panel, /toFixed|fareAmount|distanceKm|pickupLegKm/);
-  for (const label of ["To pickup", "Trip", "Fare"]) assert.ok(panel.includes(`label="${label}"`), label);
+  for (const label of ["To pickup", "Trip"]) assert.ok(panel.includes(`label="${label}"`), label);
+  // Aloud too: the fare by itself, both distances as one.
+  assert.match(panel, /accessibilityLabel=\{tiles\.fareA11y\}[\s\S]*?\{tiles\.fare\}/);
+  assert.match(panel, /<View accessible accessibilityLabel=\{tiles\.legsA11y\} style=\{styles\.tiles\}>/);
+  // No minutes: nobody can promise them.
+  assert.doesNotMatch(panel, /\bmin\b/);
   assert.match(panel, /cleanAddress\(trip\.pickupAddress,/);
   assert.match(panel, /cleanAddress\(trip\.dropoffAddress,/);
   // Accept sits outside the scrolling part, above the phone's own bar.

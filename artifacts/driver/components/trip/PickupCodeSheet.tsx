@@ -8,6 +8,8 @@ import { clearsTypedCode, type StartRefusal } from "@/lib/old-server";
 
 interface PickupCodeSheetProps {
   visible: boolean;
+  /** Another page is in front: the sheet waits, and keeps what was typed. */
+  hidden: boolean;
   /** The code is being sent. */
   busy: boolean;
   /** The last answer (lib/old-server.ts startRefusal), a new object each time; null before the first. */
@@ -23,7 +25,15 @@ interface PickupCodeSheetProps {
  * 4-digit code before a trip can start. The updated server never asks, and
  * then this sheet never opens (lib/old-server.ts).
  */
-export function PickupCodeSheet({ visible, busy, refusal, error, onSubmit, onClose }: PickupCodeSheetProps) {
+export function PickupCodeSheet({
+  visible,
+  hidden,
+  busy,
+  refusal,
+  error,
+  onSubmit,
+  onClose,
+}: PickupCodeSheetProps) {
   const colors = useColors();
   const [code, setCode] = useState("");
   // Too many wrong codes: none can be sent now.
@@ -38,7 +48,7 @@ export function PickupCodeSheet({ visible, busy, refusal, error, onSubmit, onClo
   };
   return (
     <BottomSheet
-      visible={visible}
+      visible={visible && !hidden}
       onRequestClose={close}
       title="Ask the passenger for the 4-digit code"
       subtitle="It is on the passenger's trip screen."

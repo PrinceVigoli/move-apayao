@@ -98,9 +98,9 @@ test("the panel's height follows what is measured; offers and ended trips keep t
   // Up to 70 %, and never over the Back and SOS buttons (lib/map-region.ts).
   assert.match(page, /const controlsEnd = insets\.top \+ TOP_CONTROLS;/);
   assert.match(page, /const panelLimit = \{ maxHeight: tripPanelLimit\(\{ pageHeight, top: controlsEnd \}\) \};/);
-  // The first panel is the offer's, the second is the trip's.
+  // The first panel is the offer's (lib/request-panel.ts), the second is the trip's.
   const panels = [...page.matchAll(/style=\{\[styles\.sheet, \{[^}]*\}, (\w+)\]\}/g)].map((panel) => panel[1]);
-  assert.deepEqual(panels, ["panelLimit", "sheetHeight"]);
+  assert.deepEqual(panels, ["requestLimit", "sheetHeight"]);
   assert.match(scroll, /<View onLayout=\{\(e\) => setPassengerEnd\(bottomOf\(e\)\)\} style=\{styles\.passenger\}>/);
   assert.match(scroll, /<Card onLayout=\{\(e\) => setPlacesEnd\(bottomOf\(e\)\)\} style=\{styles\.detailsCard\}>/);
   assert.match(foot, /onLayout=\{\(e\) => setFootHeight\(e\.nativeEvent\.layout\.height\)\}/);

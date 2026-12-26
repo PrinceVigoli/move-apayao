@@ -50,16 +50,24 @@ function lookUpFilipinoVoice(): Promise<DeviceVoice | null> {
 /**
  * Speaks `text`. A navigation prompt (the default) first cuts off whatever is
  * still being said, so a stale direction never plays after a newer one; pass
- * `{ queue: true }` for a notice that should wait its turn instead.
+ * `{ queue: true }` for a notice that should wait its turn instead, and
+ * `onCut` to hear that a prompt cut it off.
  */
-export function speakNavigation(text: string, lang: NavVoiceLanguage, opts: { queue?: boolean } = {}): void {
+export function speakNavigation(
+  text: string,
+  lang: NavVoiceLanguage,
+  opts: { queue?: boolean; onCut?: () => void } = {},
+): void {
   if (!text) return;
   // Starts the lookup if nothing has yet; until it finds the voice, a
   // Filipino prompt is spoken in English.
   if (lang === "fil") void lookUpFilipinoVoice();
   try {
     if (!opts.queue) void Speech.stop().catch(() => undefined);
-    Speech.speak(text, speechOptionsFor(lang, filipinoVoice));
+    Speech.speak(text, {
+      ...speechOptionsFor(lang, filipinoVoice),
+      ...(opts.onCut && { onStopped: opts.onCut }),
+    });
   } catch (e) {
     console.warn("[nav-voice] speak failed:", e instanceof Error ? e.message : e);
   }
@@ -111,15 +119,22 @@ export async function saveNavVoiceMuted(muted: boolean): Promise<void> {
  * Filipino voice (otherwise English).
  */
 export function useNavVoiceSettings(): NavVoiceSettings & {
+  /** Read from the phone. Before that nobody knows whether the voice is off. */
+  loaded: boolean;
   filipinoAvailable: boolean;
   setLanguage: (l: NavVoiceLanguage) => void;
   setMuted: (m: boolean) => void;
 } {
   const [settings, setSettings] = useState<NavVoiceSettings>(DEFAULT_NAV_VOICE_SETTINGS);
+  const [loaded, setLoaded] = useState(false);
   const [filipinoAvailable, setFilipinoAvailable] = useState(false);
   useEffect(() => {
     let active = true;
-    void loadNavVoiceSettings().then((s) => active && setSettings(s));
+    void loadNavVoiceSettings().then((s) => {
+      if (!active) return;
+      setSettings(s);
+      setLoaded(true);
+    });
     void hasFilipinoVoice().then((ok) => active && setFilipinoAvailable(ok));
     return () => {
       active = false;
@@ -128,6 +143,7 @@ export function useNavVoiceSettings(): NavVoiceSettings & {
   return {
     language: settings.language === "fil" && filipinoAvailable ? "fil" : "en",
     muted: settings.muted,
+    loaded,
     filipinoAvailable,
     setLanguage: (language) => {
       setSettings((s) => ({ ...s, language }));
