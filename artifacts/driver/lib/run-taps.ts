@@ -7,11 +7,13 @@ import {
   controlFixedLoopRun,
   getDriverManifest,
   recordFixedLoopHop,
+  type CustomFetchOptions,
   type FixedLoopManifestResponse,
 } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { isDeviceOffline } from "@/lib/offline-errors";
 import { tripCache } from "@/lib/run-taps-cache";
+import { TAP_TIMEOUT_MS } from "@/lib/run-taps-core";
 import { createTapEngine } from "@/lib/run-taps-engine";
 import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
@@ -23,10 +25,15 @@ import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
 let trips: ReturnType<typeof tripCache> | null = null;
 
-/** With the session the engine has checked, not whichever is there a moment later. */
-const as = (token: string, signal: AbortSignal): RequestInit => ({
+/**
+ * With the session the engine has checked, not whichever is there a moment
+ * later. The next tap waits for the answer to this one, so it must also come
+ * when the driver has just locked the phone.
+ */
+const as = (token: string, signal: AbortSignal): CustomFetchOptions => ({
   signal,
   headers: { authorization: `Bearer ${token}` },
+  backgroundTimeoutMs: TAP_TIMEOUT_MS,
 });
 
 const engine = createTapEngine<FixedLoopManifestResponse>({
@@ -79,9 +86,11 @@ export function startRunTaps(queryClient: QueryClient): () => void {
     if (event.type !== "updated" || event.action.type !== "success") return;
     if (/^\/api\/fixed-loop\/runs\/\d+\/manifest$/.test(String(event.query.queryKey[0]))) engine.recheck();
   });
-  // Timers may have stood still in the background.
+  // Timers stand still while the app is not in front: a tap of the last five
+  // seconds would wait there for its "Undo" time until the driver is back.
   const appState = AppState.addEventListener("change", (state) => {
     if (state === "active") engine.wake();
+    else if (state === "background") void engine.flushNow();
   });
   return () => {
     stopWatching();
@@ -109,5 +118,7 @@ export const flushRunTaps = engine.flushNow;
 export const unsentRunTaps = engine.unsent;
 /** Signal is back (lib/network.ts). */
 export const wakeRunTaps = engine.wake;
+/** Sends what is due; a wait after a failed try stays (lib/location-task.ts). */
+export const recheckRunTaps = engine.recheck;
 /** Explicit sign-out. */
 export const clearRunTaps = engine.clear;

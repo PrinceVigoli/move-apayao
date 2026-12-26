@@ -1,7 +1,13 @@
+import { backgroundFetch } from "./background-fetch";
 import { limited } from "./limited";
 
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
+  /**
+   * For a request that must not wait until the app is in front again
+   * (backgroundFetch), and its limit. Its body and its answer are text.
+   */
+  backgroundTimeoutMs?: number;
 };
 
 export type ErrorType<T = unknown> = ApiError<T>;
@@ -64,7 +70,11 @@ export function setDefaultHeaders(headers: Record<string, string> | null): void 
  * of its own: on a dead connection a page would wait for minutes, show old
  * answers as if they were new, and every later poll would wait with it.
  *
- * Used by the passenger app. Pass `null` for no limit.
+ * These go out with backgroundFetch. A phone keeps five requests open to one
+ * server, and the limit in JavaScript stands still behind the lock screen:
+ * five open questions then held up the SOS and the position of a driver.
+ *
+ * Used by the phone apps. Pass `null` for no limit.
  */
 export function setReadTimeout(ms: number | null): void {
   _readTimeoutMs = ms;
@@ -115,6 +125,14 @@ function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
   }
 
   return headers;
+}
+
+function toRecord(headers: Headers): Record<string, string> {
+  const record: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    record[key] = value;
+  });
+  return record;
 }
 
 function getMediaType(headers: Headers): string | null {
@@ -358,7 +376,7 @@ export async function customFetch<T = unknown>(
 
 async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): Promise<T> {
   input = applyBaseUrl(input);
-  const { responseType = "auto", headers: headersInit, ...init } = options;
+  const { responseType = "auto", headers: headersInit, backgroundTimeoutMs, ...init } = options;
 
   const method = resolveMethod(input, init.method);
 
@@ -394,8 +412,18 @@ async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): P
   }
 
   const requestInfo = { method, url: resolveUrl(input) };
+  const limitMs = backgroundTimeoutMs ?? (method === "GET" ? _readTimeoutMs : null);
 
-  const response = await fetch(input, { ...init, method, headers });
+  const response =
+    limitMs === null
+      ? await fetch(input, { ...init, method, headers })
+      : await backgroundFetch(requestInfo.url, {
+          method,
+          headers: toRecord(headers),
+          body: typeof init.body === "string" ? init.body : undefined,
+          timeoutMs: limitMs,
+          signal: init.signal ?? undefined,
+        });
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);

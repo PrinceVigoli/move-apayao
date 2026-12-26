@@ -54,7 +54,7 @@ test("wiring: go-offline keeps the trail for active work, the Home toggle is blo
   assert.match(ctx, /stopBroadcasting\(\{ keepForActiveWork: true \}\)/);
   assert.match(ctx, /setActiveWorkLocationReason\(activeWorkWanted\)/);
   // Race review B5: the foreground watch queues, sends, then flushes.
-  assert.match(ctx, /enqueuePoints\(\[point\]\)[\s\S]{0,200}mutateAsync\(\{ data: point \}\)[\s\S]{0,120}flushLocationQueue\(\)/);
+  assert.match(ctx, /enqueuePoints\(\[point\]\)[\s\S]{0,120}\.then\(\(\) => sendLivePosition\(point\)\)\s*\.then\(\(\) => flushLocationQueue\(\)\)/);
   const task = readFileSync(new URL("./location-task.ts", import.meta.url), "utf8");
   assert.match(task, /activeWorkSaved: await activeWorkSaved\(\)/);
   assert.match(task, /activeWorkHeldHere: reasons\.has\("activeWork"\)/);

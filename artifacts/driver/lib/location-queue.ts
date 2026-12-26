@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { getAccessToken, getSessionUserId } from "@/lib/session";
@@ -14,12 +15,15 @@ import {
  * Offline GPS queue. The background task enqueues every fix; flushLocationQueue
  * uploads them oldest-first in chunks of 200 to POST /drivers/locations/batch.
  * This module is also used from the headless background task, so it only
- * touches AsyncStorage and raw fetch, never React state.
+ * touches AsyncStorage and backgroundFetch, never React state.
  *
  * The stored queue is tagged with the signed-in user's id (kept by session.ts,
  * so it is known even while the access token is expired and offline). Points
  * are only stored for, and uploaded as, that user.
  */
+
+/** 200 points on a weak signal. A cut upload is sent again; the server knows the points it has. */
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 const store = createQueueStore(AsyncStorage, getSessionUserId);
 
@@ -66,7 +70,7 @@ async function doFlush(): Promise<void> {
 
     let status: number;
     try {
-      const resp = await fetch(url, {
+      const resp = await backgroundFetch(url, {
         method: "POST",
         headers: {
           ...appHeaders(),
@@ -75,6 +79,7 @@ async function doFlush(): Promise<void> {
         },
         // sentAt is taken per request, just before it goes out (C5 skew).
         body: JSON.stringify(batchBody(chunk)),
+        timeoutMs: UPLOAD_TIMEOUT_MS,
       });
       status = resp.status;
     } catch {

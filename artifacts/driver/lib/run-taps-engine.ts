@@ -446,7 +446,11 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
       retryAt = -Infinity;
       kick();
     },
-    /** A trip was read again: its server may have been updated, or the trip ended. */
+    /**
+     * A trip was read again: its server may have been updated, or the trip
+     * ended. Or the phone is locked, where no timer comes: then every new
+     * position asks.
+     */
     recheck(): void {
       if (store && store.taps.length > 0) kick();
     },

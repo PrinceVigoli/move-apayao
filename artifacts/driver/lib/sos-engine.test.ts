@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SOS_STATE_KEY, closedByOffice, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
-import { SOS_TOMBSTONE_KEY, createSosEngine, type SosRefresh } from "./sos-engine";
+import { SOS_TOMBSTONE_KEY, createSosEngine, sosRequest, type SosRefresh } from "./sos-engine";
 
 const T0 = 1_800_000_000_000;
 const OWNER = "driver-1";
@@ -333,6 +333,42 @@ test("engine M1: a late poll after the cancel does not reopen the SOS", async ()
   const applied = await h.engine.applyPoll(OWNER, { sos: OPEN, requestedAt: askedAt });
   assert.equal(applied.state, null);
   assert.equal(h.stored(), null);
+});
+
+test("sosRequest: asks the server and never rejects", async () => {
+  const asked: unknown[] = [];
+  const answers: (() => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>)[] = [
+    async () => ({ ok: true, status: 201, json: async () => OPEN }),
+    async () => ({ ok: false, status: 409, json: async () => ({ code: "SOS_CLOSED" }) }),
+    async () => ({ ok: false, status: 502, json: async () => JSON.parse("<html>") }),
+    async () => {
+      throw new TypeError("Network request failed");
+    },
+  ];
+  const request = sosRequest(
+    (url, init) => {
+      asked.push([url, init]);
+      return answers.shift()!();
+    },
+    "https://api/",
+    () => ({ "X-App": "trike" }),
+  );
+  assert.deepEqual(await request("/drivers/me/sos", { requestId: "r" }, "tok"), { kind: "ok", status: 201, body: OPEN });
+  assert.deepEqual(asked[0], [
+    "https://api/api/drivers/me/sos",
+    {
+      method: "POST",
+      headers: { "X-App": "trike", "Content-Type": "application/json", Authorization: "Bearer tok" },
+      body: '{"requestId":"r"}',
+      timeoutMs: 20_000,
+    },
+  ]);
+  const closed = { kind: "http", status: 409, code: "SOS_CLOSED", body: { code: "SOS_CLOSED" } };
+  assert.deepEqual(await request("/drivers/me/sos/active", null, "tok"), closed);
+  assert.equal((asked[1] as [string, { method: string }])[1].method, "GET");
+  assert.deepEqual(await request("/x", {}, "tok"), { kind: "http", status: 502, code: null, body: null });
+  assert.deepEqual(await request("/x", {}, "tok"), { kind: "network" });
+  assert.deepEqual(await sosRequest(async () => assert.fail("no address"), "", () => ({}))("/x", {}, "tok"), { kind: "network" });
 });
 
 test("engine M2: 'I'm safe' survives a write computed before it (another runtime)", async () => {

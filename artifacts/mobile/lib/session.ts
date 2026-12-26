@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { createSignOuts } from "@/lib/pending-sign-out";
 import {
@@ -110,7 +111,9 @@ export function hasSession(): boolean {
 
 function doRefresh(): Promise<string | null> {
   return refreshSession<SessionPayload>({
-    fetchFn: fetch,
+    // Kept at once, also when the passenger just left the app: Android may end
+    // it there, and the old token is no good any more an hour later.
+    fetchFn: backgroundFetch,
     baseUrl: base(),
     currentToken: () => refreshToken,
     save: persistSession,

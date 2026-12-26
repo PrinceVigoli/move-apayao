@@ -5,6 +5,8 @@
  * with node:test. lib/session.ts holds the tokens and calls these.
  */
 
+import type { BackgroundFetch } from "@workspace/api-client-react";
+
 export interface SessionTokens {
   accessToken: string;
   refreshToken: string;
@@ -40,14 +42,14 @@ export async function within<T, L>(work: Promise<T>, ms: number, late: L): Promi
 /**
  * The longest a refresh may take. React Native has no limit of its own, and
  * every request waits for the refresh, so a dead connection would block the
- * whole app. The server accepts the same token again for 60 s when its answer
- * was lost; after that it ends the session, so do not wait near that long.
+ * whole app. When its answer was lost, the server accepts the same token again
+ * for an hour; after that it ends the session.
  */
 export const REFRESH_TIMEOUT_MS = 15_000;
 
 /** Trades the saved refresh token for a new session. Never throws. */
 export async function requestRefresh<S extends SessionTokens>(
-  fetchFn: typeof fetch,
+  fetchFn: BackgroundFetch,
   baseUrl: string,
   refreshToken: string,
   timeoutMs = REFRESH_TIMEOUT_MS,
@@ -60,6 +62,7 @@ export async function requestRefresh<S extends SessionTokens>(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
         signal: abort.signal,
+        timeoutMs,
       });
       if (resp.status === 401) return { kind: "rejected" };
       if (!resp.ok) return { kind: "unavailable" };
@@ -81,7 +84,7 @@ export async function requestRefresh<S extends SessionTokens>(
  * nobody is signed out because they walked into a dead zone.
  */
 export async function refreshSession<S extends SessionTokens>(deps: {
-  fetchFn: typeof fetch;
+  fetchFn: BackgroundFetch;
   baseUrl: string;
   currentToken: () => string | null;
   save: (session: S) => Promise<void>;

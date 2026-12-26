@@ -1,5 +1,6 @@
 import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { getAccessToken, hasSession, loadSessionIfStored } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
 import { APP_DISPLAY_NAME, APP_VARIANT, appHeaders } from "@/lib/app-variant";
@@ -20,6 +21,7 @@ import {
   type LocationReason,
 } from "@/lib/location-mode";
 import { navigationNotice, noticeRestartWanted, type NavLeg } from "@/lib/navigation";
+import { recheckRunTaps } from "@/lib/run-taps";
 import { drainSos, readSos } from "@/lib/sos-outbox";
 import { sosIsActive, type SosFix } from "@/lib/sos-core";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -57,7 +59,8 @@ function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
  *
  * This runs OUTSIDE the React tree — even when the app is backgrounded or the
  * phone is locked — so it can't use the generated api-client hooks or the
- * app's fetch wrapper. It talks to the backend with a raw fetch, reading the
+ * app's fetch wrapper. It talks to the backend with backgroundFetch (the
+ * answers of a plain fetch wait until the app is in front again), reading the
  * access token straight from the shared session store. On native builds the
  * refresh token lives in SecureStore and getAccessToken() hydrates it even
  * after Android restarts only this headless task.
@@ -68,6 +71,40 @@ function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
  */
 
 export const BACKGROUND_LOCATION_TASK = "move-apayao-driver-location";
+
+const LIVE_PUT_TIMEOUT_MS = 20_000;
+let livePutRunning = false;
+
+/**
+ * The newest position, so the map stays real-time. One that fails or is left
+ * out is in the queue (enqueuePoints) and comes with the next upload.
+ *
+ * One at a time, whoever sends it: a fix comes every 4 to 5 s, so on a silent
+ * line several requests ran at once. A phone keeps five open to one server: an
+ * SOS or the renewal of the session then had to wait for its turn.
+ */
+export async function sendLivePosition(point: QueuedPoint): Promise<void> {
+  if (livePutRunning || !API_BASE_URL) return;
+  livePutRunning = true;
+  try {
+    const token = await getAccessToken();
+    if (!token) return;
+    await backgroundFetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
+      method: "PUT",
+      headers: {
+        ...appHeaders(),
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(point),
+      timeoutMs: LIVE_PUT_TIMEOUT_MS,
+    });
+  } catch (e) {
+    console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
+  } finally {
+    livePutRunning = false;
+  }
+}
 
 type LocationTaskData = {
   locations: Location.LocationObject[];
@@ -164,19 +201,11 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       return;
     }
 
-    // The live PUT carries only the newest fix, so the map stays real-time.
-    // If it fails, the point is still queued and the flush below retries it.
-    await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
-      method: "PUT",
-      headers: {
-        ...appHeaders(),
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(latest),
-    }).catch((e: unknown) => {
-      console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
-    });
+    // Taps of an e-jeep driver that did not get through: the timer for their
+    // next try stands still behind the lock screen.
+    recheckRunTaps();
+
+    await sendLivePosition(latest);
 
     // Then upload any backlog (this run's points are in it too; the server
     // dedupes on devicePointId).

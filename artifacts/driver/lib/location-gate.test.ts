@@ -6,6 +6,7 @@ import {
   LOCATION_DEFERRED_UNKNOWN,
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
+  LOCATION_OFF_RECHECK_MS,
   LOCATION_RECHECK_MS,
   alwaysLocationPrompt,
   deferredBannerGate,
@@ -31,6 +32,14 @@ test("Part 16 copy and re-check period are verbatim", () => {
   assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this trip");
   assert.ok(!/trip|run/i.test(LOCATION_DEFERRED_UNKNOWN), "unknown copy must not mention a trip or run");
   assert.equal(LOCATION_RECHECK_MS, 30_000);
+});
+
+test("while the phone's location is off it is looked at every 5 seconds", () => {
+  // Turned on in the quick panel, the app stays in front and is not told (32 s on a phone, 26 Dec 2026).
+  assert.equal(LOCATION_OFF_RECHECK_MS, 5_000);
+  const hook = readFileSync(new URL("../hooks/useLocationGateCheck.ts", import.meta.url), "utf8");
+  assert.match(hook, /const servicesOff = check !== null && locationGateState\(check\) === "services_off";/);
+  assert.match(hook, /if \(!enabled \|\| !servicesOff\) return;[\s\S]*?LOCATION_OFF_RECHECK_MS\);\s*return \(\) => clearInterval\(timer\);\s*\}, \[enabled, servicesOff, recheck\]\);/);
 });
 
 test("locationGateState: permission first, then services", () => {

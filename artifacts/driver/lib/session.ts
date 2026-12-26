@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { driverGreeting } from "@/lib/greeting";
@@ -41,6 +42,13 @@ const SESSION_INITIAL_KEY = "moveapayao.sessionUserInitial";
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
 const EXPIRY_SKEW_MS = 60_000;
+
+/**
+ * If the answer is lost, the same token must be shown again within an hour of
+ * the first time (REFRESH_GRACE_MS on the server). Later it looks stolen, and
+ * the driver is signed out.
+ */
+const REFRESH_TIMEOUT_MS = 20_000;
 
 export interface AuthUser {
   id: string;
@@ -242,10 +250,12 @@ async function doRefresh(): Promise<string | null> {
   if (stored) refreshToken = stored;
   const sent = refreshToken;
   try {
-    const resp = await fetch(`${base()}/api/auth/refresh`, {
+    // Also while the phone is locked: without a new token the passengers lose the vehicle.
+    const resp = await backgroundFetch(`${base()}/api/auth/refresh`, {
       method: "POST",
       headers: { ...appHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken: sent }),
+      timeoutMs: REFRESH_TIMEOUT_MS,
     });
     const data = resp.ok ? ((await resp.json()) as SessionPayload) : null;
     // Signed out before the answer came: it must not sign the driver in again.

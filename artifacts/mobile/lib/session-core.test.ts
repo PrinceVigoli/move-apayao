@@ -236,6 +236,18 @@ describe("session wiring", () => {
     assert.match(src, /currentToken: \(\) => refreshToken,\s*save: persistSession,\s*clear: clearSession,/);
   });
 
+  it("a new token is kept also when the passenger just left the app, where the answer of fetch would wait", async () => {
+    assert.match(read("./session.ts"), /fetchFn: backgroundFetch,/);
+    // Its time runs on the phone itself: the app's own timers stand still there.
+    let limit: number | undefined;
+    const spy: Parameters<typeof requestRefresh>[0] = async (_url, init) => {
+      limit = init.timeoutMs;
+      return new Response(JSON.stringify(session));
+    };
+    assert.equal((await requestRefresh(spy, "", "r1")).kind, "refreshed");
+    assert.equal(limit, REFRESH_TIMEOUT_MS);
+  });
+
   it("sign-out does not wait forever without signal", () => {
     const src = read("./session.ts");
     const out = src.slice(src.indexOf("export async function signOut"));

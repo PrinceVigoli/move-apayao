@@ -64,6 +64,8 @@ export const GO_ONLINE_LOCATION_ERROR = "Turn on location to go online.";
 
 /** Foreground re-check period (Part 16), on top of each return to the app. */
 export const LOCATION_RECHECK_MS = 30_000;
+/** The same while the phone's location is off: the driver is turning it on right now. */
+export const LOCATION_OFF_RECHECK_MS = 5_000;
 
 /**
  * expo-location's foreground permission status ("granted", "denied",

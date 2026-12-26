@@ -19,6 +19,7 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   SHIFT_ONLINE_KEY,
   lastBackgroundFixAtMs,
+  sendLivePosition,
   setActiveWorkLocationReason,
   setPreciseLocation,
   startBackgroundLocation,
@@ -202,12 +203,12 @@ export function DriverStatusProvider({
           if (!point) return;
           void enqueuePoints([point])
             .catch(() => undefined)
-            .then(() => updateLocation.mutateAsync({ data: point }).catch(() => undefined))
+            .then(() => sendLivePosition(point))
             .then(() => flushLocationQueue());
         }
       },
     );
-  }, [updateLocation]);
+  }, []);
 
   const startBroadcasting = useCallback(async (backgroundAllowed: boolean) => {
     backgroundEnabledRef.current = backgroundAllowed;
@@ -660,8 +661,6 @@ export function DriverStatusProvider({
   // fix so the arrival and no-show checks see a fresh position. Runs while
   // the app's JS is alive. A fix that lands after going offline, signing
   // out or the work ending is dropped (latches read at send time).
-  const updateLocationRef = useRef(updateLocation.mutate);
-  updateLocationRef.current = updateLocation.mutate;
   const signedInRef = useRef(isAuthenticated);
   signedInRef.current = isAuthenticated;
   const onlineRef = isOnlineRef;
@@ -698,18 +697,8 @@ export function DriverStatusProvider({
           latestCoords.current = c;
           setLocation(c);
           lastForegroundSentAtRef.current = Date.now();
-          updateLocationRef.current({
-            data: {
-              lat: c.lat,
-              lon: c.lon,
-              capturedAt: new Date(pos.timestamp).toISOString(),
-              accuracyM: pos.coords.accuracy,
-              speedMps: pos.coords.speed,
-              headingDegrees: pos.coords.heading,
-              devicePointId: `${Math.round(pos.timestamp)}:${c.lat.toFixed(6)}:${c.lon.toFixed(6)}`,
-              isMocked: pos.mocked ?? false,
-            },
-          });
+          const point = toQueuePoint(pos);
+          if (point) void sendLivePosition(point);
         })
         .catch((e: unknown) =>
           console.warn(

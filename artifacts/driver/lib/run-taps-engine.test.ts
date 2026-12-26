@@ -781,6 +781,35 @@ test("flushNow: the next tap after it waits its 5 seconds again", async () => {
   assert.equal(a.calls.length, 2);
 });
 
+test("a locked phone, and the first try fails: every new position asks again, but the wait after a failed try stays", async () => {
+  const a = await app();
+  a.server.send = async () => Promise.reject(noSignal());
+  await a.hop();
+  // No timer comes: only the clock moves, and a position every 0.9 s.
+  a.clock.now += 5_000;
+  assert.equal(await a.engine.flushNow(), false);
+  a.server.send = a.serve;
+  const at: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    a.clock.now += 900;
+    a.engine.recheck();
+    await a.settle();
+    at.push(a.calls.length);
+  }
+  assert.deepEqual(at, [1, 1, 2, 2], "asked again after 2 seconds, not at every position");
+  assert.equal(a.engine.unsent(), 0);
+  // A tap of the last 5 seconds keeps its time for "Undo".
+  await a.hop();
+  a.clock.now += 4_000;
+  a.engine.recheck();
+  await a.settle();
+  assert.equal(a.calls.length, 2);
+  a.clock.now += 1_000;
+  a.engine.recheck();
+  await a.settle();
+  assert.equal(a.calls.length, 3);
+});
+
 // --- Wiring ----------------------------------------------------------------------------------------------------
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -792,10 +821,20 @@ test("wiring: the right requests, as the driver whose taps they are", () => {
   // R12: whoever is on board stays there until "− 1 got off".
   assert.match(lib, /action: "next_stop", expectedStopIndex: tap\.fromIndex, keepBoarded: true/);
   assert.match(lib, /authorization: `Bearer \$\{token\}`/);
+  // All of them, and the question about the trip, are answered behind the lock screen too (lib/background-fetch.test.ts).
+  assert.match(lib, /const as = [^;]*backgroundTimeoutMs: TAP_TIMEOUT_MS,\s*\}\);/);
+  assert.match(lib, /const options = as\(token, signal\);/);
+  assert.equal(lib.match(/(recordFixedLoopHop|checkInFixedLoopReservation|controlFixedLoopRun)\([\s\S]*?\boptions,?\s*\);/g)?.length, 4);
+  assert.match(lib, /getDriverManifest\(runId, as\(token, signal\)\)/);
   // What the answers do to the trips in memory: lib/run-taps-cache.test.ts.
   assert.match(lib, /tripCache\(queryClient\)/);
   // Waits run on the phone's running clock, never on its date.
   assert.match(lib, /uptime: \(\) => performance\.now\(\)/);
+  // Leaving the app stops its timers: the taps of the last 5 seconds do not wait for theirs.
+  assert.match(lib, /if \(state === "active"\) engine\.wake\(\);\s*else if \(state === "background"\) void engine\.flushNow\(\);/);
+  // And a try that failed there is made again with the next position, which does not wait for it.
+  assert.match(lib, /export const recheckRunTaps = engine\.recheck;/);
+  assert.match(read("./location-task.ts"), /if \(!token\) \{[\s\S]*?\n    \}\n[^;]*\n    recheckRunTaps\(\);\n\s*await sendLivePosition\(latest\);/);
   // The C-trike app has no e-jeep trips.
   assert.match(lib, /if \(APP_VARIANT !== "ejeep"\) return \(\) => undefined;/);
 });
