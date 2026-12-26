@@ -144,6 +144,19 @@ export function sheetMaxHeight(windowHeight: number, topHeight: number, tabBar: 
   return Math.max(windowHeight * 0.3, Math.min(windowHeight * 0.6, room));
 }
 
+/** This much of the map stays free over the sheet of a trip: its road and both pins fit in there. */
+const TRIP_MAP_ROOM = 120;
+
+/**
+ * On the c-trike booking page with both places set: the places, the note and
+ * the price in one view. For that the sheet may take up to 68% of the screen,
+ * but only as far as the map keeps its room.
+ */
+export function tripSheetMaxHeight(windowHeight: number, topHeight: number): number {
+  const higher = Math.min(windowHeight * 0.68, windowHeight - topHeight - TRIP_MAP_ROOM);
+  return Math.max(sheetMaxHeight(windowHeight, topHeight, 0), higher);
+}
+
 /** This much of the list above a pinned bar stays in view. */
 const LIST_PEEK = 72;
 

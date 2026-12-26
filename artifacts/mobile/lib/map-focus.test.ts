@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { tripSheetMaxHeight } from "./home-view";
+import { isFramed, isUncovered } from "./map-camera";
 import {
   boundsCorners,
   cameraMove,
@@ -206,6 +208,38 @@ test("coming nearer, the map zooms in evenly, and the lower place stays above th
     const both: MapFocus = { ...fit, points: [pickup, metres(away, 200)], maxZoom: 14 };
     const above = phone.height - free.bottom - drawnAt(pickup, cameraMove(both, phone, free, 64), phone, free).y;
     assert.ok(above >= 83.5, `${away} m with maxZoom: ${above} dp above the sheet`);
+  }
+});
+
+test("over the higher sheet of a priced trip the whole road is in view, with its pins", () => {
+  const phone = { width: 411, height: 891 };
+  const bars = 163;
+  // As high as its list on the owner's phone, and as high as it may be.
+  for (const sheetHeight of [600, tripSheetMaxHeight(phone.height, bars)]) {
+    const free = usableInsets({ top: bars, right: 0, bottom: sheetHeight, left: 0 }, phone);
+    // Nothing is cut down: the map frames in what is really free.
+    assert.deepEqual(free, { top: bars, right: 0, bottom: sheetHeight, left: 0 });
+    for (const km of [0.2, 1, 5.6, 25]) {
+      for (const [north, east] of [[1, 0], [-1, 0], [0, 1], [0.7, -0.7], [0.3, 0.95]] as const) {
+        const dropoff = { latitude: A.latitude + (north * km) / 111.2, longitude: A.longitude + (east * km) / 105.6 };
+        // The road goes round on one side.
+        const bend = { latitude: (A.latitude + dropoff.latitude) / 2 + (0.2 * km) / 111.2, longitude: (A.longitude + dropoff.longitude) / 2 + (0.2 * km) / 105.6 };
+        const road = [A, bend, dropoff];
+        const focus = routeMapFocus({ pickup: A, dropoff, road });
+        const move = cameraMove(focus!, phone, free);
+        const name = `${km} km, ${north} north, ${east} east, sheet ${sheetHeight}`;
+        for (const place of road) {
+          const at = drawnAt(place, move, phone, free);
+          assert.ok(isUncovered(at, phone, free), `${name}: ${JSON.stringify(at)}`);
+          assert.ok(at.x >= 16 && at.x <= phone.width - 16, name);
+        }
+        // And the map finds itself there: it does not move again.
+        const [southWest, northEast] = moveCorners(move!);
+        const edge = move!.type === "fit" ? move!.edge : 0;
+        const framedIn = { top: free.top + edge, right: edge, bottom: free.bottom + edge, left: edge };
+        assert.ok(isFramed([drawnAt(southWest, move, phone, free), drawnAt(northEast, move, phone, free)], phone, framedIn), name);
+      }
+    }
   }
 });
 

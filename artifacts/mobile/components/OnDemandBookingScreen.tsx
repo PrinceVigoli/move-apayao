@@ -79,7 +79,7 @@ import {
   shownFare,
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
-import { sheetMaxHeight } from "@/lib/home-view";
+import { sheetMaxHeight, tripSheetMaxHeight } from "@/lib/home-view";
 import { limited, LIVE_STALE_MS, LIVE_TIMEOUT_MS } from "@/lib/live-map";
 import {
   ANSWER_TIMEOUT_MS,
@@ -1315,7 +1315,9 @@ function BookRideScreen({
   });
   const maxHeight = typingIn
     ? sheetMaxHeight(windowHeight, insets.top + TOP_BARS_HEIGHT, keyboardHeight)
-    : sheetMaxHeight(windowHeight, topBarsBottom, 0);
+    : bothSet && !popupDriver
+      ? tripSheetMaxHeight(windowHeight, topBarsBottom)
+      : sheetMaxHeight(windowHeight, topBarsBottom, 0);
   const priceFor = bothSet && !typingIn && answeredFor === placesKey ? placesKey : null;
   // Room for the price card: no title once both places are set.
   const slim = bothSet && !sheetCollapsed;
