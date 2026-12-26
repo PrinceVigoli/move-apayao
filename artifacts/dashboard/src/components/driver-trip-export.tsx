@@ -24,9 +24,10 @@ import { Label } from "@/components/ui/label"
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "")
 
 /**
- * "Export this driver's trips" (Part 19, Task 50): the same PDF or Excel file
- * the driver can download in their app, for one driver in the admin's own
- * area. The server scopes and audits it; this only picks the period.
+ * "Export this driver's trips" (Part 19, Task 50): the PDF or Excel file the
+ * driver can download in their app, here also with the passengers' ratings,
+ * for one driver in the admin's own area. The server scopes and audits it;
+ * this only picks the period.
  */
 export function DriverTripExport({ driverId }: { driverId: string }) {
   const { toast } = useToast()
