@@ -50,7 +50,7 @@ import {
   vehicleLook,
   type StatusMemory,
 } from "@/lib/tracking-retry";
-import { tripScreenView, withNewerStatus } from "@/lib/trip-view";
+import { tripScreenView, tripStage, withNewerStatus } from "@/lib/trip-view";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -145,7 +145,13 @@ export default function TrackDriverScreen() {
   const look = ongoing ? vehicleLook(age) : "gone";
   const riding = view.stage === "riding";
   if (riding) {
-    rideMemory.current = rememberRide(rideMemory.current, { tripId, polyline: trip.routePolyline, position: fresh });
+    rideMemory.current = rememberRide(rideMemory.current, {
+      tripId,
+      polyline: trip.routePolyline,
+      startKnown: tripStage(trip) === "riding",
+      startedAt: trip.startedAt,
+      position: fresh,
+    });
   }
   const ride = riding ? rideMemory.current : null;
   const subtitle =

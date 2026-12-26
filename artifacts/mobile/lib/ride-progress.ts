@@ -21,8 +21,13 @@ const BACK_M = 50;
 /** Further ahead than any tricycle can have come since then: a wrong position. */
 const AHEAD_M = 100;
 const TOP_SPEED_MS = 25;
-/** What a tricycle can well have driven since then, also after a time without signal. */
+/** What a tricycle can well have driven in a time without signal. */
 const USUAL_SPEED_MS = 8;
+/** Positions come every few seconds; after a longer time than this some are missing. */
+const GAP_S = 25;
+/** So far from its start the ride can be at once, and so fast a quick one goes from then on. */
+const START_M = 50;
+const QUICK_SPEED_MS = 12.5;
 
 const metres = (a: RoadPoint, b: RoadPoint): number =>
   distanceMeters({ lat: a.latitude, lon: a.longitude }, { lat: b.latitude, lon: b.longitude });
@@ -83,30 +88,35 @@ export interface RideMemory {
 /**
  * The way left after the newest position; `position` is null when that one is
  * old. The memory tells apart two parts of the road that lie near each other,
- * or on each other when the road goes out and back. The same position again
- * gives the same answer.
+ * or on each other when the road goes out and back. The first place comes from
+ * the time since the ride began: both times are the server's. The same position
+ * again gives the same answer.
  */
 export function rememberRide(
   memory: RideMemory | null,
   seen: {
     tripId: number;
     polyline: string | null | undefined;
+    /** False while only the live stream said that the ride began: its start time is still to come. */
+    startKnown: boolean;
+    startedAt: string | null | undefined;
     position: Pick<DriverLocation, "lat" | "lon" | "ts"> | null;
   },
 ): RideMemory {
-  const { tripId, polyline, position } = seen;
+  const { tripId, polyline, startKnown, startedAt, position } = seen;
   const ride: RideMemory =
     memory?.tripId === tripId && memory.polyline === polyline
       ? memory
       : { tripId, polyline, road: readRoad(polyline), driven: null, furthest: 0, ts: 0, left: null };
   const { road, driven, furthest, ts } = ride;
-  if (!road || !position) return { ...ride, left: null };
+  if (!road || !position || (driven === null && !startKnown)) return { ...ride, left: null };
 
   const from = { latitude: position.lat, longitude: position.lon };
-  const reach =
-    driven !== null && ts > 0 && position.ts > 0
-      ? driven + AHEAD_M + (Math.max(0, position.ts - ts) / 1000) * TOP_SPEED_MS
-      : Infinity;
+  /** Seconds from then to this position; null when one of the times is not known. */
+  const since = (then: number) =>
+    then > 0 && position.ts > 0 ? Math.max(0, position.ts - then) / 1000 : null;
+  const gap = since(ts);
+  const reach = driven !== null && gap !== null ? driven + AHEAD_M + gap * TOP_SPEED_MS : Infinity;
   const pieces = road.points.slice(1).map((_, i) => nearestOnPiece(road, i + 1, from));
   // Each time the road comes near has its own nearest place.
   const places = pieces.filter(
@@ -117,12 +127,16 @@ export function rememberRide(
       at >= furthest - BACK_M &&
       at <= reach,
   );
-  // The one that fits best: near the vehicle, and not further on than it can well be by
-  // now. Of two that fit as well, on a road out and back, the first.
-  const soFar =
-    driven === null
-      ? Infinity
-      : driven + (ts > 0 && position.ts > 0 ? (Math.max(0, position.ts - ts) / 1000) * USUAL_SPEED_MS : 0);
+  // The one that fits best: near the vehicle and near the last place, or after a gap not
+  // further on than it can well be by now. Of two that fit as well, on a road out and
+  // back, the first.
+  let soFar: number;
+  if (driven !== null) {
+    soFar = driven + (gap !== null && gap > GAP_S ? gap * USUAL_SPEED_MS : 0);
+  } else {
+    const riding = since(Date.parse(startedAt ?? ""));
+    soFar = riding === null ? Infinity : START_M + riding * QUICK_SPEED_MS;
+  }
   const misfit = ({ at, beside }: Place) => beside + Math.max(0, (driven ?? 0) - at, at - soFar) / 10 + at / 1000;
   const here = places.sort((a, b) => misfit(a) - misfit(b))[0];
   if (!here) return { ...ride, left: null };

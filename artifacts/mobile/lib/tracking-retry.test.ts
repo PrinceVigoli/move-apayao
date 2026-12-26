@@ -484,7 +484,7 @@ describe("the screen", () => {
   it("the way left is counted during the ride only, from a fresh position; the bar and the map go with it", () => {
     assert.match(
       screen,
-      /const riding = view\.stage === "riding";\s*if \(riding\) \{\s*rideMemory\.current = rememberRide\(rideMemory\.current, \{ tripId, polyline: trip\.routePolyline, position: fresh \}\);\s*\}\s*const ride = riding \? rideMemory\.current : null;/,
+      /const riding = view\.stage === "riding";\s*if \(riding\) \{\s*rideMemory\.current = rememberRide\(rideMemory\.current, \{\s*tripId,\s*polyline: trip\.routePolyline,\s*startKnown: tripStage\(trip\) === "riding",\s*startedAt: trip\.startedAt,\s*position: fresh,\s*\}\);\s*\}\s*const ride = riding \? rideMemory\.current : null;/,
     );
     assert.match(screen, /const progress = \(ride && rideBarPercent\(ride\)\) \?\? progressPercent\(status\);/);
     assert.match(screen, /drivenMetres=\{ride\?\.driven\}/);

@@ -30,15 +30,22 @@ function encode(spots: Spot[]): string {
   return out;
 }
 
-/** A ride on one road; every call is a new position, `seconds` after the start. */
-function ride(road: Spot[] | null, tripId = 7) {
+const START = 1_766_700_000_000;
+
+/**
+ * A ride on one road; every call is a new position, `seconds` after the start.
+ * `started`: the ride has its start time. "later": only the live stream said so far that it began.
+ */
+function ride(road: Spot[] | null, started: boolean | "later" = false) {
   let memory: RideMemory | null = null;
   const polyline = road && encode(road);
-  return (spot: Spot | null, seconds = 0) => {
+  return (spot: Spot | null, seconds = 0, now = started) => {
     memory = rememberRide(memory, {
-      tripId,
+      tripId: 7,
       polyline,
-      position: spot && { ...at(spot), ts: 1_766_700_000_000 + seconds * 1000 },
+      startKnown: now !== "later",
+      startedAt: now === true ? new Date(START).toISOString() : null,
+      position: spot && { ...at(spot), ts: START + seconds * 1000 },
     });
     return memory;
   };
@@ -59,7 +66,9 @@ const HAIRPINS: Spot[] = Array.from({ length: 10 }, (_, leg): Spot[] => {
   const ends: Spot[] = [[0, leg * 40], [300, leg * 40]];
   return leg % 2 === 0 ? ends : ends.reverse();
 }).flat();
-/** The place after so many metres on that road. */
+/** Round the block: 2385 m, and it ends 15 m beside its start. */
+const LOOP: Spot[] = [[0, 0], [600, 0], [600, 600], [0, 600], [0, 15]];
+/** The place after so many metres on the road with hairpins. */
 function onHairpins(driven: number): Spot {
   const leg = Math.min(9, Math.floor(driven / 340));
   const along = driven - leg * 340;
@@ -134,6 +143,55 @@ test("opened in the middle of a road with hairpins, it begins at the place neare
   near(ride(HAIRPINS)(onHairpins(930)).left, 2430);
 });
 
+test("the start time of the ride does not move the place where the page is opened", () => {
+  // From 7 km/h, with long stops, to 45 km/h.
+  for (const speed of [2, 5.6, 12.5]) {
+    for (let first = 0; first < 3360; first += 70) {
+      const seen = ride(HAIRPINS, true);
+      near(seen(onHairpins(first), first / speed).left, 3360 - first);
+      const [east, north] = onHairpins(first);
+      near(ride(HAIRPINS, true)([east, north + 12], first / speed).left, 3360 - first, 45);
+    }
+  }
+});
+
+test("at the start of a ride a later part of the road is too far to be there already", () => {
+  // It waits in a yard 22 m beside the first leg, on the side of the second.
+  let seen = ride(HAIRPINS, true);
+  for (const [i, spot] of ([[60, 22], [60, 22], [90, 2], [120, 0], [280, 0]] as Spot[]).entries()) {
+    near(seen(spot, 5 + i * 8).driven, spot[0]);
+  }
+  // The end of this road is nearer than its start.
+  seen = ride(LOOP, true);
+  near(seen([-4, 12], 5).left, 2385, 13);
+  near(seen([60, 3], 15).driven, 60);
+  near(seen([600, 300], 120).driven, 900);
+  // A position from just before the start.
+  near(ride(LOOP, true)([-4, 12], -20).left, 2385, 13);
+  // The driver had driven on before the start was pressed.
+  near(ride(CORNER, true)([1200, 10], 5).driven, 1200);
+});
+
+test("no place is fixed until the start time is here; a ride that has none goes on without it", () => {
+  const seen = ride(LOOP, "later");
+  for (const seconds of [2, 7]) {
+    const { left, driven } = seen([-4, 12], seconds);
+    assert.deepEqual([left, driven], [null, null]);
+  }
+  near(seen([-4, 12], 7, true).left, 2385, 13);
+  // The place is known by now.
+  near(seen([90, 0], 20, "later").driven, 90);
+  near(ride(HAIRPINS, false)(onHairpins(930)).left, 2430);
+});
+
+test("shortly before a hairpin it does not jump over to the next leg", () => {
+  const seen = ride(HAIRPINS, true);
+  near(seen([255, 0], 60).driven, 255);
+  near(seen([260, 25], 65).driven, 260);
+  near(seen([272, 4], 70).driven, 272);
+  near(seen([280, 38], 90).driven, 360);
+});
+
 test("after a gap on a road with hairpins, it goes on where the vehicle can be by then", () => {
   // Two minutes at 20 km/h: 670 m.
   for (let before = 0; before <= 2600; before += 70) {
@@ -192,14 +250,15 @@ test("opened on the way back, it corrects itself after 50 m", () => {
 });
 
 test("another ride or another road begins anew", () => {
-  let memory = rememberRide(null, { tripId: 1, polyline: encode(CORNER), position: { ...at([2500, 0]), ts: 0 } });
+  const start = { startKnown: true, startedAt: null };
+  let memory = rememberRide(null, { ...start, tripId: 1, polyline: encode(CORNER), position: { ...at([2500, 0]), ts: 0 } });
   near(memory.driven, 2500);
-  memory = rememberRide(memory, { tripId: 1, polyline: encode(CORNER), position: null });
+  memory = rememberRide(memory, { ...start, tripId: 1, polyline: encode(CORNER), position: null });
   near(memory.driven, 2500);
   const road = encode([[0, 0], [4000, 0]]);
-  assert.equal(rememberRide(memory, { tripId: 1, polyline: road, position: null }).driven, null);
-  assert.equal(rememberRide(memory, { tripId: 2, polyline: encode(CORNER), position: null }).driven, null);
-  near(rememberRide(memory, { tripId: 1, polyline: road, position: { ...at([100, 0]), ts: 0 } }).left, 3900);
+  assert.equal(rememberRide(memory, { ...start, tripId: 1, polyline: road, position: null }).driven, null);
+  assert.equal(rememberRide(memory, { ...start, tripId: 2, polyline: encode(CORNER), position: null }).driven, null);
+  near(rememberRide(memory, { ...start, tripId: 1, polyline: road, position: { ...at([100, 0]), ts: 0 } }).left, 3900);
 });
 
 test("wayLeftText: minutes and km, whole hundreds under 1 km, and the last 100 m", () => {
