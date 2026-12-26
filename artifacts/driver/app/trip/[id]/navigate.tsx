@@ -212,6 +212,8 @@ export default function NavigateScreen() {
 
   const cancelShown = useRef(false);
   useEffect(() => {
+    // "Passenger on board · Start trip" is on the ride's page.
+    if (status === "arrived") exitScreen();
     // Finished by this driver: useFinishTrip takes him Home.
     if (phase.kind === "close" && !finishPressed(tripId)) exitScreen();
     if (phase.kind === "cancelled" && sessionTrip && !cancelShown.current) {
@@ -227,7 +229,7 @@ export default function NavigateScreen() {
         { text: "OK", onPress: exitScreen },
       ]);
     }
-  }, [phase.kind, sessionTrip, exitScreen, goHome, queryClient, tripId]);
+  }, [phase.kind, status, sessionTrip, exitScreen, goHome, queryClient, tripId]);
 
   // ── Notification text and cold-start resume ──────────────────────────────
   useEffect(() => {

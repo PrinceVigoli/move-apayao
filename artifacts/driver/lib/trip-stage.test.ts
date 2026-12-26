@@ -292,6 +292,17 @@ test("wiring: both screens send Arrived as a step with a limit, and read the tri
   }
 });
 
+test("wiring: at the pickup the directions go back to the ride's page, where Start trip is, and open again after it", () => {
+  const directions = read("../app/trip/[id]/navigate.tsx");
+  // As the trip reads: an arrival whose answer got lost counts too, and after a refusal it still says "accepted".
+  assert.match(directions, /if \(status === "arrived"\) exitScreen\(\);/);
+  assert.match(directions, /\}, \[phase\.kind, status, sessionTrip, exitScreen, goHome, queryClient, tripId\]\);/);
+  const leave = directions.slice(directions.indexOf("const exitScreen ="), directions.indexOf("const goHome ="));
+  assert.match(leave, /if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\(`\/trip\/\$\{tripId\}` as never\);/);
+  const page = read("../app/trip/[id].tsx");
+  assert.match(page, /if \(IN_APP_NAVIGATION && wasNavigationUsed\(tripId\)\) openNavigation\(\);/);
+});
+
 test("wiring: an answer that comes after the driver left the screen moves nothing", () => {
   const screen = read("../app/trip/[id].tsx");
   for (const [from, to, moves] of [
