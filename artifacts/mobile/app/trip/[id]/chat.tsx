@@ -48,7 +48,6 @@ import { fareQuestionKey } from "@/lib/fare-confirm";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { chatPhotosAllowed } from "@/lib/old-server";
-import { isTripEnded } from "@/lib/trip-share";
 import { tripPollMs } from "@/lib/trip-view";
 import { setVisibleChatTrip } from "@/hooks/usePushNotifications";
 import {
@@ -91,6 +90,7 @@ import {
   charactersLeftText,
   charactersOverText,
   chatRideStatus,
+  chatShortcuts,
   chatStatusText,
   failureText,
   locationShareDecision,
@@ -550,7 +550,7 @@ export default function TripChatScreen() {
 
   const activeTrip = !!trip && CHAT_ACTIVE_STATUSES.includes(trip.status);
   const status = chatRideStatus(trip?.status, snapshot?.closesAt);
-  const ended = isTripEnded(status);
+  const shortcuts = chatShortcuts(status);
   const phone = driver?.phone;
 
   // --- Rendering ---------------------------------------------------------------
@@ -815,9 +815,9 @@ export default function TripChatScreen() {
       <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
         {composer.mode !== "open"
           ? "No messages in this chat."
-          : ended
-            ? "Send your driver a message."
-            : "Send your driver a message. Quick replies below are one tap."}
+          : shortcuts === "all"
+            ? "Send your driver a message. Quick replies below are one tap."
+            : "Send your driver a message."}
       </Text>
     </View>
   );
@@ -899,30 +899,31 @@ export default function TripChatScreen() {
 
         {composer.mode !== "closed" && (
           <View style={[styles.composerWrap, { paddingBottom: insets.bottom + 8, borderTopColor: colors.border, backgroundColor: colors.card }]}>
-            {!ended && (
+            {shortcuts !== "none" && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.quickRow}
                 keyboardShouldPersistTaps="handled"
-                accessibilityLabel="Quick replies"
+                accessibilityLabel={shortcuts === "all" ? "Quick replies" : undefined}
               >
-                {PASSENGER_QUICK_REPLIES.map((q) => (
-                  <Pressable
-                    key={q.code}
-                    onPress={() => sendQuickReply(q.code)}
-                    disabled={!composer.canQuickReply}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Quick reply: ${q.label}`}
-                    accessibilityState={{ disabled: !composer.canQuickReply }}
-                    style={[
-                      styles.chip,
-                      { borderColor: colors.borderStrong, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
-                    ]}
-                  >
-                    <Text style={[styles.chipText, { color: colors.foreground }]}>{q.label}</Text>
-                  </Pressable>
-                ))}
+                {shortcuts === "all" &&
+                  PASSENGER_QUICK_REPLIES.map((q) => (
+                    <Pressable
+                      key={q.code}
+                      onPress={() => sendQuickReply(q.code)}
+                      disabled={!composer.canQuickReply}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quick reply: ${q.label}`}
+                      accessibilityState={{ disabled: !composer.canQuickReply }}
+                      style={[
+                        styles.chip,
+                        { borderColor: colors.borderStrong, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
+                      ]}
+                    >
+                      <Text style={[styles.chipText, { color: colors.foreground }]}>{q.label}</Text>
+                    </Pressable>
+                  ))}
                 <Pressable
                   onPress={shareLocation}
                   disabled={!composer.canShareLocation || locating}

@@ -5,6 +5,8 @@
  * node:test. The app has no language setting yet, so labels are English; the
  * quick replies are keyed by code so a Filipino table can be added here.
  */
+import type { ChatMessage } from "./chat-core";
+import { isTripEnded } from "./trip-share";
 
 export interface QuickReply {
   code: string;
@@ -40,6 +42,49 @@ const QUICK_REPLY_LABELS: Record<string, string> = {
 export function quickReplyLabel(code: string | null, stored: string | null): string {
   if (code && Object.hasOwn(QUICK_REPLY_LABELS, code)) return QUICK_REPLY_LABELS[code]!;
   return stored && stored.trim() ? stored : "Quick reply";
+}
+
+/**
+ * What stands above the message box to be sent with one tap. All of it is
+ * about the pickup, so nothing during the ride. After it only the location,
+ * for something that was left behind.
+ */
+export function chatShortcuts(status: string | undefined): "all" | "location" | "none" {
+  if (status === "accepted" || status === "arrived") return "all";
+  return status === "completed" ? "location" : "none";
+}
+
+interface RideEnd {
+  status: string;
+  completedAt?: string | null;
+}
+interface ChatEnd {
+  chatOpen: boolean;
+  closesAt: string | null;
+}
+
+const OPEN_AFTER_RIDE_MS = 30 * 60_000;
+
+/**
+ * Whether the driver can still be written to after the ride. A chat that was
+ * last read before the ride ended does not say when it closes.
+ */
+export function chatOpenAfterRide(trip: RideEnd | undefined, chat: ChatEnd | undefined, nowMs: number): boolean {
+  if (trip?.status !== "completed" || !chat?.chatOpen) return false;
+  return nowMs < (chat.closesAt ? Date.parse(chat.closesAt) : Date.parse(trip.completedAt ?? "") + OPEN_AFTER_RIDE_MS);
+}
+
+/** The words on the chat button of the ride's page. */
+export function chatButtonText(input: {
+  trip: RideEnd;
+  chat: ChatEnd | undefined;
+  firstName: string | null;
+  nowMs: number;
+}): string {
+  if (chatOpenAfterRide(input.trip, input.chat, input.nowMs)) {
+    return `Left something behind? Message ${input.firstName ?? "your driver"}`;
+  }
+  return isTripEnded(input.trip.status) ? "View chat" : "Message your driver";
 }
 
 /** How the ride stands. `closesAt` is set only after a completed ride, so the chat knows it also without the trip. */
@@ -94,6 +139,32 @@ export function messageText(message: MessageContent): string {
 /** What the screen reader says when a message from the other side arrives. */
 export function arrivalAnnouncement(sender: string, message: MessageContent): string {
   return message.photo ? `${sender} sent a photo` : `${sender} says: ${messageText(message)}`;
+}
+
+/**
+ * The driver's newest unread message in one line, for the tracking page:
+ * "Ramon: I will stop at the main gate". During the ride only one that was
+ * sent after it began: an older one was about the pickup.
+ */
+export function driverMessageLine(input: {
+  messages: readonly ChatMessage[];
+  myLastReadId: number;
+  driverId: string | null | undefined;
+  firstName: string | null;
+  riding: boolean;
+  startedAt: string | null | undefined;
+}): string | null {
+  const from = input.riding ? Date.parse(input.startedAt ?? "") : 0;
+  let newest: ChatMessage | null = null;
+  for (const m of input.messages) {
+    if (m.mine || m.kind === "deleted" || m.driverId !== input.driverId || m.id <= input.myLastReadId) continue;
+    if (Date.parse(m.createdAt) >= from && (!newest || m.id > newest.id)) newest = m;
+  }
+  if (!newest) return null;
+  const name = input.firstName ?? "Your driver";
+  if (newest.photo) return `${name} sent a photo`;
+  if (newest.kind === "location") return `${name} shared a location`;
+  return `${name}: ${messageText(newest).replace(/\s+/g, " ")}`;
 }
 
 /** Why the chat is read-only. `reassigned` comes from the stream when the trip moved to another driver. */

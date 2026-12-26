@@ -107,8 +107,11 @@ test("waiting counts and labels", () => {
 
 test("a terminal where nobody waits has no label on the map; its pin still says so", () => {
   assert.equal(terminalBadge(T2, "ctrike"), "");
-  assert.equal(terminalBadge(T1, "ctrike"), "Terminal: 2 waiting");
-  assert.equal(terminalBadge({ ...T1, waitingCount: 5, waitingByClass: undefined }, "ctrike"), "Terminal: 5 waiting");
+  assert.equal(terminalBadge(T1, "ctrike"), "Terminal: 2 c-trikes");
+  assert.equal(terminalBadge({ ...T1, waitingCount: 5, waitingByClass: undefined }, "ctrike"), "Terminal: 5 c-trikes");
+  assert.equal(terminalBadge({ ...T1, waitingByClass: { ctrike: 1, etrike: 0 } }, "ctrike"), "Terminal: 1 c-trike");
+  assert.equal(terminalBadge(T1, "etrike"), "Terminal: 1 e-trike");
+  assert.equal(terminalBadge(T1, "any"), "Terminal: 3 trikes");
   assert.equal(terminalAccessibilityLabel(T2, "ctrike"), "Pudtol Market terminal, 0 c-trikes waiting");
   assert.equal(terminalAccessibilityLabel(T1, "ctrike"), "Luna Plaza terminal, 2 c-trikes waiting");
 });

@@ -481,6 +481,36 @@ describe("the screen", () => {
     for (const label of ['"Call driver"', '"Message driver"', '"Emergency"']) assert.ok(bar.includes(label), label);
   });
 
+  it("the way left is counted during the ride only, from a fresh position; the bar and the map go with it", () => {
+    assert.match(
+      screen,
+      /const riding = view\.stage === "riding";\s*if \(riding\) \{\s*rideMemory\.current = rememberRide\(rideMemory\.current, \{ tripId, polyline: trip\.routePolyline, position: fresh \}\);\s*\}\s*const ride = riding \? rideMemory\.current : null;/,
+    );
+    assert.match(screen, /const progress = \(ride && rideBarPercent\(ride\)\) \?\? progressPercent\(status\);/);
+    assert.match(screen, /drivenMetres=\{ride\?\.driven\}/);
+    // It changes again and again: only the title is read out by itself.
+    assert.match(
+      screen,
+      /\{subtitle && \(\s*<Text style=\{\[riding \? styles\.wayLeft : styles\.eta, \{ color: colors\.accent \}\]\}>\{subtitle\}<\/Text>\s*\)\}/,
+    );
+  });
+
+  it("the driver's newest unread message stands above the three buttons and opens the chat", () => {
+    assert.match(
+      screen,
+      /const message =\s*chat && driver && ongoing\s*\? driverMessageLine\(\{\s*\.\.\.chat,\s*driverId: trip\.driverId,\s*firstName: driver\.firstName,\s*riding,\s*startedAt: trip\.startedAt,\s*\}\)\s*: null;/,
+    );
+    const bar = screen.slice(screen.indexOf("</ScrollView>"), screen.indexOf("const styles"));
+    // Read out when it comes; without one it takes no room. React Native leaves out a view that
+    // has nothing but accessibilityLiveRegion, so this one has to be kept.
+    const line = bar.match(/<View accessibilityLiveRegion="polite" collapsable=\{false\}>\s*\{message && \(([\s\S]*?)\n {12}\)\}\s*<\/View>\s*<View style=\{styles\.buttons\}>/)?.[1] ?? "";
+    assert.match(line, /^\s*<TapOnce\s+onPress=\{\(\) => router\.push\(`\/trip\/\$\{tripId\}\/chat`\)\}/);
+    assert.match(line, /accessibilityRole="button"\s+accessibilityLabel=\{message\}\s+accessibilityHint="Opens the chat"/);
+    assert.match(line, /<Text\s+maxFontSizeMultiplier=\{1\.6\}\s+numberOfLines=\{2\}/);
+    assert.match(screen, /\n {2}message: \{[^}]*minHeight: 48,/);
+    assert.ok(bar.indexOf("{message && (") < bar.indexOf('"Call driver"'));
+  });
+
   it("the share row stays after the ride ended, so sharing can be stopped", () => {
     assert.match(screen, /\n          <TripShareControl/);
   });

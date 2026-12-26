@@ -34,6 +34,7 @@ import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
 import { DriverNoteCard } from "@/components/DriverNoteCard";
 import { PlateBoxes } from "@/components/PlateBoxes";
+import { RatingWords } from "@/components/RatingWords";
 import { RouteMap } from "@/components/RouteMap";
 import { SearchTime } from "@/components/SearchTime";
 import { Feather } from "@expo/vector-icons";
@@ -82,7 +83,8 @@ import {
   tripNoDriverMessage,
   tripNoDriverTitle,
 } from "@/lib/ctrike-view";
-import { oldServerCodeText } from "@/lib/old-server";
+import { oldServerCodeText, orOldRatingWords } from "@/lib/old-server";
+import { stillShown } from "@/lib/rating-words";
 import { freshPosition } from "@/lib/tracking-retry";
 import { updatedText } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
@@ -95,6 +97,7 @@ import {
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
+import { chatButtonText, chatOpenAfterRide } from "@/lib/chat-copy";
 import { cleanAddress } from "@/lib/place-label";
 
 function openInMaps(lat: number, lon: number, label: string) {
@@ -110,15 +113,6 @@ function openInMaps(lat: number, lon: number, label: string) {
     ),
   );
 }
-
-const RATING_TAGS = [
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-] as const;
 
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -165,7 +159,10 @@ export default function TripDetailScreen() {
     mutation: { mutationFn: ({ id, data }) => answerWithin(sendCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
   });
   const rateTrip = useRateTrip({
-    mutation: { mutationFn: ({ id, data }) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS) },
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS)),
+    },
   });
 
   const trip = data?.trip;
@@ -346,10 +343,14 @@ export default function TripDetailScreen() {
   // re-read every 15 s for the badge (a push refreshes it sooner). Paused
   // under the chat screen (which polls and streams itself) and in the
   // background, so the two screens never poll together (review m5).
+  // Also after the ride until the chat closes: the button says that it is open.
   const chatQuery = useTripChatQuery(tripId, {
     enabled: !!tripId && driver !== null && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
-    refetchInterval:
-      tripScreenVisible && CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
+    refetchInterval: (data) =>
+      tripScreenVisible &&
+      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || chatOpenAfterRide(trip, data, Date.now()))
+        ? CHAT_POLL_MS
+        : false,
   });
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
@@ -359,6 +360,8 @@ export default function TripDetailScreen() {
     chatOpen: chat?.chatOpen ?? false,
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  const chatText =
+    trip && chatButtonText({ trip, chat, firstName: driver?.firstName ?? null, nowMs: Date.now() });
   // Spinner only for a user pull, not for the 5s background poll.
   const pull = usePullToRefresh(() => refetch());
 
@@ -534,9 +537,7 @@ export default function TripDetailScreen() {
                 onPress={() => router.push(`/trip/${tripId}/chat`)}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  unread > 0
-                    ? `Chat with your driver, ${unread} unread ${unread === 1 ? "message" : "messages"}`
-                    : "Chat with your driver"
+                  unread > 0 ? `${chatText}, ${unread} unread ${unread === 1 ? "message" : "messages"}` : chatText
                 }
                 style={({ pressed }) => [
                   styles.chatRow,
@@ -550,7 +551,7 @@ export default function TripDetailScreen() {
                   <Feather name="message-circle" size={20} color={colors.primaryStrong} />
                 </View>
                 <AppText variant="bodyStrong" style={{ flex: 1 }}>
-                  {CHAT_ACTIVE_STATUSES.includes(trip.status) ? "Message your driver" : "View chat"}
+                  {chatText}
                 </AppText>
                 {unread > 0 && (
                   <View style={[styles.unreadBadge, { backgroundColor: colors.destructive }]}>
@@ -875,33 +876,13 @@ export default function TripDetailScreen() {
             onChange={(star) => {
               Haptics.selectionAsync();
               setRating(star);
+              setRatingTags((chosen) => stillShown(chosen, star));
               starNeeded.clear();
             }}
             style={styles.starsRow}
           />
 
-          <View style={styles.tagWrap}>
-            {RATING_TAGS.map((tag) => {
-              const selected = ratingTags.includes(tag);
-              return (
-                <ChoiceChip
-                  key={tag}
-                  role="checkbox"
-                  label={tag}
-                  selected={selected}
-                  onPress={() =>
-                    setRatingTags((current) =>
-                      selected
-                        ? current.filter((item) => item !== tag)
-                        : current.length < 5
-                          ? [...current, tag]
-                          : current,
-                    )
-                  }
-                />
-              );
-            })}
-          </View>
+          <RatingWords stars={rating} chosen={ratingTags} setChosen={setRatingTags} />
 
           <TextInput
             value={comment}
@@ -1018,7 +999,6 @@ const styles = StyleSheet.create({
   starsRow: {
     marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
     minHeight: 88,
     borderWidth: 1,

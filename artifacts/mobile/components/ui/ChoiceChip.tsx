@@ -123,7 +123,7 @@ export function ChoiceChip({
         />
       )}
       {icon && !block && !on && <Feather name={icon} size={16} color={fg} />}
-      <View style={block ? styles.blockText : undefined}>
+      <View style={block ? styles.blockText : styles.pillText}>
         <AppText variant="label" style={{ color: fg }}>
           {label}
           {disabled && disabledReason && !block ? ` · ${disabledReason}` : ""}
@@ -159,7 +159,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
     alignSelf: "flex-start",
+    maxWidth: "100%",
   },
+  // A word that is wider than the row breaks, also with the check mark before it.
+  pillText: { flexShrink: 1 },
   block: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

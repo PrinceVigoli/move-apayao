@@ -361,6 +361,8 @@ export function AppMap({
         {drawnLines.flatMap((line) => {
           const look = MAP_LINES[line.kind];
           const opacity = line.dimmed ? "66" : "";
+          // On a road driven out and back the way ahead lies on top.
+          const layer = line.kind === "driven" ? 0 : 1;
           return [
             look.edge && (
               <Polyline
@@ -368,7 +370,7 @@ export function AppMap({
                 coordinates={line.coords}
                 strokeColor={look.edge + opacity}
                 strokeWidth={look.edgeWidth}
-                zIndex={1}
+                zIndex={layer}
               />
             ),
             <Polyline
@@ -378,7 +380,7 @@ export function AppMap({
               strokeWidth={look.width}
               lineCap="round"
               lineDashPattern={look.dotted ? [1, 16] : undefined}
-              zIndex={2}
+              zIndex={layer + 1}
             />,
           ];
         })}

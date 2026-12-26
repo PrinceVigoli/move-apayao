@@ -10,6 +10,7 @@ import {
   type FixedLoopRun,
   type MapRoutesResponse,
   type PublicServiceMap,
+  type RateTripBody,
   type Trip,
   type TripChatMessagesResponse,
 } from "@workspace/api-client-react";
@@ -63,6 +64,33 @@ export async function orOldServer<T, F>(
   } catch (error) {
     if ((error as { status?: unknown } | null)?.status !== 404) throw error;
     return fallback();
+  }
+}
+
+/** The words for a driver that an old server knows. With any other word it refuses the rating. */
+const OLD_RATING_WORDS = ["Safe driving", "Polite", "Clean vehicle", "Easy pickup", "Good route", "Unsafe driving"];
+
+/**
+ * A rating that is refused goes once more without the words an old server does
+ * not know. They stand before the comment then, so that they are not lost and
+ * nobody is kept on the rating page.
+ */
+export async function orOldRatingWords<T>(
+  rating: RateTripBody,
+  send: (rating: RateTripBody) => Promise<T>,
+): Promise<T> {
+  try {
+    return await send(rating);
+  } catch (error) {
+    const tags = rating.tags ?? [];
+    const unknown = tags.filter((word) => !OLD_RATING_WORDS.includes(word));
+    if ((error as { status?: unknown } | null)?.status !== 400 || !unknown.length) throw error;
+    const comment = [unknown.join(", "), rating.comment].filter(Boolean).join(". ");
+    return send({
+      ...rating,
+      tags: tags.filter((word) => !unknown.includes(word)),
+      comment: comment.length <= 500 ? comment : rating.comment,
+    });
   }
 }
 

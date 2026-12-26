@@ -49,7 +49,7 @@ export interface TerminalPin {
   name: string;
   latitude: number;
   longitude: number;
-  /** Visible badge text, e.g. "Terminal: 3 waiting"; empty when nobody waits. */
+  /** Visible badge text, e.g. "Terminal: 3 c-trikes"; empty when none waits. */
   waitingLabel: string;
   /** Spoken label, e.g. "Luna Plaza terminal, 3 trikes waiting". */
   accessibilityLabel: string;

@@ -272,6 +272,8 @@ describe("the sheet's height", () => {
     // Text twice as large: the green bar with Close stays free.
     assert.equal(trackSheetMaxHeight(800, 190, 184), 480);
     assert.equal(trackSheetMaxHeight(640, 230, 330), 402);
+    // A very long title: the pinned bar is still whole.
+    assert.equal(trackSheetMaxHeight(640, 460, 250), 250);
   });
 });
 

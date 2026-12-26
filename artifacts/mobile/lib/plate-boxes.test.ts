@@ -70,8 +70,11 @@ test("a longer colour gets smaller beside its swatch instead of making the panel
   assert.match(boxes, /\n  colourRow: \{[^}]*flexWrap: "wrap" \}/);
 });
 
-test("during the ride the title says where to, and nothing under it", () => {
+test("during the ride the title says where to, and under it how far that still is, when it is known", () => {
   assert.doesNotMatch(map, /In progress/);
-  assert.match(map, /: view\.stage === "arrived"\s*\? "Meet at pickup"\s*: null;/);
+  assert.match(
+    map,
+    /: view\.stage === "arrived"\s*\? "Meet at pickup"\s*: ride && ride\.left !== null\s*\? wayLeftText\(ride\.left\)\s*: null;/,
+  );
   assert.match(map, /progressWords\(status\)\.map\(/);
 });

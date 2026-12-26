@@ -26,25 +26,17 @@ import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { StarRating } from "@/components/ui/StarRating";
+import { RatingWords } from "@/components/RatingWords";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { useStarNeeded } from "@/hooks/useStarNeeded";
 import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { orOldRatingWords } from "@/lib/old-server";
+import { stillShown } from "@/lib/rating-words";
 import { formatReceiptDay } from "@/lib/receipt-view";
 import { alreadyRated, fareText } from "@/lib/trip-view";
-
-// Same list the server accepts as DRIVER_FEEDBACK_TAGS.
-export const DRIVER_FEEDBACK_TAGS = [
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-] as const;
 
 /**
  * Full-screen, non-dismissable rating prompt. Shows the oldest unrated
@@ -58,10 +50,16 @@ export function RequiredRatingPrompt() {
   const queryClient = useQueryClient();
   // Nothing else can be reached while it sends, so never without a limit.
   const rateTrip = useRateTrip({
-    mutation: { mutationFn: ({ id, data }) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS) },
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS)),
+    },
   });
   const rateReservation = useRateFixedLoopReservation({
-    mutation: { mutationFn: ({ id, data }) => answerWithin(rateFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS) },
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(rateFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS)),
+    },
   });
 
   const [rating, setRating] = useState(0);
@@ -81,6 +79,7 @@ export function RequiredRatingPrompt() {
 
   if (!item) return null;
 
+  const ejeep = item.kind === "reservation";
   const pending = rateTrip.isPending || rateReservation.isPending;
 
   const done = () => {
@@ -188,33 +187,13 @@ export function RequiredRatingPrompt() {
             Haptics.selectionAsync();
             setRating(star);
             setError(null);
+            setTags((chosen) => stillShown(chosen, star, ejeep));
             starNeeded.clear();
           }}
           style={styles.starsRow}
         />
 
-        <View style={styles.tagWrap}>
-          {DRIVER_FEEDBACK_TAGS.map((tag) => {
-            const selected = tags.includes(tag);
-            return (
-              <ChoiceChip
-                key={tag}
-                role="checkbox"
-                label={tag}
-                selected={selected}
-                onPress={() =>
-                  setTags((current) =>
-                    selected
-                      ? current.filter((t) => t !== tag)
-                      : current.length < 5
-                        ? [...current, tag]
-                        : current,
-                  )
-                }
-              />
-            );
-          })}
-        </View>
+        <RatingWords stars={rating} ejeep={ejeep} chosen={tags} setChosen={setTags} />
 
         <TextInput
           value={comment}
@@ -264,7 +243,6 @@ const styles = StyleSheet.create({
   starsRow: {
     marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
     minHeight: 88,
     borderWidth: 1,

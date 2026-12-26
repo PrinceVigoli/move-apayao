@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { trackSheetMaxHeight } from "./home-view";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -31,6 +32,35 @@ test("the live ride: the three buttons and the three steps on a phone 360 dp wid
   // The red one does not break: icon, gap and word in one line.
   assert.ok(18 + 6 + width("Emergency", 11, limit(page, "emergencyText")) <= share * 1.3);
   assert.ok(width("confirmed", 12, limit(page, "progressLabel")) <= (360 - 2 * 18) * 0.3);
+});
+
+test("the live ride: the driver's message and the three buttons under it stay whole on a phone 360 x 640", () => {
+  const page = read("../app/trip/[id]/track.tsx");
+  const size = (style: string, name: string) => {
+    const found = new RegExp(`\\n  ${style}: \\{[^}]*\\b${name}: ([\\d.]+)`).exec(page)?.[1];
+    assert.ok(found, `${style}.${name}`);
+    return Number(found);
+  };
+  const row = (style: string) => size(style, "lineHeight") * limit(page, style);
+  // "Ramon: I will stop at the main gate", 16.3 wide, in two lines beside its icon.
+  const room = 360 - 2 * size("actions", "paddingHorizontal") - 2 * size("message", "paddingHorizontal") - 18 - size("message", "gap");
+  assert.ok(16.3 * size("messageText", "fontSize") * limit(page, "messageText") <= 2 * room * 0.8, String(room));
+  const message = 2 * row("messageText") + 2 * size("message", "paddingVertical") + size("message", "marginBottom");
+  // Icon, word and the number of unread messages below each other.
+  const button =
+    18 + row("actionText") + row("badgeText") + 2 * size("peerAction", "rowGap") + 2 * size("peerAction", "paddingVertical");
+  // 18 under the buttons, and the phone's own three below that.
+  const foot = size("actions", "paddingTop") + message + button + 18 + 48;
+  assert.ok(foot <= 640 * 0.45, String(foot));
+  // Also under a title of eight lines: the panel then goes over it.
+  for (const title of [105, 210, 334, 460]) assert.ok(trackSheetMaxHeight(640, title, foot) >= foot, String(title));
+});
+
+test("a word to tap is never wider than its row: it breaks, also beside its check mark", () => {
+  const chip = read("../components/ui/ChoiceChip.tsx");
+  assert.match(chip, /<View style=\{block \? styles\.blockText : styles\.pillText\}>/);
+  assert.match(chip, /\n  pill: \{[^}]*maxWidth: "100%",[^}]*\}/);
+  assert.match(chip, /\n  pillText: \{ flexShrink: 1 \}/);
 });
 
 test("the tab bar's words and the map's credit", () => {

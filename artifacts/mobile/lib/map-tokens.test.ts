@@ -81,6 +81,14 @@ test("every line has an edge or fill that stands out on every ground colour", ()
   assert.equal(MAP_LINES.trip.dotted, false);
 });
 
+test("the driven part of the road is grey, and as wide as the way ahead", () => {
+  const { driven, trip } = MAP_LINES;
+  const parts = [1, 3, 5].map((i) => parseInt(driven.fill.slice(i, i + 2), 16));
+  assert.ok(Math.max(...parts) - Math.min(...parts) <= 16, driven.fill);
+  assert.ok(contrastRatio(driven.fill, trip.fill) >= 1.5);
+  assert.deepEqual([driven.width, driven.edge, driven.edgeWidth], [trip.width, trip.edge, trip.edgeWidth]);
+});
+
 test("a badge above a pin does not move the pin off its place", () => {
   assert.equal(pinAnchorY(30, false), 0.5);
   // The disc's centre is still the anchor once the badge sits on top.

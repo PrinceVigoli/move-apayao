@@ -111,11 +111,8 @@ export function waitingFor(
   return terminal.waitingByClass[vehicleClass];
 }
 
-/** "1 trike waiting" / "3 trikes waiting"; names the class when one is chosen. */
-export function waitingLabel(
-  terminal: TerminalLike,
-  vehicleClass: TerminalClassFilter,
-): string {
+/** "1 trike" / "3 trikes"; names the class when one is chosen. */
+function waitingTrikes(terminal: TerminalLike, vehicleClass: TerminalClassFilter): string {
   const n = waitingFor(terminal, vehicleClass);
   const noun =
     vehicleClass === "any"
@@ -123,7 +120,15 @@ export function waitingLabel(
       : vehicleClass === "etrike"
         ? "e-trike"
         : "c-trike";
-  return `${n} ${noun}${n === 1 ? "" : "s"} waiting`;
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** "1 trike waiting" / "3 trikes waiting". */
+export function waitingLabel(
+  terminal: TerminalLike,
+  vehicleClass: TerminalClassFilter,
+): string {
+  return `${waitingTrikes(terminal, vehicleClass)} waiting`;
 }
 
 /** Spoken label for a map marker. */
@@ -134,10 +139,9 @@ export function terminalAccessibilityLabel(
   return `${terminal.name} terminal, ${waitingLabel(terminal, vehicleClass)}`;
 }
 
-/** The words above a terminal's pin; none when nobody waits there. */
+/** The words above a terminal's pin; none when no trike waits there. */
 export function terminalBadge(terminal: TerminalLike, vehicleClass: TerminalClassFilter): string {
-  const n = waitingFor(terminal, vehicleClass);
-  return n > 0 ? `Terminal: ${n} waiting` : "";
+  return waitingFor(terminal, vehicleClass) > 0 ? `Terminal: ${waitingTrikes(terminal, vehicleClass)}` : "";
 }
 
 /** Said in the booking sheet while the pickup is the terminal it was set to. */

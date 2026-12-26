@@ -159,9 +159,14 @@ const TRACK_MAP_ROOM = 160;
 /**
  * The panel on the tracking page is no long list: on a tall phone all of it
  * stays in view. On a small one, or with large text, it scrolls like any sheet.
+ * Its bar with Emergency is always whole, even over a very long title.
  */
 export function trackSheetMaxHeight(pageHeight: number, topHeight: number, barHeight: number): number {
-  return Math.max(barSheetMaxHeight(pageHeight, topHeight, barHeight), pageHeight - topHeight - TRACK_MAP_ROOM);
+  return Math.max(
+    barSheetMaxHeight(pageHeight, topHeight, barHeight),
+    pageHeight - topHeight - TRACK_MAP_ROOM,
+    barHeight,
+  );
 }
 
 /** The chips for "Going to:". */

@@ -78,6 +78,20 @@ test("RouteMap draws through the shared map, with lime pins in navy", () => {
   }
 });
 
+test("the driven part of the road and the way ahead are two lines, the way ahead on top", () => {
+  const route = read("components/RouteMap.tsx");
+  assert.match(route, /const \[driven, ahead\] = splitRoad\(road, drivenMetres\);/);
+  assert.match(route, /\{ id: "driven", kind: "driven", coords: driven \}/);
+  assert.match(route, /\{ id: "trip", kind: "trip", coords: road\.length >= 2 \? ahead : \[pickup, dropoff\] \}/);
+  // The camera still looks at the whole road.
+  assert.match(route, /\n {8}road,\n/);
+  // On a road driven out and back they lie on each other.
+  const map = read("components/map/AppMap.tsx");
+  assert.match(map, /const layer = line\.kind === "driven" \? 0 : 1;/);
+  assert.match(map, /strokeWidth=\{look\.edgeWidth\}\s+zIndex=\{layer\}/);
+  assert.match(map, /lineDashPattern=\{look\.dotted \? \[1, 16\] : undefined\}\s+zIndex=\{layer \+ 1\}/);
+});
+
 test("a tap on an arrow is a tap on the map, and nobody hears about arrows", () => {
   // A marker always takes the tap and is read out as "Map Marker"; a polygon does neither.
   const map = read("components/map/AppMap.tsx");
