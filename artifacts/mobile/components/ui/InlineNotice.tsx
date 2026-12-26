@@ -58,6 +58,8 @@ export function InlineNotice({
     <View
       style={[styles.box, { backgroundColor: palette.bg }, style]}
       accessibilityLiveRegion={liveRegion}
+      // Or the texts are no children of the box on Android, and nothing reads them out.
+      collapsable={false}
       accessibilityRole={tone === "error" ? "alert" : undefined}
     >
       <Feather name={icon ?? cfg.icon} size={20} color={palette.fg} style={styles.icon} />

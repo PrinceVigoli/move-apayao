@@ -64,6 +64,7 @@ export function OfflineBanner({
         pointerEvents="none"
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
+        collapsable={false}
         onLayout={(e) => onHeight?.(e.nativeEvent.layout.height)}
         style={[styles.bar, { backgroundColor: background }]}
       >

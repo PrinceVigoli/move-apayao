@@ -264,7 +264,12 @@ function Picker({
         onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
       >
         <ScrollView contentContainerStyle={styles.content} bounces={false}>
-          <View style={styles.words} accessibilityLiveRegion="polite">
+          {/* The way from the phone's own position changes with each better one: that is not read out. */}
+          <View
+            style={styles.words}
+            accessibilityLiveRegion={place?.source === "gps" ? "none" : "polite"}
+            collapsable={false}
+          >
             <AppText variant="headline" accessibilityRole="header">
               {view.heading}
             </AppText>

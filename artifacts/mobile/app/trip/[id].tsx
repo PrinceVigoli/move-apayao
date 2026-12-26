@@ -336,6 +336,11 @@ export default function TripDetailScreen() {
       : null;
   const view = trip ? tripScreenView(trip, data?.driver, pickupEta) : null;
   const driver = view?.driver ?? null;
+  const lines = view?.lines.map((line) => (
+    <AppText key={line} variant="body" tone="muted">
+      {line}
+    </AppText>
+  ));
   const oldServerCode = trip ? oldServerCodeText(trip) : null;
   const waiting = view?.stage === "searching" || view?.stage === "offered";
   // Driver chat (Part 26, trike trips only): the button and its unread badge.
@@ -435,16 +440,14 @@ export default function TripDetailScreen() {
                   <Feather name="x-circle" size={22} color={colors.mutedForeground} />
                 )}
                 <View style={[{ gap: 2 }, (waiting || view.stage === "cancelled") && { flex: 1 }]}>
-                  <View accessibilityLiveRegion="polite" style={{ gap: 2 }}>
+                  <View accessibilityLiveRegion="polite" collapsable={false} style={{ gap: 2 }}>
                     <AppText variant={waiting ? "subtitle" : "headline"} accessibilityRole="header">
                       {view.title}
                     </AppText>
-                    {view.lines.map((line) => (
-                      <AppText key={line} variant="body" tone="muted">
-                        {line}
-                      </AppText>
-                    ))}
+                    {/* Not "3 min away": it would be read out again with each new minute. */}
+                    {view.stage !== "accepted" && lines}
                   </View>
+                  {view.stage === "accepted" && lines}
                   {waiting && (
                     <SearchTime trip={trip} answeredAt={tripQuery.dataUpdatedAt} visible={tripScreenVisible} />
                   )}

@@ -174,11 +174,14 @@ export default function TrackEjeepScreen() {
           <AppText variant="overline" tone="muted">
             E-jeep to {directionTown(ticket.run.direction)} · {formatManilaTime(ticket.run.departureAt)}
           </AppText>
-          <View style={styles.words} accessibilityLiveRegion="polite">
-            <AppText variant="headline" accessibilityRole="header">
-              {view.title}
-            </AppText>
-            {view.detail && <AppText tone="muted">{view.detail}</AppText>}
+          <View style={styles.words}>
+            <View style={styles.words} accessibilityLiveRegion="polite" collapsable={false}>
+              <AppText variant="headline" accessibilityRole="header">
+                {view.title}
+              </AppText>
+              {view.detail && <AppText tone="muted">{view.detail}</AppText>}
+            </View>
+            {view.seen && <AppText tone="muted">{view.seen}</AppText>}
           </View>
           <View style={[styles.places, { borderTopColor: colors.border }]}>
             <AppText>Get on: {ticket.pickupName}</AppText>

@@ -133,10 +133,13 @@ export function PopupCard({
       <ScrollView contentContainerStyle={styles.words} bounces={false}>
         <View style={styles.header}>
           {leading}
-          <View style={styles.text} accessibilityLiveRegion="polite">
-            <AppText variant="subtitle" accessibilityRole="header">
-              {title}
-            </AppText>
+          <View style={styles.text}>
+            {/* Not the lines: the way to a vehicle changes all the time. */}
+            <View accessibilityLiveRegion="polite" collapsable={false}>
+              <AppText variant="subtitle" accessibilityRole="header">
+                {title}
+              </AppText>
+            </View>
             {lines.map((line) => (
               <AppText key={line} variant="bodySm" tone="muted">
                 {line}
