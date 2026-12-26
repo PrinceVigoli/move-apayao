@@ -24,8 +24,8 @@ test("no sheet of the ride's pages lies over a new ride request", () => {
 
 test("the app in the background is not another page: the sheet is there after a call", () => {
   const hook = read("../hooks/usePageInFront.ts");
-  assert.match(hook, /useFocusEffect\(/);
-  assert.doesNotMatch(hook, /AppState\b.*from/);
+  assert.match(hook, /useFocusEffect\(\s*useCallback\(\(\) => \{\s*setInFront\(true\);\s*return \(\) => setInFront\(false\);\s*\}, \[\]\),/);
+  assert.doesNotMatch(hook, /AppState/);
   for (const source of [page, directions]) assert.match(source, /const inFront = usePageInFront\(\);/);
 });
 
