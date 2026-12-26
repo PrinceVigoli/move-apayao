@@ -101,7 +101,7 @@ function phone({ isOnline = true, before = false } = {}) {
   });
   const watcher = reader(watching());
   const home = reader<ListTripsResponse>({ ...trikeList, enabled: before && isOnline, refetchInterval: before ? OFFER_POLL_MS : false });
-  reader({ ...walkUp, refetchInterval: before ? 15_000 : (query) => walkUpPollMs(query.state.status) });
+  const terminalHook = reader({ ...walkUp, refetchInterval: before ? 15_000 : (query) => walkUpPollMs(query.state.status) });
   const homeWalkUp = reader({ ...walkUp, enabled: false });
 
   let watch: SignalWatch | null = null;
@@ -118,6 +118,11 @@ function phone({ isOnline = true, before = false } = {}) {
     page: (now: string) => {
       pathname = now;
       watcher.setOptions(watching());
+    },
+    /** Home comes in front again: hooks/useTrikeTerminal.ts asks for the walk-up at once. */
+    backHome: () => {
+      self.page("/");
+      void terminalHook.refetch({ cancelRefetch: false });
     },
     goOnline: () => {
       isOnline = true;
@@ -233,6 +238,23 @@ test('"No signal" ends with the first answer, as soon as before', async () => {
     return p.flips[1]!.at - 60;
   };
   assert.ok((await back(false)) <= (await back(true)));
+});
+
+test('back from the ride\'s page on a dead line: Home says "No signal" at the latest NO_ANSWER_MS later', async () => {
+  for (const dead of ["down", "silent"] as const) {
+    for (let since = 1; since < 28; since += 3) {
+      const p = phone();
+      p.server(ride(7, "accepted"));
+      p.page("/trip/7");
+      await p.pass(32);
+      p.line(dead);
+      await p.pass(since);
+      p.backHome();
+      await p.pass((NO_ANSWER_MS + STEP_MS) / 1000);
+      assert.equal(p.flips.at(-1)?.lost, true, `${dead} for ${since} s`);
+      closeAll();
+    }
+  }
 });
 
 test("off duty the gate's question tells Home as well", async () => {

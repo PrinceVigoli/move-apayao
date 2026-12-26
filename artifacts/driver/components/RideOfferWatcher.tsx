@@ -14,7 +14,7 @@ export const offerTripsQueryKey = () => [...getListTripsQueryKey(OFFER_TRIPS_PAR
 /**
  * C-trike only (mounted by the tabs layout, so it runs whichever tab is
  * open, and under the trip screens too). While the driver is online it asks
- * for their open rides every 3 s, and more seldom while the page of an open
+ * for their open rides every 3 s, and less often while the page of an open
  * ride is in front (lib/open-rides.ts); a new offer ("matched" trip) opens the
  * full-screen offer by itself, once per trip. The offer screen vibrates and
  * counts down.

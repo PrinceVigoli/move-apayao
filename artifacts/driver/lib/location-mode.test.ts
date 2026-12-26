@@ -60,7 +60,8 @@ test("wiring: go-offline keeps the trail for active work, the Home toggle is blo
   assert.match(task, /activeWorkSaved: await activeWorkSaved\(\)/);
   assert.match(task, /activeWorkHeldHere: reasons\.has\("activeWork"\)/);
   const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8");
-  assert.match(home, /disabled=\{toggling \|\| offlineBlocked\}/);
+  // More reasons may follow, never instead of these two.
+  assert.match(home, /disabled=\{toggling \|\| offlineBlocked( \|\| [^}]+)?\}/);
 });
 
 test("wiring: updates that began with Location off ask for positions once it is on", () => {
