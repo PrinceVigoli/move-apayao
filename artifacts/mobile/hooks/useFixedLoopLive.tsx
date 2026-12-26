@@ -39,6 +39,8 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", state => setActive(state === "active"));
+    // A change since the first drawing was told to nobody.
+    setActive(AppState.currentState === "active");
     return () => sub.remove();
   }, []);
 

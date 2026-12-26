@@ -13,6 +13,21 @@ test("coming back to a page fetches its list again, also from another app", () =
   assert.match(hook, /if \(visible && enabled\) void latest\.current\(\);\n {2}\}, \[visible, enabled\]\);/);
 });
 
+test("a page that is drawn while the app comes to the front does not stay asleep", () => {
+  // Between its first drawing and the listener a change is told to nobody: the page asks once more then.
+  // Without this no offer would buzz, and no list or chat would refresh, until the driver left the app and came back.
+  assert.match(
+    read("hooks/useTripChat.ts"),
+    /AppState\.addEventListener\("change", \(state\) => setActive\(state === "active"\)\);\s*(\/\/[^\n]*\s*)?setActive\(AppState\.currentState === "active"\);\s*return \(\) => sub\.remove\(\);/,
+  );
+  for (const app of ["", "../mobile/"]) {
+    assert.match(
+      read(`${app}hooks/useFixedLoopLive.tsx`),
+      /AppState\.addEventListener\("change", state => setActive\(state === "active"\)\);\s*(\/\/[^\n]*\s*)?setActive\(AppState\.currentState === "active"\);\s*return \(\) => sub\.remove\(\);/,
+    );
+  }
+});
+
 test("trips, earnings and the e-jeep driver's work do that", () => {
   assert.match(read("app/(tabs)/trips.tsx"), /useRefetchOnReturn\(\(\) => refetch\(\{ cancelRefetch: false \}\)\);/);
   // Earnings: every page of trips that is open.
