@@ -404,7 +404,8 @@ test("a wait that an e-trike or the time ends is told once, on the phone; every 
     assert.deepEqual(await phones.next(0), []);
     // It was down for 50 minutes: a phone without signal gets this only until the hour after the end is over.
     const late = await wait(s1);
-    await t.sql`update etrike_waits set created_at = now() - interval '70 minutes', expires_at = now() - interval '50 minutes' where id = ${late.id}`;
+    // Half a minute off the whole one: the clocks of the database and of this process differ a little.
+    await t.sql`update etrike_waits set created_at = now() - interval '70 minutes 30 seconds', expires_at = now() - interval '50 minutes 30 seconds' where id = ${late.id}`;
     assert.equal(await t.expireEtrikeWaits({ passengerId: late.passengerId }), 1);
     assert.deepEqual(await phones.next(1), [{ ...push(late, "expired", "Your wait ended after 20 minutes", "Still waiting? Open the app to wait again."), ttl: 600 }]);
 
