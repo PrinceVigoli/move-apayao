@@ -126,11 +126,11 @@ async function freshFix(step: "raise" | "location"): Promise<SosFix | null> {
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), FRESH_FIX_TIMEOUT_MS);
     // Timers stand still behind the call to 911 and while the phone is locked: the alert does not wait there.
-    if (step === "raise") {
-      left = AppState.addEventListener("change", (next) => {
-        if (next !== "active") resolve(null);
-      });
-    }
+    if (step !== "raise") return;
+    if (AppState.currentState !== "active") return resolve(null);
+    left = AppState.addEventListener("change", (next) => {
+      if (next !== "active") resolve(null);
+    });
   });
   const pos = await Promise.race([
     Location.getCurrentPositionAsync({

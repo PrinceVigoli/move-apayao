@@ -624,9 +624,10 @@ test("wiring: an SOS does not wait for a place that cannot come", () => {
     /if \(recent\) return here\(recent\);\s*if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return null;/,
   );
   // Behind the call to 911, or with the phone locked, the 10 s limit stands still: the alert goes without a place then.
+  // Also when the app is behind already as the wait begins: no change is told any more.
   assert.match(
     fresh,
-    /if \(step === "raise"\) \{\s*left = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) resolve\(null\);\s*\}\);\s*\}/,
+    /if \(step !== "raise"\) return;\s*if \(AppState\.currentState !== "active"\) return resolve\(null\);\s*left = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) resolve\(null\);\s*\}\);/,
   );
   // A place came, so Location is on: the updates behind the page ask at once too, not at the next check within 30 s.
   // The driver may put the phone away now, and the office must go on getting places.
