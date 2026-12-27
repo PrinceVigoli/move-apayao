@@ -26,14 +26,16 @@ test("a fresh start reaches the nearest stop within 60 m and serves only an unam
   assert.deepEqual(advanceProgress(null, R, S, N(S[0], 59), 0), { progress: at(1, 0), reachedStopId: 1, serve: true });
   assert.equal(advanceProgress(null, R, S, N(S[0], -61), 0).reachedStopId, null);
   const { progress: { openWay, ...progress }, ...beside } = advanceProgress(null, R, S, S[1], 0);
-  assert.deepEqual({ progress, ...beside }, { progress: { ...at(2, 0), unsure: true }, reachedStopId: 2, serve: false });
+  const here = { lat: S[1].lat, lon: S[1].lon };
+  assert.deepEqual({ progress, ...beside }, { progress: { ...at(2, 0), unsure: true, startedAt: { ...here, atMs: 0 } }, reachedStopId: 2, serve: false });
   assert.equal(openWay?.lastStopId, 6, "perhaps they are at the stop across the road, on the way to A");
 });
 test("which way an e-trike goes stays unsure until its next stop: then who waited at the first one is served, too", () => {
-  const unsure = { ...at(2, 0), unsure: true as const };
+  const startedAt = { lat: S[1].lat, lon: S[1].lon, atMs: 0 };
+  const unsure = { ...at(2, 0), unsure: true as const, startedAt };
   assert.deepEqual(advanceProgress(unsure, R, S, N(S[1], 200), 30_000).progress, unsure);
   assert.deepEqual(advanceProgress(unsure, R, S, S[2], 60_000), { progress: { ...at(3, 60_000), wayBack: { leftM: { least: 1112, most: 1112 } } }, reachedStopId: 3, serve: true,
-    from: at(2, 0), wentBackTo: { lat: S[1].lat, lon: S[1].lon, atMs: 0 } });
+    from: { ...at(2, 0), seen: startedAt }, wentBackTo: startedAt });
 });
 test("look-ahead reaches only the next two stops", () => {
   assert.equal(advanceProgress(at(1, 0), R, S, S[2], 60_000).reachedStopId, 3);   // B skipped, C is A+2

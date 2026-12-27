@@ -60,6 +60,8 @@ export type EtrikeStopPoint = { id: number; name: string; lat: number; lon: numb
 export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId: number | null; lastStopAtMs: number | null;
   /** They started where the road is used both ways: at which of two stops they were shows when they drive on. */
   unsure?: true;
+  /** Only while unsure: where they were beside this stop and not Full, and when last. */
+  startedAt?: LinePoint & { atMs: number };
   /** Their last position while not Full; missing when they were Full then. */
   seen?: LinePoint & { atMs: number };
   /** They were Full at some time since the last stop. */
@@ -121,14 +123,14 @@ export const isLatePosition = (progress: EtrikeProgress | null, atMs: number): b
 
 /**
  * Moves a driver's progress for one trustworthy fix (ruling R2). A fresh start reaches the nearest stop within 60 m and
- * serves its waits only when no other stop lies within 100 m and the road comes by once (otherwise the direction is
+ * serves its waits only when no other stop lies within 100 m and there is no `otherWay` (otherwise the direction is
  * ambiguous until they drive on: then `from` is the progress of the stop where they were, and its waits are served). Afterwards
  * only the next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
  * Where they come by the second one on the way to the next, it counts only on the way back: until then only the very next
  * stop can be reached, from then on also the two after it, because they may have passed it unseen. Once they are past it,
  * it does not count any more. Who only went back to the last stop for someone looks like one who turned: when they then
  * drive towards the next stop, they go on from the last one, and `from` is that progress in place of the given one;
- * `wentBackTo` is then where they came back from, when they were not Full there. `line` is the route's road; `nextUnseen`
+ * `wentBackTo` is then where they came back from or started, when they were not Full there. `line` is the route's road; `nextUnseen`
  * says that nobody knows whom they came by on the way to the reached stop.
  */
 export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef, stops: EtrikeStopPoint[],
@@ -155,7 +157,8 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
       const start = reach(nearest.id, isSure);
       if (isSure) return start;
       const open = other && startedBeside(stops, line, other, nearest, position, atMs, isFull);
-      return { ...start, progress: { ...start.progress, unsure: true, ...(open && { openWay: open }) } };
+      const startedAt = !isFull && { startedAt: { lat: position.lat, lon: position.lon, atMs } };
+      return { ...start, progress: { ...start.progress, unsure: true, ...startedAt, ...(open && { openWay: open }) } };
     }
     return { progress: { ...ids, lastStopId: null, lastStopAtMs: null }, reachedStopId: null, serve: false };
   }
@@ -165,21 +168,30 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const lastIdx = stops.findIndex((s) => s.id === current.lastStopId);
   const last = stops[lastIdx];
   const leg = legAt(stops, line, last.id);
-  const { wayBack: before, openWay: openBefore, ...rest } = current;
+  const { wayBack: before, openWay: openBefore, startedAt, ...rest } = current;
   const way = openBefore && legAt(stops, line, openBefore.lastStopId);
   const noted = way && !isLate ? noteOpenWay(openBefore, way, leg, position, atMs, isFull) : undefined;
-  if (noted?.isOn) {
-    const { lastStopId, lastStopAtMs, wasFull, farthest } = noted.open;
+  /** They are on the other way, and go on from the stop before it. */
+  const onOtherWay = (open: OpenWay) => {
+    const { lastStopId, lastStopAtMs, wasFull, farthest } = open;
     const { unsure: _unsure, seen: _seen, wasFull: _wasFull, ...others } = rest;
     const from = { ...others, lastStopId, lastStopAtMs, ...(wasFull && { wasFull }), ...(farthest && !farthest.over && { seen: farthest }) };
-    return { ...advanceProgress(from, route, stops, position, atMs, line, isFull), from, ...(farthest && { wentBackTo: farthest }) };
-  }
+    const next = advanceProgress(from, route, stops, position, atMs, line, isFull);
+    // Who started here may only have gone there for someone: until the next stop counts, the way from this one stays open.
+    const first = current.unsure && next.reachedStopId === null && !next.progress.openWay
+      && { openWay: startedBeside(stops, line, last, way!.stop(0), position, atMs, isFull) };
+    return { ...next, progress: { ...next.progress, ...first }, from, ...(farthest && { wentBackTo: farthest }) };
+  };
+  if (noted?.isOn) return onOtherWay(noted.open);
   const open = noted?.open ?? openBefore;
-  // They started at this stop when two positions in a row are not on the other way, or when they come to the next stop.
-  if (current.unsure && !isLate && ((noted && !noted.open.leftM && !openBefore!.leftM) || within(position, leg.stop(1), ETRIKE_STOP_RADIUS_M))) {
-    const { unsure: _unsure, ...from } = current;
-    return { ...advanceProgress(from, route, stops, position, atMs, line, isFull), from, ...(!from.wasFull && { wentBackTo: { lat: last.lat, lon: last.lon, atMs: from.lastStopAtMs! } }) };
-  }
+  /** Now it shows that they started at this stop: from there they go on. */
+  const startedHere = () => {
+    const { unsure: _unsure, ...others } = rest;
+    const from = { ...others, ...(before && { wayBack: before }), ...(openBefore && { openWay: openBefore }), ...(startedAt && !rest.wasFull && { seen: startedAt }) };
+    return { ...advanceProgress(from, route, stops, position, atMs, line, isFull), from, ...(startedAt && { wentBackTo: startedAt }) };
+  };
+  // Two positions in a row are not on the other way.
+  if (current.unsure && noted && !noted.open.leftM && !openBefore!.leftM) return startedHere();
   const wayBack = isLate ? before : noteWayBack(before, leg, position);
   const notes = isLate ? undefined : wayBack;
   const behind = stopsOnWayBack(leg);
@@ -192,6 +204,9 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
     const candidate = stops[(lastIdx + k) % n];
     const isReached = k === 1 ? reachesNext(isLate ? undefined : before, leg, position) : within(position, candidate, ETRIKE_STOP_RADIUS_M);
     if (!isReached) continue;
+    // The next stop of the one way or of the other says at which stop they started. So does the one after it, but not the other of the two.
+    if (current.unsure && k > 1 && noted?.open.leftM && way!.stop(1).id === candidate.id) return onOtherWay(noted.open);
+    if (current.unsure && (k === 1 || (openBefore && openBefore.lastStopId !== candidate.id))) return startedHere();
     const reached = reach(candidate.id, true);
     const isBack = behind > 0 && k > 1;
     const since = { lastStopAtMs: current.lastStopAtMs!, ...(current.wasFull && { wasFull: current.wasFull }) };
@@ -205,7 +220,10 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const isStillThere = !isLate && current.newestAtMs === current.lastStopAtMs && within(position, last, ETRIKE_STOP_RADIUS_M)
     && (current.unsure || twinsOf(stops, last).length > 0);
   const time = isStillThere && { lastStopAtMs: atMs };
-  return { progress: { ...rest, ...ids, ...time, ...(wayBack && { wayBack }), ...(open && { openWay: open }) }, reachedStopId: null, serve: false };
+  const isFreeThere = current.unsure && !isLate && !isFull && within(position, last, ETRIKE_STOP_RADIUS_M);
+  const started = isFreeThere ? { lat: position.lat, lon: position.lon, ...startedAt, atMs } : startedAt;
+  return { progress: { ...rest, ...ids, ...time, ...(started && { startedAt: started }), ...(wayBack && { wayBack }),
+    ...(open && { openWay: { ...open, ...(current.unsure && time) } }) }, reachedStopId: null, serve: false };
 }
 
 const legSeconds = (stops: EtrikeStopPoint[], from: number) =>

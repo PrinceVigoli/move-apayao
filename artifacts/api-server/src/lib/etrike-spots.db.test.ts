@@ -271,12 +271,18 @@ test("a new start of duty among the stops of both ways: after some 100 m it show
       const [atC, atC2] = [await t.waitAt({ stopId: t.stops.c }), await t.waitAt({ stopId: t.stops.c2 })];
       const ahead = await t.waitAt({ spot: home ? { ...up(1900), nextStopId: t.stops.b2 } : { ...up(2560), nextStopId: t.stops.d } });
       const other = await t.waitAt({ spot: home ? { ...up(1900), nextStopId: t.stops.c } : { ...up(2560), nextStopId: t.stops.c2 } });
-      for (const { id } of [atC, atC2, ahead, other]) await t.waitingSince(id, 300);
+      // Just before the stop on the way that they take, and on the other way.
+      const [before, beforeOther] = [
+        await t.waitAt({ spot: home ? { ...up(2255), nextStopId: t.stops.c2 } : { ...up(2190), nextStopId: t.stops.c } }),
+        await t.waitAt({ spot: home ? { ...up(2190), nextStopId: t.stops.c } : { ...up(2255), nextStopId: t.stops.c2 } }),
+      ];
+      for (const { id } of [atC, atC2, ahead, other, before, beforeOther]) await t.waitingSince(id, 300);
       const way = home ? [2220, 2115, 2085] : [2230, 2340, 2370];
       assert.deepEqual(await t.drive(driver, up(way[0]!), 60), { reachedStopId: t.stops.c, served: 0 });
       assert.deepEqual(await t.drive(driver, up(way[1]!), 45), { reachedStopId: null, served: 0 });
-      assert.deepEqual(await t.drive(driver, up(way[2]!), 40), { reachedStopId: null, served: 1 });
+      assert.deepEqual(await t.drive(driver, up(way[2]!), 40), { reachedStopId: null, served: 2 });
       assert.deepEqual([await t.status(atC.id), await t.status(atC2.id)], home ? ["waiting", "served"] : ["served", "waiting"]);
+      assert.deepEqual([await t.status(before.id), await t.status(beforeOther.id)], ["served", "waiting"]);
       assert.deepEqual(await t.drive(driver, up(home ? 1910 : 2550), 25), { reachedStopId: null, served: 1 });
       assert.deepEqual([await t.status(ahead.id), await t.status(other.id)], ["served", "waiting"]);
       assert.deepEqual(await t.drive(driver, home ? B : D), { reachedStopId: home ? t.stops.b2 : t.stops.d, served: 0 });

@@ -193,8 +193,14 @@ function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, fromM?
     return isComing ? { least: Math.round(road!.lengthM), most: Math.round(road!.lengthM), shared: true } : "behind";
   }
   const left = metresLeft(way, stopsOnWayBack(way), position);
-  // Who started beside this way and is past its end was on it.
-  if (left?.past) return fromM === undefined || !road ? "behind" : { least: 0, most: 0 };
+  if (left?.past) {
+    if (fromM === undefined) return "behind";
+    // Who started beside this way and is past its end was on it.
+    if (road) return { least: 0, most: 0 };
+    // Without a road, too, they may still be coming to this way's first stop.
+    const wholeM = Math.round(haversineMeters(way.stop(0), way.stop(1)));
+    return within(position, way.stop(0), ETRIKE_STOP_RADIUS_M + ETRIKE_TWIN_STOP_RADIUS_M) ? { least: wholeM, most: wholeM, shared: true } : "behind";
+  }
   if (!left || left.least === PAST_NEXT_M) return null;
   return fromM !== undefined && left.least > fromM + TURNED_M ? "behind" : { ...left, ...(nearerM <= SAME_PASS_M && { shared: true as const }) };
 }
@@ -239,21 +245,22 @@ export function isBackFrom(way: EtrikeLeg, stopId: number): boolean {
 }
 
 /** How many stops on from the last one this is, when it is one that they come by twice on this way; else null. */
-export function stepsTo(way: EtrikeLeg, stopId: number): number | null {
+function stepsTo(way: EtrikeLeg, stopId: number): number | null {
   for (let k = stopsOnWayBack(way) + 1; k > 1; k--) if (way.stop(k).id === stopId) return k;
   return null;
 }
 
 /**
- * A driver starts beside a stop where the road is used both ways: the last stop before this place for the other way. Null
- * where the road is used one way, and where that stop is the one before or after this one, as beside the turning stop.
+ * A driver starts beside a stop where the road is used both ways: the last stop before this place for the other way, or the
+ * next one when that is less than 100 m ahead: the two of a place are seldom exactly opposite. Null where the road is used
+ * one way, and where that stop is the one before or after this one, as beside the turning stop.
  */
 export function otherWay(stops: EtrikeStopPoint[], line: StopLine | null, stop: EtrikeStopPoint, position: LinePoint): EtrikeStopPoint | null {
   const at = (i: number) => stops[(i + stops.length) % stops.length];
   const after = (s: EtrikeStopPoint) => at(stops.indexOf(s) + 1);
   const others = line
     ? passesOf(decodeLine(line.polyline)!, position)
-        .map(({ measureM }) => at(line.stopMeasuresM.filter((m) => m <= measureM + ETRIKE_STOP_RADIUS_M).length - 1))
+        .map(({ measureM }) => at(line.stopMeasuresM.filter((m) => m <= measureM + ETRIKE_TWIN_STOP_RADIUS_M).length - 1))
     // Without a road: a stop near this one, when the two ways lead apart.
     : stops.filter((s) => within(s, stop, ETRIKE_TWIN_STOP_RADIUS_M) && haversineMeters(after(stop), after(s)) > haversineMeters(stop, after(s)));
   return others.find((s) => s.id !== stop.id && s.id !== after(stop).id && after(s).id !== stop.id) ?? null;
@@ -266,7 +273,7 @@ export function openWay(leg: EtrikeLeg, k: number, since: Pick<OpenWay, "lastSto
   return noteOpenWay({ lastStopId: leg.stop(0).id, ...since }, leg, back, position, atMs, isFull).open;
 }
 
-/** The first notes for the other way of a driver who starts beside a stop. */
+/** The first notes for the way from `other` of a driver who starts beside a stop, or who started at `other` and seems to go this stop's way. */
 export function startedBeside(stops: EtrikeStopPoint[], line: StopLine | null, other: EtrikeStopPoint, stop: EtrikeStopPoint, position: LinePoint,
   atMs: number, isFull: boolean): OpenWay {
   const k = (stops.indexOf(stop) - stops.indexOf(other) + stops.length) % stops.length;
