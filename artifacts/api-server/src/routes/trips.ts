@@ -53,7 +53,7 @@ import { recordTripDistance } from "../lib/trail-distance-db";
 import { sendPushToUser } from "../lib/push";
 import { z } from "zod";
 import { parseIdParam, parsePagination } from "../lib/http";
-import { computeDrivingRoute } from "../lib/google-routes";
+import { findRoadRoute } from "../lib/road-route";
 import { fareEstimateLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
@@ -169,7 +169,7 @@ const CreateTripBody = TripRouteBodySchema.extend({
 async function quoteRide(body: z.infer<typeof TripRouteBodySchema>) {
   const pickup = { lat: body.pickupLat, lon: body.pickupLon };
   const [route, pickupLeg] = await Promise.all([
-    computeDrivingRoute([pickup, { lat: body.dropoffLat, lon: body.dropoffLon }]),
+    findRoadRoute(pickup, { lat: body.dropoffLat, lon: body.dropoffLon }),
     quoteNearestPickupLeg(pickup, body.passengerCount, body.vehicleClass, MATCH_RADIUS_KM),
   ]);
   return { route, pickupLeg };
@@ -217,7 +217,7 @@ router.post(
       return;
     }
     const { route, pickupLeg } = await quoteRide(body);
-    if (route.source !== "google_routes") {
+    if (!route) {
       res.status(503).json({
         error: "Road-distance pricing is temporarily unavailable. Please try again shortly.",
       });
@@ -304,7 +304,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   }
 
   const { route: drivingRoute, pickupLeg } = await quoteRide(body);
-  if (drivingRoute.source !== "google_routes") {
+  if (!drivingRoute) {
     res.status(503).json({
       error: "Road-distance pricing is temporarily unavailable. No booking was created.",
     });

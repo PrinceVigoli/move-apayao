@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { estimateFare, type FarePolicyParts } from "../lib/fare";
+import { decodePolyline, encodePolyline } from "../lib/road-match";
 import { haversineKm } from "../lib/service-area";
 import { createTripKit, tripTestSkip as skip, type DriverAccount, type TripKit } from "../lib/trip-test-kit";
 
@@ -21,6 +22,8 @@ let osrmUrl: string;
 let osrmCalls = 0;
 /** Road metres OSRM gives every driver, or by the driver's latitude; null = OSRM answers with an error. */
 let roadMeters: number | ((lat: number) => number) | null = 1500;
+/** The road OSRM gives from the pickup to the destination; null = it has none. Google never has one here. */
+let ownRoad: { meters: number; seconds: number } | null = null;
 let onlineIds: string[] = [];
 const savedUrl = process.env.OSRM_URL;
 
@@ -31,8 +34,16 @@ before(async () => {
   const { getActiveFarePolicy } = await import("./fare-policy");
   policy = await getActiveFarePolicy();
   osrm = createServer((req, res) => {
+    const { pathname } = new URL(req.url!, "http://osrm");
+    const points = pathname.split("/").at(-1)!.split(";");
+    if (pathname.startsWith("/route/")) {
+      const line = points.map((point) => point.split(",").map(Number).reverse() as [number, number]);
+      const legs = [{ distance: ownRoad?.meters, duration: ownRoad?.seconds }];
+      res.writeHead(ownRoad ? 200 : 400, { "content-type": "application/json" });
+      res.end(JSON.stringify(ownRoad ? { code: "Ok", routes: [{ geometry: encodePolyline(line), legs }] } : { code: "NoRoute" }));
+      return;
+    }
     osrmCalls += 1;
-    const points = new URL(req.url!, "http://osrm").pathname.split("/").at(-1)!.split(";");
     const driverLats = points.slice(0, -1).map((point) => Number(point.split(",")[1]));
     const meters = (lat: number) => (typeof roadMeters === "function" ? roadMeters(lat) : roadMeters);
     res.writeHead(roadMeters === null ? 500 : 200, { "content-type": "application/json" });
@@ -53,6 +64,7 @@ beforeEach(async () => {
   if (skip) return;
   process.env.OSRM_URL = osrmUrl;
   roadMeters = 1500;
+  ownRoad = null;
   osrmCalls = 0;
   for (const id of onlineIds) await kit.redis.removeDriverGeo(id);
   onlineIds = [];
@@ -133,6 +145,35 @@ test("estimate: no road route is still 503, whoever is online", { skip }, async 
   const res = await estimate({ dropoffLat: SPOT.lat - 0.02 });
   assert.equal(res.status, 503);
   assert.equal(typeof res.json.error, "string");
+});
+
+test("estimate: Google gives no road, so the fare is made from our own road", { skip }, async () => {
+  await online();
+  ownRoad = { meters: 2600, seconds: 400 };
+  const res = await estimate({ dropoffLat: SPOT.lat - 0.021 });
+  assert.equal(res.status, 200, res.text);
+  assert.equal(res.json.route.source, "osrm");
+  assert.equal(res.json.route.durationSeconds, 400);
+  assert.equal(res.json.tripKm, 2.6);
+  assert.equal(res.json.fareAmount, fare(2.6 + 1.5));
+  assert.equal(res.json.tripOnlyFareAmount, fare(2.6));
+});
+
+test("booking: no road from anyone books nothing; our own road is kept with the trip", { skip }, async () => {
+  const dropoffLat = SPOT.lat - 0.022;
+  const refused = await book({ dropoffLat });
+  assert.equal(refused.res.status, 503);
+  assert.equal(refused.row, undefined);
+
+  ownRoad = { meters: 2600, seconds: 400 };
+  const { res, row } = await book({ dropoffLat });
+  assert.equal(res.status, 201, res.text);
+  assert.equal(row.distance_km, 2.6);
+  assert.equal(row.distance_source, "osrm");
+  assert.equal(row.route_duration_seconds, 400);
+  assert.equal(row.estimated_fare_amount, fare(2.6));
+  assert.deepEqual(decodePolyline(row.route_polyline, 5), [[SPOT.lat, SPOT.lon], [dropoffLat, SPOT.lon]]);
+  assert.equal(res.json.trip.distanceSource, "osrm");
 });
 
 test("booking: the shown fare is stored with the shown leg", { skip }, async () => {

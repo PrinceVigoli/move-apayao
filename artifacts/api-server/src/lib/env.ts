@@ -34,8 +34,9 @@ const productionSchema = z.object({
   GIS_SERVICE_URL: z.string().url(),
   GIS_SERVICE_TOKEN: z.string().min(32),
   // Optional self-hosted OSRM (infra/osrm). Empty or unset: travelled km comes
-  // from GPS points only. A value that is set must be a URL, so a typo fails
-  // the boot instead of silently disabling road matching.
+  // from GPS points only, and there is no c-trike fare when Google gives no
+  // road. A value that is set must be a URL, so a typo fails the boot instead
+  // of silently disabling both.
   OSRM_URL: z.union([z.literal(""), z.string().url()]).optional(),
   // Part 21: the website origin for trip share links (<origin>/t/<token>) and
   // the only CORS origin of the public share read. Optional so a deploy

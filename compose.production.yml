@@ -75,8 +75,9 @@ services:
     # OSRM_URL (self-hosted OSRM, infra/osrm: its own compose project on the
     # private network, alias `osrm`) comes from this env_file. Set
     # OSRM_URL=http://osrm:5000 there once OSRM runs; unset means travelled km
-    # comes from GPS points only. Don't add it under `environment:` below,
-    # which would override the env_file value.
+    # comes from GPS points only, and no c-trike fare when Google gives no
+    # road. Don't add it under `environment:` below, which would override the
+    # env_file value.
     env_file: ${PRODUCTION_ENV_FILE:-deploy/.env.production}
     environment:
       NODE_ENV: production

@@ -9434,7 +9434,8 @@ components:
         distanceSource:
           type: string
           nullable: true
-          enum: [google_routes, haversine_fallback]
+          enum: [google_routes, osrm, haversine_fallback]
+          description: Where the road came from. `osrm` is our own road service, used when Google gives none.
         cancelReason:
           type: string
           nullable: true
@@ -10290,7 +10291,8 @@ components:
           nullable: true
         source:
           type: string
-          enum: [google_routes, haversine_fallback]
+          enum: [google_routes, osrm, haversine_fallback]
+          description: A fare preview has `google_routes` or `osrm` (our own road service); a loop preview never has `osrm`.
       required: [distanceKm, source]
 
     DrivingRouteResponse:
