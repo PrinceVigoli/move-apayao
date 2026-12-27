@@ -270,14 +270,28 @@ export function serveWaitsAtStop(stopId: number, driverId: string, onTheWaySince
   return serve(and(eq(waits.stopId, stopId), passed), driverId);
 }
 
-/** A driver on the way to one of these stops is here: the live waits at a spot before it within 60 m are served. Returns how many. */
-export async function serveSpotsNear(nextStopIds: number[], at: LinePoint, driverId: string): Promise<number> {
+/**
+ * A driver on the way to one of these stops is here: the live waits at a spot before it within 60 m are served, with
+ * `begunBy` only those that had begun by then. Returns how many.
+ */
+export async function serveSpotsNear(nextStopIds: number[], at: LinePoint, driverId: string, begunBy?: Date): Promise<number> {
   const spots = await db
     .select({ id: waits.id, lat: waits.spotLat, lon: waits.spotLon })
     .from(waits)
-    .where(and(inArray(waits.stopId, nextStopIds), isNotNull(waits.spotLat), isLive()));
+    .where(and(inArray(waits.stopId, nextStopIds), isNotNull(waits.spotLat), begunBy && lte(waits.createdAt, begunBy), isLive()));
   const near = spots.filter(({ lat, lon }) => haversineMeters(at, { lat: lat!, lon: lon! }) <= ETRIKE_STOP_RADIUS_M);
   return near.length === 0 ? 0 : serve(inArray(waits.id, near.map(({ id }) => id)), driverId);
+}
+
+/**
+ * A driver was here at `then.atMs`, on the way from `start` to `nextStopId`, and that shows only now. The live waits within
+ * 60 m that had begun by then are served, at a spot and at `start` itself. Returns how many.
+ */
+export async function serveWaitsThen(start: EtrikeStopPoint, nextStopId: number, then: LinePoint & { atMs: number }, driverId: string): Promise<number> {
+  const begunBy = new Date(then.atMs);
+  const served = await serveSpotsNear([nextStopId], then, driverId, begunBy);
+  if (haversineMeters(then, start) > ETRIKE_STOP_RADIUS_M) return served;
+  return served + await serve(and(eq(waits.stopId, start.id), isNull(waits.spotLat), lte(waits.createdAt, begunBy)), driverId);
 }
 
 /**

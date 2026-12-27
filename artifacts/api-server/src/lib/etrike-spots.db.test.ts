@@ -374,10 +374,61 @@ test("back to C itself for someone, and then on: that looks like the way back, b
   }
 });
 
+test("back to C for someone, and then on: who waited there then is served when that shows, and who came later waits on", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    /** At C, 60 m and 120 m after it, since the e-trike was last seen before that. */
+    const people = async (secondsAgo: number) => {
+      const waits = [await t.waitAt({ stopId: t.stops.c }), await t.waitAt({ spot: { ...up(2270), nextStopId: t.stops.d } }),
+        await t.waitAt({ spot: { ...up(2340), nextStopId: t.stops.d } })];
+      for (const { id } of waits) await t.waitingSince(id, secondsAgo);
+      return () => Promise.all(waits.map(({ id }) => t.status(id)));
+    };
+    await t.reached(driver, t.stops.c, 120);
+    for (const [metres, secondsAgo] of [[2424, 90], [2524, 80], [2424, 60], [2310, 50]] as const) await t.drive(driver, up(metres), secondsAgo);
+    const inTime = await people(47);
+    // It stands a few metres before the stop, so not on the road to D yet.
+    assert.deepEqual(await t.drive(driver, up(2210), 45), { reachedStopId: t.stops.c2, served: 0 });
+    assert.deepEqual(await t.drive(driver, up(2210), 40), { reachedStopId: null, served: 0 });
+    const late = await people(35);
+    assert.deepEqual(await t.drive(driver, up(2370), 25), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await t.drive(driver, up(2430), 20), { reachedStopId: null, served: 3 });
+    assert.deepEqual([await inTime(), await late()], [["served", "served", "served"], ["waiting", "waiting", "waiting"]]);
+  });
+});
+
+test("back to C with a Full e-trike: who waits before D is served only when it had a place there", { skip }, async () => {
+  for (const [offAtC, onAgain] of [[true, false], [true, true], [false, false]] as const) {
+    await withRoute(async (t) => {
+      const driver = await t.createDriver();
+      const atC = await t.waitAt({ stopId: t.stops.c });
+      const beforeD = await t.waitAt({ spot: { ...up(2330), nextStopId: t.stops.d } });
+      const atD = await t.waitAt({ stopId: t.stops.d });
+      for (const { id } of [atC, beforeD, atD]) await t.waitingSince(id, 300);
+      await t.reached(driver, t.stops.c, 120);
+      await t.store.setFull(driver.id, true);
+      for (const [metres, secondsAgo] of [[2424, 90], [2524, 80], [2424, 60], [2310, 50]] as const) await t.drive(driver, up(metres), secondsAgo);
+      assert.deepEqual(await t.drive(driver, C, 45), { reachedStopId: t.stops.c2, served: 0 });
+      // Someone gets off at C, or only after the person who waits 100 m further on.
+      if (offAtC) await t.store.setFull(driver.id, false);
+      await t.drive(driver, C, 40);
+      // The next one gets on, and it is Full again.
+      if (onAgain) await t.store.setFull(driver.id, true);
+      await t.drive(driver, up(2370), 25);
+      await t.store.setFull(driver.id, onAgain);
+      await t.drive(driver, up(2430), 20);
+      await t.store.setFull(driver.id, false);
+      assert.deepEqual(await t.drive(driver, D), { reachedStopId: t.stops.d, served: 1 });
+      const statuses = await Promise.all([atC, beforeD, atD].map(({ id }) => t.status(id)));
+      assert.deepEqual(statuses, [offAtC ? "served" : "waiting", offAtC && !onAgain ? "served" : "waiting", "served"], `off at C ${offAtC}, on again ${onAgain}`);
+    });
+  }
+});
+
 test("on the way back nobody who waits before the turning stop is told, also while the e-trike stands across the road", { skip }, async () => {
   await withRoute(async (t) => {
     const driver = await t.createDriver();
-    const openWay = { lastStopId: t.stops.c, lastStopAtMs: Date.now() - 200_000, farthestM: 1080 };
+    const openWay = { lastStopId: t.stops.c, lastStopAtMs: Date.now() - 200_000, leftM: { least: 1112, most: 1112 }, farthestM: 1112 };
     await t.reached(driver, t.stops.c2, 60, { openWay });
     const beforeD = await t.waitAt({ spot: { ...up(2264), nextStopId: t.stops.d } });
     await t.waitingSince(beforeD.id, 50);

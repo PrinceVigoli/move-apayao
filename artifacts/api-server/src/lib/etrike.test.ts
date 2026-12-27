@@ -25,7 +25,9 @@ test("fallback leg is straight line x1.3 at 20 km/h", () => {
 test("a fresh start reaches the nearest stop within 60 m and serves only an unambiguous one", () => {
   assert.deepEqual(advanceProgress(null, R, S, N(S[0], 59), 0), { progress: at(1, 0), reachedStopId: 1, serve: true });
   assert.equal(advanceProgress(null, R, S, N(S[0], -61), 0).reachedStopId, null);
-  assert.deepEqual(advanceProgress(null, R, S, S[1], 0), { progress: { ...at(2, 0), unsure: true }, reachedStopId: 2, serve: false });
+  const { progress: { openWay, ...progress }, ...beside } = advanceProgress(null, R, S, S[1], 0);
+  assert.deepEqual({ progress, ...beside }, { progress: { ...at(2, 0), unsure: true }, reachedStopId: 2, serve: false });
+  assert.equal(openWay?.lastStopId, 6, "perhaps they are at the stop across the road, on the way to A");
 });
 test("which way an e-trike goes stays unsure until its next stop", () => {
   const unsure = { ...at(2, 0), unsure: true as const };

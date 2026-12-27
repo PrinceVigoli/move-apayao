@@ -44,8 +44,10 @@ const StoredProgress = z.object({
   openWay: z.object({
     lastStopId: z.number().int(),
     lastStopAtMs: z.number(),
-    leftM: z.object({ least: z.number(), most: z.number() }).optional(),
+    leftM: z.object({ least: z.number(), most: z.number(), shared: z.literal(true).optional() }).optional(),
     farthestM: z.number().optional(),
+    farthest: z.object({ lat: z.number(), lon: z.number(), atMs: z.number(), leftM: z.number(), over: z.literal(true).optional() }).optional(),
+    wasFull: z.literal(true).optional(),
   }).optional(),
 });
 

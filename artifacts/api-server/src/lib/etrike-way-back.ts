@@ -15,6 +15,8 @@ const TURNED_M = 100;
 const CLOSE_STOPS_M = 120;
 /** Past the next stop: more than any way to it. Not Infinity, because the notes are stored as JSON. */
 const PAST_NEXT_M = 1_000_000;
+/** Positions this close along the road are one place where they stand. */
+const SAME_PLACE_M = 15;
 
 /** What is known since the last stop, for the way to the next one. */
 export type WayBackNotes = {
@@ -37,16 +39,24 @@ export type WayBackNotes = {
 
 /**
  * A stop of the way back counted, but nobody saw them at the turning stop. Perhaps they only went back for someone, to the
- * stop before it or behind that one, and drive on: this is what is known then for the way to the turning stop.
+ * stop before it or behind that one, and drive on. Or they started where the stops of both directions are. This is what is
+ * known then for the way to the turning stop.
  */
 export type OpenWay = {
-  /** The stop where this way begins, and when they were last there or behind it. */
+  /** The stop where this way begins, and when they were last there. */
   lastStopId: number;
   lastStopAtMs: number;
-  /** Metres still to go at the newest position; missing while they are behind its start. */
-  leftM?: { least: number; most: number };
-  /** The most metres to go that two positions in a row both had since they came on it. */
+  /**
+   * Metres still to go at the newest position that tells; missing while they are behind its start. `shared`: the way back
+   * takes the road there too, so nothing tells the two apart.
+   */
+  leftM?: { least: number; most: number; shared?: true };
+  /** The most metres to go since they came on it: those of the first position, and later what two in a row both had. */
   farthestM?: number;
+  /** Where they had the most metres to go and were not Full, and when they were last there. `over`: they were Full after that. */
+  farthest?: LinePoint & { atMs: number; leftM: number; over?: true };
+  /** They were Full at some time since they were last at its start and not Full. */
+  wasFull?: true;
 };
 
 /** The legs around a driver's last stop: `stop(0)` is the last stop, `road(0)` the saved road from it to `stop(1)`, the next. */
@@ -159,54 +169,72 @@ function noteMetresLeft(notes: WayBackNotes, leg: EtrikeLeg, behind: number, pos
   return { ...rest, turned: true };
 }
 
-/** Whether they are on the road that they take when they turned, and not on the way: `back` is the leg after the stop that counted. */
-function isOnRoadBack(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint): boolean {
-  const road = way.road(0);
-  if (!road) return false;
-  const besideM = nearestOn(road, position).distanceM - SAME_PASS_M;
-  return [back.road(0), back.road(1)].some((r) => r !== null && nearestOn(r, position).distanceM < besideM);
+/** How far a position is from the road that they take when they turned: `back` is the leg after the stop that counted. */
+function besideRoadBack(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint): number {
+  // Not the way itself, which comes again after few stops.
+  const roads = [0, 1].filter((i) => back.stop(i).id !== way.stop(0).id).map((i) => back.road(i));
+  return Math.min(...roads.map((r) => (r ? nearestOn(r, position).distanceM : Infinity)));
 }
 
 /** Metres still to go to the turning stop, or behind the start of the way to it; null where the position does not tell. */
-function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint): { least: number; most: number } | "behind" | null {
-  if (isOnRoadBack(way, back, position)) return "behind";
+function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint): OpenWay["leftM"] | "behind" | null {
+  const road = way.road(0);
+  const nearerM = road ? besideRoadBack(way, back, position) - nearestOn(road, position).distanceM : Infinity;
+  if (nearerM < -SAME_PASS_M) return "behind";
   const left = metresLeft(way, stopsOnWayBack(way), position);
   if (left?.past) return "behind";
-  return !left || left.least === PAST_NEXT_M ? null : left;
+  return !left || left.least === PAST_NEXT_M ? null : { ...left, ...(nearerM <= SAME_PASS_M && { shared: true as const }) };
 }
 
 /**
  * The notes for a way that they may still be on, after one more position, newer than all before it. `isOn`: they are on it.
- * On that way two positions in a row are 100 m nearer to the turning stop than the farthest, or one is at that stop.
+ * On that way two positions in a row are 100 m nearer to the turning stop than the farthest, or one is at that stop; both only
+ * where the way back does not come by, and never the first position on it.
  */
-export function noteOpenWay(open: OpenWay, way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, atMs: number): { open: OpenWay; isOn: boolean } {
+export function noteOpenWay(open: OpenWay, way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, atMs: number,
+  isFull: boolean): { open: OpenWay; isOn: boolean } {
+  const isAtStart = within(position, way.stop(0), ETRIKE_STOP_RADIUS_M);
+  const wasFull = isFull || (open.wasFull && !isAtStart);
+  const start: OpenWay = { lastStopId: open.lastStopId, lastStopAtMs: isAtStart ? atMs : open.lastStopAtMs, ...(wasFull && { wasFull: true as const }) };
   const leftM = placeOnWay(way, back, position);
-  const isAtStart = leftM === "behind" || within(position, way.stop(0), ETRIKE_STOP_RADIUS_M);
-  const notes = { ...open, ...(isAtStart && { lastStopAtMs: atMs }) };
-  if (leftM === "behind") return { open: { lastStopId: notes.lastStopId, lastStopAtMs: notes.lastStopAtMs }, isOn: false };
-  if (!leftM) return { open: notes, isOn: false };
-  const { leftM: before, farthestM } = open;
-  if (!before || farthestM === undefined) return { open: { ...notes, leftM, farthestM: leftM.least }, isOn: false };
-  const isAtEnd = within(position, way.stop(1), ETRIKE_STOP_RADIUS_M) && !within(position, back.stop(0), ETRIKE_STOP_RADIUS_M);
-  const isNearer = Math.max(before.most, leftM.most) <= farthestM - TURNED_M;
-  return { open: { ...notes, leftM, farthestM: Math.max(farthestM, Math.min(before.least, leftM.least)) }, isOn: isAtEnd || isNearer };
+  if (leftM === "behind") return { open: start, isOn: false };
+  const { leftM: before, farthestM, farthest } = open;
+  if (!leftM) return { open: { ...start, ...(before && { leftM: before }), ...(farthestM !== undefined && { farthestM }), ...(farthest && { farthest }) }, isOn: false };
+  const isFarthest = !farthest || farthest.over || leftM.least >= farthest.leftM - SAME_PLACE_M;
+  const place = isFull ? farthest && { ...farthest, over: true as const }
+    : isFarthest ? { lat: position.lat, lon: position.lon, atMs, leftM: Math.max(leftM.least, farthest && !farthest.over ? farthest.leftM : 0) } : farthest;
+  const notes = { ...start, leftM, ...(place && { farthest: place }) };
+  if (!before || farthestM === undefined) return { open: { ...notes, farthestM: leftM.least }, isOn: false };
+  // One position at the turning stop says enough only where a stop of the way back lies beside the way there.
+  const isAtEnd = !leftM.shared && stopsOnWayBack(way) > 0
+    && within(position, way.stop(1), ETRIKE_STOP_RADIUS_M) && !within(position, back.stop(0), ETRIKE_STOP_RADIUS_M);
+  // Where the next stop is the one at which this way begins, whoever goes back for someone goes towards its end, too.
+  const isNearer = !leftM.shared && !before.shared && back.stop(1).id !== way.stop(0).id
+    && Math.max(before.most, leftM.most) <= farthestM - TURNED_M;
+  return { open: { ...notes, farthestM: Math.max(farthestM, Math.min(before.least, leftM.least)) }, isOn: isAtEnd || isNearer };
 }
 
 /**
  * Whether they may still come back to this way after a stop: one that they come by twice on it, or the one after those
- * where that lies close behind the way's start, beside the road to it.
+ * where that lies beside the road to the way's start.
  */
 export function isBackFrom(way: EtrikeLeg, stopId: number): boolean {
-  const twice = stopsOnWayBack(way);
-  const after = way.stop(twice + 2);
-  if (after.id === stopId) return twice + 2 < way.stopCount && comesBy(after, way.stop(-1), way.stop(0), way.road(-1));
-  return Array.from({ length: twice }, (_, i) => way.stop(i + 2).id).includes(stopId);
+  if (stepsTo(way, stopId) !== null) return true;
+  const k = stopsOnWayBack(way) + 2;
+  return k < way.stopCount && way.stop(k).id === stopId && comesBy(way.stop(k), way.stop(-1), way.stop(0), way.road(-1));
+}
+
+/** How many stops on from the last one this is, when it is one that they come by twice on this way; else null. */
+export function stepsTo(way: EtrikeLeg, stopId: number): number | null {
+  for (let k = stopsOnWayBack(way) + 1; k > 1; k--) if (way.stop(k).id === stopId) return k;
+  return null;
 }
 
 /** The first notes for the way from the last stop to the next, when `leg.stop(k)` behind them counts at this position. */
-export function openWay(leg: EtrikeLeg, k: number, lastStopAtMs: number, position: LinePoint, atMs: number): OpenWay {
+export function openWay(leg: EtrikeLeg, k: number, since: Pick<OpenWay, "lastStopAtMs" | "wasFull">, position: LinePoint, atMs: number,
+  isFull: boolean): OpenWay {
   const back: EtrikeLeg = { ...leg, stop: (i) => leg.stop(k + i), road: (i) => leg.road(k + i) };
-  return noteOpenWay({ lastStopId: leg.stop(0).id, lastStopAtMs }, leg, back, position, atMs).open;
+  return noteOpenWay({ lastStopId: leg.stop(0).id, ...since }, leg, back, position, atMs, isFull).open;
 }
 
 /** The notes after one more position, newer than all before it; undefined where this leg needs none. */

@@ -2,7 +2,7 @@ import { db } from "@workspace/db";
 import { advanceProgress, ETRIKE_STOP_RADIUS_M, isFresh, isLatePosition, loopLine } from "./etrike";
 import { getEtrikeLiveStore } from "./etrike-live";
 import { loadDriverEtrikeAssignment, loadRouteStops } from "./etrike-routes-db";
-import { serveSpotsNear, serveSpotsPassed, serveWaitsAtStop } from "./etrike-waits-db";
+import { serveSpotsNear, serveSpotsPassed, serveWaitsAtStop, serveWaitsThen } from "./etrike-waits-db";
 import { legAt, nextStopIds } from "./etrike-way-back";
 import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
 import { logger } from "./logger";
@@ -21,7 +21,9 @@ const nothing = () => ({ reachedStopId: null, served: 0 });
  * moment itself. Not while the direction is not known yet (ruling R2) or the
  * driver is Full; Full turned off at a stop serves the waits there. When the
  * driver turned and nobody saw them at the next stop, only the people they were
- * near are served. Never throws: a failure is logged and reaches nothing.
+ * near are served. Whom they came to when they went back for someone is served
+ * once it shows that they drive on. Never throws: a failure is logged and reaches
+ * nothing.
  */
 export async function noteEtrikePosition(
   driverId: string,
@@ -45,18 +47,21 @@ export async function noteEtrikePosition(
     const route = { id: assignment.routeId, stopsVersion: assignment.stopsVersion };
     const stops = await loadRouteStops(db, assignment.routeId);
     const line = loopLine(assignment.routePolyline, stops);
-    const { reachedStopId, progress, nextUnseen, from } = advanceProgress(stored, route, stops, fix, atMs, line);
+    const { reachedStopId, progress, nextUnseen, from, wentBackTo } = advanceProgress(stored, route, stops, fix, atMs, line, full);
     const came = isFresh(stored, route, stops, atMs) ? null : from ?? stored;
     // The phone and the vehicle's tracker both report: a fix older than the last one says nothing new.
     const isLate = came !== null && isLatePosition(came, atMs);
     const seen = isLate ? came.seen : { lat: fix.lat, lon: fix.lon, atMs };
     const newestAtMs = Math.max(atMs, stored?.newestAtMs ?? stored?.seen?.atMs ?? atMs);
     await store.setProgress(driverId, { ...progress, newestAtMs, ...(full ? { seen: undefined, wasFull: true as const } : { seen }) });
-    if (progress.lastStopId === null || progress.unsure || full) return { reachedStopId, served: 0 };
-
     const stopAfter = (stopId: number | null) => stops[(stops.findIndex((s) => s.id === stopId) + 1) % stops.length]!.id;
+    let served = 0;
+    // They went back for someone, and only now it shows that they are on the way again: they may be Full since then.
+    if (from && wentBackTo) served += await serveWaitsThen(stops.find((s) => s.id === from.lastStopId)!, stopAfter(from.lastStopId), wentBackTo, driverId);
+    if (progress.lastStopId === null || progress.unsure || full) return { reachedStopId, served };
+
     const nextIds = nextStopIds(isLate ? undefined : progress.wayBack, legAt(stops, line, progress.lastStopId));
-    let served = await serveSpotsNear(reachedStopId === null ? nextIds : [reachedStopId, ...nextIds], fix, driverId);
+    served += await serveSpotsNear(reachedStopId === null ? nextIds : [reachedStopId, ...nextIds], fix, driverId);
     if (came?.seen && !isLate && !nextUnseen) {
       served += await serveSpotsPassed(stopAfter(came.lastStopId), stops, came.seen, reachedStopId === null ? fix : null, driverId);
     }
