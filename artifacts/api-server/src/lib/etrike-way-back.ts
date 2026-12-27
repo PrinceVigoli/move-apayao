@@ -260,7 +260,8 @@ export function otherWay(stops: EtrikeStopPoint[], line: StopLine | null, stop: 
   const after = (s: EtrikeStopPoint) => at(stops.indexOf(s) + 1);
   const others = line
     ? passesOf(decodeLine(line.polyline)!, position)
-        .map(({ measureM }) => at(line.stopMeasuresM.filter((m) => m <= measureM + ETRIKE_TWIN_STOP_RADIUS_M).length - 1))
+        .flatMap(({ measureM }) => [ETRIKE_TWIN_STOP_RADIUS_M, ETRIKE_STOP_RADIUS_M].map((aheadM) =>
+          at(line.stopMeasuresM.filter((m) => m <= measureM + aheadM).length - 1)))
     // Without a road: a stop near this one, when the two ways lead apart.
     : stops.filter((s) => within(s, stop, ETRIKE_TWIN_STOP_RADIUS_M) && haversineMeters(after(stop), after(s)) > haversineMeters(stop, after(s)));
   return others.find((s) => s.id !== stop.id && s.id !== after(stop).id && after(s).id !== stop.id) ?? null;

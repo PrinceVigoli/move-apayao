@@ -336,6 +336,11 @@ test("a start where the stop across the road comes a little earlier: the other o
   for (const x of [-255, -245, -225, -215, -70]) {
     assert.equal(drive(stops, straightRoad(600, stops), along([[x, 0], [600, 0], [-900, 0]]), null).lasts, "C2 C D C2 B2 A", `from ${x} m`);
   }
+  // The stop less than 100 m ahead is the turning stop here: the other way is the one that leads there.
+  const beforeD = straight(600, 520);
+  for (const x of [505, 520, 535]) {
+    assert.equal(drive(beforeD, straightRoad(600, beforeD), along([[x, 0], [600, 0], [-900, 0]]), null).lasts, "C2 C D C2 B2 A", `from ${x} m`);
+  }
 });
 
 test("a start, then more than 100 m back for someone, and on: both ways stay open until the next stop", () => {
