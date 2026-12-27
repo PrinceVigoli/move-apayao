@@ -20,11 +20,18 @@ const parts = lines.map((line) => {
 const notes = [];
 for (const name of new Set(parts.map((p) => p.from))) {
   const own = parts.filter((p) => p.from === name).map((p) => p.text);
+  // Node 22 writes TAP into a file: "not ok 12 - name", then the details up to "...".
+  own.forEach((text, i) => {
+    if (!/^\s*not ok \d+ /.test(text)) return;
+    const end = own.findIndex((later, k) => k > i && later.trim() === "...");
+    notes.push({ name, text: own.slice(i, Math.min(end < 0 ? i + 30 : end, i + 30)).join("\n") });
+  });
+  // Newer versions write a list at the end: each begins with "test at <file>:<line>".
   const at = own.findIndex((text) => text.includes("failing tests:"));
   if (at >= 0) {
-    // Each failed test begins with "test at <file>:<line>".
-    const blocks = own.slice(at + 1).join("\n").split(/\n(?=test at )/);
-    for (const block of blocks) if (block.trim()) notes.push({ name, text: block.trim().split("\n").slice(0, 25).join("\n") });
+    for (const block of own.slice(at + 1).join("\n").split(/\n(?=test at )/)) {
+      if (block.trim()) notes.push({ name, text: block.trim().split("\n").slice(0, 30).join("\n") });
+    }
   }
   const types = own.filter((text) => /error TS\d+/.test(text));
   if (types.length) notes.push({ name, text: types.slice(0, 20).join("\n") });
