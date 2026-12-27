@@ -36,16 +36,20 @@ function drive(stops: Stops, line: ReturnType<typeof loopLine>, places: (XY | { 
   let progress = from;
   const reached: string[] = [];
   const unseen: string[] = [];
+  /** The last stop each time it changed, also when they go on from one before. */
+  const lasts: string[] = [];
   places.forEach((p, i) => {
     const [xy, agoS] = "agoS" in p ? [p.at, p.agoS] : [p, 0];
     const atMs = (i + 1) * 5_000 - agoS * 1000;
     const q = advanceProgress(progress, R, stops, place(xy), atMs, line);
+    if (q.from) lasts.push(stops[q.from.lastStopId! - 1]!.name);
     progress = { ...q.progress, newestAtMs: Math.max(atMs, progress.newestAtMs ?? 0) };
     if (q.reachedStopId === null) return;
+    lasts.push(stops[q.reachedStopId - 1]!.name);
     reached.push(stops[q.reachedStopId - 1]!.name);
     if (q.nextUnseen) unseen.push(reached.at(-1)!);
   });
-  return { reached: reached.join(" "), unseen: unseen.join(" "), progress };
+  return { reached: reached.join(" "), unseen: unseen.join(" "), lasts: lasts.join(" "), progress };
 }
 
 /** A straight road east from A over B and C to the turning place D, and back. C2 is `c2` metres after C, on the other side. */
@@ -169,23 +173,113 @@ test("back to the last stop itself for someone, and then on: that looks like the
   assert.equal(reached, "C C2 D");
 });
 
-test("the next stop that nobody saw them at counts only until another stop does, and not beside the last one", () => {
+test("100 m on towards the next stop again, they go on from the last one; one position there, or a stop behind it, is no reason", () => {
+  for (const line of [straightRoad(600, straight(600, 0)), null]) {
+    const stops = straight(600, 0);
+    const turned = drive(stops, line, along([[0, 0], [200, 0], [0, 0]]), after(3));
+    assert.equal(turned.lasts, "C2");
+    assert.equal(turned.progress.openWay?.lastStopId, 3);
+    const on = (places: XY[]) => drive(stops, line, places, { ...turned.progress, lastStopAtMs: 0, newestAtMs: 0 });
+    assert.equal(on([[70, 0], [130, 0]]).lasts, "", "one position is far enough");
+    assert.equal(on([[70, 0], [130, 0], [160, 0]]).lasts, "C");
+    assert.equal(on([[130, 0], [0, 0], [130, 0], [0, 0]]).lasts, "", "a jump of the signal, twice");
+    // Nobody saw them until they are at the next stop.
+    const gap = on([[590, 0]]);
+    assert.deepEqual([gap.lasts, gap.unseen, gap.progress.openWay], ["C D", "", undefined]);
+    // The way back: from the stop behind the last one they may still come again, from the one after it no more.
+    const back = on(along([[0, 0], [-500, 0]]));
+    assert.deepEqual([back.lasts, back.progress.openWay?.leftM, back.progress.openWay?.farthestM], ["B2", undefined, undefined]);
+    assert.equal(on(along([[0, 0], [-500, 0], [600, 0], [-560, 0]])).lasts, "B2 C D C2 B2");
+    const over = on(along([[0, 0], [-900, 0]]));
+    assert.deepEqual([over.lasts, over.progress.openWay], ["B2 A", undefined]);
+  }
+});
+
+test("standing at the stop across the road, or on the way back from it, nobody goes on to the next stop", () => {
   const stops = straight(600, 0);
   const line = straightRoad(600, stops);
-  const turned = drive(stops, line, along([[0, 0], [200, 0], [0, 0]]), after(3)).progress;
-  assert.deepEqual([turned.lastStopId, turned.unseenStopId], [5, 4]);
-  // It is kept on the way, also by a late position, which itself does not count there.
-  const on = drive(stops, line, [[-100, 0]], { ...turned, lastStopAtMs: 0, newestAtMs: 0 }).progress;
-  assert.equal(on.unseenStopId, 4);
-  assert.equal(advanceProgress(on, R, stops, place([590, 0]), 4_000, line).reachedStopId, null);
-  assert.equal(advanceProgress(on, R, stops, place([590, 0]), 9_000, line).reachedStopId, 4);
-  const past = drive(stops, line, along([[-100, 0], [-560, 0]]), { ...turned, lastStopAtMs: 0, newestAtMs: 0 }).progress;
-  assert.deepEqual([past.lastStopId, past.unseenStopId], [6, undefined]);
-  // D 100 m from C2: beside both of them it is C2, where they are.
-  const near = { ...after(5), unseenStopId: 4 };
-  const close = straight(100, 0);
-  assert.equal(advanceProgress(near, R, close, place([55, 0]), 5_000, straightRoad(100, close)).reachedStopId, null);
-  assert.equal(advanceProgress(near, R, close, place([65, 0]), 5_000, straightRoad(100, close)).reachedStopId, 4);
+  const shaky = Array.from({ length: 40 }, (_, i): XY => [(i * 7) % 31 - 15, (i * 5) % 23 - 11]);
+  const { lasts, progress } = drive(stops, line, [...along([[-300, 0], [300, 0], [0, 0]]), ...shaky]);
+  assert.equal(lasts, "C C2");
+  assert.deepEqual(nextStopIds(progress.wayBack, legAt(stops, line, 5)), [6], "whose people they may be near");
+  // They are 300 m past the last stop, turn for something there, and drive on: still the way back.
+  assert.equal(drive(stops, line, along([[-300, 0], [300, 0], [-300, 0], [0, 0], [-560, 0]])).lasts, "C C2 B2");
+  // The road first leads away from the turning place, so on the way back it comes nearer in a straight line.
+  const bent = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [-300, 300], C2: [8, -200], B2: [-500, 8] });
+  const way: XY[] = [[0, 0], [0, -400], [-300, -400], [-300, 300]];
+  const road = roadOf([[-900, 0], ...way, ...way.slice(0, -1).reverse(), [-900, 0]], bent);
+  assert.equal(drive(bent, road, along([[-300, 0], [0, 0], [0, -400], [-200, -400], [0, -400], [0, 0], [-560, 0]])).lasts, "C C2 B2");
+  assert.equal(drive(bent, road, along([[-300, 0], [0, 0], [0, -400], [-200, -400], [0, -400], ...way])).lasts, "C C2 C D");
+});
+
+test("back past the last stop to one close behind it, and then on: they go on from the last one", () => {
+  // Stops 250 m apart, as in town: from C back to B, where the stop across the road counts.
+  const stops = route({ A: [-610, 8], Z: [-250, -8], B: [0, -8], C: [250, -8], D: [800, 8], C2: [250, 8], B2: [0, 8], Z2: [-250, 8] });
+  for (const line of [roadOf([[-610, 0], [850, 0], [-610, 0]], stops), null]) {
+    for (const backM of [200, 300]) {
+      assert.equal(drive(stops, line, along([[-60, 0], [250, 0], [250 - backM, 0], [850, 0], [-300, 0]]), after(2)).lasts, "B C B2 C D C2 B2 Z2", `${backM} m back`);
+    }
+  }
+});
+
+test("where the road back crosses the way to the turning stop, they are not on that way again", () => {
+  const stops = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [600, 8], C2: [0, 8], B2: [300, -400] });
+  const back: XY[] = [[-200, 0], [-200, 300], [300, 300], [300, 0], [300, -400]];
+  const line = roadOf([[-900, 0], [600, 0], ...back, [-900, -400], [-900, 0]], stops);
+  const atCrossing = Array.from({ length: 12 }, (_, i): XY => [300 + (i * 7) % 31 - 15, (i * 5) % 23 - 11]);
+  const places = [...along([[-300, 0], [300, 0], ...back.slice(0, 4)]), ...atCrossing, ...along(back.slice(3))];
+  assert.equal(drive(stops, line, places).lasts, "C C2 B2");
+});
+
+test("stops that nobody saw them at do not count when they come by them on the way back", () => {
+  // Stops on one side only. E lies beside the way to C, which goes into a side street and out again.
+  const stops = route({ A: [-600, -8], B: [0, -8], C: [330, -8], E: [395, -8], F: [900, 8] });
+  const line = roadOf([[-600, 0], [300, 0], [300, 250], [300, 0], [900, 0], [-600, 0]], stops);
+  assert.equal(drive(stops, line, [...along([[0, 0], [100, 0]]), ...along([[500, 0], [900, 0], [-600, 0]])]).lasts, "F A");
+});
+
+test("a side street that they drive into both ways: a stop in it that nobody saw them at does not count on the way back", () => {
+  const stops = route({ A: [-600, -8], B: [0, -8], C: [308, 240], E: [292, 100], F: [900, 8] });
+  const line = roadOf([[-600, 0], [300, 0], [300, 250], [300, 0], [900, 0], [300, 0], [300, 250], [300, 0], [-600, 0]], stops);
+  const wayBack: XY[] = [[450, 0], [900, 0], [300, 0], [300, 250], [300, 0], [-600, 0]];
+  assert.equal(drive(stops, line, [...along([[0, 0], [150, 0]]), ...along(wayBack)]).lasts, "F A");
+});
+
+test("with two stops of the way back beside the way there, it stays open after both", () => {
+  const stops = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [800, 8], E2: [150, 8], C2: [0, 8], B2: [-500, 8] });
+  for (const line of [straightRoad(800, stops), null]) {
+    assert.equal(drive(stops, line, along([[-300, 0], [300, 0], [0, 0], [800, 0], [-560, 0]])).lasts, "C E2 C2 C D E2 C2 B2");
+    assert.equal(drive(stops, line, along([[-300, 0], [350, 0], [150, 0], [800, 0], [-560, 0]])).lasts, "C E2 C D E2 C2 B2");
+    assert.equal(drive(stops, line, along([[-300, 0], [300, 0], [-560, 0]])).lasts, "C E2 C2 B2");
+  }
+});
+
+test("a turning stop in a parallel street of the way back is not the next stop again", () => {
+  const road: XY[] = [[-900, 0], [300, 0], [300, 50], [-180, 50]];
+  const stops = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [-180, 50], C2: [0, 8], B2: [-220, 8] });
+  const line = roadOf([...road, ...[...road].reverse()], stops);
+  assert.equal(drive(stops, line, along([[0, 0], [210, 0], [-400, 0]]), after(3)).lasts, "C2 B2");
+  assert.equal(drive(stops, line, along([[0, 0], [210, 0], [0, 0], ...road.slice(1)]), after(3)).lasts, "C2 C D");
+});
+
+test("one stop for both ways: back to it for someone and on, also without a signal until the end", () => {
+  const stops = route({ A: [-600, 0], M: [0, -8], D: [500, -8] });
+  for (const line of [roadOf([[-600, 0], [500, 0], [-600, 0]], stops), null]) {
+    const back = along([[500, 0], [-190, 0], [0, 0]]);
+    assert.equal(drive(stops, line, [...back, ...along([[0, 0], [-600, 0]])], after(3)).lasts, "M D A");
+    assert.equal(drive(stops, line, [...back, [-570, 0]], after(3)).lasts, "M D A");
+    assert.equal(drive(stops, line, [...back, ...along([[0, 0], [500, 0]])], after(3)).lasts, "M D");
+  }
+});
+
+test("a late position leaves the open way as it is", () => {
+  const stops = straight(600, 0);
+  const line = straightRoad(600, stops);
+  const { progress } = drive(stops, line, along([[0, 0], [200, 0], [0, 0]]), after(3));
+  for (const at of [[130, 0], [590, 0]] as const) {
+    const late = advanceProgress({ ...progress, newestAtMs: 200_000 }, R, stops, place(at), 199_000, line);
+    assert.deepEqual([late.reachedStopId, late.from, late.progress.openWay], [null, undefined, progress.openWay]);
+  }
 });
 
 test("a turning place well past the last stop is not the way back", () => {
