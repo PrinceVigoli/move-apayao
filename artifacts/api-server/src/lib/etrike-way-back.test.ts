@@ -48,7 +48,7 @@ function drive(stops: Stops, line: ReturnType<typeof loopLine>, places: (XY | Po
     const { at: xy, agoS = 0, full = false }: Position = "length" in p ? { at: p } : p;
     const atMs = (i + 1) * 5_000 - agoS * 1000;
     const q = advanceProgress(progress, R, stops, place(xy), atMs, line, full);
-    if (q.from) lasts.push(stops[q.from.lastStopId! - 1]!.name);
+    if (q.from && q.from.lastStopId !== progress?.lastStopId) lasts.push(stops[q.from.lastStopId! - 1]!.name);
     if (q.from) wentOn.push({ from: q.from, wentBackTo: q.wentBackTo });
     progress = { ...q.progress, newestAtMs: Math.max(atMs, progress?.newestAtMs ?? 0), ...(full && { wasFull: true as const }) };
     if (q.reachedStopId === null) return;
@@ -303,12 +303,38 @@ test("a start where the stops of both directions are: at which one shows when th
     for (const [y, first, back] of [[-3, "C", "B"], [3, "C2", "B2"]] as const) {
       const toD = start([0, y], [600, 0], [-560, 0]);
       assert.equal(toD.lasts, first === "C" ? "C D C2 B2" : "C2 C D C2 B2", "to D");
-      assert.equal(start([0, y], [-900, 0]).lasts, `${first} B2 A`, "to A");
+      assert.equal(start([0, y], [-900, 0]).lasts, first === "C" ? "C C2 B2 A" : "C2 B2 A", "to A");
       assert.equal(start([-500, y], [-900, 0], [-300, 0]).lasts, back === "B2" ? "B2 A B" : "B B2 A B", "from the other end's side to A");
-      assert.equal(start([-500, y], [300, 0]).lasts, `${back} C`, "and to C");
+      assert.equal(start([-500, y], [300, 0]).lasts, back === "B2" ? "B2 B C" : "B C", "and to C");
       assert.equal(toD.progress.unsure, undefined);
       for (const { from } of toD.wentOn) assert.equal(from?.unsure, undefined);
     }
+  }
+});
+
+test("a start in the middle of a road used both ways, with no stop across it: which way they drive shows after some 100 m", () => {
+  const stops = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [900, 8], C2: [300, 8], B2: [-250, 8] });
+  const start = (x: number, ...way: XY[]) => drive(stops, straightRoad(900, stops), [[x, 0], [x + 3, 0], ...along([[x, 0], ...way])], null);
+  assert.equal(start(0, [900, 0], [-900, 0]).lasts, "C D C2 B2 A");
+  assert.equal(start(300, [-900, 0]).lasts, "C2 B2 A");
+  assert.equal(start(300, [900, 0], [-900, 0]).lasts, "C2 C D C2 B2 A");
+  const home = start(0, [-900, 0]);
+  assert.equal(home.lasts, "C C2 B2 A");
+  // They did not come by those who wait between C2 and C: as if they had been Full there.
+  const { from, wentBackTo } = home.wentOn[0]!;
+  assert.deepEqual([from?.lastStopId, from?.wasFull, from?.unsure, wentBackTo], [5, true, undefined, { ...place([0, 0]), atMs: 15_000, leftM: 253 }]);
+  // A stop so near that they are past it before two positions say so.
+  const near = route({ A: [-900, 8], B: [-500, -8], C: [0, -8], D: [900, 8], C2: [300, 8], B2: [-130, 8] });
+  assert.equal(drive(near, straightRoad(900, near), [[0, 0], [3, 0], ...along([[0, 0], [-900, 0]], 80)], null).lasts, "C C2 A");
+});
+
+test("a start beside two stops from which the ways lead to the same side: the next stop says at which one they were", () => {
+  const stops = route({ A: [0, 0], B: [600, 0], C: [600, 400], D: [-300, 400], E: [0, 40], F: [560, 45], G: [560, -300], H: [-300, -300] });
+  const corners: XY[] = [[0, 0], [600, 0], [600, 400], [-300, 400], [-300, 40], [560, 40], [560, -300], [-300, -300], [0, 0]];
+  for (const line of [roadOf(corners, stops), null]) {
+    const start = (y: number) => drive(stops, line, along([[0, y], [560, y], [560, y === 0 ? 0 : -300]]), null).lasts;
+    assert.equal(start(0), "A B", line ? "with the road" : "without");
+    assert.equal(start(40), "E F G", line ? "with the road" : "without");
   }
 });
 

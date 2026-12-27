@@ -21,9 +21,9 @@ const nothing = () => ({ reachedStopId: null, served: 0 });
  * moment itself. Not while the direction is not known yet (ruling R2) or the
  * driver is Full; Full turned off at a stop serves the waits there. When the
  * driver turned and nobody saw them at the next stop, only the people they were
- * near are served. Whom they came to when they went back for someone is served
- * once it shows that they drive on. Never throws: a failure is logged and reaches
- * nothing.
+ * near are served. Whom they came to when they went back for someone, or where
+ * they started, is served once it shows which way they drive on. Never throws: a
+ * failure is logged and reaches nothing.
  */
 export async function noteEtrikePosition(
   driverId: string,
@@ -56,7 +56,7 @@ export async function noteEtrikePosition(
     await store.setProgress(driverId, { ...progress, newestAtMs, ...(full ? { seen: undefined, wasFull: true as const } : { seen }) });
     const stopAfter = (stopId: number | null) => stops[(stops.findIndex((s) => s.id === stopId) + 1) % stops.length]!.id;
     let served = 0;
-    // They went back for someone, and only now it shows that they are on the way again: they may be Full since then.
+    // They went back for someone, or started here, and only now it shows which way they drive: they may be Full since then.
     if (from && wentBackTo) served += await serveWaitsThen(stops.find((s) => s.id === from.lastStopId)!, stopAfter(from.lastStopId), wentBackTo, driverId);
     if (progress.lastStopId === null || progress.unsure || full) return { reachedStopId, served };
 

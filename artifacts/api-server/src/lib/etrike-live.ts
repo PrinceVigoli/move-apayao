@@ -48,6 +48,7 @@ const StoredProgress = z.object({
     farthestM: z.number().optional(),
     farthest: z.object({ lat: z.number(), lon: z.number(), atMs: z.number(), leftM: z.number(), over: z.literal(true).optional() }).optional(),
     wasFull: z.literal(true).optional(),
+    fromM: z.number().optional(),
   }).optional(),
 });
 

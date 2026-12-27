@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { APAYAO_MUNICIPALITIES, type ETRIKE_WAIT_STATUSES } from "@workspace/db";
 import {
-  ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M, isBackFrom, legAt, noteOpenWay, noteWayBack, openWay, reachesNext, stepsTo, stopsOnWayBack,
+  ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M, isBackFrom, legAt, noteOpenWay, noteWayBack, openWay, otherWay, reachesNext, startedBeside, stopsOnWayBack,
   type OpenWay, type WayBackNotes,
 } from "./etrike-way-back";
 import { STOP_PIN_BOUNDS } from "./fixed-loop-stops";
@@ -58,7 +58,7 @@ export type EtrikeStopPoint = { id: number; name: string; lat: number; lon: numb
   legSecondsToNext: number | null; legMetersToNext: number | null };
 /** A driver's position along the loop: the last stop reached and when; beside a stop across the road, when they were last there. */
 export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId: number | null; lastStopAtMs: number | null;
-  /** They started where the stops of both directions are: which way they go shows only at the next stop. */
+  /** They started where the road is used both ways: at which of two stops they were shows when they drive on. */
   unsure?: true;
   /** Their last position while not Full; missing when they were Full then. */
   seen?: LinePoint & { atMs: number };
@@ -121,8 +121,9 @@ export const isLatePosition = (progress: EtrikeProgress | null, atMs: number): b
 
 /**
  * Moves a driver's progress for one trustworthy fix (ruling R2). A fresh start reaches the nearest stop within 60 m and
- * serves its waits only when no other stop lies within 100 m (otherwise the direction is ambiguous). Afterwards only the
- * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
+ * serves its waits only when no other stop lies within 100 m and the road comes by once (otherwise the direction is
+ * ambiguous until they drive on: then `from` is the progress of the stop where they were, and its waits are served). Afterwards
+ * only the next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
  * Where they come by the second one on the way to the next, it counts only on the way back: until then only the very next
  * stop can be reached, from then on also the two after it, because they may have passed it unseen. Once they are past it,
  * it does not count any more. Who only went back to the last stop for someone looks like one who turned: when they then
@@ -149,13 +150,11 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
       if (m <= ETRIKE_STOP_RADIUS_M && m < nearestM) { nearest = s; nearestM = m; }
     }
     if (nearest) {
-      const twins = twinsOf(stops, nearest);
-      const start = reach(nearest.id, twins.length === 0);
-      if (twins.length === 0) return start;
-      // Perhaps they are at the one across the road, and go on to the turning stop.
-      const ways = isLate ? [] : twins.map((s) => legAt(stops, line, s.id));
-      const way = ways.find((leg) => stepsTo(leg, start.reachedStopId) !== null);
-      const open = way && openWay(way, stepsTo(way, start.reachedStopId)!, { lastStopAtMs: atMs }, position, atMs, isFull);
+      const other = isLate ? null : otherWay(stops, line, nearest, position);
+      const isSure = !other && twinsOf(stops, nearest).length === 0;
+      const start = reach(nearest.id, isSure);
+      if (isSure) return start;
+      const open = other && startedBeside(stops, line, other, nearest, position, atMs, isFull);
       return { ...start, progress: { ...start.progress, unsure: true, ...(open && { openWay: open }) } };
     }
     return { progress: { ...ids, lastStopId: null, lastStopAtMs: null }, reachedStopId: null, serve: false };
@@ -176,6 +175,11 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
     return { ...advanceProgress(from, route, stops, position, atMs, line, isFull), from, ...(farthest && { wentBackTo: farthest }) };
   }
   const open = noted?.open ?? openBefore;
+  // They started at this stop when two positions in a row are not on the other way, or when they come to the next stop.
+  if (current.unsure && !isLate && ((noted && !noted.open.leftM && !openBefore!.leftM) || within(position, leg.stop(1), ETRIKE_STOP_RADIUS_M))) {
+    const { unsure: _unsure, ...from } = current;
+    return { ...advanceProgress(from, route, stops, position, atMs, line, isFull), from, ...(!from.wasFull && { wentBackTo: { lat: last.lat, lon: last.lon, atMs: from.lastStopAtMs! } }) };
+  }
   const wayBack = isLate ? before : noteWayBack(before, leg, position);
   const notes = isLate ? undefined : wayBack;
   const behind = stopsOnWayBack(leg);
@@ -198,7 +202,8 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
     };
   }
   // Where the stops of both directions are, a driver who stays there for ten minutes is still at the same one: a fresh start could not tell.
-  const isStillThere = !isLate && current.newestAtMs === current.lastStopAtMs && within(position, last, ETRIKE_STOP_RADIUS_M) && twinsOf(stops, last).length > 0;
+  const isStillThere = !isLate && current.newestAtMs === current.lastStopAtMs && within(position, last, ETRIKE_STOP_RADIUS_M)
+    && (current.unsure || twinsOf(stops, last).length > 0);
   const time = isStillThere && { lastStopAtMs: atMs };
   return { progress: { ...rest, ...ids, ...time, ...(wayBack && { wayBack }), ...(open && { openWay: open }) }, reachedStopId: null, serve: false };
 }
