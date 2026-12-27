@@ -25,7 +25,16 @@ const MAX_OFF_ROAD_M = 500;
  */
 const KEPT_MS = 10 * 60_000;
 const MAX_KEPT = 500;
+/** The one not used for longest comes first. */
 const kept = new Map<string, { road: RoadRoute; until: number }>();
+
+function keptRoad(key: string): RoadRoute | undefined {
+  for (const [oldest, { until }] of kept) {
+    if (until > Date.now()) break;
+    kept.delete(oldest);
+  }
+  return kept.get(key)?.road;
+}
 
 async function googleRoad(from: RoutePoint, to: RoutePoint): Promise<RoadRoute | null> {
   const { distanceKm, durationSeconds, encodedPolyline, source } = await computeDrivingRoute([from, to]);
@@ -53,12 +62,10 @@ async function ownRoad(from: RoutePoint, to: RoutePoint, options: OsrmLineOption
  */
 export async function findRoadRoute(from: RoutePoint, to: RoutePoint, options: OsrmLineOptions = {}): Promise<RoadRoute | null> {
   const key = [from, to].map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join("|");
-  const before = kept.get(key);
-  const road = before && before.until > Date.now()
-    ? before.road
-    : ((await googleRoad(from, to)) ?? (await ownRoad(from, to, options)));
+  let road = keptRoad(key) ?? (await googleRoad(from, to)) ?? (await ownRoad(from, to, options));
   if (road) {
-    // The last used one goes to the end, so a full map loses the oldest.
+    // Asked for twice at the same moment, the first answer counts: it is on a button already.
+    road = keptRoad(key) ?? road;
     kept.delete(key);
     if (kept.size >= MAX_KEPT) kept.delete(kept.keys().next().value!);
     kept.set(key, { road, until: Date.now() + KEPT_MS });

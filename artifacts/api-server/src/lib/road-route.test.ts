@@ -114,6 +114,24 @@ test("the fare on the button and the booking use the same road, whoever answers 
   assert.equal((await findRoadRoute(second.to, second.from, own(2000).options))?.distanceKm, 2, "the way back is another road");
 });
 
+test("asked twice at the same moment: the first answer counts for both", async () => {
+  const { from, to } = places();
+  let giveUp!: (err: Error) => void;
+  const asked = new Promise<void>((resolve) => {
+    globalThis.fetch = (() => {
+      resolve();
+      return new Promise<Response>((_, reject) => { giveUp = reject; });
+    }) as typeof fetch;
+  });
+  const slow = findRoadRoute(from, to, own(9000).options);
+  await asked;
+  google(200, ROAD);
+  assert.equal((await findRoadRoute(from, to, own(9000).options))?.distanceKm, 2.6);
+  giveUp(new TypeError("timeout"));
+  assert.equal((await slow)?.distanceKm, 2.6, "already on somebody's button");
+  assert.equal((await findRoadRoute(from, to, own(9000).options))?.distanceKm, 2.6);
+});
+
 test("a road is kept for ten minutes after its last use", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   google(429, LIMIT);

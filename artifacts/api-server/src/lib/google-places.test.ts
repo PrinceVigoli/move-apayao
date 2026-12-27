@@ -123,6 +123,17 @@ test("a chosen place without an address, or without a name", async () => {
   assert.equal((await findPlace("KEY", "p", undefined)).address, "Luna, Apayao");
 });
 
+test("a chosen place: its name comes once, and whole", async () => {
+  const address = async (name: string, formattedAddress: string) => {
+    google({ location: { latitude: 1, longitude: 2 }, formattedAddress });
+    return (await findPlace("KEY", `p~${name}`, undefined)).address;
+  };
+  assert.equal(await address("Luna", "Luna, Apayao"), "Luna, Apayao");
+  assert.equal(await address("Dagupan Gym, Luna", "Dagupan Gym, Luna"), "Dagupan Gym, Luna");
+  assert.equal(await address("San Isidro", "San Isidro Sur, Luna"), "San Isidro, San Isidro Sur, Luna");
+  assert.equal(await address("Kape ~ Tsaa", "Pudtol, Apayao"), "Kape ~ Tsaa, Pudtol, Apayao");
+});
+
 test("a chosen place without a position is an error", async () => {
   google({ formattedAddress: "Luna, Apayao" });
   await assert.rejects(findPlace("KEY", "p", undefined), (err: unknown) => err instanceof PlacesError && err.status === "NO_LOCATION");

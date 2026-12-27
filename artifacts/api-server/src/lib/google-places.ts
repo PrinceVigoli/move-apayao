@@ -112,7 +112,8 @@ export async function searchPlaces(apiKey: string, text: string, token: string |
 
 /** Where a place from the list is. `placeId` as searchPlaces gave it. */
 export async function findPlace(apiKey: string, placeId: string, token: string | undefined): Promise<PlaceSpot> {
-  const [googleId = "", name] = placeId.split(NAME_MARK);
+  const [googleId = "", ...nameParts] = placeId.split(NAME_MARK);
+  const name = nameParts.join(NAME_MARK);
   const query = new URLSearchParams({ ...LANGUAGE, ...sessionOf(token) });
   const place = await ask<{ location?: { latitude?: number; longitude?: number }; formattedAddress?: string }>(
     apiKey,
@@ -121,5 +122,8 @@ export async function findPlace(apiKey: string, placeId: string, token: string |
   );
   const { latitude, longitude } = place.location ?? {};
   if (latitude === undefined || longitude === undefined) throw new PlacesError("NO_LOCATION");
-  return { lat: latitude, lon: longitude, address: [name, place.formattedAddress].filter(Boolean).join(", ") };
+  const address = place.formattedAddress ?? "";
+  // The address of a town or a barangay begins with its name already.
+  const named = `${address},`.startsWith(`${name},`);
+  return { lat: latitude, lon: longitude, address: named ? address : [name, address].filter(Boolean).join(", ") };
 }
