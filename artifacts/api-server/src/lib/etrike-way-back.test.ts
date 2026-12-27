@@ -343,7 +343,14 @@ test("a start where the stop across the road comes a little earlier: the other o
   }
 });
 
-test("a start, then more than 100 m back for someone, and on: both ways stay open until the next stop", () => {
+test("a start with the stop across the road 95 m before it: a few metres forward do not say that they drive out", () => {
+  const stops = route({ A: [-900, -8], B: [-500, -8], C: [0, -8], D: [900, 0], C2: [-95, 8], B2: [-500, 8] });
+  const { lasts, wentOn } = drive(stops, straightRoad(900, stops), [...stand([2, 3], 2), ...stand([8, 3], 12), ...along([[8, 3], [-880, 3]])], null);
+  assert.equal(lasts, "C C2 B2 A");
+  assert.deepEqual(wentOn.map(({ from }) => from?.lastStopId), [5], "nobody at C is told");
+});
+
+test("a start, then more than 100 m back for someone, and on: both ways stay open until a stop from which they cannot come back", () => {
   for (const c2 of [0, 300]) {
     const stops = straight(900, c2);
     const trip = (y: number, back: number, ...way: XY[]) => drive(stops, straightRoad(900, stops),
@@ -380,6 +387,23 @@ test("a start where nobody knows which way: whoever waits there is served when t
   assert.deepEqual(start(() => true), { atMs: undefined, seen: false }, "Full all the time");
 });
 
+test("a start just before the stop and five minutes at it: the first place stays, with when they were last near it and when last at the stop", () => {
+  const stops = straight(900, 300);
+  // 45, 25 and 5 m before C, and then at it.
+  const places = [...along([[-45, 0], [0, 0]], 20), ...stand([0, 0], 60), ...along([[0, 0], [900, 0]])];
+  const start = (positions: (XY | Position)[]) => {
+    const { lasts, wentOn } = drive(stops, straightRoad(900, stops), positions, null);
+    assert.deepEqual([lasts, wentOn.length], ["C D", 1]);
+    return wentOn[0]!.wentBackTo;
+  };
+  const first = { ...place([-45, 0]), nearMs: 10_000, atMs: 330_000 };
+  assert.deepEqual(start(places), first);
+  // A late position beside the first place, in the middle of the stand, changes nothing.
+  assert.deepEqual(start(places.map((at, i) => (i === 34 ? { at: [-45, 0], agoS: 45 } : at))), first);
+  // Full at first: then it is the first place where they were not.
+  assert.deepEqual(start(places.map((at, i) => ({ at, full: i < 1 }))), { ...place([-25, 0]), nearMs: 325_000, atMs: 330_000 });
+});
+
 test("a start and more than ten minutes there: the other way is still open", () => {
   const stops = straight(900, 300);
   const home = drive(stops, straightRoad(900, stops), [...stand([0, 0], 140), ...along([[0, 0], [-250, 0]])], null);
@@ -391,7 +415,7 @@ test("a start, and the next stop passes unseen: the one after it says as well at
   const stops = route({ A: [-900, 8], B: [-500, -8], C: [-150, -8], E: [250, -8], D: [900, 8], C2: [300, 8], B2: [-300, 8] });
   const { lasts, wentOn } = drive(stops, straightRoad(900, stops), [...stand([-500, 0], 4), ...along([[202, 0], [900, 0]])], null);
   assert.equal(lasts, "B E D");
-  assert.deepEqual([wentOn[0]?.from?.lastStopId, wentOn[0]?.wentBackTo], [2, { ...place([-500, 0]), atMs: 20_000 }]);
+  assert.deepEqual([wentOn[0]?.from?.lastStopId, wentOn[0]?.wentBackTo], [2, { ...place([-500, 0]), nearMs: 20_000, atMs: 20_000 }]);
 });
 
 test("a start before the first stop of the other way, without a road line: at the stop across the road nobody is told", () => {
@@ -399,6 +423,19 @@ test("a start before the first stop of the other way, without a road line: at th
   const { lasts, wentOn } = drive(stops, null, [...stand([165, 0], 4), ...along([[165, 0], [900, 0]])], null);
   assert.equal(lasts, "B2 B C D");
   assert.deepEqual(wentOn, []);
+});
+
+test("a start, without a road line, and no signal until the turning stop: a stop of both ways does not say at which one they were", () => {
+  const stops = route({ A: [0, -8], B: [460, -8], C: [880, -8], D: [1290, 0], C2: [880, 8], B2: [490, 8] });
+  const { lasts, wentOn } = drive(stops, null, [...stand([498, -3], 4), ...stand([1285, -3], 4), ...along([[1285, 3], [20, 3]])], null);
+  assert.equal(lasts, "B2 D C2 B2 A");
+  assert.deepEqual(wentOn, [], "nobody at B2 is told");
+});
+
+test("a start at a sharp bend, without a road line: the way out and the way home lead to the same side, and both are known", () => {
+  const stops = route({ A: [0, 0], B: [380, 264], C: [444, 525], D: [550, 306], C2: [451, 541], B2: [368, 269] });
+  const places = [...stand([450, 537], 4), ...along([[450, 537], [550, 306]]), ...stand([550, 306], 4), ...along([[550, 306], [451, 541], [368, 269], [10, 0]])];
+  assert.equal(drive(stops, null, places, null).lasts, "C2 C D C2 B2 A");
 });
 
 test("a start beside two stops from which the ways lead to the same side: the next stop says at which one they were", () => {
