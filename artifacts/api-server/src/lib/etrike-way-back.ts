@@ -186,9 +186,11 @@ function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, fromM?
   const road = way.road(0);
   const besideBackM = besideRoadBack(way, back, position);
   const nearerM = road ? besideBackM - nearestOn(road, position).distanceM : Infinity;
+  // Who started beside this way may still be coming to its first stop: that is up to 100 m from the stop that counted, and a
+  // stop counts from 60 m before it.
+  const mayBeComing = fromM !== undefined && within(position, way.stop(0), ETRIKE_STOP_RADIUS_M + ETRIKE_TWIN_STOP_RADIUS_M);
   if (nearerM < -SAME_PASS_M) {
-    // A stop counts before they are there: on the road to this way's first stop they may still be coming to it.
-    const before = fromM === undefined || !within(position, way.stop(0), ETRIKE_TWIN_STOP_RADIUS_M) ? null : way.road(-1);
+    const before = mayBeComing ? way.road(-1) : null;
     const isComing = before !== null && nearestOn(before, position).distanceM <= besideBackM + SAME_PASS_M;
     return isComing ? { least: Math.round(road!.lengthM), most: Math.round(road!.lengthM), shared: true } : "behind";
   }
@@ -197,9 +199,8 @@ function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, fromM?
     if (fromM === undefined) return "behind";
     // Who started beside this way and is past its end was on it.
     if (road) return { least: 0, most: 0 };
-    // Without a road, too, they may still be coming to this way's first stop.
     const wholeM = Math.round(haversineMeters(way.stop(0), way.stop(1)));
-    return within(position, way.stop(0), ETRIKE_STOP_RADIUS_M + ETRIKE_TWIN_STOP_RADIUS_M) ? { least: wholeM, most: wholeM, shared: true } : "behind";
+    return mayBeComing ? { least: wholeM, most: wholeM, shared: true } : "behind";
   }
   if (!left || left.least === PAST_NEXT_M) return null;
   return fromM !== undefined && left.least > fromM + TURNED_M ? "behind" : { ...left, ...(nearerM <= SAME_PASS_M && { shared: true as const }) };
@@ -262,8 +263,10 @@ export function otherWay(stops: EtrikeStopPoint[], line: StopLine | null, stop: 
     ? passesOf(decodeLine(line.polyline)!, position)
         .flatMap(({ measureM }) => [ETRIKE_TWIN_STOP_RADIUS_M, ETRIKE_STOP_RADIUS_M].map((aheadM) =>
           at(line.stopMeasuresM.filter((m) => m <= measureM + aheadM).length - 1)))
-    // Without a road: a stop near this one, when the two ways lead apart.
-    : stops.filter((s) => within(s, stop, ETRIKE_TWIN_STOP_RADIUS_M) && haversineMeters(after(stop), after(s)) > haversineMeters(stop, after(s)));
+    // Without a road: a stop near this one, when the two ways lead apart, or when the way from there comes back by this one: at a
+    // sharp bend both ways lead to the same side.
+    : stops.filter((s) => within(s, stop, ETRIKE_TWIN_STOP_RADIUS_M)
+        && (haversineMeters(after(stop), after(s)) > haversineMeters(stop, after(s)) || stepsTo(legAt(stops, null, s.id), stop.id) !== null));
   return others.find((s) => s.id !== stop.id && s.id !== after(stop).id && after(s).id !== stop.id) ?? null;
 }
 

@@ -40,7 +40,7 @@ test("clear removes progress and Full", async () => {
 
 test("stored progress keeps every note, also one from before the way-back notes", () => {
   const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const, newestAtMs: 3_000,
-    startedAt: { lat: 18.1, lon: 121.1, atMs: 1_000 },
+    startedAt: { lat: 18.1, lon: 121.1, nearMs: 800, atMs: 1_000 },
     openWay: { lastStopId: 1, lastStopAtMs: 900, wasFull: true as const, fromM: 610, farthestM: 600, leftM: { least: 580, most: 600, shared: true as const },
       farthest: { lat: 18.1, lon: 121.1, atMs: 1_000, leftM: 600, over: true as const } } };
   const back = { leftM: { least: 340, most: 420 }, nearestM: 300, atLast: true as const, away: true as const };

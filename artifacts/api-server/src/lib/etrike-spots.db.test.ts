@@ -264,7 +264,7 @@ test("an e-trike that starts among the stops of both ways serves no spot before 
   });
 });
 
-test("a new start of duty among the stops of both ways: after some 100 m it shows which way, and who waits at the start is served", { skip }, async () => {
+test("a new start of duty among the stops of both ways: after 100 to 160 m it shows which way, and who waits at the start is served", { skip }, async () => {
   for (const home of [true, false]) {
     await withRoute(async (t) => {
       const driver = await t.createDriver();
@@ -277,7 +277,8 @@ test("a new start of duty among the stops of both ways: after some 100 m it show
         await t.waitAt({ spot: home ? { ...up(2190), nextStopId: t.stops.c } : { ...up(2255), nextStopId: t.stops.c2 } }),
       ];
       for (const { id } of [atC, atC2, ahead, other, before, beforeOther]) await t.waitingSince(id, 300);
-      const way = home ? [2220, 2115, 2085] : [2230, 2340, 2370];
+      // Driving out, they may still be coming to C' until they are 160 m from it.
+      const way = home ? [2220, 2115, 2085] : [2230, 2400, 2430];
       assert.deepEqual(await t.drive(driver, up(way[0]!), 60), { reachedStopId: t.stops.c, served: 0 });
       assert.deepEqual(await t.drive(driver, up(way[1]!), 45), { reachedStopId: null, served: 0 });
       assert.deepEqual(await t.drive(driver, up(way[2]!), 40), { reachedStopId: null, served: 2 });
@@ -309,6 +310,22 @@ test("a new start of duty in the middle of the way back: nobody behind the start
     assert.deepEqual(await t.drive(driver, up(1900), 25), { reachedStopId: null, served: 0 });
     assert.deepEqual(await t.drive(driver, B), { reachedStopId: t.stops.b2, served: 2 });
     assert.deepEqual(await Promise.all(people.map(({ id }) => t.status(id))), ["waiting", "waiting", "served", "served", "served"]);
+  });
+});
+
+test("a new start of duty just before the stop, then a stand at it: who begins to wait meanwhile is told at the stop, but not behind the e-trike", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    // 50 m behind the first place, and 94 m before C.
+    const behind = { spot: { ...up(2130), nextStopId: t.stops.c } };
+    const [early, late, atStop] = [await t.waitAt(behind), await t.waitAt(behind), await t.waitAt({ stopId: t.stops.c })];
+    await t.waitingSince(early.id, 300);
+    for (const { id } of [late, atStop]) await t.waitingSince(id, 60);
+    assert.deepEqual(await t.drive(driver, up(2180), 100), { reachedStopId: t.stops.c, served: 0 });
+    for (const secondsAgo of [90, 75, 45, 30]) assert.deepEqual(await t.drive(driver, C, secondsAgo), { reachedStopId: null, served: 0 }, `${secondsAgo} s ago`);
+    assert.deepEqual(await t.drive(driver, up(2400), 15), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await t.drive(driver, up(2430), 10), { reachedStopId: null, served: 2 });
+    assert.deepEqual(await Promise.all([early, late, atStop].map(({ id }) => t.status(id))), ["served", "waiting", "served"]);
   });
 });
 

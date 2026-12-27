@@ -284,14 +284,16 @@ export async function serveSpotsNear(nextStopIds: number[], at: LinePoint, drive
 }
 
 /**
- * A driver was here at `then.atMs`, at `start` or on the way from it to `nextStopId`, and that shows only now. The live waits
- * within 60 m that had begun by then are served, at a spot on either side of `start` and at `start` itself. Returns how many.
+ * A driver was here, at `start` or on the way from it to `nextStopId`, and that shows only now. The live waits within 60 m are
+ * served: at a spot on either side of `start` those that had begun by `then.nearMs`, when the driver was last near this place, and at
+ * `start` itself those that had begun by `then.atMs`, when they were last at that stop. Without `nearMs`, `atMs` counts for both.
+ * Returns how many.
  */
-export async function serveWaitsThen(start: EtrikeStopPoint, nextStopId: number, then: LinePoint & { atMs: number }, driverId: string): Promise<number> {
-  const begunBy = new Date(then.atMs);
-  const served = await serveSpotsNear([start.id, nextStopId], then, driverId, begunBy);
+export async function serveWaitsThen(start: EtrikeStopPoint, nextStopId: number, then: LinePoint & { atMs: number; nearMs?: number },
+  driverId: string): Promise<number> {
+  const served = await serveSpotsNear([start.id, nextStopId], then, driverId, new Date(then.nearMs ?? then.atMs));
   if (haversineMeters(then, start) > ETRIKE_STOP_RADIUS_M) return served;
-  return served + await serve(and(eq(waits.stopId, start.id), isNull(waits.spotLat), lte(waits.createdAt, begunBy)), driverId);
+  return served + await serve(and(eq(waits.stopId, start.id), isNull(waits.spotLat), lte(waits.createdAt, new Date(then.atMs))), driverId);
 }
 
 /**

@@ -30,7 +30,7 @@ const StoredProgress = z.object({
   lastStopId: z.number().int().nullable(),
   lastStopAtMs: z.number().nullable(),
   unsure: z.literal(true).optional(),
-  startedAt: z.object({ lat: z.number(), lon: z.number(), atMs: z.number() }).optional(),
+  startedAt: z.object({ lat: z.number(), lon: z.number(), nearMs: z.number(), atMs: z.number() }).optional(),
   seen: z.object({ lat: z.number(), lon: z.number(), atMs: z.number() }).optional(),
   wasFull: z.literal(true).optional(),
   newestAtMs: z.number().optional(),
