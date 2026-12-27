@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { APAYAO_MUNICIPALITIES, type ETRIKE_WAIT_STATUSES } from "@workspace/db";
 import {
-  ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M, legAt, noteWayBack, reachesNext, stopsOnWayBack, type WayBackNotes,
+  ETRIKE_STOP_RADIUS_M, ETRIKE_TWIN_STOP_RADIUS_M, isBackFrom, legAt, noteOpenWay, noteWayBack, openWay, reachesNext, stopsOnWayBack,
+  type OpenWay, type WayBackNotes,
 } from "./etrike-way-back";
 import { STOP_PIN_BOUNDS } from "./fixed-loop-stops";
 import { decodeLine, passesOf, savedLineForStops, type LinePoint, type StopLine } from "./road-line";
@@ -67,8 +68,8 @@ export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId
   newestAtMs?: number;
   /** Only where the road is used both ways: whether they are on the way back. */
   wayBack?: WayBackNotes;
-  /** The stop before the last one, when nobody saw them there: until the next stop counts, they may still come to it. */
-  unseenStopId?: number };
+  /** A stop of the way back counted, but they may still be on the way to the turning stop. */
+  openWay?: OpenWay };
 
 type LatLon = LinePoint;
 type RouteRef = { id: number; stopsVersion: number };
@@ -120,12 +121,13 @@ export const isLatePosition = (progress: EtrikeProgress | null, atMs: number): b
  * next two stops can be reached, and while still within 60 m of the last stop only the very next one (dwell rule).
  * Where they come by the second one on the way to the next, it counts only on the way back: until then only the very next
  * stop can be reached, from then on also the two after it, because they may have passed it unseen. Once they are past it,
- * it does not count any more. Who only went back to the last stop for someone looks like one who turned: so the next stop,
- * where nobody saw them, can still be reached until another one is. `line` is the route's road; `nextUnseen` says that
- * nobody knows whom they came by on the way to the reached stop.
+ * it does not count any more. Who only went back to the last stop for someone looks like one who turned: when they then
+ * drive towards the next stop, they go on from the last one, and `from` is that progress in place of the given one.
+ * `line` is the route's road; `nextUnseen` says that nobody knows whom they came by on the way to the reached stop.
  */
 export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef, stops: EtrikeStopPoint[],
-  position: LatLon, atMs: number, line: StopLine | null = null): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean; nextUnseen?: true } {
+  position: LatLon, atMs: number, line: StopLine | null = null): { progress: EtrikeProgress; reachedStopId: number | null; serve: boolean;
+    nextUnseen?: true; from?: EtrikeProgress } {
   const ids = { routeId: route.id, stopsVersion: route.stopsVersion };
   // A late position neither uses nor changes the notes of the way back.
   const isLate = isLatePosition(progress, atMs);
@@ -155,13 +157,16 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
   const lastIdx = stops.findIndex((s) => s.id === current.lastStopId);
   const last = stops[lastIdx];
   const leg = legAt(stops, line, last.id);
-  const { wayBack: before, ...rest } = current;
+  const { wayBack: before, openWay: openBefore, ...rest } = current;
+  const way = openBefore && legAt(stops, line, openBefore.lastStopId);
+  const noted = way && !isLate ? noteOpenWay(openBefore, way, leg, position, atMs) : undefined;
+  if (noted?.isOn) {
+    const from = { ...rest, lastStopId: noted.open.lastStopId, lastStopAtMs: noted.open.lastStopAtMs };
+    return { ...advanceProgress(from, route, stops, position, atMs, line), from };
+  }
+  const open = noted?.open ?? openBefore;
   const wayBack = isLate ? before : noteWayBack(before, leg, position);
   const notes = isLate ? undefined : wayBack;
-  const unseen = isLate ? undefined : stops.find((s) => s.id === current.unseenStopId);
-  if (unseen && within(position, unseen, ETRIKE_STOP_RADIUS_M) && !within(position, last, ETRIKE_STOP_RADIUS_M)) {
-    return { ...reach(unseen.id, true), nextUnseen: true };
-  }
   const behind = stopsOnWayBack(leg);
   const lookahead = behind > 0
     ? (notes?.turned || notes?.pastThem ? behind + 3 : 1)
@@ -173,10 +178,14 @@ export function advanceProgress(progress: EtrikeProgress | null, route: RouteRef
     const isReached = k === 1 ? reachesNext(isLate ? undefined : before, leg, position) : within(position, candidate, ETRIKE_STOP_RADIUS_M);
     if (!isReached) continue;
     const reached = reach(candidate.id, true);
-    if (behind === 0 || k === 1) return reached;
-    return { ...reached, progress: { ...reached.progress, unseenStopId: leg.stop(1).id }, nextUnseen: true };
+    const isBack = behind > 0 && k > 1;
+    const stillOpen = isBack && isBackFrom(leg, candidate.id) ? openWay(leg, k, current.lastStopAtMs!, position, atMs)
+      : way && isBackFrom(way, candidate.id) ? open : undefined;
+    return {
+      ...reached, ...(stillOpen && { progress: { ...reached.progress, openWay: stillOpen } }), ...(isBack && { nextUnseen: true as const }),
+    };
   }
-  return { progress: { ...rest, ...ids, ...(wayBack && { wayBack }) }, reachedStopId: null, serve: false };
+  return { progress: { ...rest, ...ids, ...(wayBack && { wayBack }), ...(open && { openWay: open }) }, reachedStopId: null, serve: false };
 }
 
 const legSeconds = (stops: EtrikeStopPoint[], from: number) =>

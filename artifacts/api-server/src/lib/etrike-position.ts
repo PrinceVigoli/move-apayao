@@ -45,8 +45,8 @@ export async function noteEtrikePosition(
     const route = { id: assignment.routeId, stopsVersion: assignment.stopsVersion };
     const stops = await loadRouteStops(db, assignment.routeId);
     const line = loopLine(assignment.routePolyline, stops);
-    const { reachedStopId, progress, nextUnseen } = advanceProgress(stored, route, stops, fix, atMs, line);
-    const came = isFresh(stored, route, stops, atMs) ? null : stored;
+    const { reachedStopId, progress, nextUnseen, from } = advanceProgress(stored, route, stops, fix, atMs, line);
+    const came = isFresh(stored, route, stops, atMs) ? null : from ?? stored;
     // The phone and the vehicle's tracker both report: a fix older than the last one says nothing new.
     const isLate = came !== null && isLatePosition(came, atMs);
     const seen = isLate ? came.seen : { lat: fix.lat, lon: fix.lon, atMs };
@@ -56,9 +56,6 @@ export async function noteEtrikePosition(
 
     const stopAfter = (stopId: number | null) => stops[(stops.findIndex((s) => s.id === stopId) + 1) % stops.length]!.id;
     const nextIds = nextStopIds(isLate ? undefined : progress.wayBack, legAt(stops, line, progress.lastStopId));
-    // The stop nobody saw them at: who waits before it is told only when they come closer to it, so not on the way back.
-    const unseen = stops.find((s) => s.id === progress.unseenStopId);
-    if (unseen && came?.seen && !isLate && haversineMeters(fix, unseen) < haversineMeters(came.seen, unseen)) nextIds.push(unseen.id);
     let served = await serveSpotsNear(reachedStopId === null ? nextIds : [reachedStopId, ...nextIds], fix, driverId);
     if (came?.seen && !isLate && !nextUnseen) {
       served += await serveSpotsPassed(stopAfter(came.lastStopId), stops, came.seen, reachedStopId === null ? fix : null, driverId);

@@ -21,7 +21,7 @@ const FAR_PIN_M = 100;
 /** The saved loop's two ends may be this far apart. */
 const LOOP_GAP_M = 500;
 /** Two passes of the road this alike in distance from a point are both good. */
-const SAME_PASS_M = 20;
+export const SAME_PASS_M = 20;
 /** Neither direction of the e-jeep is shorter than this. */
 const MIN_DIRECTION_M = 500;
 
