@@ -225,7 +225,7 @@ See §5 of [`SETUP_GUIDE.md`](./SETUP_GUIDE.md) for the full reference. The esse
 | `GOOGLE_MAPS_SERVER_API_KEY` | api-server | Google Routes road distance and route geometry |
 | `GIS_SERVICE_URL` | api-server | Private GIS origin; locally `http://127.0.0.1:5100` |
 | `GIS_SERVICE_TOKEN` | api-server, gis-service | Shared random internal token, at least 32 characters |
-| `OSRM_URL` | api-server | Optional self-hosted OSRM (`infra/osrm/`), production `http://osrm:5000`; unset = travelled km from GPS points only |
+| `OSRM_URL` | api-server | Optional self-hosted OSRM (`infra/osrm/`), production `http://osrm:5000`; unset = travelled km from GPS points only, and no fare when Google gives no road |
 | `GIS_SERVICE_PORT` | gis-service | Private local port; defaults to `5100` |
 | `VITE_GOOGLE_MAPS_BROWSER_API_KEY` | dashboard, landing | Google Maps JavaScript basemap; use a referrer-restricted browser key |
 | `VITE_API_URL` | dashboard, landing | Public API origin when a static site and API are deployed separately |
@@ -239,12 +239,18 @@ The dashboard and landing page are Google Maps-only. If the browser key is
 missing, they show a configuration panel instead of silently falling back to
 a less detailed map provider.
 
-For Google Maps, enable **Places API** and **Routes API** for the server key,
-and **Maps JavaScript API** for a separate browser key. Restrict the server key
-to the API server/IP and the browser key to dashboard/landing HTTP referrers.
-If Routes is temporarily unavailable, fare estimates, bookings, and loop
-publishing fail safely with HTTP 503 instead of charging from a straight-line
-distance fallback.
+For Google Maps, enable **Places API (New)** and **Routes API** for the server
+key, and **Maps JavaScript API** for a separate browser key. The older "Places
+API" is closed for new projects. Restrict the server key to the API server/IP
+and the browser key to dashboard/landing HTTP referrers. Never use one key for
+both: anyone can read the browser key in the web pages.
+
+Billing must be on for the Google Cloud project. Google's "Maps Demo Key" works
+without it, but each service stops after 100 requests a day.
+
+If Google gives no road, fare estimates and bookings use our own road service
+(`OSRM_URL`). When that has none either, they answer HTTP 503 instead of
+charging from a straight line. Loop publishing needs Google.
 
 Generate a separate GIS token and paste it into
 `artifacts/api-server/.env.local` without sharing or committing it:

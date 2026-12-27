@@ -1587,11 +1587,15 @@ export const TripPickupLegSource = {
   straight_line: 'straight_line',
 } as const;
 
+/**
+ * Where the road came from. `osrm` is our own road service, used when Google gives none.
+ */
 export type TripDistanceSource = typeof TripDistanceSource[keyof typeof TripDistanceSource] | null;
 
 
 export const TripDistanceSource = {
   google_routes: 'google_routes',
+  osrm: 'osrm',
   haversine_fallback: 'haversine_fallback',
 } as const;
 
@@ -1717,6 +1721,7 @@ export interface Trip {
   pickupLegApproximate?: boolean;
   routeDurationSeconds?: number | null;
   routePolyline?: string | null;
+  /** Where the road came from. `osrm` is our own road service, used when Google gives none. */
   distanceSource?: TripDistanceSource;
   cancelReason?: string | null;
   /** A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare. */
@@ -2442,11 +2447,15 @@ export interface PreviewLoopRouteBody {
   stops: RoutePoint[];
 }
 
+/**
+ * A fare preview has `google_routes` or `osrm` (our own road service); a loop preview never has `osrm`.
+ */
 export type DrivingRouteSource = typeof DrivingRouteSource[keyof typeof DrivingRouteSource];
 
 
 export const DrivingRouteSource = {
   google_routes: 'google_routes',
+  osrm: 'osrm',
   haversine_fallback: 'haversine_fallback',
 } as const;
 
@@ -2454,6 +2463,7 @@ export interface DrivingRoute {
   distanceKm: number;
   durationSeconds?: number | null;
   encodedPolyline?: string | null;
+  /** A fare preview has `google_routes` or `osrm` (our own road service); a loop preview never has `osrm`. */
   source: DrivingRouteSource;
 }
 

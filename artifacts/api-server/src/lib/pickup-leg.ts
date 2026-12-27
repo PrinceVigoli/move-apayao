@@ -25,7 +25,7 @@ export const STRAIGHT_LINE_FACTOR = 1.3;
  * straight line is normal; more than this means that a point is on a road
  * missing from the map, and the distance is too low to pay the driver by.
  */
-const ROAD_SHORTER_MAX_KM = 0.2;
+export const ROAD_SHORTER_MAX_KM = 0.2;
 
 export interface LatLon {
   lat: number;
