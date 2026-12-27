@@ -207,6 +207,18 @@ function placeOnWay(way: EtrikeLeg, back: EtrikeLeg, position: LinePoint, fromM?
 }
 
 /**
+ * Without a road line, at a sharp bend or fork: from the stop across the road the way home comes nearer to the turning stop,
+ * too. Whoever started there and comes nearer may be on either way.
+ */
+function homeComesNearer(way: EtrikeLeg): boolean {
+  if (way.road(0)) return false;
+  const across = Array.from({ length: stopsOnWayBack(way) }, (_, i) => i + 2)
+    .find((k) => within(way.stop(k), way.stop(0), ETRIKE_TWIN_STOP_RADIUS_M));
+  return across !== undefined
+    && haversineMeters(way.stop(across + 1), way.stop(1)) <= haversineMeters(way.stop(across), way.stop(1));
+}
+
+/**
  * The notes for a way that they may still be on, after one more position, newer than all before it. `isOn`: they are on it.
  * On that way two positions in a row are 100 m nearer to the turning stop than the farthest, or one is at that stop; both only
  * where the way back does not come by, and never the first position on it.
@@ -231,6 +243,7 @@ export function noteOpenWay(open: OpenWay, way: EtrikeLeg, back: EtrikeLeg, posi
     && within(position, way.stop(1), ETRIKE_STOP_RADIUS_M) && !within(position, back.stop(0), ETRIKE_STOP_RADIUS_M);
   // Where the next stop is the one at which this way begins, whoever goes back for someone goes towards its end, too.
   const isNearer = !leftM.shared && !before.shared && back.stop(1).id !== way.stop(0).id
+    && !(open.fromM !== undefined && homeComesNearer(way))
     && Math.max(before.most, leftM.most) <= farthestM - TURNED_M;
   return { open: { ...notes, farthestM: Math.max(farthestM, Math.min(before.least, leftM.least)) }, isOn: isAtEnd || isNearer };
 }

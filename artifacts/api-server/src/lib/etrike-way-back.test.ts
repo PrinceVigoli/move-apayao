@@ -438,6 +438,16 @@ test("a start at a sharp bend, without a road line: the way out and the way home
   assert.equal(drive(stops, null, places, null).lasts, "C2 C D C2 B2 A");
 });
 
+test("a start at a sharp bend, without a road line: on the way home they come nearer to the turning stop as well, and that says nothing", () => {
+  const stops = route({ A: [-259, -966], B: [-137, -483], C: [-7, 4], D: [129, -483], C2: [7, 8], B2: [-121, -483] });
+  const begin = stand([7, 10], 4);
+  const home = drive(stops, null, [...begin, ...along([[7, 10], [-121, -483]]), ...stand([-121, -483], 2), ...along([[-121, -483], [-259, -966]])], null);
+  assert.equal(home.lasts, "C2 B2 A");
+  assert.deepEqual(home.wentOn.map(({ from }) => stops[from!.lastStopId! - 1]!.name), ["C2"], "who waits at C2 is told, nobody at C");
+  const out = drive(stops, null, [...begin, ...along([[7, 10], [129, -483]]), ...stand([129, -483], 2), ...along([[129, -483], [7, 8], [-121, -483], [-259, -966]])], null);
+  assert.equal(out.lasts, "C2 C D C2 B2 A");
+});
+
 test("a start beside two stops from which the ways lead to the same side: the next stop says at which one they were", () => {
   const stops = route({ A: [0, 0], B: [600, 0], C: [600, 400], D: [-300, 400], E: [0, 40], F: [560, 45], G: [560, -300], H: [-300, -300] });
   const corners: XY[] = [[0, 0], [600, 0], [600, 400], [-300, 400], [-300, 40], [560, 40], [560, -300], [-300, -300], [0, 0]];
