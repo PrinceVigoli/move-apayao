@@ -9,17 +9,26 @@ import { LIVE_QUERY_TAG, shouldPersistQuery } from "./query-persist-rules";
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const PHOTO = { avatarUrl: "data:image/jpeg;base64,AAAA" };
 const no = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+const clients: QueryClient[] = [];
+/** Until nothing is asked any more, the two more tries included. A fixed time was too short on a busy computer. */
+const settle = async () => {
+  const until = Date.now() + 10_000;
+  do await new Promise((resolve) => setTimeout(resolve, 10));
+  while (clients.some((client) => client.isFetching() > 0) && Date.now() < until);
+};
 
 const open: (() => void)[] = [];
 afterEach(() => {
   open.splice(0).forEach((close) => close());
+  clients.length = 0;
   onlineManager.setOnline(true);
 });
 
 /** The app's memory and a server that gives the next answer each time; the last one stays. */
 function app(...answers: (typeof PHOTO | { avatarUrl: null } | Error)[]) {
   const client = new QueryClient();
+  clients.push(client);
   client.mount();
   open.push(() => {
     client.unmount();
