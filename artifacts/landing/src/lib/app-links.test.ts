@@ -4,19 +4,19 @@ import { APP_NAMES } from "../content/app-names.ts";
 import {
   appLink,
   emailLink,
-  pilotAccessSubject,
+  accessSubject,
   storesLive,
   trimmed,
 } from "./app-links.ts";
 
 const SUPPORT = "support@moveapayao.com";
-const TRIKE_SUBJECT = pilotAccessSubject(APP_NAMES.ctrikeDriver);
+const TRIKE_SUBJECT = accessSubject(APP_NAMES.ctrikeDriver);
 
-describe("pilotAccessSubject", () => {
-  it("names the app the pilot access is for", () => {
+describe("accessSubject", () => {
+  it("names the app that is asked for", () => {
     assert.equal(
-      pilotAccessSubject("MOVE C-trike Driver"),
-      "MOVE C-trike Driver pilot access",
+      accessSubject("MOVE C-trike Driver"),
+      "MOVE C-trike Driver app access",
     );
   });
 });
@@ -33,7 +33,7 @@ describe("emailLink", () => {
   it("encodes the subject", () => {
     assert.equal(
       emailLink(SUPPORT, TRIKE_SUBJECT),
-      "mailto:support@moveapayao.com?subject=MOVE%20C-trike%20Driver%20pilot%20access",
+      "mailto:support@moveapayao.com?subject=MOVE%20C-trike%20Driver%20app%20access",
     );
   });
 
@@ -54,7 +54,7 @@ describe("appLink", () => {
     );
   });
 
-  it("falls back to a pilot-access email when the URL is missing or blank", () => {
+  it("falls back to an email asking for the app when the URL is missing or blank", () => {
     const expected = {
       href: `mailto:${SUPPORT}?subject=${encodeURIComponent(TRIKE_SUBJECT)}`,
       direct: false,

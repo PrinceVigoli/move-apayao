@@ -69,7 +69,7 @@ export function ProductPhone() {
   return (
     <div
       className="product-phone"
-      aria-label="Illustrative passenger app preview for the Pudtol-Luna pilot"
+      aria-label="Illustrative passenger app preview for the Pudtol–Luna e-jeep"
     >
       <div className="phone-speaker" aria-hidden="true" />
       <div className="phone-status" aria-hidden="true">
@@ -137,7 +137,7 @@ export function ProductPhone() {
       <div className="phone-driver">
         <div className="phone-avatar">01</div>
         <div>
-          <strong>Pilot e-jeep</strong>
+          <strong>LGU e-jeep</strong>
           <span>
             <ShieldCheck size={9} /> Assigned operator · Fixed loop
           </span>

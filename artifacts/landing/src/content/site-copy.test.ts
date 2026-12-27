@@ -11,6 +11,7 @@ const read = (path: string) =>
 const site = read("./site.ts");
 const top = read("../components/Top.tsx");
 const body = read("../components/Body.tsx");
+const phone = read("../components/ProductPhone.tsx");
 const html = read("../../index.html");
 
 describe("site copy", () => {
@@ -51,6 +52,19 @@ describe("site copy", () => {
       site,
       /title:"Two driver apps,",titleAccent:"one for LGU drivers, one for c-trike drivers\."/,
     );
+  });
+
+  it("does not call the service a pilot", () => {
+    for (const text of [site, top, body, phone, html])
+      assert.doesNotMatch(text, /pilot/i);
+  });
+
+  it("says what the apps do since release 2: get on anywhere, reserve while it runs, no cutoff", () => {
+    assert.match(site, /Do I have to wait at a stop\?",a:"No\. You can get on anywhere along the e-jeep's route/);
+    assert.match(site, /at a stop or anywhere on the road they follow/);
+    assert.match(site, /cancel one until you are on board/);
+    for (const stale of [/reservations close/i, /before the cutoff/i, /at their marked stops/i, /wait at a stop for/i, /tap I'm waiting(?! here)/i])
+      assert.doesNotMatch(site, stale);
   });
 
   it("keeps the #download anchor the driver apps' wrong-app screen opens (Plan C ruling C1, contract §5)", () => {

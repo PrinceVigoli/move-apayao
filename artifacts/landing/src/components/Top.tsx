@@ -38,6 +38,7 @@ import {
 } from "@/content/site";
 import { ILOCANO_READY, LANGUAGES } from "@/content/i18n";
 import { BrandLockup } from "@/components/Brand";
+import { KeepNames } from "@/components/KeepNames";
 import { Reveal } from "@/components/Motion";
 import { ProductPhone } from "@/components/ProductPhone";
 import {
@@ -232,11 +233,11 @@ export function Hero() {
             <div className="hero-eyebrow">
               <span className="status-dot" aria-hidden="true" />
               {hero.eyebrow}
-              <span>Now in pilot</span>
+              <span>{passengerAppPublic ? "Now open" : "In testing"}</span>
             </div>
 
             <h1 className="display mt-6 text-[clamp(3rem,5.4vw,5rem)] text-foreground">
-              {hero.title}
+              <KeepNames text={hero.title} />
             </h1>
 
             <p className="mt-7 max-w-xl text-lg leading-8 text-muted-foreground sm:text-xl">
@@ -264,7 +265,7 @@ export function Hero() {
               {passengerAppPublic ? (
                 <>
                   {hero.note}
-                  {!storesAreLive && " Currently in pilot testing."}
+                  {!storesAreLive && " Currently in testing."}
                 </>
               ) : (
                 hero.comingSoonNote
@@ -304,7 +305,7 @@ export function Hero() {
                 <strong>E-jeep · scheduled loop</strong>19 seats + 10 standing
                 places
               </span>
-              <span className="arrival-live">PILOT</span>
+              <span className="arrival-live">DAILY</span>
             </div>
           </div>
         </div>
