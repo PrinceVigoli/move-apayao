@@ -143,6 +143,14 @@ export const fareEstimateLimiter = makeLimiter("fare-estimate", 60_000, 30, true
   code: "FARE_RATE_LIMITED",
 });
 
+// Place search, 60 a minute per user, both questions together: every request to
+// Google is paid. The app asks when someone stops typing for a moment, so this
+// only stops a client stuck in a loop.
+export const placeSearchLimiter = makeLimiter("place-search", 60_000, 60, true, {
+  error: "Too many searches. Try again in a minute.",
+  code: "PLACES_RATE_LIMITED",
+});
+
 // Release 2: chat photo uploads, 20 a minute per user, checked before any
 // byte of the photo is read. The body is the chat's own rate answer, so the
 // app waits and tries again.
