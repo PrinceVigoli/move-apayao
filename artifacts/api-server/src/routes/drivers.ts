@@ -43,7 +43,8 @@ import {
   type EndShiftResult,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
-import { appForServiceClass } from "../lib/app-variant";
+import { driverRatingSummary } from "../lib/driver-ratings";
+import { appForServiceClass, signInText } from "../lib/app-variant";
 import {
   applyQueueRadiusPing,
   clearQueueOutMarks,
@@ -78,7 +79,9 @@ import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
 import { z } from "zod";
 import { readIntensiveLimiter } from "../lib/rate-limit";
-import { nearbyDriverView } from "../lib/nearby-driver";
+import { nearbyDriverView, type NearbyFareEstimate } from "../lib/nearby-driver";
+import { chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
+import { freshDriverPositions, quotePickupLegs, type LatLon } from "../lib/pickup-leg";
 
 const router: IRouter = Router();
 
@@ -463,7 +466,33 @@ const NearbyDriversQuery = z.object({
   // Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike
   // drivers are never listed here).
   vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
+  // Release 2: the road km of the passenger's own trip. With it, each card
+  // shows what the ride would cost with that driver.
+  tripKm: z.coerce.number().min(0).max(200).optional(),
+  passengerCount: z.coerce.number().int().min(1).max(15).default(1),
 });
+
+/** Each driver's fare for the passenger's trip; a driver without a fresh position has none. */
+async function nearbyFareEstimates(
+  pickup: LatLon,
+  driverIds: string[],
+  tripKm: number,
+  passengerCount: number,
+  policy: FarePolicyParts,
+): Promise<Map<string, NearbyFareEstimate>> {
+  const positions = await freshDriverPositions(driverIds);
+  const legs = await quotePickupLegs(pickup, [...positions.values()]);
+  return new Map(
+    [...legs].map(([driverId, leg]) => [
+      driverId,
+      {
+        fareAmount: estimateFare(chargedKm({ distanceKm: tripKm, pickupLegKm: leg.km }), passengerCount, policy),
+        pickupLegKm: leg.km,
+        approximate: leg.source === "straight_line",
+      },
+    ]),
+  );
+}
 
 // Passengers only: the passenger app's booking map is the only caller (the
 // dashboard and the driver apps never call it). It returns exact positions,
@@ -474,10 +503,11 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
     res.status(400).json({ error: "Valid lat, lon, and radius (up to 25 km) are required" });
     return;
   }
-  const { lat, lon, radius: radiusKm, vehicleClass } = parsed.data;
+  const { lat, lon, radius: radiusKm, vehicleClass, tripKm, passengerCount } = parsed.data;
   const allowedClasses = allowedClassesFor(vehicleClass);
   // The passenger's "from ₱X" line (Plan D ruling D-1), on every 200 below.
-  const { minimumFare } = await getActiveFarePolicy();
+  const farePolicy = await getActiveFarePolicy();
+  const { minimumFare } = farePolicy;
 
   // E-trikes run fixed LGU routes now: an old app asking for them gets an
   // empty list without touching the geo index.
@@ -532,11 +562,21 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
     .where(inArray(driverProfilesTable.userId, eligibleIds));
 
   const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+  const fares =
+    tripKm === undefined
+      ? new Map<string, NearbyFareEstimate>()
+      : await nearbyFareEstimates({ lat, lon }, eligibleIds, tripKm, passengerCount, farePolicy);
   // Before a booking a passenger sees the first name, photo, rating and plate
   // only (Privacy Notice): never the full name or the trip count.
   const drivers = nearbyIds
     .filter((id) => profileMap.has(id))
-    .map((id) => nearbyDriverView(profileMap.get(id)!, nearby.find((n) => n.driverId === id)?.distanceKm ?? 0));
+    .map((id) =>
+      nearbyDriverView(
+        profileMap.get(id)!,
+        nearby.find((n) => n.driverId === id)?.distanceKm ?? 0,
+        fares.get(id) ?? null,
+      ),
+    );
 
   res.json({ drivers, source: "redis_geo", minimumFare });
 });
@@ -1103,13 +1143,14 @@ router.patch(
             : "Driver access revoked",
       body:
         parsed.data.status === "approved"
-          ? "You can now sign in to the MOVE Driver app."
+          ? signInText(result.profile.serviceClass)
           : parsed.data.reason ?? "Open the app for details.",
       data: { type: "driver_application", status: parsed.data.status },
     });
     void sendDriverApplicationDecisionEmail(
       result.user.email,
       parsed.data.status,
+      result.profile.serviceClass,
       parsed.data.reason,
     ).catch((err) => logger.warn({ err, userId }, "Driver decision email failed"));
     // The target is in scope here (out of scope was 404 above), so a municipal
@@ -1406,7 +1447,7 @@ router.get(
       eq(tripRatingsTable.raterId, tripsTable.passengerId),
       eq(tripRatingsTable.rateeId, userId),
     );
-    const [trips, [ratings]] = await Promise.all([
+    const [trips, ratings] = await Promise.all([
       db
         .select({
           id: tripsTable.id,
@@ -1429,28 +1470,11 @@ router.get(
         .where(eq(tripsTable.driverId, userId))
         .orderBy(desc(tripsTable.createdAt), desc(tripsTable.id))
         .limit(DRIVER_DETAIL_TRIP_LIMIT),
-      db
-        .select({
-          count: sql<number>`count(*)::int`,
-          average: sql<number | null>`avg(${tripRatingsTable.rating})::float8`,
-        })
-        .from(tripRatingsTable)
-        .innerJoin(tripsTable, eq(tripsTable.id, tripRatingsTable.tripId))
-        .where(
-          and(
-            eq(tripRatingsTable.rateeId, userId),
-            eq(tripsTable.driverId, userId),
-            eq(tripRatingsTable.raterId, tripsTable.passengerId),
-          ),
-        ),
+      driverRatingSummary(userId),
     ]);
 
     await auditMunicipalView(scopedReq, { kind: "detail", driverId: userId });
-    res.json({
-      driver,
-      ratings: { count: ratings?.count ?? 0, average: ratings?.average ?? null },
-      trips,
-    });
+    res.json({ driver, ratings, trips });
   },
 );
 

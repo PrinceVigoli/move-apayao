@@ -318,7 +318,12 @@ test("an OSRM slower than the timeout falls back to the GPS distance", async () 
   const trail = okTrail();
   const hang = ((_input: unknown, init?: RequestInit) =>
     new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      // A real open connection keeps Node awake. Without one, Node 22 may end here and cancel the tests after this one.
+      const connection = setTimeout(() => {}, 60_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(connection);
+        reject(init.signal!.reason);
+      });
     })) as typeof fetch;
   const started = Date.now();
   const result = await matchTrail(trail, ...windowOf(trail), { osrmUrl: "http://osrm:5000", fetch: hang, timeoutMs: 30 });

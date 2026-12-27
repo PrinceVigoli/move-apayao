@@ -3,8 +3,9 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import Constants from "expo-constants";
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client";
 import { getSessionUserId } from "@/lib/session";
+import { shouldPersistQuery } from "@/lib/query-persist-rules";
 
-export { shouldPersistQuery } from "@/lib/query-persist-rules";
+export { shouldPersistQuery };
 
 /** Saved data is dropped after a day; the QueryClient's gcTime matches. */
 export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -37,7 +38,9 @@ export const queryPersister: Persister = {
       await storagePersister.removeClient();
       return undefined;
     }
-    return saved;
+    // What may not be saved any more is not read back either.
+    const queries = saved.clientState.queries.filter((query) => shouldPersistQuery(query));
+    return { ...saved, clientState: { ...saved.clientState, queries } };
   },
   removeClient: () => storagePersister.removeClient(),
 };

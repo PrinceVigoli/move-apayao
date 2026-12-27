@@ -138,5 +138,7 @@ test("driversDocument: Drivers and Vehicles sheets; hours online left out with a
   }
   assert.equal(headers.some((h) => /hours online/i.test(h)), false);
   assert.ok(doc.notes.some((n) => /Hours online/.test(n)));
+  // Release 2: such a ride is in none of the cancel figures, so the reader is told.
+  assert.ok(doc.notes.some((n) => /did not accept a higher fare/.test(n)));
   assert.deepEqual(doc.sheets[1]!.columns.map((c) => c.header), ["Plate", "Type", "Trips / runs completed", "Km", "Last seen"]);
 });

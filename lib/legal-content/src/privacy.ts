@@ -8,7 +8,7 @@ export const privacy: LegalDocument = {
     "How MOVE Apayao collects, uses, shares, retains, and protects personal data.",
   version: PRIVACY_VERSION,
   lead:
-    "MOVE Apayao is a project of the Department of Science and Technology (DOST). The responsible project privacy contact will be identified here once confirmed. This notice explains the processing performed across the passenger app, the MOVE E-Jeep Driver and MOVE Trike Driver apps, the public site, the operations dashboard, the API, vehicle GPS trackers, and support channels.",
+    "MOVE Apayao is a project of the Department of Science and Technology (DOST). The responsible project privacy contact will be identified here once confirmed. This notice explains the processing performed across the passenger app, the MOVE LGU Driver and MOVE C-trike Driver apps, the public site, the operations dashboard, the API, vehicle GPS trackers, and support channels.",
   sections: [
     {
       id: "collection",
@@ -19,7 +19,7 @@ export const privacy: LegalDocument = {
           items: [
             "**Account and contact data:** name, email address, phone number, credentials in protected form, role, account status, the versions of the Terms and this notice you agreed to, and notification token.",
             "**Driver and vehicle data:** licence number, plate number, vehicle type and colour, capacity, application review, approval or revocation details, and supporting records supplied for verification.",
-            "**Booking and trip data:** pickup and destination, route and stops, passenger count, fare, timestamps, status events, driver assignment, e-jeep reservations and tickets, boarding and no-show records, ratings, feedback, and cash collection records.",
+            "**Booking and trip data:** pickup and destination, route and stops, passenger count, fare, timestamps, status events, driver assignment, e-jeep reservations and tickets, the points on the road where you ask to get on or off, e-trike waiting records, trip chat messages and photos, boarding and no-show records, ratings, feedback, and cash collection records.",
             "**Location and telemetry:** precise passenger location while needed for booking or an active trip; smartphone driver location while online; and vehicle tracker GPS points, accuracy, speed, heading, device state, source, and timestamps.",
             "**Safety, support, and technical data:** incident reports and attachments, service requests, security and audit events, IP and device-related diagnostics, and records needed to investigate errors or misuse.",
           ],
@@ -50,6 +50,14 @@ export const privacy: LegalDocument = {
         },
         {
           type: "p",
+          text: "Signed-in passengers see on the map the c-trikes that are online and free: the driver’s first name, photo, rating or “new driver”, plate, vehicle colour and live location. They also see e-trikes on duty (plate, route and live location) and the e-jeep (live location and free places), without the driver’s name. An e-jeep receipt shows the driver’s first name and last initial. After a c-trike ride, the passenger can still open that trip and see the driver’s full name, photo, rating, number of trips and plate, but not the phone number.",
+        },
+        {
+          type: "p",
+          text: "The driver of an e-jeep sees the passenger list of that trip: names, places booked, where people get on and off, who is on board, who was not there, and who cancelled, with the reason if they chose one. After the trip, the driver can open the list only on that day and the day after. The reservations are kept, and MOVE Apayao provincial administrators and superadmins can still open the list.",
+        },
+        {
+          type: "p",
           text: "Service providers may process data under appropriate agreements, including hosting and database providers, Google Maps Platform for maps, routing, and navigation, Expo services for mobile delivery and notifications, and Brevo for transactional email. Data may also be disclosed to another government body or lawful authority when authorized or required by law. We do not sell personal data.",
         },
       ],
@@ -61,6 +69,10 @@ export const privacy: LegalDocument = {
         {
           type: "p",
           text: "While a driver is online or on a trip, the driver app reports the phone’s location. After a trip, the driver’s GPS trail is matched to the road network on MOVE Apayao’s own server, which uses OpenStreetMap data. This is done to draw the route taken and to check distance. No third party receives trip trails for this purpose. For e-jeep pickup, a passenger may choose to share their live position with the assigned driver, as described under Security and location controls.",
+        },
+        {
+          type: "p",
+          text: "For e-trike drivers, the distance driven while online on an assigned route, including driving to and from it, is recorded with the driver, the route and the times for the project’s DOST statistics. For e-jeeps and c-trikes, the distance of each trip is recorded. These records stay, without the driver’s name, if the account is deleted.",
         },
         {
           type: "p",
@@ -84,7 +96,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Some vehicles provided under the pilot carry a fixed GPS tracker. It reports the vehicle’s location and power status (for example, when the power is disconnected or the battery is low). This data is linked to the driver assigned to the vehicle at that time and is seen by operations staff to run the fleet, respond to incidents, and detect tampering. Because a tracker belongs to the vehicle, it may report while the vehicle is powered, whether or not a trip is in progress.",
+          text: "Some vehicles provided by the project carry a fixed GPS tracker. It reports the vehicle’s location and power status (for example, when the power is disconnected or the battery is low). This data is linked to the driver assigned to the vehicle at that time and is seen by operations staff to run the fleet, respond to incidents, and detect tampering. Because a tracker belongs to the vehicle, it may report while the vehicle is powered, whether or not a trip is in progress.",
         },
       ],
     },
@@ -94,7 +106,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "A passenger on a trike ride can create a link and send it to family or friends so they can follow the ride. The link works without an account. Anyone who has it can see the passenger’s first name, the driver’s first name and last initial, the vehicle type and plate, the pickup and drop-off places (including their map positions), and the trip’s status. From the time a driver accepts the trip until it ends, they can also see the vehicle’s live location. After the trip ends, the link stops showing the vehicle’s location but still shows the other details until it stops working, 30 minutes after the trip ends, and never more than 6 hours after it was created. The link never shows a phone number, email, fare, rating or photo. Sharing again makes a new link and ends the old one, and the passenger can stop sharing at any time in the app. We keep a record of each link (when it was made, ended and last viewed, and about how often it was opened, but not the link itself) for safety and support, and delete it with the trip or the account.",
+          text: "A passenger on a c-trike ride can create a link and send it to family or friends so they can follow the ride. The link works without an account. Anyone who has it can see the passenger’s first name, the driver’s first name and last initial, the vehicle type and plate, the pickup and drop-off places (including their map positions), and the trip’s status. From the time a driver accepts the trip until it ends, they can also see the vehicle’s live location. After the trip ends, the link stops showing the vehicle’s location but still shows the other details until it stops working, 30 minutes after the trip ends, and never more than 6 hours after it was created. The link never shows a phone number, email, fare, rating or photo. Sharing again makes a new link and ends the old one, and the passenger can stop sharing at any time in the app. We keep a record of each link (when it was made, ended and last viewed, and about how often it was opened, but not the link itself) for safety and support, and delete it with the trip or the account.",
         },
       ],
     },
@@ -104,7 +116,27 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Passenger and driver can exchange messages during a trike trip, and a chat can include a location pin that either person chooses to share. Chats are kept for 90 days after the trip ends, and longer if a message or trip is part of an open incident or report. MOVE Apayao administrators can read trip chats for safety, support, and dispute handling. Each time an administrator opens a chat, the access is recorded in the audit log.",
+          text: "Passenger and driver can exchange messages from the time a driver accepts a c-trike ride until 30 minutes after the ride is completed. If the ride is cancelled, the chat closes at once. Both can still read the messages and see the photos in that trip until they are deleted. A chat can also include a location pin that the passenger chooses to share, and photos that either person takes or chooses to send. Location details inside a photo file are removed before we store it. Messages and photos are kept for 90 days after the trip ends, and longer while an incident or report about the trip is open. Backups can hold them longer, until the backup itself is deleted. If a location pin is reported, its place stays in the report after the chat is deleted. MOVE Apayao provincial administrators and superadmins can read trip chats and open their photos for safety, support, and dispute handling. Each time an administrator opens a chat or a photo, the access is recorded in the audit log.",
+        },
+      ],
+    },
+    {
+      id: "etrike-waits",
+      title: "E-trike waiting records",
+      blocks: [
+        {
+          type: "p",
+          text: "When you tell us in the app that you are waiting for an e-trike, at a stop or at a point on the map, we keep a record of that wait.",
+        },
+        {
+          type: "ul",
+          items: [
+            "**What is stored:** your account, the route, the stop or the point on the road you chose, when you started waiting, when and why the wait ended, and which e-trike driver reached you. The point is the nearest point on the road, not the exact position of your phone. If you stand beside the road, it can be very close to where you are.",
+            "**Who sees it:** e-trike drivers on the route see where people are waiting and how many, not who. Signed-in passengers see how many people are waiting at each stop. MOVE Apayao provincial administrators and superadmins see how many people wait or waited at each stop, not who.",
+            "**Why:** to show drivers where people are waiting, and for service planning.",
+            "**How long:** a wait ends after 20 minutes, when you cancel it, when you book a c-trike, when an e-trike that is not full reaches you, or when the LGU closes the stop or the route. The records are kept after that for service planning. They have no fixed end date yet.",
+            "**If your account is deleted:** an active wait ends. The record stays without your name, with the stop and the times, and a point on the road is rounded to about one kilometre.",
+          ],
         },
       ],
     },
@@ -123,15 +155,16 @@ export const privacy: LegalDocument = {
       ],
     },
     // DRAFT 2026-12-18 (anonymous statistics, spec 2026-12-18): the project team and
-    // the DPO approve the wording. PRIVACY_VERSION is deliberately not bumped: the
-    // drivers concerned are asked again through the wellness consent.
+    // the DPO approve the wording. The drivers concerned are asked through the
+    // wellness consent, which has its own version. PRIVACY_VERSION was raised on
+    // 2026-12-24 for the release 2 texts, not for this section.
     {
       id: "wellness",
       title: "Driver wellness (optional, e-jeep drivers)",
       blocks: [
         {
           type: "p",
-          text: "E-jeep drivers can choose to share heart-rate summaries from a compatible smartwatch. It is optional, it is off unless you agree in the MOVE E-Jeep Driver app, and declining has no effect on your approval or access to the app.",
+          text: "E-jeep drivers can choose to share heart-rate summaries from a compatible smartwatch. It is optional, it is off unless you agree in the MOVE LGU Driver app, and declining has no effect on your approval or access to the app.",
         },
         {
           type: "ul",
@@ -151,7 +184,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "The apps save some information on your phone so they work with a weak or missing signal: your sign-in, your profile, recent trips and tickets, recent trip chat messages, queued actions waiting to be sent, and settings. Driver apps may also keep recent location points until they can be sent, and the trike driver app may keep a passenger’s profile photo from a current trip. This information stays on your phone until you sign out or uninstall the app. Sign out on a shared phone.",
+          text: "The apps save some information on your phone so they work with a weak or missing signal: your sign-in, your profile, recent trips and tickets, recent trip chat messages, queued actions waiting to be sent, and settings. A chat photo that is not sent yet is kept until it is sent, you delete it or you sign out. After one day it is removed the next time the app runs. Driver apps may also keep recent location points until they can be sent, and the MOVE office’s phone number. The passenger app may keep the driver’s name, photo and plate from recent c-trike trips, and the driver’s phone number from a current trip. The MOVE C-trike Driver app may keep the passenger’s name, pickup, destination and chat from recent trips, and the passenger’s phone number and profile photo from a current trip. The MOVE LGU Driver app may keep the passenger lists of trips until the day after the trip. After that they are removed the next time the app runs. This information is removed when you sign out or uninstall the app, and some of it earlier. A few things stay after you sign out: settings, such as the voice language; without signal, the key that tells our server that you signed out, until it is sent; and an SOS that could not be sent, with its location, until the same driver signs in again and it is sent. If the app signs you out by itself, messages, photos and location points that were not sent yet stay on the phone until somebody signs in again. The apps tell Android not to put this information in your online backup. Sign out on a shared phone.",
         },
       ],
     },
@@ -181,7 +214,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Data is kept only for as long as needed for the declared purpose and the project’s approved records-retention, audit, safety, dispute, and legal requirements. Retention varies by record: live operational cache data is short-lived; trip chats are kept 90 days and wellness summaries 30 days, as described above; account data is kept while the account is active; and trip, incident, financial, approval, security, and government records may need longer retention. At the end of the applicable period, records are securely deleted, anonymized, or archived as required by law.",
+          text: "Data is kept only for as long as needed for the declared purpose and the project’s approved records-retention, audit, safety, dispute, and legal requirements. Retention varies by record: live operational cache data is short-lived; trip chats are kept 90 days and wellness summaries 30 days, as described above; GPS points are kept as described below; account data is kept while the account is active; and trip, incident, financial, approval, security, and government records may need longer retention. At the end of the applicable period, records are securely deleted, anonymized, or archived as required by law. Backups can still hold deleted data until the backup itself is deleted.",
+        },
+        {
+          type: "p",
+          text: "GPS points from driver phones and vehicle trackers, and the road taken on each c-trike trip, are kept for route planning, distances and safety. They are not deleted because of their age. When a driver’s account is deleted, the points from the driver’s phone are deleted, the tracker points stay without the driver’s name, and the location trail of an SOS stays as safety evidence. The road taken on a trip is deleted when the passenger’s or the driver’s account is deleted.",
         },
         {
           type: "p",
@@ -199,11 +236,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Profile photos are optional. You can upload, replace or remove your photo in Edit profile. Photos are resized before upload and stored with your account until replaced, removed or deleted with your account. On a trike ride, the driver who accepted your trip sees your photo from acceptance until the trip ends, to recognise you at pickup.",
+          text: "Profile photos are optional. You can upload, replace or remove your photo in Edit profile. Photos are resized before upload and stored with your account until replaced, removed or deleted with your account. On a c-trike ride, the driver who accepted your trip sees your photo from acceptance until the trip ends, to recognise you at pickup.",
         },
         {
           type: "p",
-          text: "For fixed-loop pickup, you may choose to share your current position, name and profile photo with the driver assigned to your confirmed reservation. Sharing is available near departure while your reservation screen is open. It stops when you leave that screen, stop sharing, board, cancel or pass the pickup stop. Live pickup points expire from the live map within one minute without updates and are not added to a passenger trip-location history. An interrupted connection may leave the last pin visible until it expires.",
+          text: "For e-jeep pickup, you may choose to share your current position and profile photo with the driver assigned to your confirmed reservation. They are shown with your name, which the driver also sees in the passenger list when you do not share. Sharing is available from one hour before departure, while your reservation screen is open. It stops when you leave that screen, stop sharing or cancel, when the driver marks you on board or not there, when the trip ends, and at the latest one hour after the planned arrival. It does not stop when the e-jeep passes your stop, so the driver can still find you. Live pickup points expire from the live map within one minute without updates and are not added to a passenger trip-location history. An interrupted connection may leave the last pin visible until it expires. The points on the map where you ask to get on or off are different: they are saved with your reservation as the nearest point on the road.",
         },
         {
           type: "p",
@@ -212,6 +249,10 @@ export const privacy: LegalDocument = {
         {
           type: "p",
           text: "Passenger location is requested for booking and active-trip features. Driver smartphone background location may continue while the driver is online or on a trip. A vehicle tracker can upload stored points after connectivity returns. Device permissions can be changed in system settings, but disabling required location access can prevent matching or live-tracking features.",
+        },
+        {
+          type: "p",
+          text: "The passenger app and the MOVE C-trike Driver app use the camera only when you tap the camera button in a trip chat. You can refuse and choose a photo from your phone instead, or send no photo.",
         },
       ],
     },

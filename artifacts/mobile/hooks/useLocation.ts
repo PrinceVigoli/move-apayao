@@ -63,12 +63,16 @@ function fixFrom(pos: Location.LocationObject): Fix {
  * improvement is published, so the pickup pin and the accuracy circle
  * tighten as the GPS settles. With no fix in 20 s it falls back to one
  * `getCurrentPositionAsync`; if that fails too, `error` is set. Other screens keep the cheaper single `Balanced` fix.
+ *
+ * `ask: false` (Home): no permission prompt when the screen opens. A fix is
+ * taken only if location is already allowed; `refresh` asks.
  */
-export function useLocation(options: { precise?: boolean } = {}): LocationState {
+export function useLocation(options: { precise?: boolean; ask?: boolean } = {}): LocationState {
   const precise = options.precise === true;
+  const ask = options.ask !== false;
   const [lat, setLat] = useState<number>(APAYAO_FALLBACK.lat);
   const [lon, setLon] = useState<number>(APAYAO_FALLBACK.lon);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(ask);
   const [permission, setPermissionState] =
     useState<LocationState["permission"]>("undetermined");
   const [servicesEnabled, setServicesEnabledState] = useState<boolean | null>(
@@ -218,6 +222,8 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
 
       const pos = await Location.getCurrentPositionAsync({
         accuracy: precise ? Location.Accuracy.High : Location.Accuracy.Balanced,
+        // The watch above has asked for Google's better location; after a "No thanks" the GPS alone must do.
+        mayShowUserSettingsDialog: !precise,
       });
       if (!mountedRef.current) return;
       applyFix(fixFrom(pos));
@@ -230,8 +236,11 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
         e instanceof Error ? e.message : "Could not determine your location.",
       );
     } finally {
-      if (seq === loadSeqRef.current) loadingRef.current = false;
-      if (mountedRef.current) setLoading(false);
+      // A refresh stopped this one: the new search is still running.
+      if (seq === loadSeqRef.current) {
+        loadingRef.current = false;
+        if (mountedRef.current) setLoading(false);
+      }
     }
   }, [
     precise,
@@ -266,12 +275,12 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
 
   useEffect(() => {
     mountedRef.current = true;
-    void load();
+    void (ask ? load() : recheck());
     return () => {
       mountedRef.current = false;
       stopWatch();
     };
-  }, [load, stopWatch]);
+  }, [ask, load, recheck, stopWatch]);
 
   return {
     lat,

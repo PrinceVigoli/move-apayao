@@ -37,6 +37,13 @@ test("cancelReasonLabel handles known, legacy, unknown and missing codes", () =>
   assert.equal(cancelReasonLabel(""), "No reason recorded")
 })
 
+test("a fare the passenger did not take is named, and can be filtered under Passenger", () => {
+  assert.equal(cancelReasonLabel("fare_change_declined"), "New fare not accepted")
+  const groups = REASON_FILTER_GROUPS.filter((g) => g.reasons.includes("fare_change_declined"))
+  assert.deepEqual(groups.map((g) => g.actor), ["passenger"])
+  assert.equal(reasonFilterLabel("fare_change_declined"), "New fare not accepted")
+})
+
 test("cancelActorLabel", () => {
   assert.equal(cancelActorLabel("passenger"), "Passenger")
   assert.equal(cancelActorLabel("system"), "System")

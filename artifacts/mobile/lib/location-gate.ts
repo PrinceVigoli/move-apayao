@@ -10,7 +10,7 @@
 
 export const TRIKE_LOCATION_GATE_TITLE = "Turn on location";
 export const TRIKE_LOCATION_GATE_BODY =
-  "Turn on location to book a trike. MOVE uses it to set your pickup and show your trike arriving.";
+  "Turn on location to book a c-trike. MOVE uses it to set your pickup and show your c-trike arriving.";
 
 /**
  * expo-location's foreground permission status: "granted", "denied" or

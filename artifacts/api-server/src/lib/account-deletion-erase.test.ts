@@ -41,7 +41,14 @@ test("account deletion erases the driver's receipt snapshots in the same transac
 });
 
 test("the coarsening runs before the users row is anonymised", () => {
-  const coarsen = route.indexOf("coarsenDeletedPassengerTrips(tx,uid)");
   const anonymise = route.indexOf("email:`deleted-${uid}@deleted.invalid`");
-  assert.ok(coarsen > 0 && anonymise > coarsen);
+  for (const call of ["coarsenDeletedPassengerTrips(tx,uid)", "coarsenDeletedPassengerSpots(tx,uid)"]) {
+    const coarsen = route.indexOf(`await ${call}`);
+    assert.ok(coarsen > 0 && anonymise > coarsen, call);
+  }
+});
+
+// Release 2: a hop tap keeps the driver's (or admin's) account id, also when it only ever took someone off.
+test("an account with e-jeep hop taps needs a retention reason, like other service records", () => {
+  assert.match(route, /\(select count\(\*\) from fixed_loop_taps where actor_id=\$\{uid\}\)[^;]*as history/);
 });

@@ -1,9 +1,12 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { topBanners } from "@/lib/home-layout";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { workVariantFor } from "@/lib/driver-mode";
 import type { DriverGate } from "@/lib/driver-gates";
 import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/location-gate";
 
@@ -14,36 +17,37 @@ import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/locat
  */
 const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string }>> = {
   reconsent: {
-    work: "We've updated our terms and privacy notice. You can review them when this trip or run ends.",
+    work: "We've updated our terms and privacy notice. You can review them when this trip ends.",
     unknown: "We've updated our terms and privacy notice. Please review them when you're free.",
   },
   municipality: {
-    work: "Choose your municipality when this trip or run ends.",
+    work: "Choose your municipality when this trip ends.",
     unknown: "Please choose your municipality when you're free.",
   },
-  location: { work: locationDeferredWorkCopy(APP_VARIANT), unknown: LOCATION_DEFERRED_UNKNOWN },
 };
 
 /**
- * Non-blocking notice for a gate deferred by active work (review B1). It
- * floats over the top of the screen, below the offline banner when that
- * shows, and never takes touches, so the header controls of the trip, run,
- * navigation and chat screens (back, recenter, the maneuver card) stay
- * usable. The location gate's "Open settings" action is a separate chip
- * placed by each screen away from its controls (LocationSettingsChip, I1).
+ * Non-blocking notice for a gate deferred by active work (review B1), at the
+ * top of the screen, below the offline banner when that shows. The screens
+ * start below it, and it never takes touches. The location gate's "Open
+ * settings" action is a separate chip placed by each screen away from its
+ * controls (LocationSettingsChip, I1).
  */
 export function DeferredGateBanner({
   gate,
   workUnknown,
-  belowOfflineBanner,
 }: {
   gate: DriverGate;
   workUnknown: boolean;
-  belowOfflineBanner: boolean;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const copy = DEFERRED_COPY[gate];
+  const signalBar = useSyncExternalStore(topBanners.subscribe, topBanners.signalHeight, topBanners.signalHeight);
+  const location = {
+    work: locationDeferredWorkCopy(workVariantFor(useDriverGate().mode, APP_VARIANT)),
+    unknown: LOCATION_DEFERRED_UNKNOWN,
+  };
+  const copy = gate === "location" ? location : DEFERRED_COPY[gate];
   const text = copy ? (workUnknown ? copy.unknown : copy.work) : undefined;
   // Location lost mid-trip must be heard, not only seen. Android reads the
   // live region below; iOS has none, so announce there (no double reading).
@@ -51,15 +55,25 @@ export function DeferredGateBanner({
   useEffect(() => {
     if (announce) AccessibilityInfo.announceForAccessibility(announce);
   }, [announce]);
-  if (!text) return null;
+  const hidden = !text;
+  // Layout effect: it runs before the new bar reports its height, never after.
+  useLayoutEffect(() => {
+    if (hidden) topBanners.set("gate", 0);
+    return () => topBanners.set("gate", 0);
+  }, [hidden]);
+  if (hidden) return null;
   return (
-    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? 30 : 0) }]}>
+    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + signalBar }]}>
       <View
+        onLayout={(e) => topBanners.set("gate", e.nativeEvent.layout.height)}
+        collapsable={false}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}
       >
-        <Text style={[styles.text, { color: colors.foreground }]}>{text}</Text>
+        <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: colors.foreground }]}>
+          {text}
+        </Text>
       </View>
     </View>
   );

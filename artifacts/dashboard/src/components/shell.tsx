@@ -129,7 +129,7 @@ function NavGroups({
 }) {
   const baseId = React.useId()
   return (
-    <nav aria-label="Main" className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-2">
+    <nav aria-label="Main" className="relative flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-2 [scrollbar-color:hsl(var(--sidebar-border))_transparent] [scrollbar-width:thin]">
       {groups.map((group, index) => {
         const headingId = `${baseId}-${group.id}`
         return (
@@ -479,7 +479,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         )}
-        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
+        <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col md:overflow-y-auto">
           <div
             className={cn(
               "mx-auto flex w-full flex-1 flex-col p-4 md:p-6 lg:p-8",

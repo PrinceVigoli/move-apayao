@@ -17,6 +17,8 @@ const SPOT = { lat: 18.2, lon: 121.1 };
 
 async function setup() {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // Names this file's own connections, so a lock check can leave out the test files running next to it.
+  process.env.PGAPPNAME = `dispatch-test-${process.pid}`;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { sql } = await import("drizzle-orm");
   const { db } = await import("@workspace/db");
@@ -158,9 +160,30 @@ async function withApi<T>(
 
 const terminalTarget = (driverId: string) => ({
   driverId,
-  ttlMs: 20_000,
+  ttlMs: 30_000,
   mode: "terminal" as const,
   serviceClass: "ctrike",
+});
+
+test("no new offer once a trip's 5-minute search window is over (the sweeper cancels it)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const [late, inTime] = [await t.requestedTrip(), await t.requestedTrip()];
+    await t.db.execute(t.sql`update trips set created_at = now() - interval '5 minutes 1 second' where id = ${late}`);
+    await t.db.execute(t.sql`update trips set created_at = now() - interval '4 minutes 50 seconds' where id = ${inTime}`);
+    const nearest = { ...terminalTarget(driver.id), mode: "nearest" as const, ttlMs: 30_000 };
+    assert.equal((await t.dispatch.commitOffer(late, nearest, null, null)).kind, "trip_changed");
+    assert.deepEqual(await t.tripRow(late), { status: "requested", driver_id: null });
+    // Just inside the window the offer still gets its full TTL.
+    const offered = await t.dispatch.commitOffer(inTime, nearest, null, null);
+    assert.equal(offered.kind, "matched");
+    if (offered.kind === "matched") {
+      assert.equal(offered.trip.offerExpiresAt!.getTime() - offered.trip.matchedAt!.getTime(), 30_000);
+    }
+  } finally {
+    await t.cleanup();
+  }
 });
 
 test("two concurrent matches for one driver → exactly one trip in matched, other requested (A1)", { skip }, async () => {
@@ -170,8 +193,8 @@ test("two concurrent matches for one driver → exactly one trip in matched, oth
       const driver = await t.createDriver();
       const [tripA, tripB] = [await t.requestedTrip(), await t.requestedTrip()];
       const results = await Promise.all([
-        t.dispatch.commitOffer(tripA, { ...terminalTarget(driver.id), mode: "nearest" }, null),
-        t.dispatch.commitOffer(tripB, { ...terminalTarget(driver.id), mode: "nearest" }, null),
+        t.dispatch.commitOffer(tripA, { ...terminalTarget(driver.id), mode: "nearest" }, null, null),
+        t.dispatch.commitOffer(tripB, { ...terminalTarget(driver.id), mode: "nearest" }, null, null),
       ]);
       assert.deepEqual(results.map((r) => r.kind).sort(), ["driver_busy", "matched"], `round ${round}`);
       const rows = [await t.tripRow(tripA), await t.tripRow(tripB)];
@@ -190,7 +213,7 @@ test("concurrent match and walk-up start never both active (A5)", { skip }, asyn
       const driver = await t.createDriver();
       const tripId = await t.requestedTrip();
       const [offer, walkUp] = await Promise.all([
-        t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null),
+        t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null),
         t.walkUps.startWalkUp(driver.id, { passengerCount: 2, clientRequestId: `walkup-${randomUUID()}` }),
       ]);
       if (walkUp.kind === "started") await walkUp.after();
@@ -212,7 +235,7 @@ test("walk-up start refuses a driver who accepted a ride (409)", { skip }, async
   try {
     const driver = await t.createDriver();
     const tripId = await t.requestedTrip();
-    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
     await t.db.execute(t.sql`update trips set status = 'accepted', accepted_at = now() where id = ${tripId}`);
     await withApi(async (call) => {
       const res = await call("POST", "/drivers/walk-up-trips", driver.token, {
@@ -271,6 +294,83 @@ test("walk-up: retried start replays, complete twice returns the same row, queue
   }
 });
 
+test("walk-up: a replayed complete waits for the GPS distance the winner is still recording", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const started = await t.walkUps.startWalkUp(driver.id, {
+      passengerCount: 2,
+      clientRequestId: `walkup-${randomUUID()}`,
+    });
+    assert.equal(started.kind, "started");
+    if (started.kind !== "started") return;
+    await started.after();
+    const id = started.walkUp.id;
+
+    // Hold the trail table so the winner stalls after its commit, before it
+    // writes distance_source: the window a concurrent retry used to read.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = t.db.transaction(async (trx) => {
+      await trx.execute(t.sql`lock table driver_location_points in access exclusive mode`);
+      locked();
+      await released;
+    });
+    await isLocked;
+
+    // Only this file's connections: other test files use the same table and wait behind the holder too.
+    const lockWaiters = async () => {
+      const { rows } = await t.db.execute<{ n: number }>(t.sql`
+        select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+        where l.relation = 'driver_location_points'::regclass and not l.granted
+          and a.application_name = ${process.env.PGAPPNAME!}`);
+      return rows[0]!.n;
+    };
+    const until = async (check: () => Promise<boolean>, what: string) => {
+      for (let i = 0; i < 200; i++) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.fail(`timed out waiting for ${what}`);
+    };
+
+    await withApi(async (call) => {
+      try {
+        const winner = call("POST", `/drivers/walk-up-trips/${id}/complete`, driver.token, { fare: 30 });
+        await until(async () => (await lockWaiters()) >= 1, "the winner to stall on the trail");
+        const { rows } = await t.db.execute<{ status: string; distance_source: string | null }>(
+          t.sql`select status, distance_source from walk_up_trips where id = ${id}`,
+        );
+        assert.equal(rows[0]!.status, "completed", "the winner committed");
+        assert.equal(rows[0]!.distance_source, null, "the winner has not recorded the distance yet");
+
+        let retrySettled = false;
+        const retry = call("POST", `/drivers/walk-up-trips/${id}/complete`, driver.token, { fare: 30 }).finally(() => {
+          retrySettled = true;
+        });
+        // Either the retry answers at once (the bug) or it waits behind the trail too.
+        await until(async () => retrySettled || (await lockWaiters()) >= 2, "the retry to answer or wait");
+        release();
+        await holder;
+
+        const [w, r] = await Promise.all([winner, retry]);
+        assert.deepEqual([w.status, r.status], [200, 200]);
+        assert.equal(r.json.idempotentReplay, true);
+        assert.equal(r.json.walkUp.id, w.json.walkUp.id);
+        assert.equal(w.json.walkUp.distanceSource, "no_gps");
+        assert.equal(r.json.walkUp.distanceSource, "no_gps", "the replay returns the row with its distance");
+      } finally {
+        release();
+        await holder.catch(() => undefined);
+      }
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("decline releases a terminal offer, keeps the place, and never re-offers that driver (A2, A3, C11)", { skip }, async () => {
   const t = await setup();
   try {
@@ -278,7 +378,7 @@ test("decline releases a terminal offer, keeps the place, and never re-offers th
     const driver = await t.createDriver();
     await t.queue(terminalId, driver.id);
     const tripId = await t.requestedTrip(terminalId);
-    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
 
     await withApi(async (call) => {
       const res = await call("POST", `/trips/${tripId}/decline`, driver.token, { reason: "too_far" });
@@ -293,7 +393,7 @@ test("decline releases a terminal offer, keeps the place, and never re-offers th
     assert.equal(rows[0]!.outcome, "declined");
 
     // The attempt row makes a second offer to the same driver impossible.
-    const again = await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null);
+    const again = await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null);
     assert.equal(again.kind, "driver_busy");
     assert.equal((await t.tripRow(tripId)).status, "requested");
   } finally {
@@ -309,7 +409,7 @@ test("three consecutive expired offers remove the driver with offer_timeout (C11
     await t.queue(terminalId, driver.id);
     for (let i = 1; i <= 3; i++) {
       const tripId = await t.requestedTrip(terminalId);
-      assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+      assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
       // Not yet expired: the release refuses (a racing accept would win).
       assert.equal(await t.db.transaction((trx) => t.dispatch.rematchTrip(trx, tripId, driver.id, "expired")), null);
       await t.expireOffer(tripId);
@@ -338,8 +438,8 @@ test("accepting a terminal offer closes the queue entry with accepted; a nearest
     await t.queue(terminalId, viaNearest.id);
     const tripA = await t.requestedTrip(terminalId);
     const tripB = await t.requestedTrip(null);
-    await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null);
-    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null);
+    await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null, null);
+    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null, null);
     await withApi(async (call) => {
       assert.equal((await call("POST", `/trips/${tripA}/accept`, viaQueue.token)).status, 200);
       assert.equal((await call("POST", `/trips/${tripB}/accept`, viaNearest.token)).status, 200);

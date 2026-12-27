@@ -2,9 +2,11 @@ import React, { useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import {
   getGetProfileQueryKey,
+  recordConsent,
   useRecordConsent,
   type ProfileResponse,
 } from "@workspace/api-client-react";
@@ -13,14 +15,17 @@ import {
   CONSENT_INCOMPLETE_MESSAGE,
   ConsentBlock,
   consentComplete,
+  errorAfterTicks,
   type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { useOpenBox } from "@/hooks/useOpenBox";
+import { spacing } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 export const RECONSENT_TITLE = "We've updated our terms and privacy notice";
 
@@ -45,15 +50,20 @@ export function ReconsentGate({
   onSignOut: () => void;
 }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
-  const record = useRecordConsent();
+  const [barHeight, setBarHeight] = useState(0);
+  // Nothing else can be reached while it sends, so never without a limit.
+  const record = useRecordConsent({
+    mutation: { mutationFn: ({ data }) => answerWithin(recordConsent(data), ANSWER_TIMEOUT_MS) },
+  });
   const [error, setError] = useState<string | null>(null);
   // The Terms and Privacy open inside this modal: a route pushed from here
   // would sit under it. Closing the reader never closes the gate or touches
   // the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
+  const openBox = useOpenBox(consent, showAge);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -61,7 +71,9 @@ export function ReconsentGate({
     if (inFlight.current) return;
     setError(null);
     if (!consentComplete(consent, showAge)) {
+      // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
+      openBox.show(bannerStatus === "hidden" ? 0 : barHeight);
       return;
     }
     inFlight.current = true;
@@ -98,6 +110,8 @@ export function ReconsentGate({
       presentationStyle="fullScreen"
       onRequestClose={() => setLegalDoc(null)}
     >
+      {/* For the Terms and Privacy pages in here. */}
+      <SafeAreaInsetsContext.Provider value={insets}>
       {legalDoc ? (
         <LegalDocumentView
           doc={legalDoc}
@@ -105,11 +119,13 @@ export function ReconsentGate({
           onOpenDocument={setLegalDoc}
         />
       ) : (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
         <ScrollView
+          {...openBox.scroll}
+          style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingTop: insets.top + 40,
-            paddingBottom: insets.bottom + 24,
+            paddingTop: 40,
+            paddingBottom: 24,
             paddingHorizontal: 24,
           }}
           keyboardShouldPersistTaps="handled"
@@ -121,12 +137,19 @@ export function ReconsentGate({
           </Text>
           <ConsentBlock
             value={consent}
-            onChange={onConsentChange}
+            onChange={(next) => {
+              onConsentChange(next);
+              setError((old) => errorAfterTicks(old, next, showAge));
+            }}
             showAge={showAge}
             onOpenDocument={setLegalDoc}
+            onPlace={openBox.onPlace}
           />
+        </ScrollView>
+        {/* The page is longer than the phone, and nothing else closes it. */}
+        <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
           {error && (
-            <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
+            <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert" numberOfLines={3}>
               {error}
             </Text>
           )}
@@ -136,7 +159,6 @@ export function ReconsentGate({
             loading={record.isPending}
             disabled={record.isPending}
             onPress={() => void agree()}
-            style={{ marginTop: 20 }}
           />
           <Button
             title="Sign out"
@@ -144,12 +166,12 @@ export function ReconsentGate({
             size="lg"
             disabled={record.isPending}
             onPress={onSignOut}
-            style={{ marginTop: 10 }}
           />
-        </ScrollView>
-        <OfflineBanner status={bannerStatus} />
+        </View>
+        <OfflineBanner status={bannerStatus} onHeight={setBarHeight} />
       </View>
       )}
+      </SafeAreaInsetsContext.Provider>
     </Modal>
   );
 }
@@ -157,5 +179,11 @@ export function ReconsentGate({
 const styles = StyleSheet.create({
   title: { fontSize: 24, lineHeight: 30, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
   body: { fontSize: 16, lineHeight: 24, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
-  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 14 },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_600SemiBold", textAlign: "center" },
 });

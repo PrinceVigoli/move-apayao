@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import NetInfo from "@react-native-community/netinfo";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
 
@@ -7,11 +7,13 @@ let offline = false;
 const listeners = new Set<() => void>();
 let started = false;
 
-function apply(next: boolean) {
-  setDeviceOffline(next);
-  if (next === offline) return;
+function apply(state: NetInfoState): boolean {
+  const next = isOfflineState(state);
+  setDeviceOffline(next, state.isConnected === false);
+  if (next === offline) return next;
   offline = next;
   listeners.forEach((l) => l());
+  return next;
 }
 
 /**
@@ -23,14 +25,12 @@ export function startNetworkMonitoring(): void {
   started = true;
   onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
-      const isOffline = isOfflineState(state);
-      apply(isOffline);
-      setOnline(!isOffline);
+      setOnline(!apply(state));
     }),
   );
   // Make sure the offline flag is tracked even if nothing subscribes later.
   NetInfo.fetch()
-    .then((state) => apply(isOfflineState(state)))
+    .then((state) => apply(state))
     .catch(() => undefined);
 }
 

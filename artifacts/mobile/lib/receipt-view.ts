@@ -4,18 +4,21 @@
  * address and file name, and the wording of each failure. No React Native
  * imports, so it is unit tested with node:test.
  *
- * The server builds the receipt; nothing here changes what it says. Driver
- * name, plate and times can be blank (an erased driver, a trip with no
- * recorded time), and a blank is shown as a dash.
+ * The server builds the receipt; nothing here changes what it says, except
+ * that map codes are left out of the addresses and "C-Trike" is "C-trike". Driver name, plate and times
+ * can be blank (an erased driver, a trip with no recorded time), and a blank is
+ * shown as a dash.
  */
 import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-react";
+import { kmText } from "./fare-view";
+import { cleanAddress } from "./place-label";
 
 export const RECEIPT_BLANK = "—";
 
 export const RECEIPT_PDF_OFFLINE_MESSAGE =
-  "You're offline. Connect to share the PDF receipt.";
+  "No signal. You can share the PDF receipt when it's back.";
 export const RECEIPT_EMAIL_OFFLINE_MESSAGE =
-  "You're offline. Connect to email the receipt.";
+  "No signal. You can email the receipt when it's back.";
 export const RECEIPT_SHARE_UNAVAILABLE_MESSAGE =
   "This phone can't open the share sheet, so the PDF could not be opened.";
 export const RECEIPT_RATE_LIMIT_MESSAGE =
@@ -90,10 +93,23 @@ export function formatReceiptStamp(stamp: string | null | undefined): string {
   return `${day}, ${hour12}:${match[3]} ${hour < 12 ? "AM" : "PM"}`;
 }
 
+const MANILA_OFFSET_MS = 8 * 60 * 60_000;
+
+/** The same for an ISO moment, in Philippine time whatever the phone's language or clock; a dash when blank or odd. */
+export function formatReceiptMoment(iso: string | null | undefined): string {
+  const ms = Date.parse(iso ?? "");
+  return Number.isFinite(ms) ? formatReceiptStamp(new Date(ms + MANILA_OFFSET_MS).toISOString()) : RECEIPT_BLANK;
+}
+
 /** `3.4 km`; a missing distance is a dash. */
 export function formatReceiptDistance(km: number | null | undefined): string {
   if (typeof km !== "number" || !Number.isFinite(km) || km < 0) return RECEIPT_BLANK;
-  return `${km.toFixed(1)} km`;
+  return kmText(km);
+}
+
+/** "C-trike", as everywhere in the app: the server sends "C-Trike", the word of its reports. */
+function vehicleWord(label: string): string {
+  return label.replace(/^([CE])-(Trike|Jeep)$/, (word) => word[0] + word.slice(1).toLowerCase());
 }
 
 export function tripReceiptView(receipt: TripReceipt): ReceiptView {
@@ -101,13 +117,19 @@ export function tripReceiptView(receipt: TripReceipt): ReceiptView {
     { label: "Passenger", value: orBlank(receipt.passengerName) },
     { label: "Pickup time", value: formatReceiptStamp(receipt.pickupAtManila) },
     { label: "Drop-off time", value: formatReceiptStamp(receipt.dropoffAtManila) },
-    { label: "From", value: orBlank(receipt.pickupLabel) },
-    { label: "To", value: orBlank(receipt.dropoffLabel) },
-    { label: "Distance", value: formatReceiptDistance(receipt.distanceKm) },
+    { label: "From", value: orBlank(cleanAddress(receipt.pickupLabel)) },
+    { label: "To", value: orBlank(cleanAddress(receipt.dropoffLabel)) },
+    // The fare covers both parts; trips from before that have one distance.
+    ...(typeof receipt.pickupKm === "number"
+      ? [
+          { label: "Driver to pickup", value: formatReceiptDistance(receipt.pickupKm) },
+          { label: "Trip distance", value: formatReceiptDistance(receipt.distanceKm) },
+        ]
+      : [{ label: "Distance", value: formatReceiptDistance(receipt.distanceKm) }]),
     { label: "Passengers", value: String(receipt.passengers) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },
     { label: "Plate", value: orBlank(receipt.driver?.plate) },
-    { label: "Vehicle", value: orBlank(receipt.driver?.vehicleClass) },
+    { label: "Vehicle", value: vehicleWord(orBlank(receipt.driver?.vehicleClass)) },
   ];
   return {
     kind: "trip",
@@ -135,9 +157,10 @@ export function reservationReceiptView(receipt: ReservationReceipt): ReceiptView
     { label: "Route", value: direction ? `${loop} (${direction})` : loop },
     { label: "Boarding stop", value: orBlank(receipt.boardingStop) },
     { label: "Drop-off stop", value: orBlank(receipt.dropoffStop) },
-    { label: "Run date", value: formatReceiptDay(receipt.runDate) },
-    { label: "Departure", value: formatReceiptStamp(receipt.departureAtManila) },
-    { label: "Arrival", value: formatReceiptStamp(receipt.arrivalAtManila) },
+    // Of the whole trip, not of the passenger's own stops.
+    { label: "Trip date", value: formatReceiptDay(receipt.runDate) },
+    { label: "Trip start", value: formatReceiptStamp(receipt.departureAtManila) },
+    { label: "Trip end", value: formatReceiptStamp(receipt.arrivalAtManila) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },
     { label: "Unit", value: orBlank(receipt.driver?.unit) },
   ];

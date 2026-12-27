@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CANCEL_DETAILS_MAX,
   CANCEL_DETAILS_MIN,
@@ -16,6 +17,7 @@ import {
   driverCancelBody,
   driverCancelReady,
   driverCancelReasons,
+  driverOfflineAlert,
   formatCountdown,
   noShowDisplay,
   noShowDistanceHint,
@@ -100,6 +102,16 @@ describe("noShowDisplay", () => {
     const d = noShowDisplay(arrivedTrip, arrivedMs + 55_500);
     assert.equal((d as { remainingSeconds: number }).remainingSeconds, 245);
     assert.match(d.hint, /Available in 4:05/);
+  });
+
+  it("never shows more than the 5 minutes: a clock that runs behind, or one read before the arrival", () => {
+    for (const early of [1_000, 12_000, 10 * 60_000]) {
+      for (const seenAt of [null, arrivedMs]) {
+        const d = noShowDisplay(arrivedTrip, arrivedMs - early, null, seenAt);
+        assert.equal((d as { countdown: string }).countdown, "5:00", `${early} ${seenAt}`);
+        assert.match(d.hint, /Available in 5:00/);
+      }
+    }
   });
 
   it("follows the server's remainingSeconds over the device clock", () => {
@@ -188,6 +200,10 @@ describe("driverCancelReady", () => {
     }
   });
 
+  it("says in one short line what Other still needs: two lines take the room of the text field", () => {
+    assert.deepEqual(driverCancelReady("accepted", "other", "abcd", ready), { ok: false, message: "At least 5 characters." });
+  });
+
   it("driverCancelBody always carries the clientRequestId; details only with Other", () => {
     assert.deepEqual(driverCancelBody("vehicle_problem", "flat", "k"), { reason: "vehicle_problem", clientRequestId: "k" });
     assert.deepEqual(driverCancelBody("other", " Road closed by police ", "k"), {
@@ -263,6 +279,35 @@ describe("what the driver sees", () => {
     );
     assert.equal(cancelledTripNotice({ status: "cancelled" }), "This trip was cancelled.");
     assert.equal(cancelledTripNotice({ status: "arrived", cancelReasonLabel: "x" }), null);
+  });
+
+  it("a cancel that ended the shift: the trip is cancelled first, then what being offline means", () => {
+    const title = "Trip cancelled";
+    const ours = { title, message: "You're offline now, so no new rides come. Go online when you're ready." };
+    assert.deepEqual(driverOfflineAlert({ notice: server.DRIVER_OFFLINE_NOTICE }), ours);
+    // A replay carries no sentence.
+    assert.deepEqual(driverOfflineAlert({}), ours);
+    // The page read the cancelled trip before the answer came, or the answer is lost.
+    assert.deepEqual(driverOfflineAlert(null), ours);
+    // Anything else the server says is said.
+    const other = "Bring your papers to the MOVE office.";
+    assert.deepEqual(driverOfflineAlert({ notice: other }), { title, message: other });
+  });
+
+  it("that box follows only the driver's own cancel, never the passenger's or the office's", () => {
+    const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8");
+    // The answer to this driver's cancel; or the trip, read while that cancel is out or its end is not known.
+    // cancelTakesDriverOffline is false for everybody else's cancel, whatever its reason (its own test above).
+    assert.match(
+      page,
+      /if \(res\.driverOffline \|\| \(res\.idempotentReplay && cancelTakesDriverOffline\(res\.trip\)\)\) \{\s*await reflectServerOffline\(res\);/,
+    );
+    assert.match(
+      page,
+      /if \(\(cancelInFlight\.current \|\| cancelOutcomeUnknown\.current\) && sessionTrip && cancelTakesDriverOffline\(sessionTrip\)\) \{\s*void reflectServerOffline\(null\);/,
+    );
+    assert.equal(page.match(/reflectServerOffline\(/g)?.length, 2);
+    assert.match(page, /const \{ title, message \} = driverOfflineAlert\(answer\);\s*Alert\.alert\(title, message\);/);
   });
 
   it("labels every reservation reason on the manifest", () => {

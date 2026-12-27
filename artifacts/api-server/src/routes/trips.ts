@@ -23,15 +23,20 @@ import { markDriverAvailable } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import {
+  FARE_CONFIRM_MS,
+  MATCH_RADIUS_KM,
   OFFER_TTL_MS,
+  acceptedNotice,
   dispatchTrip,
   findTerminalForPickup,
   markOfferAccepted,
   offerModeFor,
   rematchTrip,
 } from "../lib/dispatch";
-import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE, cancelFieldsForViewer } from "../lib/cancel-reasons";
-import { cancelTripAs } from "../lib/trip-cancel";
+import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE } from "../lib/cancel-reasons";
+import { cancelTripAs, fareQuestionOpenSql } from "../lib/trip-cancel";
+import { confirmFare } from "../lib/fare-confirm";
+import { offerHidden, tripView, type TripViewer } from "../lib/trip-view";
 import {
   FORCE_CLOSABLE,
   FORCE_COMPLETABLE,
@@ -49,21 +54,19 @@ import { sendPushToUser } from "../lib/push";
 import { z } from "zod";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { computeDrivingRoute } from "../lib/google-routes";
-import { randomInt } from "node:crypto";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { fareEstimateLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
-import { estimateFare } from "../lib/fare";
+import { FARE_ASK_OVER_PESOS, bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
+import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
+import { DRIVER_FEEDBACK_TAGS, PASSENGER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
-import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
-import {
-  clearPickupPinFailures,
-  getPickupPinFailures,
-  recordPickupPinFailure,
-  verifyDriverProximity,
-} from "../lib/trip-safety";
+import { isTripContactVisible, passengerPhotoRefusal, passengerPhotoVisible } from "../lib/trip-contact";
+import { tripListWhere, wantsOpenTrips } from "../lib/trip-list";
+import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
+import { firstNameOf } from "../lib/trip-share";
 
 const router: IRouter = Router();
 
@@ -75,18 +78,19 @@ async function safePublishTripUpdate(tripId: number, payload: object): Promise<v
   }
 }
 
-async function getTripParticipants(trip: Trip, viewer: "passenger" | "driver" | "admin") {
+async function getTripParticipants(trip: Trip, viewer: TripViewer) {
   const passengerPromise = db
     .select({
       id: usersTable.id,
       fullName: usersTable.fullName,
       phone: usersTable.phone,
-      avatarUrl: usersTable.avatarUrl,
+      avatarUrl: passengerPhotoVisible(viewer) ? usersTable.avatarUrl : sql<null>`null`,
     })
     .from(usersTable)
     .where(eq(usersTable.id, trip.passengerId))
     .limit(1);
-  const driverPromise = trip.driverId
+  // The passenger never learns who was only asked (lib/trip-view.ts).
+  const driverPromise = trip.driverId && !(viewer === "passenger" && offerHidden(trip))
     ? db
         .select({
           id: usersTable.id,
@@ -112,8 +116,9 @@ async function getTripParticipants(trip: Trip, viewer: "passenger" | "driver" | 
     passenger: passenger
       ? {
           ...passenger,
+          // A driver who is, or was, only asked for this ride gets the first name.
+          fullName: viewer === "driver" && offerHidden(trip) ? firstNameOf(passenger.fullName) : passenger.fullName,
           phone: contactVisible ? passenger.phone : null,
-          avatarUrl: passengerPhotoVisible(viewer, trip.status) ? passenger.avatarUrl : null,
         }
       : null,
     driver: driver ? { ...driver, phone: contactVisible ? driver.phone : null } : null,
@@ -152,18 +157,46 @@ const CreateTripBody = TripRouteBodySchema.extend({
   // Part 24: how precise the pickup is. Optional; older apps send neither.
   pickupAccuracyM: z.number().min(0).max(10_000).nullish(),
   pickupSource: z.enum(["gps", "pin_adjusted", "terminal"]).nullish(),
+  // Release 2: what the passenger saw when they tapped Book. Optional; older
+  // apps send none. A null leg means the screen showed a trip-only fare.
+  shownFareAmount: z.number().min(0).max(10_000).optional(),
+  shownPickupLegKm: z.number().min(0).max(200).nullable().optional(),
+  /** This app can answer the fare question; without it the passenger is never asked. */
+  canConfirmFare: z.boolean().optional(),
 });
+
+/** The trip's road route and the nearest c-trike's road to the pickup, asked at the same time. */
+async function quoteRide(body: z.infer<typeof TripRouteBodySchema>) {
+  const pickup = { lat: body.pickupLat, lon: body.pickupLon };
+  const [route, pickupLeg] = await Promise.all([
+    computeDrivingRoute([pickup, { lat: body.dropoffLat, lon: body.dropoffLon }]),
+    quoteNearestPickupLeg(pickup, body.passengerCount, body.vehicleClass, MATCH_RADIUS_KM),
+  ]);
+  return { route, pickupLeg };
+}
+
+/** The fare with and without the driver's road to the pickup; both are the same when nobody is online. */
+function serverEstimate(tripKm: number, pickupLeg: PickupLeg | null, passengerCount: number, policy: FarePolicyParts) {
+  const pickupLegKm = pickupLeg?.km ?? null;
+  return {
+    fareAmount: estimateFare(chargedKm({ distanceKm: tripKm, pickupLegKm }), passengerCount, policy),
+    pickupLegKm,
+    tripOnlyFareAmount: estimateFare(tripKm, passengerCount, policy),
+  };
+}
 
 /**
  * POST /api/trips/fare-estimate
  * Uses the same road route and fare function as final trip creation so the
  * passenger never confirms a straight-line estimate and receives a different
- * server fare afterward.
+ * server fare afterward. Since release 2 the fare includes the nearest online
+ * c-trike's road to the pickup.
  */
 router.post(
   "/trips/fare-estimate",
   requireAuth,
   requireRole("passenger"),
+  fareEstimateLimiter,
   async (req, res): Promise<void> => {
     const parsed = TripRouteBodySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -183,10 +216,7 @@ router.post(
       });
       return;
     }
-    const route = await computeDrivingRoute([
-      { lat: body.pickupLat, lon: body.pickupLon },
-      { lat: body.dropoffLat, lon: body.dropoffLon },
-    ]);
+    const { route, pickupLeg } = await quoteRide(body);
     if (route.source !== "google_routes") {
       res.status(503).json({
         error: "Road-distance pricing is temporarily unavailable. Please try again shortly.",
@@ -201,7 +231,9 @@ router.post(
     const policy = await getActiveFarePolicy();
     res.json({
       route,
-      fareAmount: estimateFare(route.distanceKm, body.passengerCount, policy),
+      ...serverEstimate(route.distanceKm, pickupLeg, body.passengerCount, policy),
+      tripKm: route.distanceKm,
+      pickupLegApproximate: pickupLeg?.source === "straight_line",
     });
   },
 );
@@ -229,7 +261,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     )
     .limit(1);
   if (retry) {
-    res.status(200).json({ trip: retry, idempotentReplay: true });
+    res.status(200).json({ trip: tripView(retry, "passenger"), idempotentReplay: true });
     return;
   }
 
@@ -271,10 +303,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     return;
   }
 
-  const drivingRoute = await computeDrivingRoute([
-    { lat: body.pickupLat, lon: body.pickupLon },
-    { lat: body.dropoffLat, lon: body.dropoffLon },
-  ]);
+  const { route: drivingRoute, pickupLeg } = await quoteRide(body);
   if (drivingRoute.source !== "google_routes") {
     res.status(503).json({
       error: "Road-distance pricing is temporarily unavailable. No booking was created.",
@@ -288,7 +317,10 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   }
   const distanceKm = drivingRoute.distanceKm;
   const farePolicy = await getActiveFarePolicy();
-  const fareAmount = estimateFare(distanceKm, body.passengerCount, farePolicy);
+  const estimate = bookingEstimate(
+    { fareAmount: body.shownFareAmount, pickupLegKm: body.shownPickupLegKm },
+    serverEstimate(distanceKm, pickupLeg, body.passengerCount, farePolicy),
+  );
 
   // Terminal mode (Part 11): a pickup inside an open terminal's radius offers
   // the trip to that terminal's queue first.
@@ -308,9 +340,12 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     passengerCount: body.passengerCount,
     requestedClass: body.vehicleClass,
     clientRequestId: body.clientRequestId,
-    pickupCode: String(randomInt(0, 10_000)).padStart(4, "0"),
     distanceKm: drivingRoute.distanceKm,
-    fareAmount,
+    // The fare is the estimate until a driver is offered the ride.
+    fareAmount: estimate.fareAmount,
+    estimatedFareAmount: estimate.fareAmount,
+    estimatedPickupLegKm: estimate.pickupLegKm,
+    fareConfirmSupported: body.canConfirmFare ?? false,
     farePolicyId: farePolicy.id,
     routeDurationSeconds: drivingRoute.durationSeconds,
     routePolyline: drivingRoute.encodedPolyline,
@@ -341,7 +376,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
         .where(eq(tripsTable.clientRequestId, body.clientRequestId))
         .limit(1);
       if (existing?.passengerId === authReq.user.id) {
-        res.status(200).json({ trip: existing, idempotentReplay: true });
+        res.status(200).json({ trip: tripView(existing, "passenger"), idempotentReplay: true });
         return;
       }
       throw err;
@@ -368,13 +403,16 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   trip = (await dispatchTrip(trip.id)) ?? trip;
 
   res.status(201).json({
-    trip: {
-      ...trip,
-      distanceKm: drivingRoute.distanceKm,
-      routeDurationSeconds: drivingRoute.durationSeconds,
-      routePolyline: drivingRoute.encodedPolyline,
-      distanceSource: drivingRoute.source,
-    },
+    trip: tripView(
+      {
+        ...trip,
+        distanceKm: drivingRoute.distanceKm,
+        routeDurationSeconds: drivingRoute.durationSeconds,
+        routePolyline: drivingRoute.encodedPolyline,
+        distanceSource: drivingRoute.source,
+      },
+      "passenger",
+    ),
   });
 });
 
@@ -384,19 +422,15 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
 router.get("/trips", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
-
-  // Admins see every trip (the dashboard's Trips page); drivers see trips
-  // assigned to them; passengers see trips they booked.
-  const whereClause =
-    hasProvincialAdminAccess(authReq.user.role)
-      ? undefined
-      : authReq.user.role === "driver"
-        ? eq(tripsTable.driverId, authReq.user.id)
-        : eq(tripsTable.passengerId, authReq.user.id);
+  const viewer = hasProvincialAdminAccess(authReq.user.role)
+    ? "admin"
+    : authReq.user.role === "driver"
+      ? "driver"
+      : "passenger";
 
   // Attach the passenger→driver rating (if given) to each row so lists can
   // show it without N follow-up requests.
-  const baseQuery = db
+  const trips = await db
     .select({
       ...getTableColumns(tripsTable),
       driverRating: tripRatingsTable.rating,
@@ -410,27 +444,14 @@ router.get("/trips", requireAuth, async (req, res): Promise<void> => {
         eq(tripRatingsTable.tripId, tripsTable.id),
         eq(tripRatingsTable.raterId, tripsTable.passengerId),
       ),
-    );
-
-  const trips = await (whereClause ? baseQuery.where(whereClause) : baseQuery)
+    )
+    .where(tripListWhere(viewer, authReq.user.id, wantsOpenTrips(req.query)))
     .orderBy(desc(tripsTable.createdAt))
     .limit(limit)
     .offset(offset);
 
-  const viewer = hasProvincialAdminAccess(authReq.user.role)
-    ? "admin"
-    : authReq.user.role === "driver"
-      ? "driver"
-      : "passenger";
   res.json({
-    trips: trips.map((trip) => ({
-      // The other party never sees free-text cancel details or blame (Part 23).
-      ...cancelFieldsForViewer(trip, viewer),
-      pickupCode:
-        authReq.user.role === "passenger" || hasProvincialAdminAccess(authReq.user.role)
-          ? trip.pickupCode
-          : null,
-    })),
+    trips: trips.map((trip) => tripView(trip, viewer)),
     limit,
     offset,
   });
@@ -482,19 +503,46 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
     trip.passengerId === authReq.user.id ? "passenger" : trip.driverId === authReq.user.id ? "driver" : "admin";
   const participants = await getTripParticipants(trip, viewer);
   res.json({
-    trip: {
-      // The other party never sees free-text cancel details or blame (Part 23).
-      ...cancelFieldsForViewer(trip, viewer),
-      // The pickup code is a passenger proof-of-presence. Drivers must enter
-      // it and therefore must never receive it in a trip response.
-      pickupCode:
-        trip.passengerId === authReq.user.id || hasProvincialAdminAccess(authReq.user.role)
-          ? trip.pickupCode
-          : null,
-    },
+    trip: tripView(trip, viewer),
     myRating: myRating ?? null,
     ...participants,
   });
+});
+
+/**
+ * GET /api/trips/:id/passenger-photo
+ */
+router.get("/trips/:id/passenger-photo", requireAuth, requireRole("driver"), async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  res.setHeader("Cache-Control", "no-store");
+  const tripId = parseIdParam(req.params.id);
+  if (tripId === null) {
+    res.status(400).json({ error: "Invalid trip ID" });
+    return;
+  }
+
+  const [trip] = await db
+    .select({
+      driverId: tripsTable.driverId,
+      status: tripsTable.status,
+      acceptedAt: tripsTable.acceptedAt,
+      avatarUrl: usersTable.avatarUrl,
+    })
+    .from(tripsTable)
+    // A deleted or switched-off account has no photo to show.
+    .leftJoin(usersTable, and(eq(usersTable.id, tripsTable.passengerId), eq(usersTable.isActive, true)))
+    .where(eq(tripsTable.id, tripId));
+  if (!trip) {
+    res.status(404).json({ error: "Trip not found" });
+    return;
+  }
+
+  const refusal = passengerPhotoRefusal(trip, authReq.user.id);
+  if (refusal) {
+    res.status(refusal.status).json({ error: refusal.error });
+    return;
+  }
+  res.json({ avatarUrl: trip.avatarUrl });
 });
 
 /**
@@ -506,6 +554,10 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
  * and race to overwrite each other. The UPDATE's WHERE clause makes the
  * transition itself atomic: at most one caller can ever flip a given trip
  * from 'matched' to 'accepted'.
+ *
+ * The offered fare is now fixed. When it is more than FARE_ASK_OVER_PESOS over
+ * what the passenger saw, and their app can answer, the same UPDATE opens the
+ * fare question; the driver can't start until it is over.
  */
 router.post(
   "/trips/:id/accept",
@@ -534,6 +586,7 @@ router.post(
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, authReq.user.id));
       if (shift?.onShift !== true) return { trip: undefined, leftQueue: null };
+      const asks = sql`${tripsTable.fareConfirmSupported} and ${tripsTable.fareAmount} > ${tripsTable.estimatedFareAmount} + ${FARE_ASK_OVER_PESOS}`;
       const [trip] = await trx
         .update(tripsTable)
         .set({
@@ -541,6 +594,9 @@ router.post(
           acceptedAt: new Date(),
           offerExpiresAt: null,
           vehicleId,
+          fareConfirmStatus: sql`case when ${asks} then 'pending' end`,
+          // clock_timestamp: the wait for the driver lock must not eat into the 30 seconds.
+          fareConfirmExpiresAt: sql`case when ${asks} then clock_timestamp() + make_interval(secs => ${FARE_CONFIRM_MS / 1000}) end`,
         })
         .where(
           and(
@@ -561,12 +617,12 @@ router.post(
       // A terminal-queue offer closes the entry with `accepted`; an ordinary
       // (nearest-driver) booking that claimed a queued driver with `trip` (C12).
       const mode = await offerModeFor(trx, tripId, authReq.user.id);
-      await markOfferAccepted(trx, tripId, authReq.user.id);
       const closed = await closeOpenQueueEntry(
         trx,
         authReq.user.id,
         mode === "terminal" ? "accepted" : "trip",
       );
+      await markOfferAccepted(trx, tripId, authReq.user.id, closed?.id ?? null);
       return { trip, leftQueue: closed };
     });
 
@@ -578,11 +634,10 @@ router.post(
 
     await safePublishTripUpdate(tripId, { event: "accepted", trip: updated });
     void sendPushToUser(updated.passengerId, {
-      title: "Your driver accepted",
-      body: "Your driver is heading to the pickup point.",
+      ...acceptedNotice(updated),
       data: { type: "trip_status", tripId, status: "accepted" },
     });
-    res.json({ trip: updated });
+    res.json({ trip: tripView(updated, "driver") });
   },
 );
 
@@ -623,11 +678,11 @@ router.post(
       return;
     }
     await rematch.after({ reason: parsed.data.reason });
-    res.json({ trip: rematch.released });
+    res.json({ trip: tripView(rematch.released, "driver") });
   },
 );
 
-/** Driver has reached the pickup point; the passenger can now share the PIN. */
+/** Driver has reached the pickup point. Allowed while the fare question is still open. */
 router.post(
   "/trips/:id/arrive",
   requireAuth,
@@ -680,17 +735,65 @@ router.post(
       return;
     }
     await safePublishTripUpdate(tripId, { event: "arrived", trip: updated });
+    const [vehicle] = await db
+      .select({ vehicleColor: driverProfilesTable.vehicleColor, plateNumber: driverProfilesTable.plateNumber })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, authReq.user.id))
+      .catch((err) => {
+        logger.warn({ err, tripId }, "Vehicle lookup for the arrive push failed (non-fatal)");
+        return [];
+      });
     void sendPushToUser(updated.passengerId, {
-      title: "Your driver has arrived",
-      body: "Meet your driver and share the pickup PIN shown in the app.",
+      ...arrivedNotice(vehicle),
       data: { type: "trip_status", tripId, status: "arrived" },
     });
-    res.json({ trip: updated });
+    res.json({ trip: tripView(updated, "driver") });
   },
 );
 
-const StartTripBody = z.object({ pickupCode: z.string().regex(/^\d{4}$/) });
+/**
+ * POST /api/trips/:id/fare-confirm
+ *
+ * The passenger keeps the ride at the new fare, or cancels for free
+ * (lib/fare-confirm.ts). Not behind `sensitiveActionLimiter`: its counter is
+ * shared, and a 429 here would cost the passenger the free cancel.
+ */
+const ConfirmFareBody = z.object({ decision: z.enum(["keep", "cancel"]) });
 
+router.post("/trips/:id/fare-confirm", requireAuth, async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  const tripId = parseIdParam(req.params.id);
+  if (tripId === null) {
+    res.status(400).json({ error: "Invalid trip ID" });
+    return;
+  }
+  const parsed = ConfirmFareBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose to keep or cancel this ride" });
+    return;
+  }
+  const answer = await confirmFare(tripId, authReq.user.id, parsed.data.decision);
+  if (answer.kind === "error") {
+    res.status(answer.status).json(answer.body);
+    return;
+  }
+  await answer.after?.();
+  res.json({
+    trip: tripView(answer.trip, "passenger"),
+    result: answer.result,
+    ...(answer.replay ? { idempotentReplay: true } : {}),
+  });
+});
+
+/**
+ * POST /api/trips/:id/start
+ *
+ * The driver has the passenger on board. No PIN since release 2: the body is
+ * optional and never read (old driver apps still send `pickupCode`). A driver
+ * can't start while the passenger is being asked about a higher fare; database
+ * time decides when that question is over. New apps take a 400 here as "old
+ * server", so only a bad id gets one.
+ */
 router.post(
   "/trips/:id/start",
   requireAuth,
@@ -700,61 +803,64 @@ router.post(
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);
-    const parsed = StartTripBody.safeParse(req.body);
-    if (tripId === null || !parsed.success) {
-      res.status(400).json({ error: "Enter the passenger's 4-digit pickup PIN" });
+    if (tripId === null) {
+      res.status(400).json({ error: "Invalid trip ID" });
       return;
     }
-    const [trip] = await db
-      .select()
-      .from(tripsTable)
-      .where(
-        and(
-          eq(tripsTable.id, tripId),
-          eq(tripsTable.driverId, authReq.user.id),
-          eq(tripsTable.status, "arrived"),
-        ),
-      );
-    if (!trip) {
-      res.status(400).json({ error: "Pickup PIN is incorrect" });
-      return;
+    // Twice: the question can end, or Arrived can land, between a refused
+    // update and the read that explains it.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const [started] = await db
+        .update(tripsTable)
+        .set({ status: "in_progress", startedAt: new Date() })
+        .where(
+          and(
+            eq(tripsTable.id, tripId),
+            eq(tripsTable.driverId, authReq.user.id),
+            eq(tripsTable.status, "arrived"),
+            sql`not ${fareQuestionOpenSql}`,
+          ),
+        )
+        .returning();
+      if (started) {
+        await safePublishTripUpdate(tripId, { event: "started", trip: started });
+        void sendPushToUser(started.passengerId, {
+          title: "Trip started",
+          body: "Your MOVE trip is now in progress.",
+          data: { type: "trip_status", tripId, status: "in_progress" },
+        });
+        res.json({ trip: tripView(started, "driver") });
+        return;
+      }
+
+      const [current] = await db
+        .select({
+          trip: tripsTable,
+          questionOpen: fareQuestionOpenSql,
+          secondsLeft: sql<number>`ceil(extract(epoch from ${tripsTable.fareConfirmExpiresAt} - now()))::int`,
+        })
+        .from(tripsTable)
+        .where(and(eq(tripsTable.id, tripId), eq(tripsTable.driverId, authReq.user.id)));
+      if (current?.trip.status === "in_progress") {
+        res.json({ trip: tripView(current.trip, "driver"), idempotentReplay: true });
+        return;
+      }
+      const waiting = current?.trip.status === "accepted" || current?.trip.status === "arrived";
+      if (waiting && current.questionOpen) {
+        res.status(409).json({
+          error: "Waiting for the passenger to OK the new fare. Try again in a few seconds.",
+          code: "FARE_CONFIRM_PENDING",
+          remainingSeconds: Math.max(1, current.secondsLeft),
+        });
+        return;
+      }
+      if (current?.trip.status === "accepted") {
+        res.status(409).json({ error: "Mark that you have arrived first.", code: "NOT_ARRIVED" });
+        return;
+      }
+      if (current?.trip.status !== "arrived") break;
     }
-    const failedAttempts = await getPickupPinFailures(tripId, authReq.user.id);
-    if (failedAttempts >= 5) {
-      res.status(429).json({
-        error: "Too many incorrect PIN attempts. Wait 15 minutes or contact operations.",
-        code: "PICKUP_PIN_LOCKED",
-      });
-      return;
-    }
-    if (trip.pickupCode !== parsed.data.pickupCode) {
-      const attempts = await recordPickupPinFailure(tripId, authReq.user.id);
-      res.status(attempts >= 5 ? 429 : 400).json({
-        error: attempts >= 5
-          ? "Too many incorrect PIN attempts. Wait 15 minutes or contact operations."
-          : "Pickup PIN is incorrect",
-        code: attempts >= 5 ? "PICKUP_PIN_LOCKED" : "PICKUP_PIN_INCORRECT",
-        attemptsRemaining: Math.max(0, 5 - attempts),
-      });
-      return;
-    }
-    await clearPickupPinFailures(tripId, authReq.user.id);
-    const [updated] = await db
-      .update(tripsTable)
-      .set({ status: "in_progress", startedAt: new Date() })
-      .where(and(eq(tripsTable.id, tripId), eq(tripsTable.status, "arrived")))
-      .returning();
-    if (!updated) {
-      res.status(409).json({ error: "Trip has already changed" });
-      return;
-    }
-    await safePublishTripUpdate(tripId, { event: "started", trip: updated });
-    void sendPushToUser(updated.passengerId, {
-      title: "Trip started",
-      body: "Your MOVE trip is now in progress.",
-      data: { type: "trip_status", tripId, status: "in_progress" },
-    });
-    res.json({ trip: updated });
+    res.status(409).json({ error: "This trip already changed. Refresh and try again.", code: "TRIP_CHANGED" });
   },
 );
 
@@ -873,7 +979,7 @@ router.post(
         body: "Trip complete. Please rate your experience.",
         data: { type: "trip_status", tripId, status: "completed" },
       });
-      res.json({ trip: updated });
+      res.json({ trip: tripView(updated, "driver") });
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
       if (e.status === 400) {
@@ -893,7 +999,8 @@ router.post(
  * accepted or arrived (an offer is declined instead), admins any live
  * status. The reason must belong to the caller's set for the trip's stage
  * (lib/cancel-reasons.ts). A same-actor replay returns 200; a cancel that
- * lost a race with accept, arrive, start or dispatch returns 409.
+ * lost a race with accept, arrive, start or dispatch returns 409. Before an
+ * accept, a passenger's cancel is tried again when only the offer changed.
  *
  * `clientRequestId` marks a current build: without it (builds from before
  * Part 23) the old single reason list is still accepted at any passenger
@@ -932,12 +1039,12 @@ router.post("/trips/:id/cancel", requireAuth, async (req, res): Promise<void> =>
     return;
   }
   if (result.kind === "replay") {
-    res.json({ trip: cancelFieldsForViewer(result.trip, result.actor), idempotentReplay: true });
+    res.json({ trip: tripView(result.trip, result.actor), idempotentReplay: true });
     return;
   }
   await result.after();
   res.json({
-    trip: cancelFieldsForViewer(result.trip, result.actor),
+    trip: tripView(result.trip, result.actor),
     driverOffline: result.driverOffline,
     ...(result.driverOffline ? { notice: DRIVER_OFFLINE_NOTICE } : {}),
   });
@@ -951,21 +1058,6 @@ const RateTripBody = z.object({
   comment: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(5).default([]),
 });
-export const DRIVER_FEEDBACK_TAGS = new Set([
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-]);
-const PASSENGER_FEEDBACK_TAGS = new Set([
-  "Ready at pickup",
-  "Polite",
-  "Clear directions",
-  "Late pickup",
-  "Unsafe behavior",
-]);
 
 router.post("/trips/:id/rate", requireAuth, async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
@@ -1088,7 +1180,7 @@ router.post(
     }
     if (!forceCloseAllowed(current.status)) {
       if (current.status === outcome) {
-        res.json({ trip: current, idempotentReplay: true });
+        res.json({ trip: tripView(current, "admin"), idempotentReplay: true });
         return;
       }
       res.status(409).json({ error: "Trip is already finished" });
@@ -1143,7 +1235,7 @@ router.post(
     if (!closed) {
       const [latest] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId)).limit(1);
       if (latest?.status === outcome) {
-        res.json({ trip: latest, idempotentReplay: true });
+        res.json({ trip: tripView(latest, "admin"), idempotentReplay: true });
         return;
       }
       res.status(409).json({ error: "Trip changed while closing it. Reload and try again." });
@@ -1155,10 +1247,10 @@ router.post(
     // Participants listen on this channel: never the admin's free-text reason.
     await safePublishTripUpdate(tripId, {
       event: outcome,
-      trip: cancelFieldsForViewer(closed, "passenger"),
+      trip: tripView(closed, "passenger"),
       forceClosed: true,
     });
-    res.json({ trip: closed });
+    res.json({ trip: tripView(closed, "admin") });
   },
 );
 

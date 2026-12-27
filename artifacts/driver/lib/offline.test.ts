@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeniedPersistPath, shouldPersistQuery, LIVE_QUERY_TAG } from "./query-persist-rules";
+import { OFFLINE_TEXT } from "./chat-copy";
 import {
+  NO_SIGNAL_BANNER,
   OFFLINE_ACTION_MESSAGE,
+  SIGNAL_BACK_BANNER,
   isOfflineState,
   offlineAwareErrorMessage,
   setDeviceOffline,
@@ -21,11 +27,26 @@ describe("shouldPersistQuery", () => {
       ["/api/trips/12/messages"], // trip chat (Part 26): readable offline
       ["/api/analytics/earnings", { startDate: "2026-12-15" }],
       ["/api/fixed-loop/operator/runs", { date: "2026-12-15" }],
-      ["/api/fixed-loop/runs/4/manifest"],
       ["/api/drivers/charging-stations", { lat: 1 }],
+      ["/api/map/routes"], // road lines and stops: no people, no positions
+      ["/api/public/service-map"],
     ]) {
       assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
     }
+  });
+
+  it("keeps the passengers of an e-jeep trip only until the day after it, however often the app starts", () => {
+    // 12:30 AM on Dec 24 in Manila.
+    const now = new Date("2026-12-23T16:30:00.000Z");
+    const saved = (serviceDate?: string) =>
+      shouldPersistQuery(q(["/api/fixed-loop/runs/4/manifest"], "success", { run: { id: 4, serviceDate }, reservations: [] }), now);
+    assert.equal(saved("2026-12-24"), true);
+    assert.equal(saved("2026-12-23"), true);
+    assert.equal(saved("2026-12-22"), false);
+    assert.equal(saved(undefined), false);
+    // An old copy is not read back either: a restore starts its day again.
+    const persister = readFileSync(new URL("./query-persist.ts", import.meta.url), "utf8");
+    assert.match(persister, /const queries = saved\.clientState\.queries\.filter\(\(query\) => shouldPersistQuery\(query\)\);\s*return \{ \.\.\.saved, clientState: \{ \.\.\.saved\.clientState, queries \} \};/);
   });
 
   it("never persists live, wallet, admin or unknown data", () => {
@@ -36,6 +57,11 @@ describe("shouldPersistQuery", () => {
       ["/api/drivers/location"],
       ["/api/fixed-loop/runs/4/availability"],
       ["/api/fixed-loop/runs/4/passenger-locations"],
+      // Who waits where is live only; the route is kept by itself, without counts.
+      ["/api/drivers/me/etrike-route"],
+      ["/api/drivers/me/etrike-route", LIVE_QUERY_TAG],
+      ["/api/map/live"],
+      ["/api/map/routes/7"],
       ["/api/wallet"],
       ["/api/admin/drivers/applications"],
       ["/api/admin/charging-stations"],
@@ -87,12 +113,11 @@ describe("shouldPersistQuery", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
   });
 
-  it("never persists queue, SOS, shift-check, walk-up or offer state", () => {
+  it("never persists queue, SOS, walk-up or offer state", () => {
     for (const key of [
       ["/api/drivers/me/queue"],
       ["/api/drivers/me/sos/active"],
       ["/api/drivers/me/sos"],
-      ["/api/drivers/me/shift-check"],
       ["/api/drivers/me/walk-ups"],
       ["/api/drivers/me/walk-ups/open"],
       ["/api/drivers/me/offers"],
@@ -154,6 +179,13 @@ describe("shouldPersistQuery", () => {
     assert.equal(isDeniedPersistPath("/api/drivers/terminals"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/charging-stations"), false);
   });
+
+  it("never persists the e-trike endpoints (live only)", () => {
+    for (const path of ["/api/drivers/me/etrike-route", "/api/drivers/me/etrike-full", "/api/etrike/routes", "/api/etrike/routes/3", "/api/etrike/waits/current"]) {
+      assert.equal(isDeniedPersistPath(path), true, path);
+      assert.equal(shouldPersistQuery(q([path])), false, path);
+    }
+  });
 });
 
 describe("isOfflineState", () => {
@@ -212,5 +244,33 @@ describe("offlineAwareErrorMessage", () => {
   it("falls back when there is nothing to say", () => {
     assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
     assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");
+  });
+});
+
+describe("the phone has no signal; only a driver is offline (release 2)", () => {
+  it("uses the agreed words", () => {
+    assert.equal(OFFLINE_ACTION_MESSAGE, "No signal. Try again when it's back.");
+    assert.equal(NO_SIGNAL_BANNER, "No signal. Showing saved information.");
+    assert.equal(SIGNAL_BACK_BANNER, "Signal is back");
+    assert.equal(OFFLINE_TEXT, "No signal. Messages will send when it's back.");
+  });
+
+  it("no screen says \"You're offline\" about the phone", () => {
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    // This one means the C-trike driver's shift; the LGU build says "Off duty".
+    const shift = ["lib/cancel-reasons.ts"];
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(join(root, dir))) {
+        const p = `${dir}/${name}`;
+        if (statSync(join(root, p)).isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(name) && !/\.test\.ts$/.test(name)) {
+          // Text on a screen, not a comment.
+          if (/["'`>](You're offline|Back online)|phone is back online/.test(readFileSync(join(root, p), "utf8"))) found.push(p);
+        }
+      }
+    };
+    for (const d of ["app", "components", "contexts", "hooks", "lib"]) walk(d);
+    assert.deepEqual(found.sort(), shift);
   });
 });

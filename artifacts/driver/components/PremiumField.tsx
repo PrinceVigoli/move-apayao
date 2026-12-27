@@ -14,6 +14,8 @@ import { useColors } from "@/hooks/useColors";
 import { minTarget, radius, space, typography } from "@/constants/theme";
 
 type Props = TextInputProps & {
+  /** The box itself, to put the cursor in it. */
+  ref?: React.Ref<TextInput>;
   icon: React.ComponentProps<typeof Feather>["name"];
   secure?: boolean;
   /**

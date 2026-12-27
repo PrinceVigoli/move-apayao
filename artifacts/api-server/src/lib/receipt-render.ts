@@ -32,6 +32,10 @@ const MAX_VALUE_CHARS = 90;
 const text = (value: string | null | undefined, fallback = "—"): string =>
   pdfSafeText(value && value.trim() ? value.trim() : fallback).slice(0, MAX_VALUE_CHARS);
 
+/** "C-trike", as in the apps: the receipt's JSON holds "C-Trike", the word of the reports. */
+const vehicleWord = (label: string | null): string | null =>
+  label?.replace(/^([CE])-(Trike|Jeep)$/, (word) => word[0] + word.slice(1).toLowerCase()) ?? null;
+
 function rule(doc: PdfDoc): void {
   const y = doc.y + 3;
   doc.moveTo(MARGIN, y).lineTo(MARGIN + contentWidth(doc), y).lineWidth(0.5).strokeColor(COLOR_RULE).stroke();
@@ -97,19 +101,20 @@ export function drawReceipt(doc: PdfDoc, receipt: Receipt): void {
     row(doc, "Passengers", formatNumber(receipt.passengers));
     row(doc, "Driver", text(receipt.driver.name));
     row(doc, "Plate", text(receipt.driver.plate));
-    row(doc, "Vehicle", text(receipt.driver.vehicleClass));
+    row(doc, "Vehicle", text(vehicleWord(receipt.driver.vehicleClass)));
     rule(doc);
     for (const line of receipt.fare.lines) amountRow(doc, pdfSafeText(line.label), formatPeso(line.amount));
     amountRow(doc, receipt.fare.totalLabel, receipt.fare.total == null ? "—" : formatPeso(receipt.fare.total), true);
     drawFooter(doc, receipt.footer);
     return;
   }
-  drawHeader(doc, "E-Jeep reservation receipt", receipt.number);
+  drawHeader(doc, "E-jeep reservation receipt", receipt.number);
   row(doc, "Passenger", text(receipt.passengerName));
   row(doc, "Loop", text(`${receipt.loopName} (${receipt.directionLabel})`));
-  row(doc, "Run date", text(receipt.runDate));
-  row(doc, "Departs", text(receipt.departureAtManila));
-  row(doc, "Arrives", text(receipt.arrivalAtManila));
+  // The whole trip's, not those at the passenger's own stops below.
+  row(doc, "Trip date", text(receipt.runDate));
+  row(doc, "Trip start", text(receipt.departureAtManila));
+  row(doc, "Trip end", text(receipt.arrivalAtManila));
   row(doc, "Boarding stop", text(receipt.boardingStop));
   row(doc, "Drop-off stop", text(receipt.dropoffStop));
   row(doc, "Driver", text(receipt.driver.name));

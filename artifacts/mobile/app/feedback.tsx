@@ -1,6 +1,8 @@
 import React, { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
 import { Feather } from "@expo/vector-icons";
 import { useCreateFeedback } from "@workspace/api-client-react";
@@ -22,12 +24,14 @@ const categories = [
 
 export default function FeedbackScreen() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const [category, setCategory] = useState<"bug" | "suggestion" | "other">("bug");
   const [message, setMessage] = useState("");
   const submitFeedback = useCreateFeedback();
+  const tooShort = Array.from(message.trim()).length < 10;
   const submit = () => {
-    if (Array.from(message.trim()).length < 10 || submitFeedback.isPending) return;
+    if (tooShort || submitFeedback.isPending) return;
     submitFeedback.mutate({ data: {
       category,
       message: message.trim(),
@@ -44,8 +48,31 @@ export default function FeedbackScreen() {
     });
   };
   return (
-    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
+    <KeyboardAvoidingView
+      style={[styles.page, { backgroundColor: colors.background }]}
+      behavior="padding"
+      // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
+      keyboardVerticalOffset={-insets.bottom}
+    >
+      <Screen
+        gap={spacing.lg}
+        scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}
+        footer={
+          <>
+            {/* Here, not under the text field: the keyboard hides that place. */}
+            <AppText variant="caption" tone="muted">At least 10 characters · {Array.from(message).length}/2,000</AppText>
+            <Button
+              title="Send feedback"
+              size="lg"
+              onPress={submit}
+              loading={submitFeedback.isPending}
+              disabled={tooShort}
+              accessibilityHint={tooShort ? "At least 10 characters" : undefined}
+              icon={<Feather name="send" size={18} color={tooShort ? colors.mutedForeground : colors.primaryForeground} />}
+            />
+          </>
+        }
+      >
         <ScreenHeader
           title="Send feedback"
           subtitle="Found an app problem or have an idea? Share it with the MOVE Apayao team."
@@ -65,26 +92,22 @@ export default function FeedbackScreen() {
             ))}
           </View>
         </View>
-        <View style={{ gap: spacing.xs }}>
-          <FormField
-            label="Your message"
-            accessibilityLabel="Feedback message"
-            value={message}
-            onChangeText={setMessage}
-            editable={!submitFeedback.isPending}
-            maxLength={2000}
-            multiline
-            placeholder={category === "bug" ? "What happened, and what were you trying to do?" : "Tell us what could be better."}
-            style={styles.message}
-          />
-          <AppText variant="caption" tone="muted">At least 10 characters · {Array.from(message).length}/2,000</AppText>
-        </View>
-        <Button title="Send feedback" size="lg" onPress={submit} loading={submitFeedback.isPending} disabled={Array.from(message.trim()).length < 10} icon={<Feather name="send" size={18} color={Array.from(message.trim()).length < 10 ? colors.mutedForeground : colors.primaryForeground} />} />
+        <FormField
+          label="Your message"
+          accessibilityLabel="Feedback message"
+          value={message}
+          onChangeText={setMessage}
+          editable={!submitFeedback.isPending}
+          maxLength={2000}
+          multiline
+          placeholder={category === "bug" ? "What happened, and what were you trying to do?" : "Tell us what could be better."}
+          style={styles.message}
+        />
         <ListRow
           appearance="card"
           icon="shield"
           title="Need to report a ride or safety issue?"
-          subtitle="Report it to the operations team"
+          subtitle="Report it to the MOVE Apayao team"
           onPress={() => router.push("/report" as never)}
         />
       </Screen>

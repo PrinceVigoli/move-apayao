@@ -2,7 +2,7 @@
   "expo": {
     "name": "MOVE Apayao",
     "slug": "mobile",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon-route-m.png",
     "scheme": "moveapayao",
@@ -19,6 +19,7 @@
     },
     "android": {
       "edgeToEdgeEnabled": true,
+      "allowBackup": false,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
@@ -48,16 +49,16 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a profile photo to help your assigned driver recognise you.",
-          "cameraPermission": false,
+          "photosPermission": "Choose a photo for your profile or to send to your driver.",
+          "cameraPermission": "Take a photo to send to your driver.",
           "microphonePermission": false
         }
       ],
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao uses your location to show nearby e-trikes and set your pickup point.",
-          "locationWhenInUsePermission": "MOVE Apayao uses your location to show nearby e-trikes and set your pickup point."
+          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao uses your location to show rides near you, set your pickup point and, if you choose, show your driver where you are.",
+          "locationWhenInUsePermission": "MOVE Apayao uses your location to show rides near you, set your pickup point and, if you choose, show your driver where you are."
         }
       ]
     ],

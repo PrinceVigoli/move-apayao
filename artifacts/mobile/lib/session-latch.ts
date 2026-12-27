@@ -23,6 +23,22 @@ export function nextSessionLatch<T>(latched: boolean, query: QuerySnapshot<T>, e
   return latched || (query.isFetchedAfterMount && query.isSuccess && query.data !== undefined);
 }
 
+/**
+ * The query, where only an answer from `sinceMs` on counts as fetched. Other
+ * screens ask for the same lists, so the one at hand can be from before the
+ * ride that is on now.
+ */
+export function answeredSince<T>(
+  query: QuerySnapshot<T> & { dataUpdatedAt: number },
+  sinceMs: number,
+): QuerySnapshot<T> {
+  return {
+    data: query.data,
+    isSuccess: query.isSuccess,
+    isFetchedAfterMount: query.isFetchedAfterMount && query.dataUpdatedAt >= sinceMs,
+  };
+}
+
 /** The query's data once latched this session, otherwise undefined. */
 export function sessionData<T>(latched: boolean, query: QuerySnapshot<T>): T | undefined {
   return latched ? query.data : undefined;

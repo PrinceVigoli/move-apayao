@@ -141,6 +141,7 @@ Endpoints (operationId → method and path → auth → response):
 
 - Display names: `"MOVE LGU Driver"` (variant `ejeep`, package `com.moveapayao.driver`) and `"MOVE C-trike Driver"` (variant `trike`, package `com.moveapayao.trike`).
 - Server `app-variant.ts` labels match.
+- The website keeps `<section id="download">`; the driver wrong-app screen opens `<site>/#download`.
 - Passenger home cards, with exact copy:
   - `E-jeep` / `Timetable · LGU`
   - `E-trike` / `Hop on · LGU`

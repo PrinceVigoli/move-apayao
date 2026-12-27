@@ -1,6 +1,6 @@
 # Account deletion operations
 
-The public page is `/delete-account`. Both apps link to it from Account & security. This is a verified request and administrator-processing workflow; it does not claim automatic deletion after 90 days.
+The public page is `/delete-account`. The passenger app links to it from Profile, then Privacy & security; the driver apps from Profile, then Account & security. This is a verified request and administrator-processing workflow; it does not claim automatic deletion after 90 days.
 
 The requester supplies the account email and current password. Deactivated accounts can request deletion with their existing password. The page also offers password-reset requests for active accounts and explains how to contact project support if recovery is unavailable. Never request passwords by email. Support must verify ownership before acting on an email-based request.
 

@@ -10,6 +10,7 @@ import {
   locationModeFor,
   locationOptionsFor,
   needsLocationRestart,
+  positionIsLate,
   preciseLocationWanted,
   stationaryKeepaliveDue,
   taskTickAction,
@@ -54,12 +55,47 @@ test("wiring: go-offline keeps the trail for active work, the Home toggle is blo
   assert.match(ctx, /stopBroadcasting\(\{ keepForActiveWork: true \}\)/);
   assert.match(ctx, /setActiveWorkLocationReason\(activeWorkWanted\)/);
   // Race review B5: the foreground watch queues, sends, then flushes.
-  assert.match(ctx, /enqueuePoints\(\[point\]\)[\s\S]{0,200}mutateAsync\(\{ data: point \}\)[\s\S]{0,120}flushLocationQueue\(\)/);
+  assert.match(ctx, /enqueuePoints\(\[point\]\)[\s\S]{0,120}\.then\(\(\) => sendLivePosition\(point\)\)\s*\.then\(\(\) => flushLocationQueue\(\)\)/);
   const task = readFileSync(new URL("./location-task.ts", import.meta.url), "utf8");
   assert.match(task, /activeWorkSaved: await activeWorkSaved\(\)/);
   assert.match(task, /activeWorkHeldHere: reasons\.has\("activeWork"\)/);
   const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8");
-  assert.match(home, /disabled=\{toggling \|\| offlineBlocked\}/);
+  // More reasons may follow, never instead of these two.
+  assert.match(home, /disabled=\{toggling \|\| offlineBlocked( \|\| [^}]+)?\}/);
+});
+
+test("wiring: updates that began with Location off ask for positions once it is on", () => {
+  // expo-location then runs them without asking Google, and nobody asks later: after an SOS held with Location
+  // off the office got no place from a locked phone, also when the driver had turned Location on.
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const task = read("./location-task.ts");
+  const start = task.match(/async function startUpdates\(\)[\s\S]*?\n\}\n/)?.[0] ?? "";
+  // Looked at before the start: Location coming on in between means asked twice, not never.
+  assert.match(
+    start,
+    /^async function startUpdates\(\): Promise<void> \{\s*const locationOn = \(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) !== false;/,
+  );
+  assert.match(start, /startedSosOnly = sosOnly;\s*startedUnasked = !locationOn;\s*if \(startedUnasked\) lookAgain\(\);\n\}\n$/);
+  const again = task.match(/export function askForPositionsAgain\(\)[\s\S]*?\n\}\n/)?.[0] ?? "";
+  assert.match(again, /if \(!startedUnasked\) return;[\s\S]*?if \(!running\) return;[\s\S]*?\n {4}await startUpdates\(\);/);
+  // Never stopped first: a start that Android refuses (the app is not in front) must leave the updates as they are.
+  assert.doesNotMatch(again, /stopLocationUpdatesAsync/);
+  // At every check that finds Location on: at each return to the app, and every 30 s.
+  assert.match(
+    read("../hooks/useLocationGateCheck.ts"),
+    /return null;\s*(\/\/[^\n]*\s*)?if \(locationGateState\(next\) === "ok"\) \{\s*askForPositionsAgain\(\)\.catch\(/,
+  );
+  // And by itself every second while Location is off: the quick panel pauses nothing, so nobody tells when it comes on,
+  // and a driver who locks the phone seconds later must be found.
+  assert.match(
+    task,
+    /function lookAgain\(\): void \{\s*clearTimeout\(look\);\s*look = setTimeout\(\(\) => void askForPositionsAgain\(\)\.catch\(\(\) => undefined\), 1_000\);\s*\}/,
+  );
+  // Still off: looked at again, nothing started.
+  assert.match(
+    again,
+    /if \(!running\) return;\s*(\/\/[^\n]*\s*)?if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return lookAgain\(\);\s*await startUpdates\(\);/,
+  );
 });
 
 test("locationOptionsFor: precise is BestForNavigation on the 5 s timer with no distance interval", () => {
@@ -114,18 +150,48 @@ test("needsLocationRestart: only a running task in another mode restarts (idempo
   assert.equal(needsLocationRestart({ running: true, startedMode: null, desired: "run" }), true);
 });
 
-test("stationaryKeepaliveDue: only in precise mode, after 45 s without a fix", () => {
+test("stationaryKeepaliveDue: after 45 s without a fix", () => {
   const now = 1_000_000;
   assert.equal(KEEPALIVE_AFTER_MS, 45_000);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: now - 45_001, nowMs: now }), true);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: now - 10_000, nowMs: now }), false);
-  assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: null, nowMs: now }), true);
-  assert.equal(stationaryKeepaliveDue({ precise: false, lastFixAtMs: null, nowMs: now }), false);
+  const due = (...sentAtMs: (number | null)[]) => stationaryKeepaliveDue({ sentAtMs, nowMs: now });
+  assert.equal(due(null, null), true);
+  assert.equal(due(now - 45_001, null), true);
+  assert.equal(due(null, now - 45_000), false);
+  assert.equal(due(now - 60_000, now - 10_000), false, "the newer of the two counts");
+  assert.equal(due(now - 10_000, now - 60_000), false);
+  // The phone's clock was an hour ahead and was put right: what was sent before lies in the future.
+  assert.equal(due(now + 3_600_000, now + 3_500_000), true, "not silent for an hour");
+  assert.equal(due(now + 3_600_000, now - 10_000), false, "and then every 45 s again, not at every look");
+});
+
+test("wiring: a driver who stands and waits for a ride goes on sending, not only during one", () => {
+  // Without "Allow all the time" the open app's own watch waits for 10 metres: after 3 minutes at the terminal
+  // the server offered such a driver no ride any more, while the page said "Online".
+  const ctx = readFileSync(new URL("../contexts/DriverStatusContext.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const backstop = ctx.match(/useEffect\(\(\) => \{\n {4}if \(!isOnline\) return;\n {4}let inFlight = false;[\s\S]*?\n {2}\}, \[isOnline, precise\]\);/)?.[0] ?? "";
+  assert.match(backstop, /const sentAtMs = \[lastBackgroundFixAtMs\(\), lastForegroundSentAtRef\.current\];\s*if \(!stationaryKeepaliveDue\(\{ sentAtMs, nowMs: Date\.now\(\) \}\)\) return;/);
+  assert.match(backstop, /if \(point\) void sendLivePosition\(point\);/);
+  assert.match(backstop, /mayShowUserSettingsDialog: false/);
+  assert.match(backstop, /\}, 15_000\);/);
+});
+
+test("positionIsLate: one that waited on the phone, not one of a clock that was put right", () => {
+  const now = 10_000_000;
+  const late = (takenAgo: number, newestAgo: number | null) =>
+    positionIsLate({ takenAtMs: now - takenAgo, newestAtMs: newestAgo === null ? null : now - newestAgo, nowMs: now, lastWasLate: false });
+  assert.equal(late(300_000, 2_000), true, "five minutes old, after one of just now");
+  assert.equal(late(0, 5_000), false, "the next one");
+  assert.equal(late(300_000, null), false, "the first one at all: better than none");
+  assert.equal(late(300_000, 305_000), false, "old, but still the newest (the phone's clock is ahead of the satellites)");
+  assert.equal(late(6_000, 2_000), false, "two that changed places on the way: no matter");
+  // The clock was an hour ahead and was put right: every later one has an earlier time than the newest sent.
+  assert.equal(late(0, -3_600_000), false);
+  assert.equal(late(4_000, -3_600_000), false);
 });
 
 test("keepaliveFixMaySend: a fix landing after offline, sign-out or cleanup is dropped", () => {
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: true }), true);
-  assert.equal(keepaliveFixMaySend({ cancelled: true, signedIn: true, online: true }), false, "precise ended / unmounted");
+  assert.equal(keepaliveFixMaySend({ cancelled: true, signedIn: true, online: true }), false, "asked again meanwhile, or unmounted");
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: false, online: true }), false, "signed out");
   assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: false }), false, "went offline");
 });

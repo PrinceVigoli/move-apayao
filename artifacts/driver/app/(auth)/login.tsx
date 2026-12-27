@@ -1,17 +1,16 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
-  ScrollView,
   Pressable,
+  type TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { PremiumField } from "@/components/PremiumField";
 import { Notice } from "@/components/ui/Notice";
 import { minTarget, space, typography } from "@/constants/theme";
@@ -31,13 +30,18 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const passwordField = useRef<TextInput>(null);
+  // Single flight (rule 7): the keyboard's Go and the button together sign in once.
+  const inFlight = useRef(false);
   const [wrongApp, setWrongApp] = useState(false);
   const handleLogin = async () => {
+    if (inFlight.current) return;
     setError(null);
     setInfo(null);
     setWrongApp(false);
     if (!identifier.trim() || !password)
       return setError("Enter your email or phone number and password.");
+    inFlight.current = true;
     setLoading(true);
     try {
       await signInWithPassword(identifier.trim(), password);
@@ -45,8 +49,15 @@ export default function LoginScreen() {
       if (isWrongAppError(err)) setWrongApp(true);
       else setError(err?.message ?? "Could not sign in.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
+  };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+    setWrongApp(false);
   };
   const handleReset = async () => {
     if (!identifier.includes("@"))
@@ -59,20 +70,16 @@ export default function LoginScreen() {
     }
   };
   return (
-    <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <View
         pointerEvents="none"
         style={[styles.glow, { backgroundColor: colors.primary + "18" }]}
       />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 },
+          { paddingTop: 28, paddingBottom: insets.bottom + 28 },
         ]}
-        keyboardShouldPersistTaps="handled"
       >
         <SosNotSentCard />
         <BrandHero />
@@ -90,17 +97,23 @@ export default function LoginScreen() {
             icon="user"
             label="Email or phone"
             value={identifier}
-            onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
+            onChangeText={typed(setIdentifier)}
             autoCapitalize="none"
             autoComplete="username"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordField.current?.focus()}
           />
           <PremiumField
+            ref={passwordField}
             icon="lock"
             label="Password"
             value={password}
-            onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
+            onChangeText={typed(setPassword)}
             secure
             autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
         </View>
         {wrongApp && <WrongAppGate inline />}
@@ -147,8 +160,8 @@ export default function LoginScreen() {
             wrap
           />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </FormScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({

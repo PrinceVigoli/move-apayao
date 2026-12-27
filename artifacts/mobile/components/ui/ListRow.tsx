@@ -1,8 +1,9 @@
 import React from "react";
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { radius, spacing } from "@/constants/theme";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
@@ -129,7 +130,7 @@ export function ListRow({
   }
 
   return (
-    <Pressable
+    <TapOnce
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -145,7 +146,7 @@ export function ListRow({
       ]}
     >
       {content}
-    </Pressable>
+    </TapOnce>
   );
 }
 

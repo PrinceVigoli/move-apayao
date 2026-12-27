@@ -26,6 +26,8 @@ import { logger } from "./logger";
 import { sendPushToUser } from "./push";
 import { publishTripUpdate } from "./redis";
 import { NO_SHOW_LOCATION_FRESH_MS } from "./freshness";
+import { restoreQueueEntry } from "./terminal-queue-db";
+import { PRE_ACCEPT } from "./trip-status";
 import { getBestDriverLocations } from "./vehicles";
 
 export type CancelViewer = "passenger" | "driver" | "admin";
@@ -44,8 +46,11 @@ export type CancelTripResult =
 
 const TRIP_CHANGED = {
   status: 409,
-  body: { error: "This trip already changed — refresh", code: "TRIP_CHANGED" },
+  body: { error: "This trip already changed. Refresh and try again.", code: "TRIP_CHANGED" },
 } as const;
+
+/** The passenger can still answer the fare question, by database time. */
+export const fareQuestionOpenSql = sql<boolean>`coalesce(${tripsTable.fareConfirmStatus} = 'pending' and ${tripsTable.fareConfirmExpiresAt} > now(), false)`;
 
 /** Who the caller is for this trip, or null when they may not cancel it. */
 function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<CancelActor, "system"> | null {
@@ -92,9 +97,23 @@ async function hasRecentMockedFix(driverId: string, now: Date): Promise<boolean>
   }
 }
 
+/** How often a passenger's cancel is tried again when only the offer changed. */
+const CANCEL_RETRIES = 2;
+
+const isPreAccept = (status: string): boolean => (PRE_ACCEPT as readonly string[]).includes(status);
+
 /** The same actor cancelled it already (rule 1 / C18): a replay, 200. */
 function isReplay(trip: Trip, userId: string): boolean {
   return trip.status === "cancelled" && trip.cancelledBy === userId;
+}
+
+interface CancelTripInput {
+  tripId: number;
+  user: { id: string; role: string };
+  reason: string;
+  details?: string | null;
+  /** No clientRequestId: a build from before Part 23 (legacy reason codes accepted). */
+  legacy: boolean;
 }
 
 /**
@@ -102,26 +121,29 @@ function isReplay(trip: Trip, userId: string): boolean {
  * must belong to the caller's set for the trip's current status. One
  * conditional `UPDATE … WHERE status = <stage> AND driver_id = <locked
  * driver>` settles races with accept, arrive, start and dispatch; the loser
- * gets 409, a same-actor replay 200.
+ * gets 409, a same-actor replay 200. While no driver has accepted, an offer
+ * that goes out or ends in between is nothing the passenger did or sees: their
+ * cancel is tried again with the trip as it is then, never after an accept.
  *
  * Inside the transaction, after the driver lock: the update, the shift end
  * for `vehicle_problem` / `driver_emergency` (so the driver can't be
  * dispatched between the cancel and going offline), and the `safety_report`
  * incident (so a cancel never commits without its report). After commit:
  * availability, the trip publish, the pushes.
+ *
+ * A passenger's cancel while the fare question is open also declines the new
+ * fare (release 2), so it is as free as answering "cancel": it keeps its own
+ * reason, counts against nobody, and gives the driver their queue place back.
  */
-export async function cancelTripAs(input: {
-  tripId: number;
-  user: { id: string; role: string };
-  reason: string;
-  details?: string | null;
-  /** No clientRequestId: a build from before Part 23 (legacy reason codes accepted). */
-  legacy: boolean;
-}): Promise<CancelTripResult> {
-  const { tripId, user } = input;
-  const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
+export async function cancelTripAs(input: CancelTripInput): Promise<CancelTripResult> {
+  const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, input.tripId));
   if (!trip) return { kind: "error", status: 404, body: { error: "Trip not found" } };
+  return cancelReadTrip(input, trip, CANCEL_RETRIES);
+}
 
+/** Cancels `trip` as it was read; it must still have that status and driver. */
+async function cancelReadTrip(input: CancelTripInput, trip: Trip, retries: number): Promise<CancelTripResult> {
+  const { tripId, user } = input;
   const actor = actorFor(trip, user);
   if (!actor) {
     // A driver released from this trip, or a stranger.
@@ -189,6 +211,10 @@ export async function cancelTripAs(input: {
         cancelledByRole: actor,
         cancelStage: stage,
         offerExpiresAt: null,
+        fareConfirmStatus:
+          actor === "passenger"
+            ? sql`case when ${fareQuestionOpenSql} then 'declined' else ${tripsTable.fareConfirmStatus} end`
+            : undefined,
       })
       .where(
         and(
@@ -201,6 +227,9 @@ export async function cancelTripAs(input: {
       )
       .returning();
     if (!updated) return { kind: "lost" as const };
+    if (updated.fareConfirmStatus === "declined" && updated.driverId) {
+      await restoreQueueEntry(trx, tripId, updated.driverId);
+    }
 
     let shiftEnded: EndShiftResult | null = null;
     if (effects.goOffline && updated.driverId) shiftEnded = await endDriverShift(trx, updated.driverId);
@@ -235,6 +264,10 @@ export async function cancelTripAs(input: {
   if (outcome.kind === "lost") {
     const [latest] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
     if (latest && isReplay(latest, user.id)) return { kind: "replay", actor, trip: latest };
+    // With `latest`, not a new read: an accept right after it is a 409 again.
+    if (retries > 0 && actor === "passenger" && latest && isPreAccept(stage) && isPreAccept(latest.status)) {
+      return cancelReadTrip(input, latest, retries - 1);
+    }
     return { kind: "error", ...TRIP_CHANGED };
   }
 
@@ -248,7 +281,7 @@ export async function cancelTripAs(input: {
   };
 }
 
-async function afterTripCancelled(
+export async function afterTripCancelled(
   trip: Trip,
   actor: Exclude<CancelActor, "system">,
   shiftEnded: EndShiftResult | null,
@@ -272,7 +305,7 @@ async function afterTripCancelled(
   );
 
   const notify = (userId: string, audience: "passenger" | "driver") => {
-    const { title, body } = cancelNotice({ actor, reasonCode: trip.cancelReasonCode }, audience);
+    const { title, body } = cancelNotice({ actor, reasonCode: trip.cancelReasonCode, fareConfirmStatus: trip.fareConfirmStatus }, audience);
     void sendPushToUser(userId, {
       title,
       body,

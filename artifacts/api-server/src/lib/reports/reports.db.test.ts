@@ -201,7 +201,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     // Trip rows carry passengerKey (the full id, for counting unique passengers
     // only); no sheet has a column for it, so the renderers never write it.
     const [phoneRow] = await exec<{ phone: string; email: string }>(sql`select phone, email from users where id = ${passenger}`);
-    const documents = [tripsDocument(trips), driversDocument(drivers), ejeepRunsDocument(runs), safetyDocument(safety)];
+    const documents = [tripsDocument(trips, PROVINCE), driversDocument(drivers), ejeepRunsDocument(runs), safetyDocument(safety)];
     for (const doc of documents) {
       for (const sheet of doc.sheets) assert.ok(sheet.columns.every((c) => c.key !== "passengerKey"), sheet.name);
     }

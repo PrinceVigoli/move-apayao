@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import * as Location from "expo-location";
+import { nextPlace, placeReader, type Place } from "@/lib/own-place";
 
 // Apayao provincial center — used as a safe fallback when the device has not
 // yet returned a fix or the user denied the location permission. Keeps the UI
@@ -17,7 +18,10 @@ export type LocationState = {
   isFallback: boolean;
   /** Human-readable error, if any. */
   error: string | null;
-  /** Manually re-request a fresh fix (e.g. pull-to-refresh). */
+  /**
+   * Reads the position again (the page comes back, pull-to-refresh). The last
+   * good one stays meanwhile, and also when no new one can be had.
+   */
   refresh: () => Promise<void>;
 };
 
@@ -31,47 +35,52 @@ export type LocationState = {
  * rest of the screen still has usable coordinates.
  */
 export function useLocation(): LocationState {
-  const [lat, setLat] = useState<number>(APAYAO_FALLBACK.lat);
-  const [lon, setLon] = useState<number>(APAYAO_FALLBACK.lon);
+  const [place, setPlace] = useState<Place | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [permission, setPermission] =
     useState<LocationState["permission"]>("undetermined");
-  const [isFallback, setIsFallback] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [read] = useState(() =>
+    placeReader(
+      {
+        granted: async (ask) => {
+          const { status } = ask
+            ? await Location.requestForegroundPermissionsAsync()
+            : await Location.getForegroundPermissionsAsync();
+          setPermission(status);
+          return status === "granted";
+        },
+        current: async (ask) => {
+          const { coords } = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+            mayShowUserSettingsDialog: ask,
+          });
+          return { lat: coords.latitude, lon: coords.longitude };
+        },
+      },
+      (now) => setPlace((known) => nextPlace(known, now)),
+    ),
+  );
+
   const load = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setPermission(status);
-
-      if (status !== "granted") {
-        // Keep the fallback coordinates so weather / nearby still render.
-        setIsFallback(true);
-        setError("Location permission denied. Showing Apayao area.");
-        return;
-      }
-
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setLat(pos.coords.latitude);
-      setLon(pos.coords.longitude);
-      setIsFallback(false);
+      await read();
     } catch (e) {
-      setIsFallback(true);
       setError(
         e instanceof Error ? e.message : "Could not determine your location.",
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [read]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  return { lat, lon, loading, permission, isFallback, error, refresh: load };
+  // Without a place the fallback coordinates, so weather / nearby still render.
+  const { lat, lon } = place ?? APAYAO_FALLBACK;
+  return { lat, lon, loading, permission, isFallback: !place, error, refresh: load };
 }

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
 import * as Location from "expo-location";
 import * as Haptics from "expo-haptics";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
-import { setSosLocationReason } from "@/lib/location-task";
+import { askForPositionsAgain, setSosLocationReason } from "@/lib/location-task";
 import { getSessionUserId } from "@/lib/session";
 import { uuidV4 } from "@/lib/trike-home";
 import {
@@ -26,19 +26,18 @@ import {
 } from "@/lib/sos-outbox";
 import {
   SOS_ACTIVE_POLL_MS,
-  SOS_SENT_BODY,
+  SOS_CLOSED_BODY,
+  SOS_CLOSED_TITLE,
   SOS_SENT_TITLE,
   SOS_TICK_MS,
+  closedByOffice,
   sosIsActive,
   sosLocationReasonFor,
   sosOwnerFrom,
-  supportPhoneFrom,
+  sosSentBody,
   type SosFix,
   type SosLocalState,
 } from "@/lib/sos-core";
-
-/** The office number from the build env (Part 17); null hides its buttons. */
-export const SUPPORT_PHONE = supportPhoneFrom(process.env.EXPO_PUBLIC_SUPPORT_PHONE);
 
 const FRESH_FIX_TIMEOUT_MS = 10_000;
 
@@ -85,31 +84,64 @@ function toFix(pos: Location.LocationObject | null): SosFix | null {
   };
 }
 
+/**
+ * The office closed the SOS. Android drops a box that is asked for while the
+ * phone is locked or another app is in front: it comes when the driver is back.
+ */
+function tellClosed(): void {
+  const show = () => Alert.alert(SOS_CLOSED_TITLE, SOS_CLOSED_BODY);
+  if (AppState.currentState === "active") return show();
+  const sub = AppState.addEventListener("change", (next) => {
+    if (next !== "active") return;
+    sub.remove();
+    show();
+  });
+}
+
 /** A fix without waiting: the last known one, at most a minute old. */
 async function quickFix(): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
   return toFix(await Location.getLastKnownPositionAsync({ maxAge: 60_000 }).catch(() => null));
 }
 
+/** A place came, so Location is on: updates that began without it ask now, before the phone goes back into a pocket. */
+function here(pos: Location.LocationObject): SosFix | null {
+  void askForPositionsAgain().catch(() => undefined);
+  return toFix(pos);
+}
+
 /**
  * A fresh fix for a due send. One-off reads, never a watch, so no second
  * watcher runs beside the shift's (the background task covers the rest).
- * Location off sends nothing: the raise then goes without a position.
+ * Location off sends nothing: the raise then goes without a position, and at
+ * once. Android's own "turn on location" question would hold it back.
  */
-async function freshFix(): Promise<SosFix | null> {
+async function freshFix(step: "raise" | "location"): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
   const recent = await Location.getLastKnownPositionAsync({ maxAge: 20_000 }).catch(() => null);
-  if (recent) return toFix(recent);
+  if (recent) return here(recent);
+  if ((await Location.hasServicesEnabledAsync().catch(() => null)) === false) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let left: { remove(): void } | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), FRESH_FIX_TIMEOUT_MS);
+    // Timers stand still behind the call to 911 and while the phone is locked: the alert does not wait there.
+    if (step !== "raise") return;
+    if (AppState.currentState !== "active") return resolve(null);
+    left = AppState.addEventListener("change", (next) => {
+      if (next !== "active") resolve(null);
+    });
   });
   const pos = await Promise.race([
-    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+      mayShowUserSettingsDialog: false,
+    }).catch(() => null),
     timeout,
   ]);
   clearTimeout(timer);
-  return toFix(pos);
+  left?.remove();
+  return pos && here(pos);
 }
 
 /**
@@ -150,6 +182,8 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   const triggering = useRef(false);
   const ownerRef = useRef(ownerId);
   ownerRef.current = ownerId;
+  const sosRef = useRef(sos);
+  sosRef.current = sos;
 
   // The stored SOS of this driver, at app start and at every sign-in.
   // Reopening the app with an SOS stored returns to the SOS screen.
@@ -178,17 +212,20 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
     () =>
       subscribeSos((state, event) => {
         if (state && state.ownerId !== ownerRef.current) return;
+        const before = sosRef.current;
         setSos(state);
-        if (event === "accepted") {
+        if (state && event === "accepted") {
           setConfirmed(true);
           setVisible(true);
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-          AccessibilityInfo.announceForAccessibility(`${SOS_SENT_TITLE}. ${SOS_SENT_BODY}`);
+          AccessibilityInfo.announceForAccessibility(`${SOS_SENT_TITLE}. ${sosSentBody(state)}`);
         } else if (event === "updated") {
           setConfirmed(true);
         } else if (event === "closed") {
           setVisible(false);
-          AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
+          // The box is read out by itself.
+          if (closedByOffice(before)) tellClosed();
+          else AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
         }
       }),
     [],

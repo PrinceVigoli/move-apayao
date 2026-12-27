@@ -32,3 +32,33 @@ test("the on-demand pages are c-trike only and analytics names the e-trike km da
   assert.match(card, /etrikeCutoverNotes\(/)
   assert.match(card, /etrikeGpsKmFrom/)
 })
+
+test("the fare page says that the driver's road to the pickup is charged too", () => {
+  const page = read("../pages/fare-policy.tsx")
+  assert.doesNotMatch(page, /Google road-route distance/)
+  assert.match(page, /help: "Charged for the driver's road to the pickup plus the trip\."/)
+  assert.match(page, />Km charged<\/th>/)
+  assert.match(page, /Km charged = driver to pickup \+ trip\./)
+  // A booked ride gets its final fare with its driver, at the rates it was booked with.
+  assert.doesNotMatch(page, /keep\s+their\s+fares|Existing quotes/)
+  assert.match(page, /New bookings will use these rates\. Rides already booked keep theirs\./)
+  assert.match(page, /Rides already booked keep\s+the rates they were booked with\./)
+})
+
+test("the e-jeep pin dialog says that passengers and drivers see the pin", () => {
+  const editor = read("../components/ejeep-stops-editor.tsx")
+  assert.doesNotMatch(editor, /not the pin/)
+  assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-jeep really stops\./)
+})
+
+test("fare page: a refused save shows the server's reason, read where this client puts it", () => {
+  const page = read("../pages/fare-policy.tsx")
+  assert.match(page, /error\?\.data\?\.error \?\? "Please try again\."/)
+  assert.doesNotMatch(page, /error\?\.response/)
+})
+
+test("e-trike stops: the admin is told that people see the pin, not only the name", () => {
+  const editor = read("../components/etrike-stops-editor.tsx")
+  assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-trike really stops\./)
+  assert.doesNotMatch(editor, /see the stop names?\./)
+})

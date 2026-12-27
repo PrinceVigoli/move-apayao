@@ -34,8 +34,8 @@ function makeLimiter(
   limit: number,
   /** true: per signed-in user (IP fallback); a function: a custom key; false: per IP. */
   byUser: boolean | ((req: Request) => string) = false,
-  /** JSON body for the 429; omitted, the library's default text is kept. */
-  limitedBody?: Record<string, unknown>,
+  /** JSON body for the 429, or a function that makes it; omitted, the library's default text is kept. */
+  limitedBody?: Record<string, unknown> | ((req: Request) => Record<string, unknown>),
   /** Requests this limiter never counts or blocks. */
   skip?: (req: Request) => boolean,
 ): RateLimitRequestHandler {
@@ -127,6 +127,34 @@ export const NAV_RATE_LIMITED_BODY = {
   code: "NAV_RATE_LIMITED",
 } as const;
 export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);
+
+// Release 2: "+ 1 hopped on" and "− 1 got off", 120 a minute per driver. Its
+// own counter: a whole e-jeep gets on at one stop, and a phone that was without
+// signal sends its saved taps one after the other.
+export const hopTapLimiter = makeLimiter("hop-tap", 60_000, 120, true, {
+  error: "Too many taps at once. Try again in a minute.",
+});
+
+// Release 2: fare estimates, 30 a minute per passenger. Every new pair of
+// places is a paid route from Google. Its own counter: the map's polls count
+// in readIntensiveLimiter.
+export const fareEstimateLimiter = makeLimiter("fare-estimate", 60_000, 30, true, {
+  error: "Too many fare checks. Try again in a minute.",
+  code: "FARE_RATE_LIMITED",
+});
+
+// Release 2: chat photo uploads, 20 a minute per user, checked before any
+// byte of the photo is read. The body is the chat's own rate answer, so the
+// app waits and tries again.
+export const chatPhotoLimiter = makeLimiter("chat-photo", 60_000, 20, true, (req) => {
+  const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+  const seconds = resetTime ? Math.ceil((resetTime.getTime() - Date.now()) / 1000) : 60;
+  return {
+    error: "You're sending messages too fast. Wait a moment.",
+    code: "CHAT_RATE_LIMITED",
+    retryAfter: Math.min(60, Math.max(1, seconds)),
+  };
+});
 
 // Part 21: creating a trip share link, 10 an hour per passenger. Each create
 // rotates the link, so a client stuck in a loop would keep killing the link

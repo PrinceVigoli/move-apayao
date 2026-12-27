@@ -87,13 +87,23 @@ test("trip export loader: trike rows and totals, no passenger data, scope, e-jee
     assert.equal(app.id, done!.id);
     assert.equal(app.fare, 74);
     assert.equal(app.km, 3.2);
-    assert.equal(app.rating, 4);
+    // The passenger gave 4 stars: that is for the office (below), not for the driver's own file.
+    assert.equal(app.rating, null);
+    assert.ok(!trike.columns.some((c) => c.key === "rating"));
     assert.equal(app.pickup, "18.3, 121.37");
     assert.equal(app.dropoff, "18.25, 121.41");
     assert.equal(trike.totals.count, 2);
     assert.equal(trike.totals.fare, 114);
     assert.equal(trike.totals.km, 4.7);
     assert.equal(trike.totals.passengers, 3);
+
+    // --- a fare that covers the driver's road to the pickup: 40 + (1.5 + 2) x 8 + 10 = 78, nothing in Other
+    await db.execute(sql`
+      update trips set distance_km = 2, pickup_leg_km = 1.5, pickup_leg_source = 'osrm', fare_amount = 78 where id = ${done!.id}`);
+    const legged = (await loadTripExport(trikeDriver, range, generatedAt)).rows.find((r) => r.source === "App trip")!;
+    assert.equal(legged.fare, 78);
+    assert.equal(legged.distance, 28);
+    assert.equal(legged.other, 0);
 
     // --- nothing identifying the passenger is anywhere in the document
     const text = JSON.stringify(trike);
@@ -107,7 +117,10 @@ test("trip export loader: trike rows and totals, no passenger data, scope, e-jee
 
     // --- scope: a municipal admin gets only their own town's drivers
     const luna = { kind: "municipality", municipality: "Luna" } as const;
-    assert.equal((await loadTripExport(trikeDriver, range, generatedAt, luna)).rows.length, 2);
+    const office = await loadTripExport(trikeDriver, range, generatedAt, luna);
+    assert.equal(office.rows.length, 2);
+    assert.equal(office.columns.at(-1)?.header, "Rating");
+    assert.equal(office.rows.find((r) => r.source === "App trip")!.rating, 4);
     await assert.rejects(() => loadTripExport(otherDriver, range, generatedAt, luna), DriverNotFound);
     assert.equal((await loadTripExport(otherDriver, range, generatedAt, { kind: "province" })).driver.name, "Pedro Reyes");
     await assert.rejects(() => loadTripExport(passenger, range, generatedAt), DriverNotFound);

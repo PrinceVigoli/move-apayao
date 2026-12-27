@@ -26,10 +26,12 @@ import {
 import { syncDutySession } from "./etrike-duty-db";
 // etrike-live imports loadLiveEtrikeDrivers from here; both sides use the other only inside functions.
 import { clearEtrikeLiveState } from "./etrike-live";
-import { EtrikeError, endWaits, waitingCountsByStop } from "./etrike-waits-db";
+import { EtrikeError, endWaits, waitingCountsByStop, type WaitingCount } from "./etrike-waits-db";
 import { ETRIKE_LIVE_FRESH_MS } from "./freshness";
-import { computeDrivingLegs, type DrivingLegs } from "./google-routes";
+import { computeDrivingLegs, summariseLegs, type DrivingLegs } from "./google-routes";
+import { fetchOsrmLine } from "./osrm-line";
 import { isUniqueViolation } from "./pg-errors";
+import { builtLine } from "./road-line";
 import { getBestDriverLocations } from "./vehicles";
 
 /**
@@ -74,7 +76,7 @@ async function audit(trx: Transaction, actorId: string, action: string, metadata
 // ---- Reads ----
 
 /** Active stops of the given routes, each in sequence order. */
-async function loadStopsByRoute(reader: Reader, routeIds: number[]): Promise<Map<number, EtrikeStopRow[]>> {
+export async function loadStopsByRoute(reader: Reader, routeIds: number[]): Promise<Map<number, EtrikeStopRow[]>> {
   const byRoute = new Map<number, EtrikeStopRow[]>();
   if (routeIds.length === 0) return byRoute;
   const rows = await reader
@@ -106,7 +108,7 @@ export async function loadRouteStops(reader: Reader, routeId: number): Promise<E
 }
 
 /** The contract `EtrikeStop`s of a route's active stops, with live waits per stop. */
-export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, number>): EtrikeStop[] {
+export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, WaitingCount>): EtrikeStop[] {
   const labels = directionLabels(stops);
   return stops.map((s) => ({
     id: s.id,
@@ -116,7 +118,8 @@ export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, numbe
     lon: s.lon,
     isEnd: s.isEnd,
     directionLabel: labels.get(s.id)!,
-    waitingCount: waiting.get(s.id) ?? 0,
+    waitingCount: waiting.get(s.id)?.all ?? 0,
+    spotWaitingCount: waiting.get(s.id)?.atSpots ?? 0,
   }));
 }
 
@@ -163,12 +166,17 @@ export function toEtrikeRouteSummary(route: LoopRoute, stopCount: number, liveVe
 }
 
 /** Active e-trike routes, by name. */
-export async function listEtrikeRouteSummaries(): Promise<EtrikeRouteSummary[]> {
-  const routes = await db
+export async function activeEtrikeRoutes(reader: Reader = db): Promise<LoopRoute[]> {
+  return reader
     .select()
     .from(loopRoutesTable)
     .where(and(isEtrike, eq(loopRoutesTable.isActive, true)))
     .orderBy(asc(loopRoutesTable.name), asc(loopRoutesTable.id));
+}
+
+/** Active e-trike routes with how many stops and live e-trikes each has. */
+export async function listEtrikeRouteSummaries(): Promise<EtrikeRouteSummary[]> {
+  const routes = await activeEtrikeRoutes();
   const ids = routes.map((r) => r.id);
   if (ids.length === 0) return [];
   const [stopCounts, live] = await Promise.all([
@@ -242,9 +250,18 @@ export async function listAdminEtrikeRoutes(): Promise<AdminEtrikeRoute[]> {
 
 // ---- Route and stop edits ----
 
-/** Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back to the first. */
-function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
-  return computeDrivingLegs([...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon })));
+/**
+ * Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back
+ * to the first. From Google, else from our own road service. With neither, the
+ * legs are straight-line guesses and there is no line.
+ */
+async function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
+  const loop = [...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon }));
+  const legs = await computeDrivingLegs(loop);
+  if (legs.source !== "haversine_fallback") return legs;
+  const road = await fetchOsrmLine(loop);
+  const line = road && builtLine(road.points);
+  return line ? summariseLegs(road.legs, line.polyline, "osrm") : legs;
 }
 
 const routeGeometry = (legs: DrivingLegs) => ({
@@ -503,12 +520,13 @@ export async function removeEtrikeAssignment(trx: Transaction, driverId: string)
 
 /** The driver's e-trike assignment with what the live paths need to know, or null when unassigned. */
 export async function loadDriverEtrikeAssignment(driverId: string): Promise<{ vehicleId: number; routeId: number;
-  stopsVersion: number; routeActive: boolean; onShift: boolean; serviceClass: string } | null> {
+  stopsVersion: number; routePolyline: string | null; routeActive: boolean; onShift: boolean; serviceClass: string } | null> {
   const [row] = await db
     .select({
       vehicleId: loopVehiclesTable.id,
       routeId: loopVehiclesTable.routeId,
       stopsVersion: loopRoutesTable.stopsVersion,
+      routePolyline: loopRoutesTable.routePolyline,
       routeActive: loopRoutesTable.isActive,
       onShift: driverProfilesTable.isOnShift,
       serviceClass: driverProfilesTable.serviceClass,

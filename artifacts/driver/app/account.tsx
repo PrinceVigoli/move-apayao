@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -15,11 +15,16 @@ import { useColors } from "@/hooks/useColors";
 import { PremiumField } from "@/components/PremiumField";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SectionTitle } from "@/components/ui/TabScreen";
 import { space, typography } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
+import { APP_VARIANT } from "@/lib/app-variant";
 import { openLegalDocument } from "@/lib/legal";
+
+const SHIFT_ENDS =
+  APP_VARIANT === "trike" ? "You will be taken offline and signed out." : "Your duty will end and you will be signed out.";
 
 /**
  * The server's message from a failed call (final review B minor 6). The
@@ -78,8 +83,9 @@ export default function AccountScreen() {
         onSuccess: async () => {
           Alert.alert("Password changed", "Sign in again using your new password.");
           // The server already revoked the session: no SOS prompt (an unsent
-          // SOS is kept for the sign-in screen, lib/session.ts).
-          await signOut({ sosConfirmed: true });
+          // SOS is kept for the sign-in screen, lib/session.ts). E-jeep taps
+          // wait for the driver to sign in with the new password.
+          await signOut({ sosConfirmed: true, taps: "keep" });
         },
         onError: (error: unknown) =>
           Alert.alert("Could not change password", serverMessage(error, "Please try again.")),
@@ -91,7 +97,7 @@ export default function AccountScreen() {
     if (!deactivatePassword) return Alert.alert("Password required", "Enter your password first.");
     Alert.alert(
       "Deactivate account?",
-      "You will be taken offline and signed out. Trip records remain available for safety and audit purposes.",
+      `${SHIFT_ENDS} Trip records remain available for safety and audit purposes.`,
       [
         { text: "Keep account", style: "cancel" },
         {
@@ -103,7 +109,7 @@ export default function AccountScreen() {
               {
                 onSuccess: async () => {
                   // Deactivated: the session is gone server-side, no SOS prompt.
-                  await signOut({ sosConfirmed: true });
+                  await signOut({ sosConfirmed: true, taps: "delete" });
                 },
                 onError: (error: unknown) =>
                   Alert.alert("Could not deactivate", serverMessage(error, "Please try again.")),
@@ -117,9 +123,8 @@ export default function AccountScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <ScreenHeader title="Account & security" onBack={() => router.back()} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.screenX, paddingBottom: insets.bottom + space.xxxl }}
-        keyboardShouldPersistTaps="handled"
       >
         <SectionTitle title="Personal information" style={styles.firstSection} />
         <Card style={styles.card}>
@@ -158,7 +163,7 @@ export default function AccountScreen() {
           <PremiumField icon="lock" label="Your password" value={deactivatePassword} onChangeText={setDeactivatePassword} secure />
           <Button title="Deactivate account" variant="destructive" onPress={confirmDeactivate} loading={deactivate.isPending} />
         </Card>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

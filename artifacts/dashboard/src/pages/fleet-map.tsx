@@ -11,7 +11,7 @@ import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatu
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
-import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, type FleetVehicleFilter } from "@/lib/fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, ratingText, type FleetVehicleFilter } from "@/lib/fleet-display"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { cn } from "@/lib/utils"
 import { statusDisplay, type StatusTone } from "@/lib/status-display"
@@ -426,9 +426,9 @@ function DriverRow({
         </span>
         <span className="block text-[11px] text-muted-foreground">{locationSourceLabel(driver.locationSource)}</span>
       </span>
-      <ToneBadge tone="neutral" className="shrink-0" aria-label={`Rating ${driver.rating.toFixed(1)} out of 5`}>
+      <ToneBadge tone="neutral" className="shrink-0" aria-label={ratingText(driver.rating).spoken}>
         <Star className="h-3 w-3" aria-hidden="true" />
-        <span className="tabular-nums" aria-hidden="true">{driver.rating.toFixed(1)}</span>
+        <span className="tabular-nums" aria-hidden="true">{ratingText(driver.rating).text}</span>
       </ToneBadge>
     </>
   )

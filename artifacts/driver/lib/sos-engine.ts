@@ -1,3 +1,4 @@
+import type { BackgroundFetch } from "@workspace/api-client-react";
 import {
   SOS_STATE_KEY,
   applyActivePoll,
@@ -26,7 +27,7 @@ import {
 /**
  * The SOS outbox engine (review B6), free of React Native so node:test can
  * drive it with an in-memory store and a fake server. lib/sos-outbox.ts
- * builds the app's one instance from AsyncStorage, the session and fetch;
+ * builds the app's one instance from AsyncStorage, the session and backgroundFetch;
  * the app (SosProvider) and the headless background task both use it.
  *
  * Every change runs under one lock per JS runtime and re-reads the stored
@@ -66,6 +67,9 @@ export interface SosEngineDeps {
 }
 
 export type SosListener = (state: SosLocalState | null, event: SosEvent) => void;
+
+/** A place for the send that waits for it: the alert itself, or the next point after it. */
+export type SosFixSource = (step: "raise" | "location") => Promise<SosFix | null>;
 
 export function createSosEngine(deps: SosEngineDeps) {
   const listeners = new Set<SosListener>();
@@ -169,7 +173,7 @@ export function createSosEngine(deps: SosEngineDeps) {
     return r.kind === "expired" ? { kind: "network" } : r;
   }
 
-  async function runDrain(getFix?: () => Promise<SosFix | null>): Promise<void> {
+  async function runDrain(getFix?: SosFixSource): Promise<void> {
     const ownerId = await deps.getOwnerId().catch(() => null);
     if (!ownerId) return;
     let fixAsked = false;
@@ -179,7 +183,7 @@ export function createSosEngine(deps: SosEngineDeps) {
       if (!state || step.kind === "none" || step.kind === "wait") return;
       if (getFix && !fixAsked && sosStepWantsFix(step)) {
         fixAsked = true;
-        const fix = await getFix().catch(() => null);
+        const fix = await getFix(step.kind).catch(() => null);
         if (fix) await api.recordSosFix(ownerId, fix);
       }
       const current = sosForOwner(await readRaw(), ownerId);
@@ -313,7 +317,7 @@ export function createSosEngine(deps: SosEngineDeps) {
      * time per runtime; callers during a drain share it. `getFix` is asked
      * only when a send is due. Never rejects.
      */
-    drain(getFix?: () => Promise<SosFix | null>): Promise<void> {
+    drain(getFix?: SosFixSource): Promise<void> {
       if (!draining) {
         draining = runDrain(getFix)
           .catch((e: unknown) => {
@@ -331,21 +335,20 @@ export function createSosEngine(deps: SosEngineDeps) {
 
 export type SosEngine = ReturnType<typeof createSosEngine>;
 
-/** The engine's HTTP call over fetch (20 s timeout); never rejects. */
-export function fetchSosRequest(
+/** The engine's HTTP call (20 s timeout); never rejects. */
+export function sosRequest(
+  ask: BackgroundFetch,
   baseUrl: string,
   headers: () => Record<string, string>,
 ): SosEngineDeps["request"] {
   return async (path, body, token) => {
     if (!baseUrl) return { kind: "network" };
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const resp = await fetch(`${baseUrl.replace(/\/+$/, "")}/api${path}`, {
+      const resp = await ask(`${baseUrl.replace(/\/+$/, "")}/api${path}`, {
         method: body ? "POST" : "GET",
         headers: { ...headers(), "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
+        timeoutMs: REQUEST_TIMEOUT_MS,
       });
       const data: unknown = await resp.json().catch(() => null);
       if (resp.ok) return { kind: "ok", status: resp.status, body: data };
@@ -353,8 +356,6 @@ export function fetchSosRequest(
       return { kind: "http", status: resp.status, code: typeof code === "string" ? code : null, body: data };
     } catch {
       return { kind: "network" };
-    } finally {
-      clearTimeout(timer);
     }
   };
 }

@@ -11,6 +11,8 @@ import {
   useGetMyEarnings,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -20,6 +22,7 @@ import { StateView } from "@/components/ui/StateView";
 import { font, space, typography } from "@/constants/theme";
 import { LoadProblem, MoneyRows, SavedDataNote, StatGrid, serverErrorText } from "@/components/EarningsParts";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { cleanAddress } from "@/lib/clean-address";
 import { useIsOffline } from "@/lib/network";
 import {
   type PeriodSelection,
@@ -58,10 +61,13 @@ function TrikeEarnings() {
   const query = useGetMyEarnings(params, {
     query: { queryKey: getGetMyEarningsQueryKey(params), retry: retryEarnings },
   });
-  const { data, error, isError, isPending, fetchStatus, isRefetching } = query;
+  const { data, error, isError, isPending, fetchStatus } = query;
 
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: [getGetMyEarningsQueryKey()[0]] });
+    queryClient.invalidateQueries({ queryKey: [getGetMyEarningsQueryKey()[0]] }, { cancelRefetch: false });
+  useRefetchOnReturn(refresh);
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(refresh);
 
   const errorKind = isError ? classifyEarningsError(error) : null;
   const t = data?.totals;
@@ -69,7 +75,7 @@ function TrikeEarnings() {
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
         <PageTitle
@@ -97,9 +103,9 @@ function TrikeEarnings() {
             </Card>
 
             <StatGrid stats={earningsStats(t)} />
-            {unmeasuredCaveat(t.unmeasuredTrips, "trip") ? (
+            {unmeasuredCaveat(t.unmeasuredTrips) ? (
               <Text style={[styles.caveat, { color: colors.mutedForeground }]}>
-                {unmeasuredCaveat(t.unmeasuredTrips, "trip")}
+                {unmeasuredCaveat(t.unmeasuredTrips)}
               </Text>
             ) : null}
 
@@ -219,7 +225,10 @@ function TripRows({ trips }: { trips: EarningsTrip[] }) {
 
 function TripRow({ trip, open, onToggle }: { trip: EarningsTrip; open: boolean; onToggle: () => void }) {
   const colors = useColors();
-  const place = [trip.pickupLabel, trip.dropoffLabel].filter(Boolean).join(" → ");
+  const place = [trip.pickupLabel, trip.dropoffLabel]
+    .filter(Boolean)
+    .map((label) => cleanAddress(label))
+    .join(" → ");
   const walkUp = trip.source === "walk_up";
   const when = `${formatManilaDay(manilaDateOfIso(trip.completedAt))}, ${formatManilaTime(trip.completedAt)}`;
   return (

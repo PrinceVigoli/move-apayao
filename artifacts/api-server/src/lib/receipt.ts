@@ -8,8 +8,9 @@
  * are paid in cash and the app does not record that the passenger paid.
  *
  * - Trike fare lines come from Part 18's `fareBreakdownCentavos` using the
- *   trip's own policy. Peso rounding is folded into "Distance" so the lines
- *   add up to the total; an amount the policy cannot explain is "Other".
+ *   trip's own policy. The driver's road to the pickup is its own line. Peso
+ *   rounding is folded into the trip's line so the lines add up to the total;
+ *   an amount the policy cannot explain is "Other".
  * - Places: the passenger is reading their own trip, so the address they
  *   typed is used first (as the app shows it), then the terminal's name, then
  *   a point rounded to 2 decimals. Deleted accounts have blank addresses and
@@ -107,6 +108,8 @@ export interface TripReceipt {
   dropoffLabel: string | null;
   /** Measured trip distance; null when it was not recorded (shown as a dash). */
   distanceKm: number | null;
+  /** Road km from the driver to the pickup that the fare covers; null on trips without one. */
+  pickupKm: number | null;
   passengers: number;
   driver: { name: string | null; plate: string | null; vehicleClass: string | null };
   fare: { lines: ReceiptFareLine[]; total: number | null; totalLabel: string };
@@ -161,6 +164,7 @@ export interface TripReceiptSource {
   dropoffLat: number;
   dropoffLon: number;
   distanceKm: number | null;
+  pickupLegKm: number | null;
   passengerCount: number;
   fareAmount: number | null;
   /** The trip's own fare policy (the loader passes the legacy default for a null policy id). */
@@ -173,6 +177,7 @@ export interface TripReceiptSource {
 
 const clean = (text: string | null | undefined): string | null => text?.trim() || null;
 const toPesos = (centavos: number): number => centavos / 100;
+const roundKm = (km: number | null): number | null => (km == null ? null : Math.round(km * 100) / 100);
 const manilaOrNull = (instant: Date | null): string | null => (instant ? formatManilaDateTime(instant) : null);
 
 function vehicleClassLabel(value: string | null): string | null {
@@ -180,16 +185,31 @@ function vehicleClassLabel(value: string | null): string | null {
   return (SERVICE_CLASS_LABELS as Record<string, string>)[value] ?? value;
 }
 
-/** Base fare, Distance (with peso rounding), Extra passengers, Minimum fare top-up and Other; zero lines are left out. */
-export function tripFareLines(source: Pick<TripReceiptSource, "fareAmount" | "distanceKm" | "passengerCount" | "policy">): ReceiptFareLine[] {
+/**
+ * Base fare, Driver to pickup, Trip distance (with peso rounding), Extra
+ * passengers, Minimum fare top-up and Other; zero lines are left out. A trip
+ * without a pickup leg (before release 2) keeps its one "Distance" line.
+ */
+export function tripFareLines(
+  source: Pick<TripReceiptSource, "fareAmount" | "distanceKm" | "pickupLegKm" | "passengerCount" | "policy">,
+): ReceiptFareLine[] {
   if (source.fareAmount == null) return [];
   const parts = fareBreakdownCentavos(
-    { fareAmount: source.fareAmount, distanceKm: source.distanceKm, passengerCount: source.passengerCount },
+    {
+      fareAmount: source.fareAmount,
+      distanceKm: source.distanceKm,
+      pickupLegKm: source.pickupLegKm,
+      passengerCount: source.passengerCount,
+    },
     source.policy,
   );
+  const charged = parts.distance + parts.rounding;
+  // On a very short trip the rounding can be more than the trip's own part.
+  const toPickup = Math.min(parts.pickupDistance, Math.max(0, charged));
   const lines: { label: string; centavos: number }[] = [
     { label: "Base fare", centavos: parts.base },
-    { label: "Distance", centavos: parts.distance + parts.rounding },
+    { label: "Driver to pickup", centavos: toPickup },
+    { label: source.pickupLegKm == null ? "Distance" : "Trip distance", centavos: charged - toPickup },
     { label: "Extra passengers", centavos: parts.extraPassengers },
     { label: "Minimum fare top-up", centavos: parts.minimumTopUp },
     { label: "Other", centavos: parts.unexplained },
@@ -209,7 +229,8 @@ export function buildTripReceipt(source: TripReceiptSource): TripReceipt {
     dropoffAtManila: manilaOrNull(source.completedAt),
     pickupLabel: clean(source.pickupAddress) ?? tripPlaceLabel(source.pickupTerminalName, source.pickupLat, source.pickupLon),
     dropoffLabel: clean(source.dropoffAddress) ?? tripPlaceLabel(null, source.dropoffLat, source.dropoffLon),
-    distanceKm: source.distanceKm == null ? null : Math.round(source.distanceKm * 100) / 100,
+    distanceKm: roundKm(source.distanceKm),
+    pickupKm: roundKm(source.pickupLegKm),
     passengers: source.passengerCount,
     driver: { name: shortDriverName(source.driverName), plate: clean(source.plate), vehicleClass: vehicleClassLabel(source.vehicleClass) },
     fare: { lines: tripFareLines(source), total, totalLabel: "Total fare (cash)" },

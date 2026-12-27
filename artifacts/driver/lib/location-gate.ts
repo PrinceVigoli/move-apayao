@@ -12,16 +12,49 @@
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 
+import type { WorkVariant } from "./driver-mode";
+
 export const LOCATION_GATE_TITLE = "Turn on location";
 export const LOCATION_GATE_BODY =
   "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.";
+/** Gate body for the e-trike: it works a route, not trips (spec §5.4). */
+export const LOCATION_GATE_BODY_ETRIKE =
+  "MOVE needs your location to show your e-trike to signed-in passengers and keep you safe. Turn on location to continue.";
+export function locationGateBody(variant: WorkVariant): string {
+  return variant === "etrike" ? LOCATION_GATE_BODY_ETRIKE : LOCATION_GATE_BODY;
+}
+
 /**
- * Deferred-gate banner while there is active work (review B2). Verbatim for
- * the Trike app; the E-Jeep app says "run", its word for the work
- * (controller ruling M8, fix round 1).
+ * The prompt shown while online with only "while using the app" (or
+ * one-time) location (review 2026-12-23, D6): what to allow, why, and an
+ * "Open settings" button. Android calls the choice "Allow all the time",
+ * iOS "Always".
  */
-export function locationDeferredWorkCopy(variant: "trike" | "ejeep"): string {
-  return `Location is off — turn it on to finish this ${variant === "ejeep" ? "run" : "trip"}`;
+export function alwaysLocationPrompt(
+  variant: WorkVariant,
+  platform: string,
+): { title: string; body: string; action: string } {
+  const choice = platform === "ios" ? "Always" : "Allow all the time";
+  const why =
+    variant === "trike"
+      ? "Without it, ride requests stop when the app is closed or the screen is off."
+      : variant === "etrike"
+        ? "Without it, passengers stop seeing your e-trike when the app is closed or the screen is off."
+        : "Without it, passengers stop seeing your e-jeep when the app is closed or the screen is off.";
+  return {
+    title: `Set location to "${choice}"`,
+    body: `${why} Tap Open settings, then Location, then "${choice}".`,
+    action: "Open settings",
+  };
+}
+
+/**
+ * Deferred-gate banner while there is active work (review B2). Both apps call
+ * the work a "trip", as their Home does.
+ */
+export function locationDeferredWorkCopy(variant: WorkVariant): string {
+  if (variant === "etrike") return LOCATION_DEFERRED_UNKNOWN;
+  return "Location is off — turn it on to finish this trip";
 }
 /** Label of the compact chip that opens the location settings (I1). */
 export const LOCATION_SETTINGS_CHIP_LABEL = "Open location settings";
@@ -31,6 +64,8 @@ export const GO_ONLINE_LOCATION_ERROR = "Turn on location to go online.";
 
 /** Foreground re-check period (Part 16), on top of each return to the app. */
 export const LOCATION_RECHECK_MS = 30_000;
+/** The same while the phone's location is off: the driver is turning it on right now. */
+export const LOCATION_OFF_RECHECK_MS = 5_000;
 
 /**
  * expo-location's foreground permission status ("granted", "denied",
@@ -97,8 +132,11 @@ export function shouldAskLocationPermission(input: {
  * Go-online precondition for the location gate (the one gate goOnline
  * honours itself). Made from a fresh check, not the last 30 s result.
  */
-export function goOnlineLocationError(check: LocationCheck): string | null {
-  return locationGateState(check) === "ok" ? null : GO_ONLINE_LOCATION_ERROR;
+export function goOnlineLocationError(
+  check: LocationCheck,
+  message: string = GO_ONLINE_LOCATION_ERROR,
+): string | null {
+  return locationGateState(check) === "ok" ? null : message;
 }
 
 /**

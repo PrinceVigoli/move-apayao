@@ -1,6 +1,7 @@
 import type { Writable } from "node:stream";
 import ExcelJS from "exceljs";
 import {
+  NO_ROWS_TEXT,
   generatedLine,
   headerLines,
   manilaWallClock,
@@ -9,6 +10,7 @@ import {
   type ReportColumn,
   type ReportDocument,
   type ReportSheet,
+  type TopTable,
 } from "./common";
 
 /**
@@ -17,9 +19,10 @@ import {
  * 50,000-row sheet never sits in memory as a whole workbook.
  *
  * Layout: a "Summary" sheet (report name, period, "Generated <Manila time>
- * by <admin>", the notes, then the KPI tables), then one sheet per detail
- * sheet with a bold, frozen header row. Dates are real date cells holding
- * Manila wall time; money and km are numbers with a number format.
+ * by <admin>", the notes, the KPI tables, then the "top 10" tables), then one
+ * sheet per detail sheet with a bold, frozen header row. Dates are real date
+ * cells holding Manila wall time; money and km are numbers with a number
+ * format.
  */
 
 export interface RenderMeta {
@@ -52,6 +55,8 @@ const NUM_FMT: Partial<Record<CellType, string>> = {
   datetime: "yyyy-mm-dd hh:mm",
 };
 
+const columnWidth = (column: ReportColumn): number => column.width ?? DEFAULT_WIDTH[column.type];
+
 /** A cell value as Excel should store it; undefined leaves the cell empty. */
 export function excelValue(type: CellType, value: unknown): string | number | Date | undefined {
   if (value == null || value === "") return undefined;
@@ -80,7 +85,10 @@ function setCell(row: ExcelJS.Row, index: number, type: CellType, value: unknown
   if (v === undefined) return;
   cell.value = v;
   const fmt = NUM_FMT[type];
-  if (fmt && typeof v !== "string") cell.numFmt = fmt;
+  if (!fmt) return;
+  // A word among numbers stands under them, not at the other side of the column.
+  if (typeof v === "string") cell.alignment = { horizontal: "right" };
+  else cell.numFmt = fmt;
 }
 
 function writeKpiTable(ws: ExcelJS.Worksheet, table: KpiTable): void {
@@ -100,10 +108,38 @@ function writeKpiTable(ws: ExcelJS.Worksheet, table: KpiTable): void {
   ws.addRow([]).commit();
 }
 
+function writeTopTable(ws: ExcelJS.Worksheet, table: TopTable): void {
+  const title = ws.addRow([table.title]);
+  title.font = { bold: true };
+  title.commit();
+  if (table.rows.length === 0) {
+    ws.addRow([NO_ROWS_TEXT]).commit();
+  } else {
+    const header = ws.addRow(table.columns.map((c) => c.header));
+    header.font = { bold: true };
+    header.commit();
+    for (const data of table.rows) {
+      const row = ws.addRow([]);
+      table.columns.forEach((c, i) => setCell(row, i + 1, c.type, data[c.key]));
+      // The first column is the label, also when it is a date.
+      row.getCell(1).alignment = { horizontal: "left" };
+      row.commit();
+    }
+  }
+  ws.addRow([]).commit();
+}
+
+/** Labels first, then the values: wide enough for the "top 10" tables, which share the columns. */
+function summaryWidths(doc: ReportDocument): number[] {
+  const count = Math.max(2, ...doc.kpiTables.map((t) => t.columns.length + 1), ...doc.tops.map((t) => t.columns.length));
+  return Array.from({ length: count }, (_, i) =>
+    i === 0 ? 44 : Math.max(16, ...doc.tops.map((t) => (t.columns[i] ? columnWidth(t.columns[i]) : 0))),
+  );
+}
+
 function writeSummary(wb: ExcelJS.stream.xlsx.WorkbookWriter, doc: ReportDocument, meta: RenderMeta): void {
   const ws = wb.addWorksheet("Summary");
-  const valueColumns = Math.max(1, ...doc.kpiTables.map((t) => t.columns.length));
-  ws.columns = [{ width: 44 }, ...Array.from({ length: valueColumns }, () => ({ width: 16 }))];
+  ws.columns = summaryWidths(doc).map((width) => ({ width }));
   const title = ws.addRow([`MOVE Apayao — ${doc.title}`]);
   title.font = { bold: true, size: 14 };
   title.commit();
@@ -118,12 +154,13 @@ function writeSummary(wb: ExcelJS.stream.xlsx.WorkbookWriter, doc: ReportDocumen
   }
   if (doc.notes.length) ws.addRow([]).commit();
   for (const table of doc.kpiTables) writeKpiTable(ws, table);
+  for (const top of doc.tops) writeTopTable(ws, top);
   ws.commit();
 }
 
 function writeSheet(wb: ExcelJS.stream.xlsx.WorkbookWriter, sheet: ReportSheet): void {
   const ws = wb.addWorksheet(sheet.name, { views: [{ state: "frozen", xSplit: 0, ySplit: 1 }] });
-  ws.columns = sheet.columns.map((c: ReportColumn) => ({ width: c.width ?? DEFAULT_WIDTH[c.type] }));
+  ws.columns = sheet.columns.map((c) => ({ width: columnWidth(c) }));
   const header = ws.addRow(sheet.columns.map((c) => c.header));
   header.font = { bold: true };
   header.commit();

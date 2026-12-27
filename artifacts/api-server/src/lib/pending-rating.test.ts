@@ -12,6 +12,7 @@ const trip = (id: number, completedAt: Date | null, overrides: Partial<PendingTr
   driverId: "driver-1",
   driverName: "Driver One",
   vehiclePlate: "ABC 123",
+  fareAmount: 68,
   rated: false,
   ...overrides,
 });
@@ -40,6 +41,12 @@ test("excludes items completed more than 7 days ago", () => {
 test("includes items completed just inside the 7-day window", () => {
   const item = pickPendingRating([trip(1, daysAgo(6.99))], [], now);
   assert.equal(item?.id, 1);
+});
+
+test("a c-trike trip carries its fare; a trip without one and an e-jeep reservation carry null", () => {
+  assert.equal(pickPendingRating([trip(1, daysAgo(1))], [], now)?.fareAmount, 68);
+  assert.equal(pickPendingRating([trip(1, daysAgo(1), { fareAmount: null })], [], now)?.fareAmount, null);
+  assert.equal(pickPendingRating([], [reservation(2, daysAgo(1))], now)?.fareAmount, null);
 });
 
 test("excludes rated items", () => {
@@ -73,6 +80,7 @@ test("picks the oldest item across both kinds", () => {
     title: "Reservation 9",
     driverName: "Driver Two",
     vehiclePlate: "E-JEEP 1",
+    fareAmount: null,
   });
 });
 
@@ -85,6 +93,7 @@ test("returns the trip shape when a trip is oldest", () => {
     title: "Trip 1",
     driverName: "Driver One",
     vehiclePlate: "ABC 123",
+    fareAmount: 68,
   });
 });
 

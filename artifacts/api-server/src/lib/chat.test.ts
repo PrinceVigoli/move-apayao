@@ -13,6 +13,7 @@ import {
   QUICK_REPLY_CODES,
   SHARE_LOCATION_CODE,
   chatAccess,
+  CHAT_PHOTO_BODY,
   chatPushContent,
   chatRateDecision,
   chatWindow,
@@ -390,6 +391,10 @@ test("push text: the sender's role in the title, then the first 80 characters, t
   assert.deepEqual(chatPushContent("passenger", { kind: "location", body: null }), {
     title: "New message from your passenger",
     body: "Shared a location",
+  });
+  assert.deepEqual(chatPushContent("driver", { kind: "text", body: CHAT_PHOTO_BODY, photoWidth: 1280 }), {
+    title: "New message from your driver",
+    body: "Sent a photo",
   });
   const long = "\u{1F697}".repeat(100);
   assert.equal(chatPushContent("driver", { kind: "text", body: long }).body, "\u{1F697}".repeat(80));

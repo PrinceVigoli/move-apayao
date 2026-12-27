@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, RefreshControl, Linking } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import {
   useListDriverChargingStations,
@@ -10,48 +11,25 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useLocation, APAYAO_FALLBACK } from "@/hooks/useLocation";
+import { useMapCamera } from "@/hooks/useMapCamera";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Notice } from "@/components/ui/Notice";
 import { StateView } from "@/components/ui/StateView";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
+import { LguVehiclePin } from "@/components/LguVehiclePin";
+import { NAME_BUBBLE, PinMarker } from "@/components/PinMarker";
 import { font, radius, space, typography } from "@/constants/theme";
-
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { useNoAnswer } from "@/hooks/useDataView";
+import { chargingView, parseStations, savedStations, stationsByDistance } from "@/lib/charging-view";
+import { dataView } from "@/lib/lgu-signal";
+import { LIGHT_MAP_STYLE } from "@/lib/map-style";
+import { useIsOffline } from "@/lib/network";
 import { CHARGING_CACHE_KEY as CACHE_KEY } from "@/lib/session";
-
-function parseCache(raw: string): DriverChargingStation[] | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return parsed.filter(
-      (s): s is DriverChargingStation =>
-        !!s &&
-        typeof s === "object" &&
-        typeof s.name === "string" &&
-        typeof s.id === "string" &&
-        Number.isFinite(s.lat) &&
-        Number.isFinite(s.lon),
-    );
-  } catch {
-    return null;
-  }
-}
-
-function haversineKm(
-  aLat: number,
-  aLon: number,
-  bLat: number,
-  bLon: number,
-): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(bLat - aLat);
-  const dLon = toRad(bLon - aLon);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 function openDirections(lat: number, lon: number) {
   Linking.openURL(
@@ -62,6 +40,11 @@ function openDirections(lat: number, lon: number) {
 export default function ChargingScreen() {
   const colors = useColors();
   const loc = useLocation();
+  const queryClient = useQueryClient();
+  const deviceOffline = useIsOffline();
+  // An e-jeep driver sees their e-jeep, everyone else the phone's blue dot: the
+  // e-trike's sign is a lightning bolt, which on this map looks like a charger.
+  const ejeep = useDriverGate().mode === "ejeep";
 
   // The hook falls back to the Apayao centre without a fix; only send a real position.
   const hasFix = !loc.loading && !loc.isFallback;
@@ -73,20 +56,29 @@ export default function ChargingScreen() {
       enabled: !loc.loading,
     },
   });
-  const { data, error, isLoading, isError, isRefetching, refetch } = query;
-  // Only a failure with no HTTP status (network/offline) falls back to the saved list.
-  const isNetworkError =
-    isError && typeof (error as { status?: unknown } | null)?.status !== "number";
+  const { data, refetch } = query;
+  const offline = useNoAnswer(query) || deviceOffline;
 
-  const [cached, setCached] = useState<DriverChargingStation[] | null>(null);
+  useRefetchOnReturn(() => {
+    void loc.refresh();
+    // The first time the list waits for the position.
+    if (!loc.loading) void refetch({ cancelRefetch: false });
+  });
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(() => Promise.all([loc.refresh(), refetch()]));
+
+  // At a new place the list is asked for again. Until it is there the last one stays.
+  const loaded = useRef(data);
+  if (data) loaded.current = data;
+
+  // This tab's own copy of the last list; undefined until it is read.
+  const [cached, setCached] = useState<DriverChargingStation[] | null>();
 
   useEffect(() => {
     AsyncStorage.getItem(CACHE_KEY)
-      .then((raw) => {
-        const parsed = raw ? parseCache(raw) : null;
-        if (parsed) setCached(parsed);
-      })
-      .catch(() => {});
+      .catch(() => null)
+      // A list loaded meanwhile is newer.
+      .then((raw) => setCached((now) => now ?? parseStations<DriverChargingStation>(raw)));
   }, []);
 
   useEffect(() => {
@@ -95,23 +87,24 @@ export default function ChargingScreen() {
     AsyncStorage.setItem(CACHE_KEY, JSON.stringify(data)).catch(() => {});
   }, [data]);
 
-  const showingCache = isNetworkError && !data && !!cached;
+  // Answers saved for other positions (the position is part of the request).
+  const saved = savedStations(
+    cached,
+    data
+      ? []
+      : queryClient
+          .getQueryCache()
+          .findAll({ queryKey: [getListDriverChargingStationsQueryKey()[0]] })
+          .map((q) => ({ data: q.state.data, updatedAt: q.state.dataUpdatedAt })),
+  );
+  const view = chargingView({ view: dataView(query, offline), data: loaded.current, saved });
+  const listed = view.kind === "list" ? view.stations : null;
 
   const stations = useMemo<DriverChargingStation[]>(() => {
-    if (data) return data;
-    if (!showingCache || !cached) return [];
-    const withDistance = cached.map((s) => ({
-      ...s,
-      distanceKm: hasFix
-        ? Math.round(haversineKm(loc.lat, loc.lon, s.lat, s.lon) * 10) / 10
-        : null,
-    }));
-    return withDistance.sort((a, b) =>
-      a.distanceKm != null && b.distanceKm != null
-        ? a.distanceKm - b.distanceKm
-        : a.name.localeCompare(b.name),
-    );
-  }, [data, showingCache, cached, hasFix, loc.lat, loc.lon]);
+    if (!listed) return [];
+    // The server's own list already has the distances from here.
+    return listed === data ? listed : stationsByDistance(listed, hasFix ? { lat: loc.lat, lon: loc.lon } : null);
+  }, [data, listed, hasFix, loc.lat, loc.lon]);
 
   const region = useMemo(() => {
     const pts = stations.map((s) => ({ latitude: s.lat, longitude: s.lon }));
@@ -136,32 +129,32 @@ export default function ChargingScreen() {
       latitudeDelta: Math.max((maxLat - minLat) * 1.6, 0.02),
       longitudeDelta: Math.max((maxLon - minLon) * 1.6, 0.02),
     };
-    // Frame once per list change, not on every GPS tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, hasFix]);
+  }, [stations, hasFix, loc.lat, loc.lon]);
 
-  const loading = loc.loading || (isLoading && !showingCache);
-  const failed = isError && !data && !showingCache;
+  const map = useRef<MapView | null>(null);
+  const camera = useMapCamera(map);
+  // Counts, because the map is a new one after "No signal" and the like.
+  const [mapsReady, setMapsReady] = useState(0);
+  // Android leaves out the region a map opens with (lib/map-camera.ts).
+  useEffect(() => {
+    if (mapsReady > 0) camera.animateToRegion(region, 400);
+  }, [camera, mapsReady, region]);
 
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl
-          refreshing={isRefetching}
-          onRefresh={() => void refetch()}
-          tintColor={colors.accent}
-        />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
       <PageTitle title="Charging" subtitle="Charging stations for your vehicle" />
 
-      {showingCache && (
+      {view.kind === "list" && view.saved && (
         <Notice tone="warning" icon="wifi-off" announce={false} style={styles.note}>
           Saved list. It will update when you have signal.
         </Notice>
       )}
 
-      {loading ? (
+      {view.kind === "loading" ? (
         <View
           style={{ gap: space.md }}
           accessible
@@ -171,17 +164,32 @@ export default function ChargingScreen() {
           <Skeleton style={{ height: 96 }} />
           <Skeleton style={{ height: 96 }} />
         </View>
-      ) : failed ? (
+      ) : view.kind === "no_signal" ? (
+        <Card>
+          <StateView
+            kind="offline"
+            title="No signal"
+            body="The list will load when it's back."
+            // The phone may not have noticed the signal is back.
+            action={
+              offline || query.fetchStatus === "paused"
+                ? undefined
+                : { title: "Try again", onPress: () => void refetch() }
+            }
+            style={styles.state}
+          />
+        </Card>
+      ) : view.kind === "error" ? (
         <Card>
           <StateView
             kind="error"
             title="Couldn't load charging stations."
-            body="Check your signal and try again."
+            body="Please try again."
             action={{ title: "Try again", onPress: () => void refetch() }}
             style={styles.state}
           />
         </Card>
-      ) : stations.length === 0 ? (
+      ) : view.kind === "empty" ? (
         <Card>
           <StateView
             kind="empty"
@@ -195,25 +203,46 @@ export default function ChargingScreen() {
         <>
           <View
             style={[styles.map, { backgroundColor: colors.muted, borderColor: colors.border }]}
+            onLayout={camera.onLayout}
             accessible
             accessibilityLabel={`Map of ${stations.length} charging ${stations.length === 1 ? "station" : "stations"}. The list below has the same stations.`}
           >
             <MapView
+              ref={map}
               provider={PROVIDER_GOOGLE}
               style={StyleSheet.absoluteFill}
               initialRegion={region}
-              showsUserLocation={hasFix}
+              onMapReady={() => setMapsReady((n) => n + 1)}
+              mapType="standard"
+              userInterfaceStyle="light"
+              customMapStyle={LIGHT_MAP_STYLE}
+              showsUserLocation={hasFix && !ejeep}
               showsMyLocationButton={false}
               toolbarEnabled={false}
+              // L1: inside the page scroll, so dragging on the map scrolls the page.
+              scrollEnabled={false}
+              zoomEnabled={false}
+              rotateEnabled={false}
+              pitchEnabled={false}
             >
               {stations.map((s) => (
                 <Marker
                   key={s.id}
+                  identifier={NAME_BUBBLE}
                   coordinate={{ latitude: s.lat, longitude: s.lon }}
                   title={s.name}
                   description={s.openingHours ?? undefined}
                 />
               ))}
+              {hasFix && ejeep && (
+                <PinMarker
+                  coordinate={{ latitude: loc.lat, longitude: loc.lon }}
+                  accessibilityLabel="Your e-jeep"
+                  anchor={{ x: 0.5, y: 0.5 }}
+                >
+                  <LguVehiclePin mode="ejeep" />
+                </PinMarker>
+              )}
             </MapView>
           </View>
 

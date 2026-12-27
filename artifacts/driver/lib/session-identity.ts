@@ -2,16 +2,19 @@
  * Who a restored session belongs to (final review B-I2), without the network.
  *
  * AuthContext's `user` used to be set only by an interactive sign-in, so after
- * a cold start it stayed null and navigation resume, the shift-check status
- * and other user-keyed features did nothing. The session store now keeps the
+ * a cold start it stayed null and navigation resume and other user-keyed
+ * features did nothing. The session store now keeps the
  * account id and role (never the name, email, phone or photo: the profile is
  * not persisted on purpose) and the restore rebuilds this minimal identity.
+ * Of the name only its first letter is kept, for the round profile button.
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 export interface SessionIdentity {
   id: string;
   role: string;
+  /** First letter of the name. Missing in a session an older build saved. */
+  initial?: string;
 }
 
 /** Reads a string claim of a JWT without verifying it (the server already did). */
@@ -39,6 +42,7 @@ export function restoredSessionIdentity(state: {
   storedId: string | null;
   storedRole: string | null;
   accessToken: string | null;
+  storedInitial?: string | null;
 }): SessionIdentity | null {
   const tokenId = jwtStringClaim(state.accessToken, "sub");
   const id = state.storedId ?? tokenId;
@@ -46,5 +50,6 @@ export function restoredSessionIdentity(state: {
   const tokenRole = tokenId === id ? jwtStringClaim(state.accessToken, "role") : null;
   const role = state.storedRole ?? tokenRole;
   if (!role) return null;
-  return { id, role };
+  // Saved beside the id: without that nobody can say whose letter it is.
+  return state.storedId && state.storedInitial ? { id, role, initial: state.storedInitial } : { id, role };
 }

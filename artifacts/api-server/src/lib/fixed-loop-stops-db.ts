@@ -1,8 +1,9 @@
 import { and, asc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { auditLogsTable, db, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services } from "@workspace/db";
 import { FIXED_LOOP_KEY } from "./fixed-loop-schedule";
-import { FixedLoopError } from "./fixed-loop";
+import { FixedLoopError, type Transaction } from "./fixed-loop";
 import { manilaDate } from "./manila-time";
+import { roadLineView } from "./road-line";
 import {
   countRunOutcomesByDirection, LIST_OF_RUN, MAX_STOP_NAME, MAX_STOPS, MIN_STOPS, prepareStops, runStopsOutcome, sameStops,
   STOP_PIN_BOUNDS, stopsVersion, type RunDirection, type StopLists, type UpdateFixedLoopStopsInput,
@@ -18,7 +19,18 @@ export function adminServiceView(service: Service) {
   return {
     id: service.id, name: service.name, unitLabel: service.unitLabel, enabled: service.enabled,
     ...stops, version: stopsVersion(stops),
+    roadLines: {
+      outbound: roadLineView(service.outboundLine, service.outboundStops),
+      return: roadLineView(service.returnLine, service.returnStops),
+    },
   };
+}
+
+/** The service row, held until the transaction ends: every admin edit of the stops or the road line starts here. */
+export async function lockService(tx: Transaction, serviceKey: string): Promise<Service> {
+  const [service] = await tx.select().from(services).where(eq(services.key, serviceKey)).for("update");
+  if (!service) throw new FixedLoopError(404, "The e-jeep service has not been set up yet.");
+  return service;
 }
 
 /** Departures a save could affect: every one not finished, cancelled or from an earlier day. */
@@ -77,8 +89,7 @@ export async function adminStopsResponse(serviceKey = FIXED_LOOP_KEY) {
  */
 export async function updateServiceStops(actorId: string, body: UpdateFixedLoopStopsInput, serviceKey = FIXED_LOOP_KEY) {
   return db.transaction(async tx => {
-    const [service] = await tx.select().from(services).where(eq(services.key, serviceKey)).for("update");
-    if (!service) throw new FixedLoopError(404, "The e-jeep service has not been set up yet.");
+    const service = await lockService(tx, serviceKey);
     const before = { outboundStops: service.outboundStops, returnStops: service.returnStops };
     const previousVersion = stopsVersion(before);
     if (body.expectedVersion !== previousVersion) {

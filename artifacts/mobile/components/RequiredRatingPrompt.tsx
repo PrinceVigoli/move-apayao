@@ -8,53 +8,65 @@ import {
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import {
+  rateFixedLoopReservation,
+  rateTrip as sendRateTrip,
   useRateTrip,
   useRateFixedLoopReservation,
   getGetPendingRatingQueryKey,
   getGetTripQueryKey,
   getListTripsQueryKey,
   getGetFixedLoopReservationQueryKey,
+  getManilaDate,
+  type PendingRatingResponse,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { StarRating } from "@/components/ui/StarRating";
+import { RatingWords } from "@/components/RatingWords";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
-import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
-
-// Same list the server accepts as DRIVER_FEEDBACK_TAGS.
-export const DRIVER_FEEDBACK_TAGS = [
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-] as const;
+import { useStarNeeded } from "@/hooks/useStarNeeded";
+import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { orOldRatingWords } from "@/lib/old-server";
+import { stillShown } from "@/lib/rating-words";
+import { formatReceiptDay } from "@/lib/receipt-view";
+import { alreadyRated, fareText } from "@/lib/trip-view";
 
 /**
  * Full-screen, non-dismissable rating prompt. Shows the oldest unrated
- * completed trip or e-jeep reservation; after a submit the pending-rating
- * query refetches and the next item (if any) replaces it.
+ * completed trip or e-jeep reservation; after a submit the page closes, the
+ * pending-rating query refetches and the next item (if any) opens it again.
  */
 export function RequiredRatingPrompt() {
   const { item } = usePendingRating();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const queryClient = useQueryClient();
-  const rateTrip = useRateTrip();
-  const rateReservation = useRateFixedLoopReservation();
+  // Nothing else can be reached while it sends, so never without a limit.
+  const rateTrip = useRateTrip({
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS)),
+    },
+  });
+  const rateReservation = useRateFixedLoopReservation({
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(rateFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS)),
+    },
+  });
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const starNeeded = useStarNeeded();
 
   const itemKey = item ? `${item.kind}:${item.id}` : null;
   useEffect(() => {
@@ -62,10 +74,12 @@ export function RequiredRatingPrompt() {
     setComment("");
     setTags([]);
     setError(null);
+    starNeeded.clear();
   }, [itemKey]);
 
   if (!item) return null;
 
+  const ejeep = item.kind === "reservation";
   const pending = rateTrip.isPending || rateReservation.isPending;
 
   const done = () => {
@@ -77,12 +91,14 @@ export function RequiredRatingPrompt() {
         queryKey: getGetFixedLoopReservationQueryKey(item.id),
       });
     }
+    // The page closes now, also when the signal is gone. The next answer brings the next unrated ride.
+    queryClient.setQueryData<PendingRatingResponse>(getGetPendingRatingQueryKey(), { item: null });
     queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
   };
 
   const submit = async () => {
     if (rating < 1) {
-      setError("Please tap a star from 1 to 5.");
+      starNeeded.ask();
       return;
     }
     setError(null);
@@ -96,10 +112,9 @@ export function RequiredRatingPrompt() {
       }
       done();
     } catch (err: unknown) {
-      const status = (err as { status?: number } | null)?.status;
       const serverMsg = (err as { data?: { error?: unknown } } | null)?.data?.error;
       // Already rated (for example from another device): treat as done.
-      if (status === 409) {
+      if (alreadyRated(err)) {
         done();
         return;
       }
@@ -113,11 +128,7 @@ export function RequiredRatingPrompt() {
     }
   };
 
-  const dateLabel = new Date(item.completedAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const dateLabel = formatReceiptDay(getManilaDate(new Date(item.completedAt)));
 
   return (
     <Modal
@@ -126,11 +137,18 @@ export function RequiredRatingPrompt() {
       presentationStyle="fullScreen"
       onRequestClose={() => {}}
     >
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}
+        behavior="padding"
+        // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
+        keyboardVerticalOffset={-insets.bottom}
+      >
       <ScrollView
-        style={{ flex: 1, backgroundColor: colors.background }}
+        {...starNeeded.scroll}
+        style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + 32,
-          paddingBottom: insets.bottom + 24,
+          paddingTop: 32,
+          paddingBottom: 24,
           paddingHorizontal: 24,
         }}
         keyboardShouldPersistTaps="handled"
@@ -155,39 +173,27 @@ export function RequiredRatingPrompt() {
               {item.vehiclePlate ? ` · ${item.vehiclePlate}` : ""}
             </AppText>
           )}
+          {typeof item.fareAmount === "number" && (
+            <AppText variant="bodyStrong" style={{ marginTop: spacing.xxs }}>
+              You paid {fareText(item.fareAmount)} in cash
+            </AppText>
+          )}
         </Card>
 
         <StarRating
           value={rating}
+          {...starNeeded.stars}
           onChange={(star) => {
             Haptics.selectionAsync();
             setRating(star);
+            setError(null);
+            setTags((chosen) => stillShown(chosen, star, ejeep));
+            starNeeded.clear();
           }}
           style={styles.starsRow}
         />
 
-        <View style={styles.tagWrap}>
-          {DRIVER_FEEDBACK_TAGS.map((tag) => {
-            const selected = tags.includes(tag);
-            return (
-              <ChoiceChip
-                key={tag}
-                role="checkbox"
-                label={tag}
-                selected={selected}
-                onPress={() =>
-                  setTags((current) =>
-                    selected
-                      ? current.filter((t) => t !== tag)
-                      : current.length < 5
-                        ? [...current, tag]
-                        : current,
-                  )
-                }
-              />
-            );
-          })}
-        </View>
+        <RatingWords stars={rating} ejeep={ejeep} chosen={tags} setChosen={setTags} />
 
         <TextInput
           value={comment}
@@ -206,7 +212,14 @@ export function RequiredRatingPrompt() {
             },
           ]}
         />
-
+      </ScrollView>
+      {/* The page is longer than a small phone, and nothing else closes it. */}
+      <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
+        {!!error && (
+          <InlineNotice tone="error">
+            {error}
+          </InlineNotice>
+        )}
         <Button
           title="Submit rating"
           variant="default"
@@ -214,14 +227,9 @@ export function RequiredRatingPrompt() {
           onPress={submit}
           loading={pending}
           disabled={pending}
-          style={{ marginTop: spacing.md }}
         />
-        {!!error && (
-          <InlineNotice tone="error" style={styles.error}>
-            {error}
-          </InlineNotice>
-        )}
-      </ScrollView>
+      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -235,7 +243,6 @@ const styles = StyleSheet.create({
   starsRow: {
     marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
     minHeight: 88,
     borderWidth: 1,
@@ -246,5 +253,10 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     textAlignVertical: "top",
   },
-  error: { marginTop: spacing.sm },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
 });

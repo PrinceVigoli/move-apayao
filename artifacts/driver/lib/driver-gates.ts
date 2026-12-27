@@ -11,11 +11,11 @@
  * work (rule 13).
  *
  * Adding a gate (Tasks 36 and 41): add its name to DRIVER_GATE_ORDER, add its
- * input to DriverGateState, and add a line to pendingGates. Pre-shift is an
- * action precondition, not a gate. Task 44 sets `activeWork.sos`.
+ * input to DriverGateState, and add a line to pendingGates. Task 44 sets `activeWork.sos`.
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
+import type { WorkVariant } from "./driver-mode";
 
 export const DRIVER_GATE_ORDER = ["wrong_app", "reconsent", "municipality", "location"] as const;
 export type DriverGate = (typeof DRIVER_GATE_ORDER)[number];
@@ -86,16 +86,20 @@ export function activeWorkFrom(lists: {
  * undefined means "not fetched successfully this session". Only an approved
  * driver has work. E-jeep runs come from several service dates (today and
  * yesterday, for a run that crosses Manila midnight); all must be known.
+ * E-trike mode has no trips, runs or walk-ups (being online is not work), so
+ * its active work is known at once and never "unknown"; an SOS is added by
+ * withSosWork.
  */
 export function deriveActiveWork(input: {
   isDriver: boolean;
-  variant: "trike" | "ejeep";
+  variant: WorkVariant;
   trips?: readonly { status: string }[];
   /** The trike's current walk-up (undefined until fetched this session). E-jeep ignores it. */
   walkUp?: { walkUp: unknown | null };
   runLists?: readonly (readonly { status: string }[] | undefined)[];
 }): DriverActiveWork | "unknown" {
   if (!input.isDriver) return NO_ACTIVE_WORK;
+  if (input.variant === "etrike") return NO_ACTIVE_WORK;
   if (input.variant === "trike") {
     if (input.trips === undefined || input.walkUp === undefined) return "unknown";
     return { ...activeWorkFrom({ trips: input.trips }), walkUp: input.walkUp.walkUp != null };

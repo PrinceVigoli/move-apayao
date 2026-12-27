@@ -79,6 +79,38 @@ export async function closeOpenQueueEntry(
   return closed ?? null;
 }
 
+/**
+ * Gives the driver back the place that accepting `tripId` closed: the same
+ * entry, so the same turn in line. Only when they are on shift, wait nowhere
+ * else and the terminal is open; else nothing happens. Call under the driver
+ * lock, after the trip was cancelled over its fare. The queue sweeper still
+ * drops them if they are out of the terminal by now.
+ */
+export async function restoreQueueEntry(trx: Transaction, tripId: number, driverId: string): Promise<boolean> {
+  // Held against a concurrent close, as a join does (A4 a): it either finished
+  // first (no row here) or closes the reopened entry with the rest.
+  const open = await trx.execute<{ entry_id: number }>(sql`
+    select q.id as entry_id
+    from trike_terminals t
+    join trike_terminal_queue q on q.terminal_id = t.id
+    join trip_offer_attempts a on a.closed_queue_entry_id = q.id
+    where a.trip_id = ${tripId} and a.driver_id = ${driverId} and q.driver_id = ${driverId}
+      and t.status = 'open'
+    for share of t`);
+  const entryId = open.rows[0]?.entry_id;
+  if (entryId === undefined) return false;
+  const restored = await trx.execute(sql`
+    update trike_terminal_queue q
+    -- They answered this offer, so the missed offers in a row start again.
+    set left_at = null, leave_reason = null, consecutive_expired_offers = 0
+    from driver_profiles p
+    where q.id = ${entryId} and q.leave_reason in ('accepted', 'trip')
+      and p.user_id = q.driver_id and p.is_on_shift
+      and not exists (select 1 from trike_terminal_queue o where o.driver_id = q.driver_id and o.left_at is null)
+    returning q.id`);
+  return restored.rows.length > 0;
+}
+
 /** Closes every open entry at a terminal. Call after locking the terminal row FOR UPDATE. */
 export async function closeTerminalQueue(trx: Transaction, terminalId: number): Promise<ClosedEntry[]> {
   return trx

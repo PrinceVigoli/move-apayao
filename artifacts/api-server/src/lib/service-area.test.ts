@@ -52,3 +52,14 @@ test("service area can be disabled explicitly", () => {
 test("haversine distance is zero for the same point", () => {
   assert.equal(haversineKm({ lat: 18.2, lon: 121.3 }, { lat: 18.2, lon: 121.3 }), 0);
 });
+
+test("the default label passengers read has no word about a trial", () => {
+  assert.equal(getPilotServiceArea({}).label, "Pudtol–Luna service area");
+  assert.equal(getPilotServiceArea({ PILOT_SERVICE_AREA_LABEL: "  " }).label, "Pudtol–Luna service area");
+  const outside = validatePilotEndpoints({ lat: 18.283, lon: 121.372 }, { lat: 17.5, lon: 121.372 }, getPilotServiceArea({}));
+  assert.deepEqual(outside, {
+    ok: false,
+    field: "dropoff",
+    message: "Destination must be inside the Pudtol–Luna service area.",
+  });
+});

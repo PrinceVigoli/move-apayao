@@ -8,7 +8,7 @@ export const terms: LegalDocument = {
     "The rules that apply when passengers and drivers use MOVE Apayao.",
   version: TERMS_VERSION,
   lead:
-    "These Terms govern the MOVE Apayao passenger app, the MOVE E-Jeep Driver and MOVE Trike Driver apps, the website, and related transport-dispatch services for the Pudtol–Luna pilot in Apayao, a project of the Department of Science and Technology (DOST).",
+    "These Terms govern the MOVE Apayao passenger app, the MOVE LGU Driver and MOVE C-trike Driver apps, the website, and related transport-dispatch services in the Pudtol–Luna area of Apayao, a project of the Department of Science and Technology (DOST).",
   sections: [
     {
       id: "acceptance",
@@ -26,18 +26,19 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "MOVE Apayao offers two kinds of service in the Pudtol–Luna pilot area:",
+          text: "MOVE Apayao offers three kinds of service in the Pudtol–Luna area:",
         },
         {
           type: "ul",
           items: [
             "**E-jeep seat reservations** on scheduled runs along a fixed loop.",
-            "**Trike rides** (C-Trike and E-Trike), point-to-point, requested in the app and matched with an approved available driver.",
+            "**E-trike hop-on rides** along routes set by the LGU: wait at a stop or beside the road on the route, and ride the next e-trike that has room.",
+            "**C-trike rides**, point-to-point, requested in the app and matched with an approved available driver.",
           ],
         },
         {
           type: "p",
-          text: "The apps also provide estimated fares and arrival information and record trip status. The pilot currently uses cash payment to the driver or operator.",
+          text: "The apps also provide estimated fares and arrival information and record trip status. Payment is currently in cash to the driver or operator.",
         },
         {
           type: "p",
@@ -62,11 +63,11 @@ export const terms: LegalDocument = {
     },
     {
       id: "bookings",
-      title: "Trike rides",
+      title: "C-trike rides",
       blocks: [
         {
           type: "p",
-          text: "Confirm the pickup point, destination, passenger count, and displayed fare before requesting a ride. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
+          text: "Confirm the pickup point, destination, passenger count, and estimated fare before requesting a ride. The fare is set when a driver accepts and includes the driver’s way to you. If it is more than ₱10 above the estimate, the app then asks whether you keep the ride or cancel for free. If you do not answer within 30 seconds, also when you have no signal, the ride is kept at the new fare. Older versions of the app do not ask, and the new fare counts. So keep your app up to date. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
         },
       ],
     },
@@ -79,7 +80,7 @@ export const terms: LegalDocument = {
           items: [
             "A reservation holds a numbered seat or a standing place on one departure.",
             "Show your ticket in the app when you board.",
-            "A reservation that is not boarded by the departure time is recorded as a no-show.",
+            "A reservation is recorded as a no-show when the driver marks that you were not there, or when the trip ends and the driver has not marked you on board. Make sure that the driver marks you when you get on.",
             "If you cannot make it, cancel in the app so the place can go to someone else.",
             "Walk-ins are accepted only when there is space on the run.",
             "Repeated no-shows may lead to limits on booking, after review.",
@@ -103,7 +104,7 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Driver access requires review and approval. Drivers must maintain valid licences, vehicle documents, and any permits required by law or the pilot program; use only the approved vehicle and account; follow traffic and safety rules; protect passenger information; accurately update trip status and cash fare collection; and never operate while impaired or otherwise unfit.",
+          text: "Driver access requires review and approval. Drivers must maintain valid licences, vehicle documents, and any permits required by law or the program; use only the approved vehicle and account; follow traffic and safety rules; protect passenger information; accurately update trip status and cash fare collection; and never operate while impaired or otherwise unfit.",
         },
         {
           type: "p",
@@ -117,7 +118,7 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "E-jeep drivers use **MOVE E-Jeep Driver**, and trike drivers use **MOVE Trike Driver**. Each driver must use the app that matches their approved vehicle class. An account cannot be used in the other driver app.",
+          text: "E-jeep and e-trike drivers use **MOVE LGU Driver**, and c-trike drivers use **MOVE C-trike Driver**. Each driver must use the app that matches their approved vehicle class. An account cannot be used in the other driver app.",
         },
       ],
     },
@@ -127,7 +128,7 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Some vehicles provided under the pilot carry a fixed GPS tracker that reports the vehicle’s location and power status to the operator.",
+          text: "Some vehicles provided by the project carry a fixed GPS tracker that reports the vehicle’s location and power status to the operator.",
         },
         {
           type: "ul",
@@ -148,7 +149,7 @@ export const terms: LegalDocument = {
         },
         {
           type: "p",
-          text: "Where a trip chat is available, use it only for the trip. Keep messages respectful. Chats are kept and can be read by MOVE Apayao administrators as described in the Privacy Notice.",
+          text: "Where a trip chat is available, use it only for the trip. Keep messages and photos respectful, and do not send photos of other people without their permission. Chats and photos are kept and can be seen by MOVE Apayao administrators as described in the Privacy Notice.",
         },
       ],
     },

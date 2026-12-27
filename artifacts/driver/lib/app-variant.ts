@@ -18,12 +18,12 @@ const VARIANTS: Record<
 > = {
   ejeep: {
     header: "ejeep-driver",
-    name: "MOVE E-Jeep Driver",
+    name: "MOVE LGU Driver",
     package: "com.moveapayao.driver",
   },
   trike: {
     header: "trike-driver",
-    name: "MOVE Trike Driver",
+    name: "MOVE C-trike Driver",
     package: "com.moveapayao.trike",
   },
 };

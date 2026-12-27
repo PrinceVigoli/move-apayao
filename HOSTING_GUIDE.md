@@ -113,13 +113,92 @@ never been restored is not yet a verified backup.
 ## 10. Deploy an update
 
 ```bash
+git rev-parse --short HEAD
 git pull --ff-only
-docker compose --env-file deploy/.env.production -f compose.production.yml build
+docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools build
+docker compose --env-file deploy/.env.production -f compose.production.yml stop api
 docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools run --rm migrate
 docker compose --env-file deploy/.env.production -f compose.production.yml up -d
 docker compose --env-file deploy/.env.production -f compose.production.yml ps
 ```
 
+Write down what the first command prints: it is the version that runs now, and
+you need it to go back. `--profile tools` belongs in the build line too. Without
+it `migrate` is not built again: it then runs with the old migrations, reports no
+error, and the new version starts on a database that is not ready for it.
+
+Back up first (section 9). The apps cannot reach the server between `stop api`
+and `up -d`, so do it at a quiet time and run the commands one after the other.
+The API is stopped because a ride offer made during the migration can end in a
+deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
+run the same `migrate` command again before `up -d`.
+
+After the update to release 2, open Administration, Office phone in the dashboard
+and type the MOVE office number. All numbers start empty, and without one the new
+driver apps show no "Call the office" button.
+
+Then open the E-jeep page. Click "Use the saved loop road", check the line on the
+map, and click "Yes, this is the road" for each direction. Until then passengers
+can only choose an e-jeep stop, not a spot on the road. An e-trike route without
+a road line needs its stops saved once: move one pin a little and click "Save
+changes" (the button stays grey without a change). That makes its road line.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
+
+### Go back from release 2 to the version before it
+
+Release 2 is the version with the migrations `0032_release2` and
+`0033_office_phones`. Leave the database as it is: they only add to it, and the
+old version does not use the new tables and columns. Two things must be put right
+for the rides that are open at that moment. Keep this order.
+
+First copy this guide. Step 1 also puts back the old guide, and that one does not
+have these steps. From step 1 on, read the copy, `~/release2-guide.md`:
+
+```bash
+cp HOSTING_GUIDE.md ~/release2-guide.md
+```
+
+1. Build the old version while the new one still runs. `OLD_COMMIT` is the version
+   you wrote down before the update:
+
+   ```bash
+   git checkout OLD_COMMIT
+   ```
+
+   Now open `lib/legal-content/src/versions.ts` and set both dates to
+   `2026-12-24`, as in release 2. With the older dates the server refuses the
+   agreement of everybody who has the new apps, and they cannot get past the page
+   about the new terms. Then build the server and the dashboard. The website stays
+   on release 2: it shows the texts that people agreed to.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard
+   ```
+
+2. Stop the new API and give the open rides a pickup code. Release 2 has no
+   pickup codes, but the old version does not start a ride without one. The
+   passenger's app then shows 0000. Without this step the rides that were booked
+   on release 2 and have not started can only be cancelled.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml stop api
+   docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+     psql -U move_apayao -d move_apayao -c "UPDATE trips SET pickup_code = '0000' WHERE pickup_code IS NULL AND status IN ('requested','matched','accepted','arrived');"
+   ```
+
+3. Start the old version, and right after that take the drivers' fares off the
+   rides that nobody has accepted yet. Otherwise the next driver gets the fare
+   that was worked out for the road of the driver before.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard
+   docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+     psql -U move_apayao -d move_apayao -c "UPDATE trips SET fare_amount = coalesce(estimated_fare_amount, fare_amount), pickup_leg_km = NULL, pickup_leg_source = NULL WHERE status IN ('requested','matched');"
+   ```
+
+To go to release 2 again later, run `git restore lib/legal-content/src/versions.ts`,
+then `git checkout main`, and then the normal update steps. `migrate` then has
+nothing to do.

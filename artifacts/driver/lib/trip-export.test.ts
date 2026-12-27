@@ -88,7 +88,7 @@ test("header lookup ignores case", () => {
 
 test("error wording", () => {
   assert.equal(exportErrorMessage({ offline: true }), EXPORT_OFFLINE_MESSAGE);
-  assert.equal(EXPORT_OFFLINE_MESSAGE, "You're offline. Connect to download your trip history.");
+  assert.equal(EXPORT_OFFLINE_MESSAGE, "No signal. Download your trip history when it's back.");
   assert.equal(exportErrorMessage({ status: 429, body: { error: "other text", code: "EXPORT_RATE_LIMITED" } }), EXPORT_RATE_LIMIT_MESSAGE);
   assert.equal(EXPORT_RATE_LIMIT_MESSAGE, "Too many downloads. Try again later.");
   assert.equal(exportErrorMessage({ status: 400, body: { error: "from is in the future" } }), "from is in the future");

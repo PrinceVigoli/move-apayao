@@ -15,7 +15,7 @@ import {
   type AppTripRow,
   type WalkUpRow,
 } from "./earnings";
-import { estimateFare } from "./fare";
+import { LEGACY_DEFAULT_FARE_POLICY, chargedKm, estimateFare } from "./fare";
 
 test("walk-ups count in the day's totals and are reported separately", () => {
   const days = mergeEarningDays(
@@ -63,10 +63,11 @@ const sumParts = (b: ReturnType<typeof fareBreakdown>) =>
 test("fareBreakdown: a normal trip (3.27 km x P12 + base) sums exactly to estimateFare", () => {
   const fare = estimateFare(3.27, 1, policy); // 40 + 39.24 = 79.24 -> 79
   assert.equal(fare, 79);
-  const b = fareBreakdown({ fareAmount: fare, distanceKm: 3.27, passengerCount: 1 }, policy);
+  const b = fareBreakdown({ fareAmount: fare, distanceKm: 3.27, pickupLegKm: null, passengerCount: 1 }, policy);
   assert.deepEqual(b, {
     base: 40,
     distance: 39.24,
+    pickupDistance: 0,
     extraPassengers: 0,
     rounding: -0.24,
     minimumTopUp: 0,
@@ -80,7 +81,7 @@ test("fareBreakdown: a trip that hits the minimum gets a minimum top-up", () => 
   const p = { ...policy, baseFare: 20, minimumFare: 50 };
   const fare = estimateFare(1.5, 1, p); // 20 + 18 = 38 < 50
   assert.equal(fare, 50);
-  const b = fareBreakdown({ fareAmount: fare, distanceKm: 1.5, passengerCount: 1 }, p);
+  const b = fareBreakdown({ fareAmount: fare, distanceKm: 1.5, pickupLegKm: null, passengerCount: 1 }, p);
   assert.equal(b.minimumTopUp, 12);
   assert.equal(b.rounding, 0);
   assert.equal(b.unexplained, 0);
@@ -89,7 +90,7 @@ test("fareBreakdown: a trip that hits the minimum gets a minimum top-up", () => 
 
 test("fareBreakdown: extra passengers are their own line", () => {
   const fare = estimateFare(2, 3, policy); // 40 + 24 + 20 = 84
-  const b = fareBreakdown({ fareAmount: fare, distanceKm: 2, passengerCount: 3 }, policy);
+  const b = fareBreakdown({ fareAmount: fare, distanceKm: 2, pickupLegKm: null, passengerCount: 3 }, policy);
   assert.equal(b.extraPassengers, 20);
   assert.equal(b.distance, 24);
   assert.equal(b.unexplained, 0);
@@ -98,7 +99,7 @@ test("fareBreakdown: extra passengers are their own line", () => {
 
 test("fareBreakdown: a fare the policy can't explain shows the difference as unexplained, never rescaled", () => {
   // The policy changed, or the fare was entered by hand: 100 instead of 79.
-  const b = fareBreakdown({ fareAmount: 100, distanceKm: 3.27, passengerCount: 1 }, policy);
+  const b = fareBreakdown({ fareAmount: 100, distanceKm: 3.27, pickupLegKm: null, passengerCount: 1 }, policy);
   assert.equal(b.base, 40);
   assert.equal(b.distance, 39.24);
   assert.equal(b.rounding, -0.24);
@@ -106,14 +107,15 @@ test("fareBreakdown: a fare the policy can't explain shows the difference as une
   assert.equal(b.total, 100);
   assert.equal(sumParts(b), 10000);
   // A one-centavo difference is real money too: it is unexplained, not hidden.
-  assert.equal(fareBreakdown({ fareAmount: 79.01, distanceKm: 3.27, passengerCount: 1 }, policy).unexplained, 0.01);
+  assert.equal(fareBreakdown({ fareAmount: 79.01, distanceKm: 3.27, pickupLegKm: null, passengerCount: 1 }, policy).unexplained, 0.01);
 });
 
 test("fareBreakdown: a trip with no fare policy puts everything into unexplained", () => {
-  const b = fareBreakdown({ fareAmount: 66, distanceKm: 3.27, passengerCount: 2 }, null);
+  const b = fareBreakdown({ fareAmount: 66, distanceKm: 3.27, pickupLegKm: null, passengerCount: 2 }, null);
   assert.deepEqual(b, {
     base: 0,
     distance: 0,
+    pickupDistance: 0,
     extraPassengers: 0,
     rounding: 0,
     minimumTopUp: 0,
@@ -133,13 +135,40 @@ test("fareBreakdown: 1,000 random trips sum exactly to estimateFare with no unex
     const p = { baseFare: twoDp(60), perKmFare: twoDp(20), minimumFare: twoDp(80), extraPassengerFare: twoDp(15) };
     const km = Math.round(rand() * 30_000) / 1000;
     const passengers = 1 + Math.floor(rand() * 6);
-    const fare = estimateFare(km, passengers, p);
-    const c = fareBreakdownCentavos({ fareAmount: fare, distanceKm: km, passengerCount: passengers }, p);
+    // Every other trip also has a driver's road to the pickup (release 2).
+    const leg = i % 2 === 0 ? null : Math.round(rand() * 10_000) / 1000;
+    const fare = estimateFare(chargedKm({ distanceKm: km, pickupLegKm: leg }), passengers, p);
+    const c = fareBreakdownCentavos({ fareAmount: fare, distanceKm: km, pickupLegKm: leg, passengerCount: passengers }, p);
+    assert.ok(c.pickupDistance >= 0 && c.pickupDistance <= c.distance, "the pickup part is inside distance");
+    if (leg === null) assert.equal(c.pickupDistance, 0);
     assert.equal(c.unexplained, 0, JSON.stringify({ p, km, passengers, fare, c }));
     assert.equal(c.base + c.distance + c.extraPassengers + c.rounding + c.minimumTopUp, Math.round(fare * 100));
     assert.equal(c.total, Math.round(fare * 100));
     assert.ok(Math.abs(c.rounding) <= 51, `rounding ${c.rounding} stays within about P0.50`);
   }
+});
+
+test("fareBreakdown: the driver's road to the pickup is inside distance, and nothing is in Other", () => {
+  // 1.5 km to the pickup + 2.0 km trip = 3.5 x 8 = 28; 40 + 28 = 68.
+  const b = fareBreakdown({ fareAmount: 68, distanceKm: 2, pickupLegKm: 1.5, passengerCount: 1 }, LEGACY_DEFAULT_FARE_POLICY);
+  assert.deepEqual(b, {
+    base: 40,
+    distance: 28,
+    pickupDistance: 12,
+    extraPassengers: 0,
+    rounding: 0,
+    minimumTopUp: 0,
+    unexplained: 0,
+    total: 68,
+  });
+  // Old apps add up the lines they know; pickupDistance is not one more line.
+  assert.equal(sumParts(b), 6800);
+});
+
+test("fareBreakdown: no policy leaves the pickup part at 0", () => {
+  const b = fareBreakdown({ fareAmount: 68, distanceKm: 2, pickupLegKm: 1.5, passengerCount: 1 }, null);
+  assert.equal(b.pickupDistance, 0);
+  assert.equal(b.unexplained, 68);
 });
 
 // ---------------------------------------------------------------------------
@@ -228,6 +257,7 @@ const appTrip = (over: Partial<AppTripRow>): AppTripRow => ({
   pickupAddress: "Luna Public Market",
   dropoffAddress: "Apayao State College",
   distanceKm: 3.27,
+  pickupLegKm: null,
   travelledKm: 3.5,
   travelledKmSource: "osrm_match",
   passengerCount: 1,
@@ -263,6 +293,35 @@ test("earnings: rows carry the route km and the measured km from different colum
   assert.equal(e.totals.unmeasuredTrips, 1);
 });
 
+test("earnings: a trip shows its pickup km, and the totals say how much of distance it is", () => {
+  const legacy = LEGACY_DEFAULT_FARE_POLICY;
+  const e = buildEarnings({
+    range,
+    appTrips: [
+      appTrip({ id: 1, distanceKm: 2, pickupLegKm: 1.5, fareAmount: 68, policy: legacy }),
+      appTrip({ id: 2, distanceKm: 3, pickupLegKm: 0.7, fareAmount: 70, policy: legacy }), // 40 + 29.6 = 69.6
+      appTrip({ id: 3, distanceKm: 3, fareAmount: 64, policy: legacy }), // before release 2
+    ],
+    walkUps: [walkUp({ fare: 50 })],
+  });
+  const row = (id: number, source = "app") => e.trips.find((t) => t.id === id && t.source === source)!;
+  assert.equal(row(1).pickupKm, 1.5);
+  assert.equal(row(1).routeKm, 2, "route km stays the trip leg");
+  assert.equal(row(1).breakdown!.pickupDistance, 12);
+  assert.equal(row(3).pickupKm, null);
+  assert.equal(row(3).breakdown!.pickupDistance, 0);
+  assert.equal(row(1, "walk_up").pickupKm, null);
+  assert.equal(e.totals.distance, 28 + 29.6 + 24);
+  assert.equal(e.totals.pickupDistance, 17.6);
+  assert.equal(e.totals.unexplained, 0);
+  // The totals still add up without pickupDistance: it is a part of distance.
+  const { base, distance, extraPassengers, rounding, minimumTopUp, unexplained, walkUpFare, fare } = e.totals;
+  assert.equal(
+    Math.round((base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare) * 100),
+    Math.round(fare * 100),
+  );
+});
+
 test("earnings: walk-ups have no breakdown, their own label and total, and no unexplained part (C9)", () => {
   const e = buildEarnings({ range, appTrips: [appTrip({})], walkUps: [walkUp({})] });
   const w = e.trips.find((t) => t.source === "walk_up")!;
@@ -283,14 +342,16 @@ test("earnings: totals and days equal the sum of their rows exactly, to the cent
   const walkUps: WalkUpRow[] = [];
   for (let i = 0; i < 60; i++) {
     const km = 1 + ((i * 37) % 90) / 10 + 0.013 * i;
+    const leg = i % 2 === 0 ? null : 0.111 * (i % 13);
     appTrips.push(
       appTrip({
         id: i + 1,
         completedAt: new Date(range.start.getTime() + i * 2.7 * 3_600_000),
         distanceKm: km,
+        pickupLegKm: leg,
         travelledKm: i % 3 === 0 ? null : km + 0.1,
         passengerCount: 1 + (i % 4),
-        fareAmount: i % 7 === 0 ? 99.99 : estimateFare(km, 1 + (i % 4), policy),
+        fareAmount: i % 7 === 0 ? 99.99 : estimateFare(chargedKm({ distanceKm: km, pickupLegKm: leg }), 1 + (i % 4), policy),
         policy: i % 11 === 0 ? null : policy,
       }),
     );
@@ -304,7 +365,7 @@ test("earnings: totals and days equal the sum of their rows exactly, to the cent
   assert.equal(rows.length, appTrips.length + walkUps.length);
   assert.equal(c(e.totals.fare), rows.reduce((s, r) => s + c(r.fare), 0));
   const app = rows.filter((r) => r.breakdown);
-  for (const key of ["base", "distance", "extraPassengers", "rounding", "minimumTopUp", "unexplained"] as const) {
+  for (const key of ["base", "distance", "pickupDistance", "extraPassengers", "rounding", "minimumTopUp", "unexplained"] as const) {
     assert.equal(c(e.totals[key]), app.reduce((s, r) => s + c(r.breakdown![key]), 0), key);
   }
   // The breakdown lines plus walk-up cash are the whole cash total.

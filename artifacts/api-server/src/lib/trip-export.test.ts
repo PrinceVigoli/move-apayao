@@ -79,6 +79,7 @@ function trip(over: Partial<TrikeExportTrip> = {}): TrikeExportTrip {
     dropoffLat: 18.2456789,
     dropoffLon: 121.4123456,
     distanceKm: 3,
+    pickupLegKm: null,
     travelledKm: 3.2,
     travelledKmSource: "osrm_match",
     passengerCount: 2,
@@ -106,7 +107,7 @@ function walkUp(over: Partial<WalkUpExportTrip> = {}): WalkUpExportTrip {
   };
 }
 
-test("a trike row has the fare parts, km, passengers and the driver's rating", () => {
+test("a trike row has the fare parts, km and passengers", () => {
   const doc = buildTrikeExport({ driver, range, trips: [trip()], walkUps: [], generatedAt: now });
   assert.equal(doc.kind, "trike");
   assert.equal(doc.rows.length, 1);
@@ -118,8 +119,34 @@ test("a trike row has the fare parts, km, passengers and the driver's rating", (
   assert.equal(row.minimumTopUp, 0);
   assert.equal(row.km, 3.2);
   assert.equal(row.passengers, 2);
-  assert.equal(row.rating, 5);
   assert.equal(row.at.toISOString(), "2027-03-01T02:00:00.000Z");
+});
+
+test("the passengers' stars are in the office's file, never in the driver's own", () => {
+  const input = { driver, range, trips: [trip({ rating: 5 })], walkUps: [walkUp()], generatedAt: now };
+  const own = buildTrikeExport(input);
+  assert.ok(!own.columns.some((c) => c.key === "rating" || /rating/i.test(c.header)));
+  assert.deepEqual(own.rows.map((r) => r.rating), [null, null]);
+
+  const office = buildTrikeExport({ ...input, forOffice: true });
+  assert.deepEqual(office.columns.at(-1), { header: "Rating", key: "rating", type: "int", width: 8 });
+  assert.deepEqual(office.columns.slice(0, -1), own.columns);
+  assert.deepEqual(office.rows.map((r) => r.rating), [5, null]);
+});
+
+test("a trike row with a driver-to-pickup leg: distance covers both roads and Other stays 0", () => {
+  // 40 + (1.5 + 2) x 8 = 68
+  const doc = buildTrikeExport({
+    driver,
+    range,
+    trips: [trip({ distanceKm: 2, pickupLegKm: 1.5, passengerCount: 1, fareAmount: 68 })],
+    walkUps: [],
+    generatedAt: now,
+  });
+  const row = doc.rows[0]!;
+  assert.equal(row.distance, 28);
+  assert.equal(row.other, 0);
+  assert.equal(row.fare, row.base! + row.distance! + row.extraPassengers! + row.minimumTopUp! + row.other!);
 });
 
 test("trike rows carry no passenger name, phone, id or typed address", () => {

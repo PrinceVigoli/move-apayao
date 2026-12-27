@@ -48,3 +48,48 @@ export function rawFare(distanceKm: number, passengerCount: number, policy: Fare
 export function estimateFare(distanceKm: number, passengerCount: number, policy: FarePolicyParts): number {
   return Math.max(policy.minimumFare, Math.round(rawFare(distanceKm, passengerCount, policy)));
 }
+
+/**
+ * The km a c-trike fare is charged for: the driver's road to the pickup plus
+ * the trip. Every stored fare and every breakdown uses it, so they match. No
+ * stored pickup leg (rides from before release 2) counts as 0.
+ */
+export function chargedKm(trip: { distanceKm: number | null; pickupLegKm: number | null }): number {
+  return (trip.distanceKm ?? 0) + (trip.pickupLegKm ?? 0);
+}
+
+/** A fare more than this many pesos above the passenger's estimate is asked about; exactly this much is not. */
+export const FARE_ASK_OVER_PESOS = 10;
+
+/** An amount as people read it: "₱67", or "₱67.50" when it is not whole. */
+export function pesos(amount: number): string {
+  return `₱${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+}
+
+/** The server's own figures for a booking; `pickupLegKm` null = no c-trike is online. */
+export interface ServerEstimate {
+  fareAmount: number;
+  pickupLegKm: number | null;
+  tripOnlyFareAmount: number;
+}
+
+/**
+ * The estimate a booking keeps: the fare on the passenger's screen, so the
+ * fare question later compares with what they really saw. A shown fare under
+ * the trip alone cannot be right, so the server's own is kept instead. The leg
+ * always belongs to the fare that was kept: with the shown fare it is the
+ * shown leg, where null means that the screen showed a fare for the trip only
+ * and undefined that the app did not say.
+ */
+export function bookingEstimate(
+  shown: { fareAmount?: number; pickupLegKm?: number | null },
+  server: ServerEstimate,
+): { fareAmount: number; pickupLegKm: number | null } {
+  if (shown.fareAmount === undefined || shown.fareAmount < server.tripOnlyFareAmount) {
+    return { fareAmount: server.fareAmount, pickupLegKm: server.pickupLegKm };
+  }
+  return {
+    fareAmount: shown.fareAmount,
+    pickupLegKm: shown.pickupLegKm === undefined ? server.pickupLegKm : shown.pickupLegKm,
+  };
+}

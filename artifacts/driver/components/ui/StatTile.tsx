@@ -103,7 +103,9 @@ const styles = StyleSheet.create({
     padding: space.lg,
     gap: space.xs,
   },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  // Wraps, so a label too long to sit beside its icon moves under it rather
+  // than breaking inside a word (D9).
+  labelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   label: { ...typography.overline, flexShrink: 1 },
   value: { ...typography.value },
   unit: { ...typography.caption, fontSize: 15 },

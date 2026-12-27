@@ -5,6 +5,7 @@ import adminUsersRouter from "./admin-users";
 import driversRouter from "./drivers";
 import etrikeRouter from "./etrike";
 import adminEtrikeRouter from "./admin-etrike";
+import mapRouter from "./map";
 import tripsRouter from "./trips";
 import loopsRouter from "./loops";
 import walletRouter from "./wallet";
@@ -41,6 +42,7 @@ import wellnessRouter from "./wellness";
 import reportsRouter from "./reports";
 import driverTripExportRouter from "./driver-trip-export";
 import receiptsRouter from "./receipts";
+import officePhoneRouter from "./office-phone";
 
 const router = Router();
 
@@ -50,6 +52,7 @@ router.use(adminUsersRouter);
 router.use(driversRouter);
 router.use(etrikeRouter);
 router.use(adminEtrikeRouter);
+router.use(mapRouter);
 router.use(tripsRouter);
 router.use(loopsRouter);
 router.use(walletRouter);
@@ -86,6 +89,7 @@ router.use(wellnessRouter);
 router.use(reportsRouter);
 router.use(driverTripExportRouter);
 router.use(receiptsRouter);
+router.use(officePhoneRouter);
 
 
 export default router;

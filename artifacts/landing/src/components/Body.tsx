@@ -46,6 +46,7 @@ import {
 import type { AppLink } from "@/lib/app-links";
 import { BrandLockup } from "@/components/Brand";
 import { COVERAGE_LINE_STYLE, CoverageMap } from "@/components/CoverageMap";
+import { KeepNames } from "@/components/KeepNames";
 import { Reveal } from "@/components/Motion";
 import { RouteStrip } from "@/components/RouteStrip";
 import { coverageLayers } from "@/lib/service-map";
@@ -80,7 +81,7 @@ const PARTNER_METRICS = [
  * Screen readers get the app name through the button's aria-label.
  */
 function appCtaLabel(link: AppLink): string {
-  if (!link.direct) return "Request pilot access";
+  if (!link.direct) return "Ask for this app";
   return storesAreLive ? "Get the app" : "Download APK";
 }
 
@@ -96,8 +97,10 @@ export function Coverage() {
           <Reveal>
             <p className="eyebrow text-primary">{coverage.eyebrow}</p>
             <h2 className="display section-title max-w-xl">
-              {coverage.title}{" "}
-              <span className="text-primary">{coverage.titleAccent}</span>
+              <KeepNames text={coverage.title} />{" "}
+              <span className="text-primary">
+                <KeepNames text={coverage.titleAccent} />
+              </span>
             </h2>
             <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground">
               {coverage.body}
@@ -154,7 +157,10 @@ export function Coverage() {
                   <span
                     aria-hidden="true"
                     className="h-1.5 w-6 rounded-full"
-                    style={{ backgroundColor: COVERAGE_LINE_STYLE.ejeep.color }}
+                    style={{
+                      backgroundColor: COVERAGE_LINE_STYLE.ejeep.color,
+                      boxShadow: `0 0 0 1px ${COVERAGE_LINE_STYLE.ejeep.edge}`,
+                    }}
                   />
                   E-jeep
                 </li>
@@ -252,7 +258,9 @@ export function Drivers() {
               <p className="eyebrow text-accent">{drivers.eyebrow}</p>
               <h2 className="display section-title mt-4 max-w-2xl text-white">
                 {drivers.title}{" "}
-                <span className="text-accent">{drivers.titleAccent}</span>
+                <span className="text-accent">
+                  <KeepNames text={drivers.titleAccent} />
+                </span>
               </h2>
               <p className="mt-6 max-w-xl text-base leading-7 text-white/75">
                 {drivers.body}
@@ -351,7 +359,12 @@ export function Downloads() {
                       decoding="async"
                       className="app-icon"
                     />
-                    <span className="chip">{app.audience}</span>
+                    <span className="chip">
+                      {/* one child, so the label wraps as one text */}
+                      <span>
+                        <KeepNames text={app.audience} />
+                      </span>
+                    </span>
                   </div>
                   <h3 id={headingId} className="mt-6 text-xl font-bold tracking-tight">
                     {app.name}
@@ -576,7 +589,7 @@ export function Contact() {
                 A DOST project for Apayao.
               </h2>
               <p className="mt-5 max-w-xl leading-7 text-muted-foreground">
-                Ask about pilot access, driver accounts, reservations, trike
+                Ask about the apps, driver accounts, reservations, trike
                 trips, incidents, or your personal data. Never send a password
                 or one-time code by email.
               </p>
@@ -602,7 +615,7 @@ export function Contact() {
                   <span aria-hidden="true">
                     <Building2 size={20} />
                   </span>
-                  <small>Pilot area</small>
+                  <small>Service area</small>
                   <strong>{publicContact.address}</strong>
                 </div>
               )}

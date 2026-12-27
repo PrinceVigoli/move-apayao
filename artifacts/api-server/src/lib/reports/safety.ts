@@ -14,6 +14,7 @@ import {
 import { driverIdScopeCondition, vehicleScopeCondition, type AdminScope } from "../admin-scope";
 import type { Transaction } from "../driver-lock";
 import type { ManilaRange } from "../manila-time";
+import { COMPLAINT_TAGS } from "../rating-tags";
 import {
   DETAIL_ROW_CAP,
   REPORT_SNAPSHOT,
@@ -41,7 +42,7 @@ import { TRIP_SERVICE_LABELS, trikeService } from "./trips";
 
 export const SAFETY_REPORT = { key: "safety", title: "Incidents, feedback and tracker alerts" } as const;
 
-/** Ratings at or below this are listed even without a comment. */
+/** Ratings at or below this are "low", and listed even without a comment or a complaint. */
 export const LOW_RATING_MAX = 2;
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low"];
@@ -475,7 +476,7 @@ export function safetyDocument(data: SafetyReportData): ReportDocument {
     notes: [
       ...notes,
       "Incidents, ratings and app feedback are in the period by when they were submitted; tracker alerts when they overlap it.",
-      `Ratings listed: every rating with a comment or of ${LOW_RATING_MAX} stars or lower, by passengers and by drivers, on trike trips and e-jeep reservations.`,
+      `Ratings listed: every rating with a comment, of ${LOW_RATING_MAX} stars or lower, or with a complaint (${COMPLAINT_TAGS.join(", ")}), by passengers and by drivers, on trike trips and e-jeep reservations.`,
       "Open tracker alerts are measured to the time this report was generated.",
       "Passengers are shown only as the first 8 characters of their account id. Positions are rounded to 3 decimals. Photos are linked, not included.",
     ],
@@ -606,6 +607,15 @@ function incidentSource(trx: Transaction, range: ManilaRange, scope: AdminScope)
 
 const hasComment = (column: SQLWrapper) => sql`nullif(btrim(${column}), '') is not null`;
 
+/** `to_jsonb`: the trike table keeps the words as json, the e-jeep table as a text array. */
+const hasComplaint = (column: SQLWrapper) =>
+  sql`to_jsonb(${column}) ?| array[${sql.join(COMPLAINT_TAGS.map((tag) => sql`${tag}`), sql`, `)}]::text[]`;
+
+/** The ratings the office reads one by one. */
+export function listedRating(R: typeof tripRatingsTable | typeof fixedLoopReservationRatingsTable): SQL | undefined {
+  return or(lte(R.rating, LOW_RATING_MAX), hasComment(R.comment), hasComplaint(R.tags));
+}
+
 function trikeRatingSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<RatingReportRow> {
   const R = tripRatingsTable;
   const T = tripsTable;
@@ -634,7 +644,7 @@ function trikeRatingSource(trx: Transaction, range: ManilaRange, scope: AdminSco
         and(
           gte(R.createdAt, range.start),
           lt(R.createdAt, range.endExclusive),
-          or(lte(R.rating, LOW_RATING_MAX), hasComment(R.comment)),
+          listedRating(R),
           // Part 14: ratings either way on a trip driven by one of the town's drivers.
           driverIdScopeCondition(scope, T.driverId),
           extra,
@@ -684,7 +694,7 @@ function ejeepRatingSource(trx: Transaction, range: ManilaRange, scope: AdminSco
         and(
           gte(R.createdAt, range.start),
           lt(R.createdAt, range.endExclusive),
-          or(lte(R.rating, LOW_RATING_MAX), hasComment(R.comment)),
+          listedRating(R),
           // Part 14: the rated driver is registered in the town.
           driverIdScopeCondition(scope, R.driverId),
           extra,

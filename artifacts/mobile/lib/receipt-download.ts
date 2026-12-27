@@ -12,7 +12,7 @@ import {
   shareFolderName,
   staleShareFolders,
 } from "@/lib/receipt-view";
-import { getAccessToken } from "@/lib/session";
+import { getAccessToken, hasSession } from "@/lib/session";
 
 /** A failed PDF share, with the text to show the passenger. */
 export class ReceiptShareError extends Error {}
@@ -60,7 +60,8 @@ export async function downloadAndShareReceiptPdf(
   } catch (e) {
     throw new ReceiptShareError(receiptErrorMessage("pdf", { offline: isOfflineFailure(e) }));
   }
-  if (!token) throw new ReceiptShareError(receiptErrorMessage("pdf", { status: 401 }));
+  // No token but still signed in: the refresh got no answer.
+  if (!token) throw new ReceiptShareError(receiptErrorMessage("pdf", hasSession() ? { offline: true } : { status: 401 }));
 
   // Each share gets its own folder, so no timer or sweep can delete a file
   // another share is still using. Sweep only folders older than the delay

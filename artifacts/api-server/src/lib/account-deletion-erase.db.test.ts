@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { ejeepTestSkip, withEjeep, type Account } from "./ejeep-test-kit";
+import { ETRIKE_STOPS, mapEtrikes } from "./map-test-kit";
 
 /**
  * Final review A-I1 / A-I3 against a real Postgres migrated through 0024.
@@ -110,6 +112,64 @@ test("eraseDriverReceiptSnapshots nulls the driver's name and plate on trips and
     assert.equal(c.driver_name_snapshot, null);
     const { rows: [d] } = await tx.execute(sql`select driver_name_snapshot from fixed_loop_reservations where id=${theirRes}`);
     assert.equal(d.driver_name_snapshot, "Carla D.");
+  });
+});
+
+// Release 2: a point on the road can be right in front of someone's home.
+test("deleting a passenger keeps the e-jeep and e-trike records, with their points rounded to 2 decimals", { skip: ejeepTestSkip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const etrikes = mapEtrikes(t);
+    const [leaving, staying] = await t.passengers(2) as [Account, Account];
+    const admin = await t.createUser("admin");
+    try {
+      const { id: routeId } = await etrikes.route("Town");
+      const [market, school] = ETRIKE_STOPS;
+      const halfway = { lat: (market!.lat + school!.lat) / 2 + 0.000321, lon: market!.lon };
+      /** Two e-jeep rides, by points and by stops, and a wait for the e-trike that is still open. */
+      const use = async (user: Account) => {
+        const byPoint = await t.book(user, await t.trip(), { pickup: { kind: "spot", ...t.at(500, 3500) }, dropoff: { kind: "spot", ...t.at(7700, 5100) } });
+        const byStop = await t.book(user, await t.trip(), { dropoff: { kind: "stop", index: 2 } });
+        const wait = await t.call("POST", "/etrike/waits", user, { routeId, clientRequestId: randomUUID(), spot: halfway });
+        assert.deepEqual([byPoint.status, byStop.status, wait.status], [201, 201, 201], JSON.stringify([byPoint.json, byStop.json, wait.json]));
+        await t.db.execute(t.sql`update fixed_loop_reservations set status = 'completed' where passenger_id = ${user.id}`);
+        return { byPoint: byPoint.json.reservation.id as number, byStop: byStop.json.reservation.id as number, wait: wait.json.wait.id as number };
+      };
+      const mine = await use(leaving);
+      const theirs = await use(staying);
+      const saved = async (ids: typeof mine) => ({
+        byPoint: await t.reservation(ids.byPoint), byStop: await t.reservation(ids.byStop),
+        wait: (await t.rows(t.sql`select * from etrike_waits where id = ${ids.wait}`))[0],
+      });
+      const [before, theirsBefore] = [await saved(mine), await saved(theirs)];
+      assert.notEqual(before.byPoint.pickup_measure_m, null);
+      assert.notEqual(before.wait.spot_measure_m, null);
+
+      const [request] = await t.rows<{ id: string }>(t.sql`insert into account_deletion_requests (user_id) values (${leaving.id}) returning id`);
+      const done = await t.call("PATCH", `/account-deletion/requests/${request!.id}`, admin, {
+        action: "complete", confirmDeletion: true, retentionReason: "Ride records are kept for the LGU's service reports.",
+        retentionUntil: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+      assert.equal(done.status, 200, JSON.stringify(done.json));
+
+      const round = (value: number) => Number(value.toFixed(2));
+      const after = await saved(mine);
+      const { pickup_lat, pickup_lon, dropoff_lat, dropoff_lon } = before.byPoint;
+      assert.deepEqual(after.byPoint, {
+        ...before.byPoint, pickup_measure_m: null,
+        pickup_lat: round(pickup_lat), pickup_lon: round(pickup_lon), dropoff_lat: round(dropoff_lat), dropoff_lon: round(dropoff_lon),
+      });
+      assert.notEqual(after.byPoint.pickup_lat, pickup_lat);
+      assert.deepEqual(after.byStop, before.byStop, "a stop is no secret");
+      assert.deepEqual(
+        [after.wait.status, after.wait.stop_id, after.wait.spot_lat, after.wait.spot_lon, after.wait.spot_measure_m],
+        ["cancelled", before.wait.stop_id, round(before.wait.spot_lat), round(before.wait.spot_lon), null]);
+      assert.notEqual(after.wait.spot_lat, before.wait.spot_lat);
+      assert.deepEqual(await saved(theirs), theirsBefore, "nobody else's");
+    } finally {
+      await t.db.execute(t.sql`delete from account_deletion_requests where user_id = ${leaving.id}`);
+      await t.db.execute(t.sql`delete from etrike_waits where passenger_id in (${leaving.id}, ${staying.id})`);
+      await etrikes.cleanup();
+    }
   });
 });
 

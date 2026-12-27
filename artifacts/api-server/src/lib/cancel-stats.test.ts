@@ -8,6 +8,7 @@ const row = (over: Partial<Parameters<typeof summarizeDriverCancellations>[0][nu
   acceptedAt: at as Date | null,
   cancelledByRole: null as string | null,
   cancelReasonCode: null as string | null,
+  fareConfirmStatus: null as string | null,
   ...over,
 });
 
@@ -65,4 +66,21 @@ test("passenger: own cancel count over the window, by reason", () => {
   assert.equal(s.passengerCancellations.total, 2);
   assert.deepEqual(s.passengerCancellations.byReason, [{ reason: "changed_mind", count: 2 }]);
   assert.equal(s.noShows, 1);
+});
+
+test("a declined fare counts for nobody, whatever reason the passenger gave (release 2)", () => {
+  const declined = [
+    row({ status: "cancelled", cancelledByRole: "passenger", cancelReasonCode: "fare_change_declined", fareConfirmStatus: "declined" }),
+    row({ status: "cancelled", cancelledByRole: "passenger", cancelReasonCode: "safety_concern", fareConfirmStatus: "declined" }),
+  ];
+  // Kept, or the time ran out: an ordinary cancel.
+  const counted = [
+    row({ fareConfirmStatus: "kept" }),
+    row({ status: "cancelled", cancelledByRole: "passenger", cancelReasonCode: "changed_mind", fareConfirmStatus: "pending" }),
+    row({ status: "cancelled", cancelledByRole: "driver", cancelReasonCode: "vehicle_problem", fareConfirmStatus: "pending" }),
+  ];
+  assert.deepEqual(summarizeDriverCancellations([...declined, ...counted]), summarizeDriverCancellations(counted));
+  assert.deepEqual(summarizePassengerCancellations([...declined, ...counted]), summarizePassengerCancellations(counted));
+  assert.equal(summarizeDriverCancellations(counted).acceptedTrips, 3);
+  assert.equal(summarizePassengerCancellations(counted).passengerCancellations.total, 1);
 });

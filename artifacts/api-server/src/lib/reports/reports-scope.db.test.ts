@@ -32,6 +32,7 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
   const { loadSafetyReport } = await import("./safety");
   const { loadSustainabilityReport } = await import("./sustainability");
   const { REPORTS } = await import("./index");
+  const { driverRatingSummary } = await import("../driver-ratings");
 
   const run = randomUUID().slice(0, 8);
   const range = manilaDateRange("2033-08-01", "2033-08-02");
@@ -180,6 +181,9 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
     const lunaRow = lunaDrivers.drivers.find((d) => d.name === luna.name)!;
     assert.equal(lunaRow.km, 1 + 1 + 10, "trip 1 km + walk-up 1 km + run 10 km");
     assert.equal(lunaRow.ratingCount, 2);
+
+    // --- the ratings on a driver's own page: c-trike (1) and e-jeep (2) together
+    assert.deepEqual(await driverRatingSummary(luna.driver), { count: 2, average: 1.5 });
 
     // --- e-jeep runs
     const runIds = (await loadEjeepRunsReport(range, LUNA)).runs.map((r) => r.id);

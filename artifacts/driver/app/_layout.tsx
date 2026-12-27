@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { MutationCache, QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   Inter_400Regular,
@@ -13,9 +13,11 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
+import { StatusBar } from "expo-status-bar";
+import { setBaseUrl, setDefaultHeaders, setReadTimeout } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { ReconsentGate } from "@/components/ReconsentGate";
 import { MunicipalityGate } from "@/components/MunicipalityGate";
@@ -26,6 +28,7 @@ import { SosButton } from "@/components/SosButton";
 import { SosOverlay } from "@/components/SosOverlay";
 import { SosScreen } from "@/components/SosScreen";
 import { SosProvider } from "@/contexts/SosContext";
+import { topBanners } from "@/lib/home-layout";
 import { deferredBannerGate } from "@/lib/location-gate";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
@@ -34,14 +37,12 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
 import { useColors } from "@/hooks/useColors";
+import { PhoneInsets } from "@/hooks/useModalInsets";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useChatOutboxRunner } from "@/lib/chat-outbox";
 import { getGetProfileQueryKey, useGetProfile } from "@workspace/api-client-react";
 import { useResumeNavigation } from "@/hooks/useResumeNavigation";
-// Registering the background location task must happen at module load, before
-// any call to start location updates. Importing for side effects only.
-import "@/lib/location-task";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { startNetworkMonitoring } from "@/lib/network";
 import {
@@ -50,11 +51,12 @@ import {
   queryPersister,
   shouldPersistQuery,
 } from "@/lib/query-persist";
-import { isShiftCheckRequiredError, shiftCheckReasonForMutation } from "@/lib/shift-check";
-import { openShiftCheck } from "@/lib/shift-check-nav";
 
 setBaseUrl(API_BASE_URL);
 setDefaultHeaders(appHeaders());
+// No answer in half a minute is no signal. A phone keeps five requests open to
+// one server: questions without an end would keep an SOS waiting for its turn.
+setReadTimeout(30_000);
 
 SplashScreen.preventAutoHideAsync();
 
@@ -65,18 +67,6 @@ startNetworkMonitoring();
 // gcTime matches the persisted maxAge so restored entries are not collected
 // right after they load. Cleared on sign-out and session death (AuthProvider).
 const queryClient = new QueryClient({
-  // Part 15: a 409 SHIFT_CHECK_REQUIRED from any action (accept, walk-up
-  // start, queue join, e-jeep boarding or start) opens the pre-shift check,
-  // so the server stays the source of truth. The copy follows the action,
-  // not the server's go-online wording. Go-online and the shift restore open
-  // it themselves (DriverStatusContext). Call sites skip their own alert.
-  mutationCache: new MutationCache({
-    onError: (error, _variables, _context, mutation) => {
-      if (!isShiftCheckRequiredError(error)) return;
-      const reason = shiftCheckReasonForMutation(mutation.options.mutationKey);
-      if (reason) openShiftCheck(reason);
-    },
-  }),
   defaultOptions: {
     queries: { gcTime: CACHE_MAX_AGE_MS },
     // Offline, a mutation must fail (so the offline message shows) instead of
@@ -125,6 +115,11 @@ function RootLayoutNav() {
   // their own error messages.
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
+  // Every screen and map reads its top inset from here, so neither bar covers
+  // a title, a name or the SOS button.
+  const barsHeight = useSyncExternalStore(topBanners.subscribe, topBanners.height, topBanners.height);
+  const insets = useSafeAreaInsets();
+  const screenInsets = useMemo(() => ({ ...insets, top: insets.top + barsHeight }), [insets, barsHeight]);
 
   // The cache is cleared on sign-out and session death in AuthProvider. It is
   // deliberately not cleared here: while the session loads, isAuthenticated is
@@ -200,7 +195,7 @@ function RootLayoutNav() {
   const showDeferred = isAuthenticated && !inAuthGroup && bannerGate !== null;
 
   return (
-    <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
+    <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep" && gate.mode !== "etrike"}>
     <View style={{ flex: 1 }}>
     {/*
       Signed-in and signed-out screens are guarded instead of redirected. A
@@ -211,6 +206,8 @@ function RootLayoutNav() {
       session may see, and the switch on sign-in or sign-out is not animated.
       The Terms and Privacy stay readable signed out (sign-up links to them).
     */}
+    <PhoneInsets.Provider value={insets}>
+    <SafeAreaInsetsContext.Provider value={screenInsets}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Protected guard={!isAuthenticated}>
         <Stack.Screen name="(auth)" options={{ headerShown: false, animation: "none" }} />
@@ -221,20 +218,21 @@ function RootLayoutNav() {
         <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
         <Stack.Screen name="account" options={{ headerShown: false }} />
+        <Stack.Screen name="faq" options={{ headerShown: false }} />
         <Stack.Screen name="wellness" options={{ headerShown: false }} />
-        <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
       </Stack.Protected>
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
     </Stack>
+    </SafeAreaInsetsContext.Provider>
+    </PhoneInsets.Provider>
     {/* Task 44 (C16): the shared SOS slot on screens without their own. */}
     {isAuthenticated && !inAuthGroup && <SosOverlay />}
-    {/* Overlay below the status bar; it never changes any screen's layout. */}
+    {/* Overlays below the status bar; the screens start under them. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
     {showDeferred && (
       <DeferredGateBanner
         gate={bannerGate!}
         workUnknown={gate.workUnknown}
-        belowOfflineBanner={showBanner}
       />
     )}
     {isAuthenticated && <SosScreen />}
@@ -249,6 +247,9 @@ export default function RootLayout() {
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    // Map pins are kept as pictures: an icon that comes late would be missing from them.
+    ...Feather.font,
+    ...MaterialCommunityIcons.font,
   });
 
   useEffect(() => {
@@ -261,6 +262,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style="light" />
       <ErrorBoundary>
         <PersistQueryClientProvider
           client={queryClient}

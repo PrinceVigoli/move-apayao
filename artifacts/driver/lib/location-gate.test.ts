@@ -1,14 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   GO_ONLINE_LOCATION_ERROR,
   LOCATION_DEFERRED_UNKNOWN,
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
+  LOCATION_OFF_RECHECK_MS,
   LOCATION_RECHECK_MS,
+  alwaysLocationPrompt,
   deferredBannerGate,
   goOnlineLocationError,
   locationDeferredWorkCopy,
+  locationGateBody,
   locationGateState,
   locationOffFrom,
   locationSettingsTarget,
@@ -23,11 +27,19 @@ test("Part 16 copy and re-check period are verbatim", () => {
     LOCATION_GATE_BODY,
     "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.",
   );
-  // B2 verbatim for Trike; E-Jeep says "run" (controller ruling M8).
+  // One word for the work in both apps: "trip".
   assert.equal(locationDeferredWorkCopy("trike"), "Location is off — turn it on to finish this trip");
-  assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this run");
+  assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this trip");
   assert.ok(!/trip|run/i.test(LOCATION_DEFERRED_UNKNOWN), "unknown copy must not mention a trip or run");
   assert.equal(LOCATION_RECHECK_MS, 30_000);
+});
+
+test("while the phone's location is off it is looked at every 5 seconds", () => {
+  // Turned on in the quick panel, the app stays in front and is not told (32 s on a phone, 26 Dec 2026).
+  assert.equal(LOCATION_OFF_RECHECK_MS, 5_000);
+  const hook = readFileSync(new URL("../hooks/useLocationGateCheck.ts", import.meta.url), "utf8");
+  assert.match(hook, /const servicesOff = check !== null && locationGateState\(check\) === "services_off";/);
+  assert.match(hook, /if \(!enabled \|\| !servicesOff\) return;[\s\S]*?LOCATION_OFF_RECHECK_MS\);\s*return \(\) => clearInterval\(timer\);\s*\}, \[enabled, servicesOff, recheck\]\);/);
 });
 
 test("locationGateState: permission first, then services", () => {
@@ -118,4 +130,23 @@ test("location is the last gate: earlier gates win, and it clears when location 
   });
   assert.equal(back.gate, null);
   assert.equal(back.stopsBroadcasting, false);
+});
+
+test("e-trike location copy says route, never trip or ride", () => {
+  assert.equal(locationDeferredWorkCopy("etrike"), LOCATION_DEFERRED_UNKNOWN);
+  assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to signed-in passengers and keep you safe. Turn on location to continue.");
+  assert.equal(locationGateBody("trike"), LOCATION_GATE_BODY);
+  assert.equal(locationGateBody("ejeep"), LOCATION_GATE_BODY);
+  // D6 (2026-12-23): the "Always" tip became a prompt with Open settings.
+  assert.doesNotMatch(alwaysLocationPrompt("etrike", "android").body, /\b(trip|ride)s?\b/i);
+  assert.match(alwaysLocationPrompt("trike", "android").body, /ride requests/);
+});
+
+test("wiring: screens pass the mode's work variant", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("../components/AlwaysLocationNotice.tsx"), /alwaysLocationPrompt\(workVariantFor\(mode, APP_VARIANT\)/);
+  assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
+  const banner = read("../components/DeferredGateBanner.tsx");
+  assert.match(banner, /locationDeferredWorkCopy\(workVariantFor\(/);
+  assert.equal(banner.match(/work: "[^"]* when this trip ends\."/g)?.length, 2);
 });

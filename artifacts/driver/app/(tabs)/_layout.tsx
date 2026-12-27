@@ -1,12 +1,18 @@
 import React from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuth } from "@/contexts/AuthContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { homeTabTitle } from "@/lib/driver-mode";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { font } from "@/constants/theme";
+import { RideOfferWatcher } from "@/components/RideOfferWatcher";
+import { receivesRideOffers } from "@/lib/ride-offer";
 
 /**
  * Tab label. The bar has a fixed height (the SOS slot and the Home chip are
@@ -40,13 +46,20 @@ function TabLabel({
 export default function DriverTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  // The build decides the tabs: E-Jeep shows Runs + Profile, Trike the on-demand set.
+  // The build decides the tabs: LGU hides Trips and Earnings, C-trike shows the on-demand set.
   const fixedLoop = APP_VARIANT === "ejeep";
+  // The account decides the home tab's title: Trips (e-jeep), Route (e-trike) or Home (C-trike).
+  // Without signal the profile is not there: a saved route is an e-trike driver's.
+  const savedRoute = useSavedEtrikeRoute(useAuth().user?.id);
+  const mode = useDriverGate().mode ?? (savedRoute ? "etrike" : null);
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
   const tabBarHeight = driverTabBarHeight(insets.bottom, isWeb);
 
   return (
+    <>
+    {/* C-trike only: a new ride offer opens by itself from any tab (D1). */}
+    {receivesRideOffers(APP_VARIANT) && <RideOfferWatcher />}
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
@@ -78,7 +91,8 @@ export default function DriverTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: fixedLoop ? "Runs" : "Home",
+          title: homeTabTitle(mode),
+          tabBarAccessibilityLabel: homeTabTitle(mode),
           tabBarIcon: ({ color }) => (
             <Feather name="navigation" size={22} color={color} />
           ),
@@ -88,6 +102,7 @@ export default function DriverTabLayout() {
         name="trips"
         options={{
           title: "Trips",
+          tabBarAccessibilityLabel: "Trips",
           href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Feather name="map" size={22} color={color} />
@@ -98,6 +113,7 @@ export default function DriverTabLayout() {
         name="charging"
         options={{
           title: "Charging",
+          tabBarAccessibilityLabel: "Charging",
           tabBarIcon: ({ color }) => (
             <Feather name="battery-charging" size={22} color={color} />
           ),
@@ -107,9 +123,10 @@ export default function DriverTabLayout() {
         name="earnings"
         options={{
           title: "Earnings",
+          tabBarAccessibilityLabel: "Earnings",
           href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
-            <Feather name="dollar-sign" size={22} color={color} />
+            <MaterialCommunityIcons name="currency-php" size={22} color={color} />
           ),
         }}
       />
@@ -117,12 +134,14 @@ export default function DriverTabLayout() {
         name="profile"
         options={{
           title: "Profile",
+          tabBarAccessibilityLabel: "Profile",
           tabBarIcon: ({ color }) => (
             <Feather name="user" size={22} color={color} />
           ),
         }}
       />
     </Tabs>
+    </>
   );
 }
 

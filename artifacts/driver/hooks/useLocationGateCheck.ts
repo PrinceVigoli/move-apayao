@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Location from "expo-location";
-import { onBackgroundLocationError } from "@/lib/location-task";
+import { askForPositionsAgain, onBackgroundLocationError } from "@/lib/location-task";
 import {
+  LOCATION_OFF_RECHECK_MS,
   LOCATION_RECHECK_MS,
+  locationGateState,
   shouldAskLocationPermission,
   type LocationCheck,
 } from "@/lib/location-gate";
@@ -11,8 +13,9 @@ import {
 /**
  * The location gate's input (Part 16): foreground permission and the phone's
  * location services, checked when enabled (sign-in, app start), on every
- * return to the foreground, every 30 s while the app is in the foreground,
- * and at once when the background location task reports an error.
+ * return to the foreground, every 30 s while the app is in the foreground
+ * (every 5 s while the phone's location is off), and at once when the
+ * background location task reports an error.
  *
  * Reads permission and services only; it starts no location watch (the
  * broadcast watch and background task stay in DriverStatusContext and
@@ -50,6 +53,12 @@ export function useLocationGateCheck(enabled: boolean): {
       }
       const next: LocationCheck = { permission: perm.status, servicesEnabled };
       if (!enabledRef.current || session !== sessionRef.current) return null;
+      // An SOS or a ride whose positions began while Location was off.
+      if (locationGateState(next) === "ok") {
+        askForPositionsAgain().catch((e: unknown) =>
+          console.warn("[bg-location] asking again failed:", e instanceof Error ? e.message : e),
+        );
+      }
       setCheck((prev) =>
         prev && prev.permission === next.permission && prev.servicesEnabled === next.servicesEnabled
           ? prev
@@ -107,6 +116,17 @@ export function useLocationGateCheck(enabled: boolean): {
       unsubscribeTask();
     };
   }, [enabled, recheck]);
+
+  // Turned on again in the phone's quick panel: the app stays in front, so
+  // nothing else says so, and the driver waits for "Location is off" to go.
+  const servicesOff = check !== null && locationGateState(check) === "services_off";
+  useEffect(() => {
+    if (!enabled || !servicesOff) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void recheck();
+    }, LOCATION_OFF_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [enabled, servicesOff, recheck]);
 
   return { check, recheck };
 }

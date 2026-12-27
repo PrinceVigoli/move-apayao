@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { fixedLoopReservationRatingsTable, tripRatingsTable } from "@workspace/db";
+import { COMPLAINT_TAGS } from "../rating-tags";
 import {
   alertDurationMinutes,
   alertRow,
   createSafetySummary,
   feedbackRow,
   incidentRow,
+  listedRating,
   ratingRow,
   safetyDocument,
   type AlertSource,
@@ -150,6 +154,28 @@ test("safety summary: counts by type, severity and status equal the incident row
   assert.deepEqual(s.alerts.longest.map((a) => a.durationMinutes), [240, 90, 10]);
 });
 
+test("ratings listed: 1 or 2 stars, a comment or a complaint word, on trike trips and on e-jeep reservations", () => {
+  for (const [table, name] of [
+    [tripRatingsTable, "trip_ratings"],
+    [fixedLoopReservationRatingsTable, "fixed_loop_reservation_ratings"],
+  ] as const) {
+    const { sql, params } = new PgDialect().sqlToQuery(listedRating(table)!);
+    assert.equal(
+      sql,
+      `("${name}"."rating" <= $1 or nullif(btrim("${name}"."comment"), '') is not null` +
+        ` or to_jsonb("${name}"."tags") ?| array[$2, $3, $4, $5, $6]::text[])`,
+    );
+    assert.deepEqual(params, [2, ...COMPLAINT_TAGS]);
+  }
+});
+
+test("a rating listed for its complaint only is not counted as a low rating", () => {
+  const summary = createSafetySummary();
+  summary.addRating(ratingRow(rating({ rating: 4, comment: null, tags: ["Asked for more than the fare"] })));
+  const { ratings } = summary.result();
+  assert.deepEqual(ratings, { total: 1, lowRatings: 0, withComment: 0, trike: 1, ejeep: 0 });
+});
+
 test("safetyDocument: the four Part 9 sheets", () => {
   const summary = createSafetySummary().result();
   const doc = safetyDocument({
@@ -167,4 +193,9 @@ test("safetyDocument: the four Part 9 sheets", () => {
     ["Vehicle plate", "Kind", "Started", "Ended", "Duration (min)", "Acknowledged by"],
   );
   assert.equal(doc.sheets[0]!.columns.some((c) => c.header === "Photo URL"), true);
+  assert.ok(
+    doc.notes.includes(
+      "Ratings listed: every rating with a comment, of 2 stars or lower, or with a complaint (Unsafe driving, Asked for more than the fare, Not polite, Left me at the wrong place, Unsafe behavior), by passengers and by drivers, on trike trips and e-jeep reservations.",
+    ),
+  );
 });

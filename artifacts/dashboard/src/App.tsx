@@ -33,6 +33,7 @@ const Terminals = lazy(() => import('@/pages/terminals'));
 const Users = lazy(() => import('@/pages/users'));
 const AuditLogs = lazy(() => import('@/pages/audit-logs'));
 const FarePolicy = lazy(() => import('@/pages/fare-policy'));
+const OfficePhone = lazy(() => import('@/pages/office-phone'));
 const GisIntelligence = lazy(() => import('@/pages/gis-intelligence'));
 const DriverDetail = lazy(() => import('@/pages/driver-detail'));
 const NotFound = lazy(() => import('@/pages/not-found'));
@@ -87,8 +88,9 @@ function ProtectedApp() {
   // the server allows that role (Drivers, driver detail, Shift checks and,
   // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
   // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
-  // Map with their own town's drivers only; and the Incidents page, which
-  // shows only their own town's SOS history). Any other
+  // Map with their own town's drivers only; the Incidents page, which
+  // shows only their own town's SOS history; and Office phone, where the
+  // server lets them change only their own town's number). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.
   if (user?.role === 'municipal_admin') {
@@ -104,6 +106,7 @@ function ProtectedApp() {
             <Route path="/sos" component={SosAlerts} />
             <Route path="/sos/:id" component={SosDetail} />
             <Route path="/reports" component={Reports} />
+            <Route path="/office-phone" component={OfficePhone} />
             <Route component={NotAvailable} />
           </Switch>
         ) : (
@@ -141,6 +144,7 @@ function ProtectedApp() {
         <Route path="/charging-stations" component={ChargingStations} />
         <Route path="/terminals" component={Terminals} />
         <Route path="/users" component={Users} />
+        <Route path="/office-phone" component={OfficePhone} />
         <Route path="/audit-logs" component={AuditLogs} />
         <Route path="/fare-policy" component={FarePolicy} />
         <Route path="/gis-intelligence">

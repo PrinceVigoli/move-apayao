@@ -17,7 +17,7 @@ import {
   requireRole,
   type AuthenticatedRequest,
 } from "../middlewares/auth";
-import { getRun, requireOperator, FixedLoopError } from "../lib/fixed-loop";
+import { getRun, placeLabel, requireOperator, FixedLoopError } from "../lib/fixed-loop";
 import { getRedis } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import {
@@ -63,7 +63,7 @@ router.post(base, requireAuth, requireRole("passenger"), async (req, res) => {
       .status(409)
       .json({
         error:
-          "Location sharing is available from one hour before departure until boarding or your pickup stop is passed.",
+          "Location sharing is available from one hour before departure until you are on board.",
       });
     return;
   }
@@ -210,8 +210,7 @@ router.get(
               name: row.name || "Passenger",
               hasAvatar: !!row.avatar,
               avatarVersion: row.updatedAt.toISOString(),
-              pickupName:
-                run.stops[row.reservation.pickupIndex]?.name ?? "Pickup stop",
+              pickupName: placeLabel(run.stops, row.reservation, "pickup"),
               ...point.data,
             },
           ];

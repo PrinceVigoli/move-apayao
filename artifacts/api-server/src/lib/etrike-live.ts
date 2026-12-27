@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { vehicleEtas, type EtrikeProgress, type EtrikeStopPoint, type EtrikeVehicle } from "./etrike";
+import { etaToSpot, loopLine, spotsOnLoop, vehicleEtas, type EtrikeProgress, type EtrikeStopPoint, type EtrikeVehicle, type EtrikeWaitView } from "./etrike";
 import { loadLiveEtrikeDrivers } from "./etrike-routes-db";
 import { logger } from "./logger";
 import { getRedis } from "./redis";
@@ -29,10 +29,32 @@ const StoredProgress = z.object({
   stopsVersion: z.number().int(),
   lastStopId: z.number().int().nullable(),
   lastStopAtMs: z.number().nullable(),
+  unsure: z.literal(true).optional(),
+  startedAt: z.object({ lat: z.number(), lon: z.number(), nearMs: z.number(), atMs: z.number() }).optional(),
+  seen: z.object({ lat: z.number(), lon: z.number(), atMs: z.number() }).optional(),
+  wasFull: z.literal(true).optional(),
+  newestAtMs: z.number().optional(),
+  wayBack: z.object({
+    leftM: z.object({ least: z.number(), most: z.number(), past: z.literal(true).optional() }).optional(),
+    nearestM: z.number().optional(),
+    turned: z.literal(true).optional(),
+    pastThem: z.literal(true).optional(),
+    atLast: z.literal(true).optional(),
+    away: z.literal(true).optional(),
+  }).optional(),
+  openWay: z.object({
+    lastStopId: z.number().int(),
+    lastStopAtMs: z.number(),
+    leftM: z.object({ least: z.number(), most: z.number(), shared: z.literal(true).optional() }).optional(),
+    farthestM: z.number().optional(),
+    farthest: z.object({ lat: z.number(), lon: z.number(), atMs: z.number(), leftM: z.number(), over: z.literal(true).optional() }).optional(),
+    wasFull: z.literal(true).optional(),
+    fromM: z.number().optional(),
+  }).optional(),
 });
 
 /** A stored progress value, or null when it is missing or not one (a hand-edited key, an older shape). */
-function parseProgress(raw: string | null): EtrikeProgress | null {
+export function parseProgress(raw: string | null): EtrikeProgress | null {
   if (raw === null) return null;
   try {
     const parsed = StoredProgress.safeParse(JSON.parse(raw));
@@ -127,11 +149,15 @@ export async function readLiveState(driverId: string): Promise<{ progress: Etrik
  * The route's live e-trikes (the one live rule, `loadLiveEtrikeDrivers`) as
  * contract `EtrikeVehicle`s: `loop_vehicles.id` and plate, never the driver.
  * Progress stored for another route or stops version gives no last stop and
- * no ETAs.
+ * no ETAs. `myWait` at a spot on this route gets its own ETA.
  */
-export async function loadLiveEtrikeVehicles(route: { id: number; stopsVersion: number }, stops: EtrikeStopPoint[],
-  nowMs = Date.now()): Promise<EtrikeVehicle[]> {
+export async function loadLiveEtrikeVehicles(route: { id: number; stopsVersion: number; routePolyline?: string | null }, stops: EtrikeStopPoint[],
+  myWait: EtrikeWaitView | null = null, nowMs = Date.now()): Promise<EtrikeVehicle[]> {
   const drivers = await loadLiveEtrikeDrivers([route.id], nowMs);
+  const mine = myWait?.status === "waiting" && myWait.routeId === route.id ? myWait.spot : null;
+  const line = mine && loopLine(route.routePolyline ?? null, stops);
+  // On the line as it is now: the stops may have been saved again since.
+  const spot = line && spotsOnLoop(line, stops, mine).find(({ nextStopId }) => nextStopId === myWait!.stopId);
   return Promise.all(drivers.map(async (v) => {
     const { progress, full } = await readLiveState(v.driverId);
     const current = progress?.routeId === route.id && progress.stopsVersion === route.stopsVersion ? progress : null;
@@ -143,6 +169,7 @@ export async function loadLiveEtrikeVehicles(route: { id: number; stopsVersion: 
       lastStopId: current?.lastStopId ?? null,
       full,
       etas: vehicleEtas(stops, current, route, nowMs),
+      etaToMySpotSeconds: spot ? etaToSpot(line, stops, current, route, spot, v, nowMs) : null,
     };
   }));
 }

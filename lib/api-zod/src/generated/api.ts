@@ -155,10 +155,12 @@ export const RefreshSessionResponse = zod.object({
 
 
 /**
+ * Takes a driver off duty, unless they are using another session (this may be sent long after the sign-out). Always answers 204, also for a token that is unknown or was signed out before.
  * @summary Revoke a refresh token
  */
 export const LogoutBody = zod.object({
-  "refreshToken": zod.string()
+  "refreshToken": zod.string(),
+  "pushToken": zod.string().optional().describe('This phone\'s push token. It is removed from the account that owns the refresh token, never from another one.')
 })
 
 export const LogoutResponse = zod.void()
@@ -650,12 +652,20 @@ export const ReviewGisCandidateResponse = zod.object({
  */
 export const getNearbyDriversQueryRadiusDefault = 5;
 export const getNearbyDriversQueryVehicleClassDefault = `any`;
+export const getNearbyDriversQueryTripKmMin = 0;
+export const getNearbyDriversQueryTripKmMax = 200;
+
+export const getNearbyDriversQueryPassengerCountMax = 15;
+
+
 
 export const GetNearbyDriversQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "lon": zod.coerce.number(),
   "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault),
-  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.')
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.'),
+  "tripKm": zod.coerce.number().min(getNearbyDriversQueryTripKmMin).max(getNearbyDriversQueryTripKmMax).optional().describe('Road km of the passenger\'s own trip (`tripKm` of the fare estimate). With it, each driver gets a `fareEstimate`.'),
+  "passengerCount": zod.coerce.number().min(1).max(getNearbyDriversQueryPassengerCountMax).optional().describe('Seats for `fareEstimate`; 1 when omitted.')
 })
 
 export const GetNearbyDriversResponse = zod.object({
@@ -673,7 +683,12 @@ export const GetNearbyDriversResponse = zod.object({
   "fullName": zod.string().nullish().describe('Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.'),
   "isNewDriver": zod.boolean().describe('True when the driver\'s trip count is 0. Replaces the trip count, which is not sent before a booking.'),
   "avatarUrl": zod.string().nullish(),
-  "distanceKm": zod.number()
+  "distanceKm": zod.number(),
+  "fareEstimate": zod.object({
+  "fareAmount": zod.number().describe('Pesos, for the driver\'s road to the pickup plus the trip.'),
+  "pickupLegKm": zod.number(),
+  "approximate": zod.boolean().describe('The pickup leg is a guess from the straight line; say \"about\".')
+}).nullish().describe('The fare if this driver takes the ride. Null when `tripKm` was not sent.')
 })),
   "minimumFare": zod.number().describe('Minimum fare of the active fare policy (₱), for the passenger\'s \'from ₱X\' line.')
 })
@@ -814,6 +829,50 @@ export const ListAdminShiftChecksResponse = zod.object({
   "app": zod.string().nullable()
 }))
 }))
+})
+
+
+/**
+ * A provincial admin gets 8 items: the province first, then the towns in list order. A municipal admin gets 2: the province, whose number is used while theirs is empty, and their own town. An area without a number has `phone: null`. `canEdit` lists the areas the caller may change.
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+export const ListOfficePhonesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "phone": zod.string().nullable().describe('Digits only, starting with 0 (09171234567). Null when the area has no number.'),
+  "updatedAt": zod.coerce.date().nullable().describe('When the number was last changed; null without a number.'),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})),
+  "canEdit": zod.array(zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.')).describe('The areas the caller may change.')
+})
+
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a landline with its area code (9 or 10 digits in all). It is stored as digits starting with 0. Null or an empty text removes it. Audited `office_phone.updated` when the number changes; the same number again changes nothing.
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const UpdateOfficePhoneParams = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela'])
+})
+
+export const UpdateOfficePhoneBody = zod.object({
+  "phone": zod.string().nullable().describe('The number as typed; null or an empty text removes it.')
+})
+
+export const UpdateOfficePhoneResponse = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "phone": zod.string().nullable().describe('Digits only, starting with 0 (09171234567). Null when the area has no number.'),
+  "updatedAt": zod.coerce.date().nullable().describe('When the number was last changed; null without a number.'),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})
+
+
+/**
+ * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+export const GetDriverOfficePhoneResponse = zod.object({
+  "phone": zod.string().nullable().describe('Null when neither the driver\'s town nor the province has a number.')
 })
 
 
@@ -1245,6 +1304,7 @@ export const GetMyEarningsResponse = zod.object({
   "fare": zod.number().describe('All cash collected'),
   "base": zod.number(),
   "distance": zod.number(),
+  "pickupDistance": zod.number().optional().describe('The part of `distance` for the driver\'s road to the pickup. Already inside `distance`; do not add it.'),
   "extraPassengers": zod.number(),
   "rounding": zod.number(),
   "minimumTopUp": zod.number(),
@@ -1268,6 +1328,7 @@ export const GetMyEarningsResponse = zod.object({
   "pickupLabel": zod.string().nullable(),
   "dropoffLabel": zod.string().nullable(),
   "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "pickupKm": zod.number().nullish().describe('Road km from the driver to the pickup that the fare covers; null when it has none.'),
   "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
   "kmMeasured": zod.boolean(),
   "passengers": zod.number(),
@@ -1275,7 +1336,8 @@ export const GetMyEarningsResponse = zod.object({
   "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
   "breakdown": zod.object({
   "base": zod.number(),
-  "distance": zod.number().describe('Route km x per-km fare.'),
+  "distance": zod.number().describe('Charged km (pickup leg plus trip) x per-km fare.'),
+  "pickupDistance": zod.number().optional().describe('The part of `distance` for the driver\'s road to the pickup. Already inside `distance`; do not add it.'),
   "extraPassengers": zod.number(),
   "rounding": zod.number(),
   "minimumTopUp": zod.number(),
@@ -1357,6 +1419,7 @@ export const GetAdminDriverEarningsResponse = zod.object({
   "fare": zod.number().describe('All cash collected'),
   "base": zod.number(),
   "distance": zod.number(),
+  "pickupDistance": zod.number().optional().describe('The part of `distance` for the driver\'s road to the pickup. Already inside `distance`; do not add it.'),
   "extraPassengers": zod.number(),
   "rounding": zod.number(),
   "minimumTopUp": zod.number(),
@@ -1380,6 +1443,7 @@ export const GetAdminDriverEarningsResponse = zod.object({
   "pickupLabel": zod.string().nullable(),
   "dropoffLabel": zod.string().nullable(),
   "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "pickupKm": zod.number().nullish().describe('Road km from the driver to the pickup that the fare covers; null when it has none.'),
   "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
   "kmMeasured": zod.boolean(),
   "passengers": zod.number(),
@@ -1387,7 +1451,8 @@ export const GetAdminDriverEarningsResponse = zod.object({
   "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
   "breakdown": zod.object({
   "base": zod.number(),
-  "distance": zod.number().describe('Route km x per-km fare.'),
+  "distance": zod.number().describe('Charged km (pickup leg plus trip) x per-km fare.'),
+  "pickupDistance": zod.number().optional().describe('The part of `distance` for the driver\'s road to the pickup. Already inside `distance`; do not add it.'),
   "extraPassengers": zod.number(),
   "rounding": zod.number(),
   "minimumTopUp": zod.number(),
@@ -1444,9 +1509,9 @@ export const GetAdminDriverWorkSummaryResponse = zod.object({
  *   trips and walk-ups) with the date and time completed, pickup and
  *   drop-off place, measured km, passengers, the cash fare, its parts
  *   (base, distance, extra passengers, minimum top-up, and "other" for
- *   rounding) and the passenger's rating of the trip. No passenger name,
- *   phone or id; places are a terminal's name or a point rounded to
- *   about 1 km, never the address the passenger typed.
+ *   rounding). No passenger name, phone or id, and no rating; places are
+ *   a terminal's name or a point rounded to about 1 km, never the
+ *   address the passenger typed.
  * - E-Jeep drivers: one row per completed run with the date, loop name,
  *   start and end time, measured km and passengers (completed
  *   reservations). No fare.
@@ -1480,11 +1545,12 @@ export const ExportMyTripsResponse = zod.unknown()
 
 
 /**
- * The same file as `GET /drivers/me/trips/export`, for the driver in the
- * path. A municipal admin gets only drivers of their own municipality;
- * any other driver, or a user with no driver profile, is 404. Each export
- * is audited as `admin.driver_trips_exported` (target user the driver;
- * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * The file of `GET /drivers/me/trips/export`, for the driver in the path.
+ * For trike drivers it has one more column, last: the passenger's rating
+ * of the driver. A municipal admin gets only drivers of their own
+ * municipality; any other driver, or a user with no driver profile, is 404.
+ * Each export is audited as `admin.driver_trips_exported` (target user the
+ * driver; metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
  * admin, like the reports.
  * @summary A driver's trip history as a file (admin or municipal admin)
  */
@@ -2337,6 +2403,16 @@ export const ForceCloseTripBody = zod.object({
   "reason": zod.string().min(forceCloseTripBodyReasonMin).max(forceCloseTripBodyReasonMax)
 })
 
+export const forceCloseTripResponseTripOfferSecondsLeftMin = 0;
+
+export const forceCloseTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const forceCloseTripResponseTripSearchLimitSecondsMin = 0;
+
+export const forceCloseTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
+
 export const ForceCloseTripResponse = zod.object({
   "trip": zod.object({
   "id": zod.number(),
@@ -2352,26 +2428,42 @@ export const ForceCloseTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(forceCloseTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(forceCloseTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(forceCloseTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(forceCloseTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -2395,7 +2487,7 @@ export const ForceCloseTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -2469,6 +2561,10 @@ export const ListDriverApplicationsResponse = zod.object({
 
 
 /**
+ * The fare covers driver → pickup → destination. The estimate stored
+ * with the booking is `shownFareAmount` when it is at least the
+ * trip-only fare, otherwise the server's own. The fare is fixed when a
+ * driver accepts. Bookings no longer get a pickup PIN.
  * @summary Request a trip (passenger only)
  */
 export const createTripBodyOnePassengerCountDefault = 1;
@@ -2480,6 +2576,12 @@ export const createTripBodyTwoClientRequestIdMax = 120;
 
 export const createTripBodyTwoPickupAccuracyMMin = 0;
 export const createTripBodyTwoPickupAccuracyMMax = 10000;
+
+export const createTripBodyTwoShownFareAmountMin = 0;
+export const createTripBodyTwoShownFareAmountMax = 10000;
+
+export const createTripBodyTwoShownPickupLegKmMin = 0;
+export const createTripBodyTwoShownPickupLegKmMax = 200;
 
 
 
@@ -2495,8 +2597,21 @@ export const CreateTripBody = zod.object({
 }).and(zod.object({
   "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax),
   "pickupAccuracyM": zod.number().min(createTripBodyTwoPickupAccuracyMMin).max(createTripBodyTwoPickupAccuracyMMax).nullish().describe('Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.'),
-  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.')
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.'),
+  "shownFareAmount": zod.number().min(createTripBodyTwoShownFareAmountMin).max(createTripBodyTwoShownFareAmountMax).optional().describe('The fare on the screen when the passenger tapped Book. Optional.'),
+  "shownPickupLegKm": zod.number().min(createTripBodyTwoShownPickupLegKmMin).max(createTripBodyTwoShownPickupLegKmMax).nullish().describe('The pickup leg inside `shownFareAmount`; null when the screen showed a fare for the trip only. Optional.'),
+  "canConfirmFare": zod.boolean().optional().describe('This app can answer the fare question (`fareConfirm`). Without it the passenger is never asked. Optional.')
 }))
+
+export const createTripResponseTripOfferSecondsLeftMin = 0;
+
+export const createTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const createTripResponseTripSearchLimitSecondsMin = 0;
+
+export const createTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const CreateTripResponse = zod.object({
   "trip": zod.object({
@@ -2513,26 +2628,42 @@ export const CreateTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(createTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(createTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(createTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(createTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -2556,7 +2687,7 @@ export const CreateTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -2580,9 +2711,20 @@ export const listTripsQueryLimitDefault = 20;
 export const listTripsQueryOffsetDefault = 0;
 
 export const ListTripsQueryParams = zod.object({
+  "open": zod.coerce.boolean().optional().describe('Only rides that are not over yet. The driver app asks for them every few seconds, so the answer is small. An older server ignores this and sends the last rides.'),
   "limit": zod.coerce.number().default(listTripsQueryLimitDefault),
   "offset": zod.coerce.number().default(listTripsQueryOffsetDefault)
 })
+
+export const listTripsResponseTripsItemOfferSecondsLeftMin = 0;
+
+export const listTripsResponseTripsItemSearchElapsedSecondsMin = 0;
+
+export const listTripsResponseTripsItemSearchLimitSecondsMin = 0;
+
+export const listTripsResponseTripsItemFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const ListTripsResponse = zod.object({
   "trips": zod.array(zod.object({
@@ -2599,26 +2741,42 @@ export const ListTripsResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(listTripsResponseTripsItemOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(listTripsResponseTripsItemSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(listTripsResponseTripsItemSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(listTripsResponseTripsItemFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -2639,6 +2797,9 @@ export const ListTripsResponse = zod.object({
 
 
 /**
+ * `fareAmount` covers the nearest online c-trike's road to the pickup
+ * plus the trip. `pickupLegKm: null` means no c-trike is online; the
+ * fare is then for the trip only.
  * @summary Preview road distance, route geometry, and fare (passenger only)
  */
 export const previewTripFareBodyPassengerCountDefault = 1;
@@ -2664,7 +2825,11 @@ export const PreviewTripFareResponse = zod.object({
   "encodedPolyline": zod.string().nullish(),
   "source": zod.enum(['google_routes', 'haversine_fallback'])
 }),
-  "fareAmount": zod.number()
+  "fareAmount": zod.number().describe('Pesos, for the pickup leg (when known) plus the trip.'),
+  "tripKm": zod.number().optional().describe('Road km from pickup to destination.'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the nearest online c-trike to the pickup; null when none is online.'),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
+  "tripOnlyFareAmount": zod.number().optional().describe('Pesos for the trip without the pickup leg.')
 })
 
 
@@ -3053,8 +3218,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * (Incidents, feedback and tracker alerts), `sustainability`
  * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
  * anonymous). The file starts with a Summary sheet
- * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
- * then one sheet per detail table. Each detail sheet holds at most
+ * (period, "Generated <Manila time> by <admin>", notes, the key figures
+ * and, at the end, the report's small tables of at most 10 rows), then
+ * one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
@@ -3062,7 +3228,7 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * municipality }`, municipality null for the province). Limited to 10
  * downloads a minute per admin. `format=xlsx` is the full workbook;
  * `format=pdf` is a printable A4 portrait summary (title, period, key
- * figures and up to two top-10 tables, page numbers in the footer, no
+ * figures and all the small tables, page numbers in the footer, no
  * detail rows).
  *
  * Part 14: open to admins and superadmins (the whole province) and to a
@@ -3106,6 +3272,16 @@ export const GetTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const getTripResponseTripOfferSecondsLeftMin = 0;
+
+export const getTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const getTripResponseTripSearchLimitSecondsMin = 0;
+
+export const getTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
+
 export const GetTripResponse = zod.object({
   "trip": zod.object({
   "id": zod.number(),
@@ -3121,26 +3297,42 @@ export const GetTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(getTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(getTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(getTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(getTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3164,7 +3356,7 @@ export const GetTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3178,6 +3370,20 @@ export const GetTripResponse = zod.object({
   "totalTrips": zod.number()
 }).nullish(),
   "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Only from acceptance until the ride ends. Read once per ride: a photo
+ * is large, so no other trip answer carries it.
+ * @summary The driver of a running ride reads the passenger's profile photo
+ */
+export const GetTripPassengerPhotoParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetTripPassengerPhotoResponse = zod.object({
+  "avatarUrl": zod.string().nullable()
 })
 
 
@@ -3227,6 +3433,7 @@ export const GetTripReceiptResponse = zod.object({
   "pickupLabel": zod.string().nullable(),
   "dropoffLabel": zod.string().nullable(),
   "distanceKm": zod.number().nullable().describe('Measured trip distance; null when it was not recorded (show a dash).'),
+  "pickupKm": zod.number().nullish().describe('Road km from the driver to the pickup that the fare covers; null on trips without one.'),
   "passengers": zod.number(),
   "driver": zod.object({
   "name": zod.string().nullable().describe('First name and last initial, for example \"Juan C.\"'),
@@ -3235,7 +3442,7 @@ export const GetTripReceiptResponse = zod.object({
 }),
   "fare": zod.object({
   "lines": zod.array(zod.object({
-  "label": zod.enum(['Base fare', 'Distance', 'Extra passengers', 'Minimum fare top-up', 'Other']),
+  "label": zod.enum(['Base fare', 'Distance', 'Driver to pickup', 'Trip distance', 'Extra passengers', 'Minimum fare top-up', 'Other']),
   "amount": zod.number()
 }).describe('One line of a trip receipt\'s fare, in pesos. Zero lines are left out.')),
   "total": zod.number().nullable().describe('Pesos; null when no fare was recorded.'),
@@ -3287,6 +3494,8 @@ export const CreateTripTrackingTicketResponse = zod.object({
  * driver sees only the messages of their own assignment; a driver the
  * trip was rematched away from gets 403. Admins use
  * `GET /admin/trips/{id}/chat`.
+ * `photosAllowed: true` means this server takes chat photos; without it
+ * an app shows no camera or gallery button.
  * @summary Read a trip's chat (passenger or the assigned driver)
  */
 export const ListTripMessagesParams = zod.object({
@@ -3319,12 +3528,17 @@ export const ListTripMessagesResponse = zod.object({
   "quickReplyCode": zod.string().nullable(),
   "lat": zod.number().nullable(),
   "lon": zod.number().nullable(),
+  "photo": zod.object({
+  "width": zod.number(),
+  "height": zod.number()
+}).nullish().describe('Set when the message is a photo. Check this before `kind`; the picture is at `\/trips\/{id}\/messages\/{messageId}\/photo`.'),
   "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
   "createdAt": zod.coerce.date()
 })),
   "myLastReadId": zod.number(),
   "otherLastReadId": zod.number().describe('The other participant\'s read cursor (\"Seen\").'),
   "chatOpen": zod.boolean(),
+  "photosAllowed": zod.boolean().optional().describe('True when this server takes chat photos.'),
   "closesAt": zod.coerce.date().nullable().describe('For a completed trip, when sending stops (30 minutes after completion).'),
   "closedReason": zod.enum(['not_started', 'cancelled', 'expired']).nullable()
 })
@@ -3369,11 +3583,69 @@ export const SendTripMessageResponse = zod.object({
   "quickReplyCode": zod.string().nullable(),
   "lat": zod.number().nullable(),
   "lon": zod.number().nullable(),
+  "photo": zod.object({
+  "width": zod.number(),
+  "height": zod.number()
+}).nullish().describe('Set when the message is a photo. Check this before `kind`; the picture is at `\/trips\/{id}\/messages\/{messageId}\/photo`.'),
   "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
   "createdAt": zod.coerce.date()
 }),
   "idempotentReplay": zod.boolean()
 })
+
+
+/**
+ * Open and closed at the same times as text, and idempotent by
+ * `clientMessageId` in the same way. The body is the raw JPEG: at most
+ * 1 MB received, 600 KB after cleaning, longest side 2048 pixels. The
+ * server removes location and other metadata, so the phone saves the
+ * picture upright first. The message is `kind: text` with `photo` set
+ * and a body old apps can show. At most 20 photos per sender per trip;
+ * photos also count toward the text limits.
+ * @summary Send a chat photo (JPEG)
+ */
+export const SendTripMessagePhotoParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const SendTripMessagePhotoQueryParams = zod.object({
+  "clientMessageId": zod.coerce.string().uuid().describe('Made when the user acts; kept by the outbox until the send succeeds.')
+})
+
+export const SendTripMessagePhotoResponse = zod.object({
+  "message": zod.object({
+  "id": zod.number().describe('Ordering key; also the SSE event id.'),
+  "tripId": zod.number(),
+  "driverId": zod.string().describe('The trip\'s driver when the message was sent. A change between messages is a rematch (\"New driver assigned\").'),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "mine": zod.boolean(),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "photo": zod.object({
+  "width": zod.number(),
+  "height": zod.number()
+}).nullish().describe('Set when the message is a photo. Check this before `kind`; the picture is at `\/trips\/{id}\/messages\/{messageId}\/photo`.'),
+  "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
+  "createdAt": zod.coerce.date()
+}),
+  "idempotentReplay": zod.boolean()
+})
+
+
+/**
+ * Same visibility as the message. `private, no-store`: an app never
+ * saves it on the phone.
+ * @summary The picture of a photo message (passenger or the assigned driver)
+ */
+export const GetTripMessagePhotoParams = zod.object({
+  "id": zod.coerce.number(),
+  "messageId": zod.coerce.number()
+})
+
+export const GetTripMessagePhotoResponse = zod.unknown()
 
 
 /**
@@ -3480,6 +3752,10 @@ export const GetAdminTripChatResponse = zod.object({
   "quickReplyCode": zod.string().nullable(),
   "lat": zod.number().nullable(),
   "lon": zod.number().nullable(),
+  "photo": zod.object({
+  "width": zod.number(),
+  "height": zod.number()
+}).nullish().describe('Set when the message is a photo. The picture itself is only at the audited admin photo endpoint.'),
   "createdAt": zod.coerce.date(),
   "reportIncidentIds": zod.array(zod.number()).describe('chat_report incidents filed on this message.'),
   "erasePending": zod.boolean().describe('The sender\'s account was deleted while the trip had an open\nincident. The content is kept as evidence (participants already\nsee the message as deleted) and is blanked when the trip\'s last\nopen incident is resolved, or by the daily retention run.\n')
@@ -3492,12 +3768,35 @@ export const GetAdminTripChatResponse = zod.object({
 
 
 /**
- * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23).
+ * Every call writes an audit row `trip_chat.photo_viewed` before the
+ * picture is sent, so load it only when an admin asks for it.
+ * @summary The picture of a photo message for province admins (audited)
+ */
+export const GetAdminTripMessagePhotoParams = zod.object({
+  "id": zod.coerce.number(),
+  "messageId": zod.coerce.number()
+})
+
+export const GetAdminTripMessagePhotoResponse = zod.unknown()
+
+
+/**
+ * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23). The fare the driver was offered becomes fixed. When it is more than ₱10 above the passenger's estimate and their app can answer, the trip comes back with `fareConfirm.status: pending` for 30 seconds.
  * @summary Driver accepts a trip
  */
 export const AcceptTripParams = zod.object({
   "id": zod.coerce.number()
 })
+
+export const acceptTripResponseTripOfferSecondsLeftMin = 0;
+
+export const acceptTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const acceptTripResponseTripSearchLimitSecondsMin = 0;
+
+export const acceptTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const AcceptTripResponse = zod.object({
   "trip": zod.object({
@@ -3514,26 +3813,42 @@ export const AcceptTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(acceptTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(acceptTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(acceptTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(acceptTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3557,7 +3872,7 @@ export const AcceptTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3585,6 +3900,16 @@ export const DeclineTripBody = zod.object({
   "reason": zod.enum(['too_far', 'vehicle_issue', 'unsafe_pickup', 'personal_emergency', 'other'])
 })
 
+export const declineTripResponseTripOfferSecondsLeftMin = 0;
+
+export const declineTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const declineTripResponseTripSearchLimitSecondsMin = 0;
+
+export const declineTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
+
 export const DeclineTripResponse = zod.object({
   "trip": zod.object({
   "id": zod.number(),
@@ -3600,26 +3925,42 @@ export const DeclineTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(declineTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(declineTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(declineTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(declineTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3643,7 +3984,7 @@ export const DeclineTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3661,11 +4002,22 @@ export const DeclineTripResponse = zod.object({
 
 
 /**
+ * Allowed while the fare question is still open.
  * @summary Driver confirms arrival at pickup
  */
 export const ArriveTripParams = zod.object({
   "id": zod.coerce.number()
 })
+
+export const arriveTripResponseTripOfferSecondsLeftMin = 0;
+
+export const arriveTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const arriveTripResponseTripSearchLimitSecondsMin = 0;
+
+export const arriveTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const ArriveTripResponse = zod.object({
   "trip": zod.object({
@@ -3682,26 +4034,42 @@ export const ArriveTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(arriveTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(arriveTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(arriveTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(arriveTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3725,7 +4093,7 @@ export const ArriveTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3743,18 +4111,28 @@ export const ArriveTripResponse = zod.object({
 
 
 /**
- * @summary Verify passenger pickup PIN and start the ride
+ * No PIN since release 2: the body is optional and its content is
+ * ignored. Starting a trip this driver already started returns 200 with
+ * `idempotentReplay`.
+ * @summary Start the ride (the driver has the passenger on board)
  */
 export const StartTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
-export const startTripBodyPickupCodeRegExp = new RegExp('^\\\\d{4}$');
-
-
 export const StartTripBody = zod.object({
-  "pickupCode": zod.string().regex(startTripBodyPickupCodeRegExp)
+  "pickupCode": zod.string().optional().describe('Ignored since release 2. Only an older server checks it.')
 })
+
+export const startTripResponseTripOfferSecondsLeftMin = 0;
+
+export const startTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const startTripResponseTripSearchLimitSecondsMin = 0;
+
+export const startTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const StartTripResponse = zod.object({
   "trip": zod.object({
@@ -3771,26 +4149,42 @@ export const StartTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(startTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(startTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(startTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(startTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3814,7 +4208,7 @@ export const StartTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3832,11 +4226,115 @@ export const StartTripResponse = zod.object({
 
 
 /**
+ * Answers `fareConfirm` while it is pending (30 seconds). No answer
+ * means kept. A cancel here has no charge and counts against nobody. A
+ * repeat of the same answer returns 200 with `idempotentReplay`.
+ * @summary Passenger keeps the ride at the new fare, or cancels for free
+ */
+export const ConfirmTripFareParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const ConfirmTripFareBody = zod.object({
+  "decision": zod.enum(['keep', 'cancel'])
+})
+
+export const confirmTripFareResponseTripOfferSecondsLeftMin = 0;
+
+export const confirmTripFareResponseTripSearchElapsedSecondsMin = 0;
+
+export const confirmTripFareResponseTripSearchLimitSecondsMin = 0;
+
+export const confirmTripFareResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
+
+export const ConfirmTripFareResponse = zod.object({
+  "trip": zod.object({
+  "id": zod.number(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullish(),
+  "vehicleId": zod.string().uuid().nullish(),
+  "pickupLat": zod.number(),
+  "pickupLon": zod.number(),
+  "pickupAddress": zod.string().nullish(),
+  "dropoffLat": zod.number(),
+  "dropoffLon": zod.number(),
+  "dropoffAddress": zod.string().nullish(),
+  "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
+  "clientRequestId": zod.string().nullish(),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
+  "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
+  "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
+  "driverRatingTags": zod.array(zod.string()).nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(confirmTripFareResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(confirmTripFareResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(confirmTripFareResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(confirmTripFareResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
+  "farePolicyId": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
+  "routeDurationSeconds": zod.number().nullish(),
+  "routePolyline": zod.string().nullish(),
+  "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
+  "cancelReason": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
+  "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
+  "matchedAt": zod.coerce.date().nullish(),
+  "offerExpiresAt": zod.coerce.date().nullish(),
+  "acceptedAt": zod.coerce.date().nullish(),
+  "arrivedAt": zod.coerce.date().nullish(),
+  "startedAt": zod.coerce.date().nullish(),
+  "completedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}),
+  "result": zod.enum(['kept', 'cancelled']),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
  * @summary Driver marks trip complete and deducts fare
  */
 export const CompleteTripParams = zod.object({
   "id": zod.coerce.number()
 })
+
+export const completeTripResponseTripOfferSecondsLeftMin = 0;
+
+export const completeTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const completeTripResponseTripSearchLimitSecondsMin = 0;
+
+export const completeTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
 
 export const CompleteTripResponse = zod.object({
   "trip": zod.object({
@@ -3853,26 +4351,42 @@ export const CompleteTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(completeTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(completeTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(completeTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(completeTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -3896,7 +4410,7 @@ export const CompleteTripResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
+  "avatarUrl": zod.string().nullish().describe('Only for staff. The driver reads the photo once from \/trips\/{id}\/passenger-photo; the passenger has it in the profile.')
 }).nullish(),
   "driver": zod.object({
   "id": zod.string().uuid(),
@@ -3923,6 +4437,8 @@ export const CompleteTripResponse = zod.object({
  * needs details of 5–300 characters. A same-actor replay returns 200
  * with `idempotentReplay`. Requests without `clientRequestId` (builds
  * from before Part 23) may still send the old single reason list.
+ * A passenger who cancels while the fare question is open pays nothing,
+ * and it counts against nobody.
  * @summary Cancel a trip
  */
 export const CancelTripParams = zod.object({
@@ -3942,6 +4458,16 @@ export const CancelTripBody = zod.object({
   "clientRequestId": zod.string().min(cancelTripBodyClientRequestIdMin).max(cancelTripBodyClientRequestIdMax).optional().describe('Made when the user acts and kept until success (rule 6). Its presence marks a current build.')
 })
 
+export const cancelTripResponseTripOfferSecondsLeftMin = 0;
+
+export const cancelTripResponseTripSearchElapsedSecondsMin = 0;
+
+export const cancelTripResponseTripSearchLimitSecondsMin = 0;
+
+export const cancelTripResponseTripFareConfirmOneSecondsLeftMin = 0;
+
+
+
 export const CancelTripResponse = zod.object({
   "trip": zod.object({
   "id": zod.number(),
@@ -3957,26 +4483,42 @@ export const CancelTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(cancelTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(cancelTripResponseTripSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(cancelTripResponseTripSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(cancelTripResponseTripFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -4521,7 +5063,8 @@ export const GetPendingRatingResponse = zod.object({
   "completedAt": zod.coerce.date(),
   "title": zod.string(),
   "driverName": zod.string().nullable(),
-  "vehiclePlate": zod.string().nullable()
+  "vehiclePlate": zod.string().nullable(),
+  "fareAmount": zod.number().nullish().describe('The fare paid, for c-trike trips only.')
 }).nullable()
 })
 
@@ -4957,7 +5500,9 @@ export const GetFixedLoopServiceResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }).nullable()
@@ -4985,7 +5530,9 @@ export const ListFixedLoopRunsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
@@ -5025,7 +5572,9 @@ export const GetFixedLoopAvailabilityResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5087,7 +5636,9 @@ export const CreateFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5101,7 +5652,24 @@ export const CreateFixedLoopReservationResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })
 })
 
@@ -5115,6 +5683,7 @@ export const listMyFixedLoopReservationsQueryOffsetMin = 0;
 
 
 export const ListMyFixedLoopReservationsQueryParams = zod.object({
+  "active": zod.coerce.boolean().optional().describe('true = only confirmed or boarded places on trips that have not ended, soonest first. An older server ignores it, so filter in the app too.\n'),
   "limit": zod.coerce.number().min(1).max(listMyFixedLoopReservationsQueryLimitMax).default(listMyFixedLoopReservationsQueryLimitDefault),
   "offset": zod.coerce.number().min(listMyFixedLoopReservationsQueryOffsetMin).default(listMyFixedLoopReservationsQueryOffsetDefault)
 })
@@ -5138,7 +5707,9 @@ export const ListMyFixedLoopReservationsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5152,7 +5723,24 @@ export const ListMyFixedLoopReservationsResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })),
   "limit": zod.number(),
   "offset": zod.number()
@@ -5185,7 +5773,9 @@ export const GetFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5199,7 +5789,24 @@ export const GetFixedLoopReservationResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })
 })
 
@@ -5271,6 +5878,9 @@ export const EmailFixedLoopReservationReceiptResponse = zod.object({
 })
 
 
+/**
+ * Allowed while the place is `confirmed`, also after the trip has left (`canCancel`).
+ */
 
 
 
@@ -5306,7 +5916,9 @@ export const CancelFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5320,7 +5932,24 @@ export const CancelFixedLoopReservationResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })
 })
 
@@ -5348,7 +5977,9 @@ export const ListAdminFixedLoopRunsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
@@ -5377,7 +6008,37 @@ export const GetAdminFixedLoopServiceResponse = zod.object({
   "lat": zod.number().nullish(),
   "lon": zod.number().nullish()
 })),
-  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n')
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n'),
+  "roadLines": zod.object({
+  "outbound": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+}),
+  "return": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+})
+}).optional().describe('The road each direction takes.')
 }),
   "upcomingDepartures": zod.object({
   "willUpdate": zod.number().describe('Scheduled, departing in the future, no reservations; these switch to the new stops.'),
@@ -5462,11 +6123,220 @@ export const UpdateAdminFixedLoopStopsResponse = zod.object({
   "lat": zod.number().nullish(),
   "lon": zod.number().nullish()
 })),
-  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n')
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n'),
+  "roadLines": zod.object({
+  "outbound": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+}),
+  "return": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+})
+}).optional().describe('The road each direction takes.')
 }),
   "changed": zod.boolean().describe('False when the saved stops equal the stored ones (nothing was written).'),
   "departuresUpdated": zod.number().describe('Departures switched to the new stops.'),
   "departuresKept": zod.number().describe('Upcoming departures that kept their old stops.')
+})
+
+
+/**
+ * No body is needed. Both directions are set and wait for "Yes, this is the road". Running it again with the same loop changes nothing and keeps the confirmation.
+ * @summary Copy the e-jeep road from the saved loop, split at ASC (admin only)
+ */
+export const BuildFixedLoopRoadLineFromSavedLoopResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n'),
+  "roadLines": zod.object({
+  "outbound": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+}),
+  "return": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+})
+}).optional().describe('The road each direction takes.')
+})
+})
+
+
+/**
+ * No body is needed. Only directions where every stop has a map pin are made. A new line must be confirmed again.
+ * @summary Make the e-jeep road from the stops with the road service (admin only)
+ */
+export const RebuildFixedLoopRoadLineResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n'),
+  "roadLines": zod.object({
+  "outbound": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+}),
+  "return": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+})
+}).optional().describe('The road each direction takes.')
+})
+})
+
+
+/**
+ * @summary "Yes, this is the road" for one direction (admin only)
+ */
+export const confirmFixedLoopRoadLineBodyBuiltAtMax = 64;
+
+
+
+export const ConfirmFixedLoopRoadLineBody = zod.object({
+  "direction": zod.enum(['outbound', 'return']),
+  "builtAt": zod.string().min(1).max(confirmFixedLoopRoadLineBodyBuiltAtMax).describe('The `builtAt` of the line the admin looked at, sent back as it came.')
+})
+
+export const ConfirmFixedLoopRoadLineResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n'),
+  "roadLines": zod.object({
+  "outbound": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+}),
+  "return": zod.object({
+  "status": zod.enum(['none', 'needs_check', 'confirmed', 'does_not_fit']).describe('Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.\n'),
+  "polyline": zod.string().nullable().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number().nullable(),
+  "source": zod.enum(['saved_loop', 'osrm']).nullable(),
+  "builtAt": zod.coerce.date().nullable(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "missingStops": zod.array(zod.string()).describe('Names of stops without a map pin. The line still works.'),
+  "farStops": zod.array(zod.object({
+  "name": zod.string(),
+  "distanceM": zod.number()
+})).describe('Stops whose pin is more than 100 m from the road.'),
+  "stopsReady": zod.boolean().describe('Every stop has a map pin, so the line can be made from the stops.')
+})
+}).optional().describe('The road each direction takes.')
+})
 })
 
 
@@ -5496,13 +6366,18 @@ export const ListFixedLoopOperatorRunsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
 })
 
 
+/**
+ * `?view=driver` leaves out completed walk-ins, to keep the answer small on a weak signal; without it everyone is listed. It is not a listed parameter because that would change the generated hook's arguments: the client has `getDriverManifest`.
+ */
 
 
 
@@ -5526,7 +6401,9 @@ export const GetFixedLoopManifestResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5548,7 +6425,9 @@ export const GetFixedLoopManifestResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5562,8 +6441,35 @@ export const GetFixedLoopManifestResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
-}))
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
+})),
+  "load": zod.object({
+  "onBoard": zod.number(),
+  "seated": zod.number(),
+  "standing": zod.number(),
+  "booked": zod.number().describe('Places of confirmed bookings not yet on board.'),
+  "capacity": zod.number(),
+  "placesFree": zod.number(),
+  "full": zod.boolean(),
+  "carried": zod.number().describe('Everyone who has been on board this trip.')
+}).optional().describe('How full the e-jeep is. The phone and the server count the same way.')
 })
 
 
@@ -5617,7 +6523,9 @@ export const RecordFixedLoopWalkInResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5631,11 +6539,192 @@ export const RecordFixedLoopWalkInResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })
 })
 
 
+/**
+ * One tap, one person, anywhere on a boarding or running trip; the vehicle's position is never looked at. The server picks the place. The same `tapId` on the same run gives the same answer again with a fresh `load`. A tap taken back on the phone is simply never sent.
+ * @summary One person hopped on or got off (the run's driver, or an admin)
+ */
+
+
+
+export const RecordFixedLoopHopParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const recordFixedLoopHopBodyTapIdMin = 10;
+export const recordFixedLoopHopBodyTapIdMax = 100;
+
+
+
+
+export const RecordFixedLoopHopBody = zod.object({
+  "tapId": zod.string().min(recordFixedLoopHopBodyTapIdMin).max(recordFixedLoopHopBodyTapIdMax).describe('Made once per tap and kept until the server has answered.'),
+  "kind": zod.enum(['on', 'off']),
+  "reservationId": zod.number().min(1).optional().describe('For `off`, who got off. Omitted = the server picks.')
+})
+
+export const RecordFixedLoopHopResponse = zod.object({
+  "tapId": zod.string(),
+  "kind": zod.enum(['on', 'off']),
+  "replayed": zod.boolean(),
+  "place": zod.object({
+  "type": zod.enum(['seated', 'standing']),
+  "number": zod.number()
+}).nullable(),
+  "reservationId": zod.number().nullable(),
+  "load": zod.object({
+  "onBoard": zod.number(),
+  "seated": zod.number(),
+  "standing": zod.number(),
+  "booked": zod.number().describe('Places of confirmed bookings not yet on board.'),
+  "capacity": zod.number(),
+  "placesFree": zod.number(),
+  "full": zod.boolean(),
+  "carried": zod.number().describe('Everyone who has been on board this trip.')
+}).describe('How full the e-jeep is. The phone and the server count the same way.')
+})
+
+
+/**
+ * Open for scheduled trips (7 days ahead) and also for boarding and running ones (`pickupOpen`). The server picks the places. Send the point on the line, never the phone's own position. The same requestId replays the original reservation.
+ * @summary Book a place by a point on the road or by a stop (passenger)
+ */
+
+export const createFixedLoopPickupBodyRequestIdMin = 10;
+export const createFixedLoopPickupBodyRequestIdMax = 100;
+
+export const createFixedLoopPickupBodyPeopleDefault = 1;
+export const createFixedLoopPickupBodyPeopleMax = 10;
+
+export const createFixedLoopPickupBodyPickupOneLatMin = -90;
+export const createFixedLoopPickupBodyPickupOneLatMax = 90;
+
+export const createFixedLoopPickupBodyPickupOneLonMin = -180;
+export const createFixedLoopPickupBodyPickupOneLonMax = 180;
+
+export const createFixedLoopPickupBodyPickupTwoIndexMin = 0;
+
+export const createFixedLoopPickupBodyPickupTwoKeyMax = 64;
+
+export const createFixedLoopPickupBodyDropoffOneLatMin = -90;
+export const createFixedLoopPickupBodyDropoffOneLatMax = 90;
+
+export const createFixedLoopPickupBodyDropoffOneLonMin = -180;
+export const createFixedLoopPickupBodyDropoffOneLonMax = 180;
+
+export const createFixedLoopPickupBodyDropoffTwoIndexMin = 0;
+
+export const createFixedLoopPickupBodyDropoffTwoKeyMax = 64;
+
+
+
+export const CreateFixedLoopPickupBody = zod.object({
+  "runId": zod.number().min(1),
+  "requestId": zod.string().min(createFixedLoopPickupBodyRequestIdMin).max(createFixedLoopPickupBodyRequestIdMax),
+  "people": zod.number().min(1).max(createFixedLoopPickupBodyPeopleMax).default(createFixedLoopPickupBodyPeopleDefault),
+  "pickup": zod.union([zod.object({
+  "kind": zod.enum(['spot']),
+  "lat": zod.number().min(createFixedLoopPickupBodyPickupOneLatMin).max(createFixedLoopPickupBodyPickupOneLatMax),
+  "lon": zod.number().min(createFixedLoopPickupBodyPickupOneLonMin).max(createFixedLoopPickupBodyPickupOneLonMax)
+}).describe('A point on the road line.'),zod.object({
+  "kind": zod.enum(['stop']),
+  "index": zod.number().min(createFixedLoopPickupBodyPickupTwoIndexMin),
+  "key": zod.string().min(1).max(createFixedLoopPickupBodyPickupTwoKeyMax).optional().describe('The stop\'s key as the app showed it; refused with STOPS_CHANGED if it no longer matches.')
+}).describe('One of the trip\'s stops.')]),
+  "dropoff": zod.union([zod.object({
+  "kind": zod.enum(['spot']),
+  "lat": zod.number().min(createFixedLoopPickupBodyDropoffOneLatMin).max(createFixedLoopPickupBodyDropoffOneLatMax),
+  "lon": zod.number().min(createFixedLoopPickupBodyDropoffOneLonMin).max(createFixedLoopPickupBodyDropoffOneLonMax)
+}).describe('A point on the road line.'),zod.object({
+  "kind": zod.enum(['stop']),
+  "index": zod.number().min(createFixedLoopPickupBodyDropoffTwoIndexMin),
+  "key": zod.string().min(1).max(createFixedLoopPickupBodyDropoffTwoKeyMax).optional().describe('The stop\'s key as the app showed it; refused with STOPS_CHANGED if it no longer matches.')
+}).describe('One of the trip\'s stops.'),zod.object({
+  "kind": zod.enum(['tell_driver'])
+}).describe('The passenger will tell the driver where to stop.')])
+})
+
+export const CreateFixedLoopPickupResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
+})
+})
+
+
+/**
+ * `board` works at any stop while the trip is boarding or on route, from `confirmed` or `no_show`. `no_show` works at any stop while on route. A repeat returns 200 with the ticket.
+ */
 
 
 
@@ -5666,7 +6755,9 @@ export const CheckInFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
@@ -5680,11 +6771,31 @@ export const CheckInFixedLoopReservationResponse = zod.object({
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
-  "passengerName": zod.string().nullish()
+  "passengerName": zod.string().nullish(),
+  "pickup": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "dropoff": zod.object({
+  "kind": zod.enum(['stop', 'spot', 'tell_driver']),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "label": zod.string().describe('A stop name, \"Between A and B\", or \"Anywhere (passenger tells the driver)\".'),
+  "segment": zod.number().nullable().describe('The stretch of road it is on; segment i runs from stop i to stop i+1.')
+}).optional().describe('Where someone gets on or off.'),
+  "canCancel": zod.boolean().optional().describe('The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.'),
+  "boardedAt": zod.coerce.date().nullish(),
+  "noShowSource": zod.enum(['driver', 'run_end']).nullish().describe('run_end = the trip ended before the driver marked them on board.')
 })
 })
 
 
+/**
+ * `finish` ends the trip from any stop while on route; people on board need `confirmAlighted`. A repeat returns 200. With `keepBoarded`, unanswered bookings never block `next_stop`; at the end of the trip they become `no_show` with `noShowSource: run_end`. Without it (the installed app), `next_stop` is a 409 until every booking up to this stop is answered.
+ */
 
 
 
@@ -5697,8 +6808,9 @@ export const controlFixedLoopRunBodyExpectedStopIndexMin = 0;
 
 
 export const ControlFixedLoopRunBody = zod.object({
-  "action": zod.enum(['boarding', 'start', 'next_stop', 'cancel']),
-  "confirmAlighted": zod.boolean().optional().describe('Required to cancel a run with onboard passengers; operator confirms they have all alighted.'),
+  "action": zod.enum(['boarding', 'start', 'next_stop', 'cancel', 'finish']),
+  "confirmAlighted": zod.boolean().optional().describe('Required to cancel or finish a run with onboard passengers; operator confirms they have all alighted.'),
+  "keepBoarded": zod.boolean().optional().describe('With next_stop, booked riders due at the stop stay on board until the driver counts them off. Omitted = they are completed on arrival.'),
   "expectedStopIndex": zod.number().min(controlFixedLoopRunBodyExpectedStopIndexMin).optional().describe('Required for next_stop to prevent duplicate advances.')
 })
 
@@ -5718,7 +6830,9 @@ export const ControlFixedLoopRunResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean(),
+  "bookingOpen": zod.boolean().describe('Seat booking by stop, which closes at departure.'),
+  "pickupOpen": zod.boolean().optional().describe('A place can be booked with `\/fixed-loop\/pickups`, also while the trip is running.'),
+  "hasRoadLine": zod.boolean().optional().describe('A point on the road can be chosen; otherwise only stops.'),
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 })
@@ -6068,6 +7182,16 @@ export const GetAllTripsQueryParams = zod.object({
   "cancelReasonCode": zod.coerce.string().optional().describe('Only trips cancelled with this reason code.')
 })
 
+export const getAllTripsResponseTripsItemOfferSecondsLeftMin = 0;
+
+export const getAllTripsResponseTripsItemSearchElapsedSecondsMin = 0;
+
+export const getAllTripsResponseTripsItemSearchLimitSecondsMin = 0;
+
+export const getAllTripsResponseTripsItemFareConfirmOneSecondsLeftMin = 0;
+
+
+
 export const GetAllTripsResponse = zod.object({
   "trips": zod.array(zod.object({
   "id": zod.number(),
@@ -6083,26 +7207,42 @@ export const GetAllTripsResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
-  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
   "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
   "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
   "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
-  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "pickupCode": zod.string().nullish().describe('Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
   "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
   "driverRatingTags": zod.array(zod.string()).nullish(),
-  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
-  "fareAmount": zod.number().nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
+  "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(getAllTripsResponseTripsItemOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
+  "searchElapsedSeconds": zod.number().min(getAllTripsResponseTripsItemSearchElapsedSecondsMin).nullish().describe('How long the search for a driver has gone on by the server\'s clock, for the passenger while the status is `requested`; otherwise null.'),
+  "searchLimitSeconds": zod.number().min(getAllTripsResponseTripsItemSearchLimitSecondsMin).nullish().describe('When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.'),
+  "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
+  "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
+  "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
+  "fareConfirm": zod.object({
+  "status": zod.enum(['pending', 'kept', 'declined']),
+  "estimateFareAmount": zod.number(),
+  "newFareAmount": zod.number(),
+  "expiresAt": zod.coerce.date(),
+  "secondsLeft": zod.number().min(getAllTripsResponseTripsItemFareConfirmOneSecondsLeftMin).describe('Seconds left by the server\'s clock; 0 when no longer pending. Count down from this, not from the phone\'s date.')
+}).nullish().describe('The question about a higher fare; null when it was never asked.'),
   "farePolicyId": zod.number().nullish(),
-  "distanceKm": zod.number().nullish(),
+  "distanceKm": zod.number().nullish().describe('Road km from pickup to destination (the trip leg only).'),
+  "pickupLegKm": zod.number().nullish().describe('Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.'),
+  "pickupLegSource": zod.enum(['osrm', 'straight_line']).nullish(),
+  "pickupLegApproximate": zod.boolean().optional().describe('The pickup leg is a guess from the straight line; say \"about\".'),
   "routeDurationSeconds": zod.number().nullish(),
   "routePolyline": zod.string().nullish(),
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
-  "cancelReasonCode": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish().describe('A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.'),
   "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
   "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
@@ -6858,7 +7998,7 @@ export const StopFixedLoopPickupSharingResponse = zod.unknown()
 
 
 /**
- * Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+ * Excludes stale positions and boarded/cancelled reservations. A pin stays while the booking is confirmed, also after its stop was passed. Photos are loaded separately to avoid resending images on every GPS poll.
  * @summary Assigned approved driver reads consenting passengers awaiting pickup
  */
 
@@ -6956,7 +8096,8 @@ export const GetEtrikeRouteResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "vehicles": zod.array(zod.object({
   "id": zod.number().describe('loop_vehicles.id'),
@@ -6965,6 +8106,7 @@ export const GetEtrikeRouteResponse = zod.object({
   "lon": zod.number(),
   "lastStopId": zod.number().nullable(),
   "full": zod.boolean(),
+  "etaToMySpotSeconds": zod.number().nullish().describe('Seconds until it reaches the caller\'s waiting point; null when unknown or not waiting at a point.'),
   "etas": zod.array(zod.object({
   "stopId": zod.number(),
   "etaSeconds": zod.number()
@@ -6978,17 +8120,33 @@ export const GetEtrikeRouteResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "expiresAt": zod.coerce.date(),
   "endedAt": zod.coerce.date().nullable(),
-  "endedReason": zod.string().nullable()
+  "endedReason": zod.string().nullable(),
+  "spot": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "label": zod.string().describe('\"Between A and B\".')
+}).nullish().describe('The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.')
 }).nullable()
 }))
 
 
 /**
+ * Send `stopId` or `spot`, never both and never neither (400). A spot is
+ * stored under the next stop after it, so every driver app counts it.
  * 201 for a new wait, 200 with the same wait when `clientRequestId` is
- * replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
- * `ACTIVE_TRIP`.
- * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ * replayed. 409 `ALREADY_WAITING` (carries the open `wait`), 409
+ * `ACTIVE_TRIP`, and for a spot 409 `NO_ROAD_LINE`,
+ * `TOO_FAR_FROM_ROUTE` (with `nearest`) or `DIRECTION_NEEDED` (with
+ * `options`: send one as `nextStopId`).
+ * @summary Tell the driver "I'm waiting" at a stop or a point on the route (passenger)
  */
+
+
+export const createEtrikeWaitBodySpotLatMin = -90;
+export const createEtrikeWaitBodySpotLatMax = 90;
+
+export const createEtrikeWaitBodySpotLonMin = -180;
+export const createEtrikeWaitBodySpotLonMax = 180;
 
 
 export const createEtrikeWaitBodyClientRequestIdMin = 8;
@@ -6998,7 +8156,12 @@ export const createEtrikeWaitBodyClientRequestIdMax = 120;
 
 export const CreateEtrikeWaitBody = zod.object({
   "routeId": zod.number().min(1),
-  "stopId": zod.number().min(1),
+  "stopId": zod.number().min(1).optional().describe('Wait at this stop. Send this or `spot`, not both.'),
+  "spot": zod.object({
+  "lat": zod.number().min(createEtrikeWaitBodySpotLatMin).max(createEtrikeWaitBodySpotLatMax),
+  "lon": zod.number().min(createEtrikeWaitBodySpotLonMin).max(createEtrikeWaitBodySpotLonMax),
+  "nextStopId": zod.number().min(1).optional().describe('Which way, after a 409 `DIRECTION_NEEDED`.')
+}).optional().describe('Wait at this point on the road line, never the phone\'s own position.'),
   "clientRequestId": zod.string().min(createEtrikeWaitBodyClientRequestIdMin).max(createEtrikeWaitBodyClientRequestIdMax).describe('Generated once per tap; a replay returns the same wait.')
 })
 
@@ -7011,7 +8174,12 @@ export const CreateEtrikeWaitResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "expiresAt": zod.coerce.date(),
   "endedAt": zod.coerce.date().nullable(),
-  "endedReason": zod.string().nullable()
+  "endedReason": zod.string().nullable(),
+  "spot": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "label": zod.string().describe('\"Between A and B\".')
+}).nullish().describe('The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.')
 })
 })
 
@@ -7030,7 +8198,12 @@ export const GetCurrentEtrikeWaitResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "expiresAt": zod.coerce.date(),
   "endedAt": zod.coerce.date().nullable(),
-  "endedReason": zod.string().nullable()
+  "endedReason": zod.string().nullable(),
+  "spot": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "label": zod.string().describe('\"Between A and B\".')
+}).nullish().describe('The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.')
 }).nullable()
 })
 
@@ -7051,7 +8224,12 @@ export const CancelEtrikeWaitResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "expiresAt": zod.coerce.date(),
   "endedAt": zod.coerce.date().nullable(),
-  "endedReason": zod.string().nullable()
+  "endedReason": zod.string().nullable(),
+  "spot": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "label": zod.string().describe('\"Between A and B\".')
+}).nullish().describe('The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.')
 })
 })
 
@@ -7080,11 +8258,20 @@ export const GetMyEtrikeRouteResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "lastStopId": zod.number().nullable(),
   "full": zod.boolean(),
-  "online": zod.boolean()
+  "online": zod.boolean(),
+  "stopsVersion": zod.number().optional().describe('Matches the route\'s `stopsVersion` in `\/map\/routes`, so a saved line is used only with the same stops.'),
+  "spotWaits": zod.array(zod.object({
+  "id": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "nextStopId": zod.number(),
+  "label": zod.string()
+}).describe('Someone waiting between stops. Never carries a name or photo.')).optional().describe('People waiting at a point on the road, already inside the stops\' `waitingCount`.')
 }).nullable()
 })
 
@@ -7128,7 +8315,8 @@ export const AdminListEtrikeRoutesResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7199,7 +8387,8 @@ export const AdminCreateEtrikeRouteResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7255,7 +8444,8 @@ export const AdminUpdateEtrikeRouteResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7321,7 +8511,8 @@ export const AdminReplaceEtrikeStopsResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7366,7 +8557,8 @@ export const AdminAssignEtrikeDriverResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7407,7 +8599,8 @@ export const AdminUnassignEtrikeDriverResponse = zod.object({
   "lon": zod.number(),
   "isEnd": zod.boolean(),
   "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
-  "waitingCount": zod.number()
+  "waitingCount": zod.number().describe('Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).'),
+  "spotWaitingCount": zod.number().optional().describe('How many of `waitingCount` wait at a point on the road before this stop.')
 })),
   "assignments": zod.array(zod.object({
   "vehicleId": zod.number(),
@@ -7441,6 +8634,153 @@ export const AdminGetEtrikeWaitStatsResponse = zod.object({
   "expired": zod.number(),
   "cancelled": zod.number()
 }))
+})
+
+
+/**
+ * The only source of road lines for the apps. Never carries a vehicle,
+ * driver, plate or position, so it may be saved on the phone. Answers
+ * with an `ETag`; the server handles 304. An e-jeep line is sent only
+ * after an admin confirmed it.
+ * @summary The e-jeep and e-trike routes with their road lines (passenger and driver)
+ */
+export const GetMapRoutesResponse = zod.object({
+  "version": zod.string(),
+  "hopRadiusM": zod.number().describe('How far from the line a point may be, in metres.'),
+  "attribution": zod.string().describe('Show this wherever one of our own lines is drawn.'),
+  "ejeep": zod.object({
+  "serviceId": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "directions": zod.array(zod.object({
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable()
+})),
+  "line": zod.object({
+  "polyline": zod.string().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number(),
+  "stopMeasuresM": zod.array(zod.number()).describe('Metres along the line for each stop.'),
+  "stopPinned": zod.array(zod.boolean()).describe('False = the stop has no map pin and its place on the line is a guess.')
+}).describe('A road line. The two lists match the direction\'s or route\'s stops, in order.').nullable(),
+  "noLineReason": zod.enum(['not_ready']).nullable()
+}))
+}).nullable(),
+  "etrikeRoutes": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopsVersion": zod.number(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string()
+})),
+  "line": zod.object({
+  "polyline": zod.string().describe('Google encoding, precision 5.'),
+  "lengthM": zod.number(),
+  "stopMeasuresM": zod.array(zod.number()).describe('Metres along the line for each stop.'),
+  "stopPinned": zod.array(zod.boolean()).describe('False = the stop has no map pin and its place on the line is a guess.')
+}).describe('A road line. The two lists match the direction\'s or route\'s stops, in order.').nullable().describe('Null when no road is known; a straight-line guess is never sent.')
+}))
+})
+
+
+/**
+ * Polled every 10 s while the map is in front. Never saved on the
+ * phone. `online` always equals the number of vehicles sent. A part the
+ * server could not read is named in `unavailable`: show "can't update",
+ * not "none now".
+ * @summary Vehicles online now, for the passenger's home map
+ */
+export const GetMapLiveResponse = zod.object({
+  "generatedAt": zod.coerce.date(),
+  "staleAfterSeconds": zod.number(),
+  "ejeep": zod.object({
+  "online": zod.number(),
+  "vehicles": zod.array(zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date(),
+  "runId": zod.number().nullable(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']).nullable(),
+  "status": zod.enum(['between_trips', 'boarding', 'on_route']),
+  "nextStopName": zod.string().nullable(),
+  "placesFree": zod.number().nullable(),
+  "capacity": zod.number()
+}))
+}),
+  "etrikes": zod.object({
+  "online": zod.number(),
+  "vehicles": zod.array(zod.object({
+  "id": zod.number(),
+  "routeId": zod.number(),
+  "routeName": zod.string(),
+  "plateNumber": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date(),
+  "full": zod.boolean(),
+  "directionLabel": zod.string().nullable()
+}))
+}),
+  "ctrikes": zod.object({
+  "online": zod.number(),
+  "vehicles": zod.array(zod.object({
+  "driverId": zod.string().uuid(),
+  "firstName": zod.string().nullable(),
+  "plateNumber": zod.string().nullable(),
+  "vehicleColor": zod.string().nullable(),
+  "rating": zod.number(),
+  "isNewDriver": zod.boolean(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date()
+}))
+}),
+  "nextEjeepDeparture": zod.object({
+  "runId": zod.number(),
+  "departureAt": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "fromStopName": zod.string(),
+  "toStopName": zod.string()
+}).nullable(),
+  "unavailable": zod.array(zod.enum(['ejeep', 'etrikes', 'ctrikes'])).describe('Parts the server could not read just now.')
+})
+
+
+/**
+ * Asked for only when the passenger taps a c-trike. First name only.
+ * @summary One online c-trike with its photo (passenger)
+ */
+export const GetMapCtrikeParams = zod.object({
+  "driverId": zod.coerce.string().uuid()
+})
+
+export const GetMapCtrikeResponse = zod.object({
+  "driver": zod.object({
+  "driverId": zod.string().uuid(),
+  "firstName": zod.string().nullable(),
+  "avatarUrl": zod.string().nullable(),
+  "plateNumber": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "vehicleColor": zod.string().nullable(),
+  "rating": zod.number(),
+  "isNewDriver": zod.boolean(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date()
+}).describe('A `MapLiveCtrike` plus the vehicle type and the photo, which is too big for the poll.')
 })
 
 

@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 
 export type StateKind = "loading" | "empty" | "error" | "offline";
 
-interface StateAction {
+export interface StateAction {
   /** Use "Try again" for every retry. */
   title: string;
   onPress: () => void;
@@ -31,6 +31,11 @@ interface StateViewProps {
    * reachable in every state put `<SosButton />` here.
    */
   leading?: React.ReactNode;
+  /**
+   * An error or "No signal" is read out when it comes. Pass false for an error
+   * on a page that asks again by itself: it would be read out at every try.
+   */
+  announce?: boolean;
   /** Fill the parent and centre vertically (whole-screen states). */
   fill?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -59,11 +64,13 @@ export function StateView({
   action,
   secondaryAction,
   leading,
+  announce = true,
   fill = false,
   style,
 }: StateViewProps) {
   const colors = useColors();
   const isProblem = kind === "error" || kind === "offline";
+  const isRead = isProblem && announce;
   return (
     <View
       style={[styles.wrap, fill && styles.fill, fill && { backgroundColor: colors.background }, style]}
@@ -71,10 +78,12 @@ export function StateView({
       {leading}
       <View
         style={styles.inner}
+        // Without it Android has the texts beside this view, and says nothing.
+        collapsable={false}
         accessible={kind === "loading"}
         accessibilityLabel={kind === "loading" ? title : undefined}
         accessibilityRole={isProblem ? "alert" : undefined}
-        accessibilityLiveRegion={isProblem ? "polite" : "none"}
+        accessibilityLiveRegion={isRead ? "polite" : "none"}
       >
         {kind === "loading" ? (
           <ActivityIndicator size="large" color={colors.accent} />

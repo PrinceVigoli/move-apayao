@@ -75,7 +75,7 @@ export function driverCancelReady(
   if (reason !== "other") return { ok: true };
   const length = details.trim().length;
   if (length < CANCEL_DETAILS_MIN) {
-    return { ok: false, message: `Describe the reason (at least ${CANCEL_DETAILS_MIN} characters).` };
+    return { ok: false, message: `At least ${CANCEL_DETAILS_MIN} characters.` };
   }
   if (length > CANCEL_DETAILS_MAX) {
     return { ok: false, message: `Keep it under ${CANCEL_DETAILS_MAX} characters.` };
@@ -138,7 +138,8 @@ export function noShowDisplay(
     (arrivedSeenAtMs != null
       ? Math.min(fromServerTime, arrivedSeenAtMs + NO_SHOW_WAIT_MS)
       : fromServerTime);
-  const remainingSeconds = Math.ceil((availableAt - nowMs) / 1000);
+  // Never more than the whole wait: a clock can run behind, and `nowMs` can be from before the arrival.
+  const remainingSeconds = Math.ceil(Math.min(availableAt - nowMs, NO_SHOW_WAIT_MS) / 1000);
   if (remainingSeconds > 0) {
     const countdown = formatCountdown(remainingSeconds);
     return {
@@ -222,6 +223,23 @@ export function cancelTakesDriverOffline(trip: {
     trip.cancelReasonCode != null &&
     (OFFLINE_CANCEL_REASONS as readonly string[]).includes(trip.cancelReasonCode)
   );
+}
+
+/** What the server says about that (its DRIVER_OFFLINE_NOTICE). */
+const SERVER_OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
+
+/**
+ * What the driver reads when their own cancel ended the shift. `answer`: the
+ * server's answer to it, or null when the cancelled trip was read first.
+ */
+export function driverOfflineAlert(answer: { notice?: string } | null): { title: string; message: string } {
+  return {
+    title: "Trip cancelled",
+    message:
+      answer?.notice && answer.notice !== SERVER_OFFLINE_NOTICE
+        ? answer.notice
+        : "You're offline now, so no new rides come. Go online when you're ready.",
+  };
 }
 
 /** The e-jeep manifest's label for a passenger's optional reservation reason. */

@@ -1,5 +1,6 @@
 import {
   check,
+  doublePrecision,
   index,
   integer,
   numeric,
@@ -53,6 +54,12 @@ export const etrikeWaitsTable = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endedReason: text("ended_reason"),
     servedByDriverId: uuid("served_by_driver_id").references(() => usersTable.id),
+    // Release 2: waiting at a point on the route line, between stops. stopId is
+    // then the next stop after the point, so old driver apps still count the wait.
+    spotLat: doublePrecision("spot_lat"),
+    spotLon: doublePrecision("spot_lon"),
+    /** Metres along the route line. */
+    spotMeasureM: doublePrecision("spot_measure_m"),
   },
   (table) => ({
     clientRequestIdx: uniqueIndex("etrike_waits_client_request_idx").on(table.passengerId, table.clientRequestId),
@@ -63,6 +70,7 @@ export const etrikeWaitsTable = pgTable(
       .on(table.stopId)
       .where(sql`${table.status} = 'waiting'`),
     statusCheck: check("etrike_waits_status_check", sql`${table.status} in (${sqlList(ETRIKE_WAIT_STATUSES)})`),
+    spotCheck: check("etrike_waits_spot_check", sql`(${table.spotLat} is null) = (${table.spotLon} is null)`),
     endedReasonCheck: check(
       "etrike_waits_ended_reason_check",
       sql`${table.endedReason} is null or ${table.endedReason} in (${sqlList(ETRIKE_WAIT_END_REASONS)})`,

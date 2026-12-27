@@ -14,6 +14,8 @@ import { GUTTER, TAB_BAR_CLEARANCE, spacing } from "@/constants/theme";
 
 export interface ScreenProps {
   children: React.ReactNode;
+  /** A long form's main button: always in view under the scrolling content, clear of the phone's own bar. */
+  footer?: React.ReactNode;
   /** Scrollable content (default) or a fixed View (maps, chat). */
   scroll?: boolean;
   /**
@@ -49,6 +51,7 @@ export interface ScreenProps {
  */
 export function Screen({
   children,
+  footer,
   scroll = true,
   tabBar,
   safeTop = true,
@@ -62,10 +65,11 @@ export function Screen({
 }: ScreenProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const top = safeTop ? insets.top : 0;
   const padding: ViewStyle = {
     paddingHorizontal: gutter,
-    paddingTop: (safeTop ? insets.top : 0) + spacing.sm,
-    paddingBottom: insets.bottom + (tabBar ? TAB_BAR_CLEARANCE : spacing.xl),
+    paddingTop: (scroll ? 0 : top) + spacing.sm,
+    paddingBottom: footer ? spacing.lg : insets.bottom + (tabBar ? TAB_BAR_CLEARANCE : spacing.xl),
     gap,
   };
 
@@ -80,26 +84,40 @@ export function Screen({
   }
 
   return (
-    <ScrollView
-      {...scrollViewProps}
-      style={[styles.flex, { backgroundColor: colors.background }, style]}
-      contentContainerStyle={[padding, contentContainerStyle]}
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl
-            refreshing={!!refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        ) : undefined
-      }
-    >
-      {children}
-    </ScrollView>
+    // The page begins below the phone's clock, so nothing scrolls through it.
+    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: top }, style]}>
+      <ScrollView
+        {...scrollViewProps}
+        style={styles.flex}
+        contentContainerStyle={[padding, contentContainerStyle]}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={!!refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          ) : undefined
+        }
+      >
+        {children}
+      </ScrollView>
+      {footer ? (
+        <View
+          style={[
+            styles.footer,
+            { borderTopColor: colors.border, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm },
+          ]}
+        >
+          {footer}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm, gap: spacing.xs },
 });

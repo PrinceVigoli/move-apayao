@@ -41,6 +41,7 @@ import {
   formatPeriodRange,
   formatPeso,
   onlineHoursLabel,
+  quotedDistanceNote,
   tripKey,
   unmeasuredNote,
   type EarningsPeriod,
@@ -392,10 +393,8 @@ function EarningsBody({
                                 <dd className="tabular-nums">{formatPeso(trip.breakdown.total)}</dd>
                               </div>
                             </dl>
-                            {trip.routeKm != null && (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                Route distance the fare was quoted on: {formatKm(trip.routeKm)}
-                              </p>
+                            {quotedDistanceNote(trip) && (
+                              <p className="mt-1 text-xs text-muted-foreground">{quotedDistanceNote(trip)}</p>
                             )}
                           </TableCell>
                         </TableRow>

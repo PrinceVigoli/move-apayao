@@ -111,7 +111,7 @@
       ["etrike-9", "etrike", "CD 456 · Full", "E-trike CD 456, full"], ["etrike-10", "etrike", "E-trike", "E-trike"]]);
   });
   test("ctrikeVehiclePins skips missing coordinates and non-c-trikes", () => {
-    const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, totalTrips: 1, distanceKm: 1, currentLat: 18, currentLon: 121 };
+    const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, isNewDriver: false, distanceKm: 1, currentLat: 18, currentLon: 121 };
     const pins = ctrikeVehiclePins([
       { ...d, userId: "a", serviceClass: "ctrike" }, { ...d, userId: "b", serviceClass: "etrike" },
       { ...d, userId: "c", serviceClass: "ctrike", currentLat: null },
@@ -324,6 +324,7 @@
 
 **Interfaces:**
 - Consumes: `NearbyDriver`; `formatReceiptPeso`; `distanceMeters` (`lib/terminal-pickup.ts`).
+- Note: GET /drivers/nearby sends `firstName` and `isNewDriver`, never the full name or trip count; `fullName` is a deprecated first-name-only alias (owner decision 2026-12-23, see contract section 6 "Recorded deviations").
 - Produces:
   ```ts
   export const CTRIKE_NEARBY_RADIUS_KM = 10;
@@ -340,13 +341,13 @@
 
 - [ ] **Step 1: Write the failing tests.**
   ```ts
-  const juan: NearbyDriver = { userId: "u1", vehicleType: "c-trike", serviceClass: "ctrike", isAvailable: true, fullName: "Juan Dela Cruz", avatarUrl: "https://x/a.jpg", rating: 4.76, totalTrips: 12, plateNumber: "ABC 123", vehicleColor: "Red", distanceKm: 0.346, currentLat: 18, currentLon: 121 };
+  const juan: NearbyDriver = { userId: "u1", vehicleType: "c-trike", serviceClass: "ctrike", isAvailable: true, firstName: "Juan", fullName: "Juan", avatarUrl: "https://x/a.jpg", rating: 4.76, isNewDriver: false, plateNumber: "ABC 123", vehicleColor: "Red", distanceKm: 0.346, currentLat: 18, currentLon: 121 };
   test("ctrikePopupView", () => assert.deepEqual(ctrikePopupView(juan, 40), {
     firstName: "Juan", photoUrl: "https://x/a.jpg", ratingText: "4.8 ★", plateText: "ABC 123", colourText: "Red",
     distanceText: "350 m away", fromFareText: "from ₱40.00",
     accessibilityLabel: "Juan, rating 4.8, plate ABC 123, Red, 350 m away, from ₱40.00" }));
   test("ctrikePopupView fallbacks", () => {
-    const v = ctrikePopupView({ ...juan, fullName: "  ", avatarUrl: null, totalTrips: 0, plateNumber: null, vehicleColor: null, distanceKm: 2.345 }, undefined);
+    const v = ctrikePopupView({ ...juan, firstName: null, fullName: "  ", avatarUrl: null, isNewDriver: true, plateNumber: null, vehicleColor: null, distanceKm: 2.345 }, undefined);
     assert.deepEqual([v.firstName, v.photoUrl, v.ratingText, v.plateText, v.colourText, v.distanceText, v.fromFareText],
       ["C-trike driver", null, "New driver", "Plate not set", null, "2.3 km away", null]);
     assert.equal(v.accessibilityLabel, "C-trike driver, New driver, plate not set, 2.3 km away");
@@ -371,8 +372,8 @@
   ```
 - [ ] **Step 2: Run them.** `pnpm --filter @workspace/mobile exec tsx --test lib/ctrike-view.test.ts`. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement.**
-  - The first name is the first whitespace token of the trimmed `fullName`.
-  - Rating text: `rating.toFixed(1) + " ★"`, or `New driver` when `totalTrips === 0`. In the accessibility label it reads `rating 4.8` or `New driver`.
+  - The first name is `firstName` (first whitespace token, trimmed); only when it is missing, for an older server, the first whitespace token of the trimmed `fullName`; else `C-trike driver`.
+  - Rating text: `rating.toFixed(1) + " ★"`, or `New driver` when `isNewDriver` is true. In the accessibility label it reads `rating 4.8` or `New driver`.
   - Distance: `m = Math.max(10, Math.round(km * 100) * 10)`; when `m < 1000` show `{m} m away`, otherwise `{km.toFixed(1)} km away` (so 0.996 km never reads "1000 m").
   - Trip titles: `"etrike"` gets the generic copy; every other value, including null and undefined, gets the c-trike copy.
   - `pickupEtaSeconds` = `distanceMeters(driver, pickup) * 1.3 / (20_000 / 3600)` (contract §2 leg fallback). `tripAcceptedTitle`: `{first name} accepted`, or `Your driver accepted` when the name is blank; plus `, {n} min away` when `etaSeconds` is a number, `n = Math.max(1, Math.round(etaSeconds / 60))`.
@@ -525,10 +526,13 @@
 - [ ] **Step 3: Phone checklist.** Use the Galaxy A54 with the local development passenger build. Record pass or fail for each item.
   1. First launch asks to accept the Plan B legal version once. The tab bar shows only Home, My rides and Profile. Home shows the three cards with the exact copy.
   2. **E-jeep.** The screen opens with the live card and the stop list for the chosen direction. Switching direction switches the list. Reserve and cancel a seat on a local run. Back returns Home.
+     - The live card shows its map. With the e-jeep driver online and sharing GPS, the e-jeep pin uses the jeepney glyph and the caption reads `Live E-jeep location`.
+     - On a confirmed reservation, `Track the E-jeep` opens this e-jeep screen with the live map, not Home.
   3. **E-trike list.** It shows name, `₱x.00` and the live count. With the e-trike driver offline, the route screen shows `No e-trike on this route right now`.
   4. **E-trike route screen.** The road line and stops draw, and the e-trike marker has the electric-rickshaw icon.
      - At the twin pair, `Which way are you going?` appears with both direction labels.
-     - With location denied, no stop is preselected.
+     - With location denied, no stop is preselected (when the passenger has no live wait on this route).
+     - While waiting at one stop of the twin pair, go Home and reopen the route: that stop is selected, its ETA shows, and `Which way are you going?` does not appear.
   5. **E-trike live.** With the LGU Driver build online and moving along the route (or mock locations), the marker and `Next e-trike in about N min` update within about 10 s.
      - Set **Full**: the ETA line drops that e-trike.
   6. **I'm waiting.** Tap it: the stop shows `1 waiting`, and the wait reads `Waiting at {stop} · {mm} min left`.
@@ -539,5 +543,7 @@
   7. **C-trike.** Online c-trikes up to 10 km away show with the rickshaw icon and move within about 10 s. There are no class chips.
      - Tap a marker: the pop-up shows first name, photo, rating, plate, colour, distance and `from ₱40.00` (local policy).
      - `Book` opens destination entry. The fare appears, and booking shows `Finding a c-trike…`. The driver accepts: `{first name} accepted, N min away` appears (or `{first name} accepted` until the first location arrives). With no driver online, `No c-trike available` appears after 5 minutes.
+     - With the pop-up open, tap the map to set a destination instead of `Book`: the pop-up closes; the sheet stays collapsed and shows `To: {place}`; expanding it shows the `Book a ride · ₱N` button.
+     - At the largest system font size (Settings > Display > Font size and style, font size at maximum), the top bar still shows Back, the count pill and History on screen. The count label wraps inside the pill, and Back and History both respond to a tap.
   8. **Offline relaunch.** The e-trike screens show the error state, never stale routes or waits. The e-jeep tickets still open from cache.
 - [ ] **Step 4: Record and commit.** Append the results (date, device, build, each item's pass or fail, any defect found and fixed) to `LOCAL_VALIDATION.md`, after Plan B's `## LGU redesign: legal text deploy (release step 2)` section (already on the rebased `main`, so there is no merge conflict). Then `git add LOCAL_VALIDATION.md` and `git commit -m "docs: LGU passenger app local phone validation" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`. Do not push, build a pilot APK or publish. Report back for owner approval.

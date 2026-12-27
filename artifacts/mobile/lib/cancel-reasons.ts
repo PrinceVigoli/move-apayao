@@ -72,7 +72,7 @@ export function passengerCancelReasons(
 /**
  * Whether the passenger's cancel can still be sent: a reason from the list
  * for the current stage, and for "Other" details of 5–300 characters after
- * trimming. Returns the message to show under the field when it can't.
+ * trimming. Returns the message to show at the button when it can't.
  */
 export function passengerCancelReady(
   status: string | null | undefined,
@@ -129,16 +129,22 @@ export function isNoDriverCancel(trip: {
   return code != null && (NO_DRIVER_CANCEL_CODES as readonly string[]).includes(code);
 }
 
+/** Set by the server only: the passenger did not take the higher fare. */
+export const FARE_DECLINED_CODE = "fare_change_declined";
+export const FARE_DECLINED_NOTICE = "You did not take the new fare.";
+
 /**
  * The one-line notice for a cancelled trip. It is the server's neutral
  * `cancelReasonLabel` (the same copy as the push); the app never builds one
- * from codes or details.
+ * from codes or details, except for a new fare that was not taken.
  */
 export function cancelledTripNotice(trip: {
   status: string;
+  cancelReasonCode?: string | null;
   cancelReasonLabel?: string | null;
 }): string | null {
   if (trip.status !== "cancelled") return null;
+  if (trip.cancelReasonCode === FARE_DECLINED_CODE) return FARE_DECLINED_NOTICE;
   return trip.cancelReasonLabel?.trim() || "This trip was cancelled.";
 }
 

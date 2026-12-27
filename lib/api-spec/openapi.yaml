@@ -65,6 +65,10 @@ tags:
     description: >-
       LGU e-trike hop-on routes: stops, live positions, "I'm waiting" signals,
       driver Full flag, admin route editing and the public service map.
+  - name: map
+    description: Route lines and live vehicles for the apps' own maps (release 2)
+  - name: office-phone
+    description: The MOVE office number drivers call from the app, one for the province and one per town
 
 paths:
   /healthz:
@@ -208,12 +212,16 @@ paths:
       operationId: logout
       tags: [auth]
       summary: Revoke a refresh token
+      description: >
+        Takes a driver off duty, unless they are using another session (this may
+        be sent long after the sign-out). Always answers 204, also for a token
+        that is unknown or was signed out before.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RefreshBody"
+              $ref: "#/components/schemas/LogoutBody"
       responses:
         "204":
           description: Signed out
@@ -665,6 +673,24 @@ paths:
             type: string
             enum: [any, etrike, ctrike]
             default: any
+        - name: tripKm
+          in: query
+          required: false
+          description: >-
+            Road km of the passenger's own trip (`tripKm` of the fare estimate).
+            With it, each driver gets a `fareEstimate`.
+          schema:
+            type: number
+            minimum: 0
+            maximum: 200
+        - name: passengerCount
+          in: query
+          required: false
+          description: Seats for `fareEstimate`; 1 when omitted.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 15
       responses:
         "200":
           description: Nearby drivers
@@ -808,6 +834,106 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Administrator or municipal admin role required
+
+  /admin/office-phones:
+    get:
+      operationId: listOfficePhones
+      tags: [office-phone]
+      summary: The office phone numbers (admin or municipal admin)
+      description: >-
+        A provincial admin gets 8 items: the province first, then the towns in
+        list order. A municipal admin gets 2: the province, whose number is
+        used while theirs is empty, and their own town. An area without a
+        number has `phone: null`. `canEdit` lists the areas the caller may
+        change.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The numbers the caller may see
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfficePhonesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+
+  /admin/office-phones/{area}:
+    put:
+      operationId: updateOfficePhone
+      tags: [office-phone]
+      summary: Change or remove one office phone number (admin or municipal admin)
+      description: >-
+        A provincial admin may change every area, a municipal admin only their
+        own town. The number may be typed with spaces, dashes, dots and
+        brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a
+        landline with its area code (9 or 10 digits in all). It is stored as
+        digits starting with 0. Null or an empty text removes it. Audited
+        `office_phone.updated` when the number changes; the same number again
+        changes nothing.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: area
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/OfficePhoneArea"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfficePhoneBody"
+      responses:
+        "200":
+          description: The area as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfficePhone"
+        "400":
+          description: Not a full number (OFFICE_PHONE_INVALID); `error` is a sentence to show under the field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an admin, or another town's or the province's number (OFFICE_PHONE_NOT_YOURS)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such area (OFFICE_PHONE_AREA_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /driver/office-phone:
+    get:
+      operationId: getDriverOfficePhone
+      tags: [office-phone]
+      summary: The office number for the signed-in driver (approved or waiting)
+      description: >-
+        The number of the driver's own town. The provincial number when the
+        town has none or the driver has no town yet; null when that is empty
+        too, and the app then shows no call button. An old server answers 404.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The number, digits only and starting with 0. Sent with Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverOfficePhoneResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver or driver applicant role required
 
   # ── Driver SOS (Part 17) ─────────────────────────────────────────────────────
 
@@ -1313,9 +1439,9 @@ paths:
           trips and walk-ups) with the date and time completed, pickup and
           drop-off place, measured km, passengers, the cash fare, its parts
           (base, distance, extra passengers, minimum top-up, and "other" for
-          rounding) and the passenger's rating of the trip. No passenger name,
-          phone or id; places are a terminal's name or a point rounded to
-          about 1 km, never the address the passenger typed.
+          rounding). No passenger name, phone or id, and no rating; places are
+          a terminal's name or a point rounded to about 1 km, never the
+          address the passenger typed.
         - E-Jeep drivers: one row per completed run with the date, loop name,
           start and end time, measured km and passengers (completed
           reservations). No fare.
@@ -1375,11 +1501,12 @@ paths:
       tags: [drivers]
       summary: A driver's trip history as a file (admin or municipal admin)
       description: |
-        The same file as `GET /drivers/me/trips/export`, for the driver in the
-        path. A municipal admin gets only drivers of their own municipality;
-        any other driver, or a user with no driver profile, is 404. Each export
-        is audited as `admin.driver_trips_exported` (target user the driver;
-        metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+        The file of `GET /drivers/me/trips/export`, for the driver in the path.
+        For trike drivers it has one more column, last: the passenger's rating
+        of the driver. A municipal admin gets only drivers of their own
+        municipality; any other driver, or a user with no driver profile, is 404.
+        Each export is audited as `admin.driver_trips_exported` (target user the
+        driver; metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
         admin, like the reports.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -2287,6 +2414,11 @@ paths:
       operationId: createTrip
       tags: [trips]
       summary: Request a trip (passenger only)
+      description: |
+        The fare covers driver → pickup → destination. The estimate stored
+        with the booking is `shownFareAmount` when it is at least the
+        trip-only fare, otherwise the server's own. The fare is fixed when a
+        driver accepts. Bookings no longer get a pickup PIN.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2313,6 +2445,11 @@ paths:
       summary: Get trip history
       security: [{ bearerAuth: [] }]
       parameters:
+        - name: open
+          in: query
+          description: Only rides that are not over yet. The driver app asks for them every few seconds, so the answer is small. An older server ignores this and sends the last rides.
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -2336,6 +2473,10 @@ paths:
       operationId: previewTripFare
       tags: [trips]
       summary: Preview road distance, route geometry, and fare (passenger only)
+      description: |
+        `fareAmount` covers the nearest online c-trike's road to the pickup
+        plus the trip. `pickupLegKm: null` means no c-trike is online; the
+        fare is then for the trip only.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2485,8 +2626,9 @@ paths:
         (Incidents, feedback and tracker alerts), `sustainability`
         (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
         anonymous). The file starts with a Summary sheet
-        (period, "Generated <Manila time> by <admin>", notes and the KPIs),
-        then one sheet per detail table. Each detail sheet holds at most
+        (period, "Generated <Manila time> by <admin>", notes, the key figures
+        and, at the end, the report's small tables of at most 10 rows), then
+        one sheet per detail table. Each detail sheet holds at most
         50,000 rows; the Summary always counts every row and says when a sheet
         was cut. Passengers appear only as the first 8 characters of their
         account id. Every download is written to the audit log
@@ -2494,7 +2636,7 @@ paths:
         municipality }`, municipality null for the province). Limited to 10
         downloads a minute per admin. `format=xlsx` is the full workbook;
         `format=pdf` is a printable A4 portrait summary (title, period, key
-        figures and up to two top-10 tables, page numbers in the footer, no
+        figures and all the small tables, page numbers in the footer, no
         detail rows).
 
         Part 14: open to admins and superadmins (the whole province) and to a
@@ -2601,6 +2743,46 @@ paths:
                 $ref: "#/components/schemas/TripResponse"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /trips/{id}/passenger-photo:
+    get:
+      operationId: getTripPassengerPhoto
+      tags: [trips]
+      summary: The driver of a running ride reads the passenger's profile photo
+      description: |
+        Only from acceptance until the ride ends. Read once per ride: a photo
+        is large, so no other trip answer carries it.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The resized photo, or null when the passenger has none
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  avatarUrl: { type: string, nullable: true }
+                required: [avatarUrl]
+        "403":
+          description: Not the driver of this ride
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The ride is not accepted yet, or it is over
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trips/{id}/receipt:
     get:
@@ -2736,6 +2918,8 @@ paths:
         driver sees only the messages of their own assignment; a driver the
         trip was rematched away from gets 403. Admins use
         `GET /admin/trips/{id}/chat`.
+        `photosAllowed: true` means this server takes chat photos; without it
+        an app shows no camera or gallery button.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -2849,6 +3033,140 @@ paths:
                 $ref: "#/components/schemas/TripChatError"
         "429":
           description: Too many messages (`CHAT_RATE_LIMITED` with `retryAfter`, or `CHAT_TRIP_LIMIT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/messages/photo:
+    post:
+      operationId: sendTripMessagePhoto
+      tags: [trip-chat]
+      summary: Send a chat photo (JPEG)
+      description: |
+        Open and closed at the same times as text, and idempotent by
+        `clientMessageId` in the same way. The body is the raw JPEG: at most
+        1 MB received, 600 KB after cleaning, longest side 2048 pixels. The
+        server removes location and other metadata, so the phone saves the
+        picture upright first. The message is `kind: text` with `photo` set
+        and a body old apps can show. At most 20 photos per sender per trip;
+        photos also count toward the text limits.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: clientMessageId
+          in: query
+          required: true
+          description: Made when the user acts; kept by the outbox until the send succeeds.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Replay of an earlier send with the same clientMessageId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "201":
+          description: Photo sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "400":
+          description: The file is not a readable photo (`PHOTO_INVALID`), or a bad id or clientMessageId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "403":
+          description: Not the passenger or the currently assigned driver; admins are read-only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The chat is read-only (`CHAT_CLOSED` with `reason`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "413":
+          description: Too big (`PHOTO_TOO_LARGE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "415":
+          description: Not a JPEG (`PHOTO_TYPE_UNSUPPORTED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "429":
+          description: |
+            Too many photos for this trip (`CHAT_PHOTO_LIMIT`), or too many
+            messages (`CHAT_RATE_LIMITED` with `retryAfter`, or
+            `CHAT_TRIP_LIMIT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/messages/{messageId}/photo:
+    get:
+      operationId: getTripMessagePhoto
+      tags: [trip-chat]
+      summary: The picture of a photo message (passenger or the assigned driver)
+      description: |
+        Same visibility as the message. `private, no-store`: an app never
+        saves it on the phone.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not the passenger or the currently assigned driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          description: No such photo, or it was removed (`PHOTO_NOT_FOUND`)
           content:
             application/json:
               schema:
@@ -3019,6 +3337,47 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/trips/{id}/messages/{messageId}/photo:
+    get:
+      operationId: getAdminTripMessagePhoto
+      tags: [trip-chat]
+      summary: The picture of a photo message for province admins (audited)
+      description: |
+        Every call writes an audit row `trip_chat.photo_viewed` before the
+        picture is sent, so load it only when an admin asks for it.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a province admin
+        "404":
+          description: No such photo, or it was removed (`PHOTO_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
   /trips/{id}/accept:
     post:
       operationId: acceptTrip
@@ -3026,7 +3385,10 @@ paths:
       summary: Driver accepts a trip
       description: >-
         The driver must be on shift. No pre-shift check is needed (owner
-        decision 2026-12-23).
+        decision 2026-12-23). The fare the driver was offered becomes fixed.
+        When it is more than ₱10 above the passenger's estimate and their app
+        can answer, the trip comes back with `fareConfirm.status: pending`
+        for 30 seconds.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3084,6 +3446,7 @@ paths:
       operationId: arriveTrip
       tags: [trips]
       summary: Driver confirms arrival at pickup
+      description: Allowed while the fare question is still open.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3102,7 +3465,62 @@ paths:
     post:
       operationId: startTrip
       tags: [trips]
-      summary: Verify passenger pickup PIN and start the ride
+      summary: Start the ride (the driver has the passenger on board)
+      description: |
+        No PIN since release 2: the body is optional and its content is
+        ignored. Starting a trip this driver already started returns 200 with
+        `idempotentReplay`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTripBody"
+      responses:
+        "200":
+          description: Trip started, or it was already in progress with this driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripResponse"
+        "400":
+          description: Bad trip id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: |
+            The passenger is still being asked about the new fare
+            (`FARE_CONFIRM_PENDING` with `remainingSeconds`), the driver has
+            not marked arrival (`NOT_ARRIVED`), or the trip changed
+            (`TRIP_CHANGED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripActionError"
+        "429":
+          description: Too many tries in a minute; carries no `code`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trips/{id}/fare-confirm:
+    post:
+      operationId: confirmTripFare
+      tags: [trips]
+      summary: Passenger keeps the ride at the new fare, or cancels for free
+      description: |
+        Answers `fareConfirm` while it is pending (30 seconds). No answer
+        means kept. A cancel here has no charge and counts against nobody. A
+        repeat of the same answer returns 200 with `idempotentReplay`.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3114,14 +3532,33 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StartTripBody"
+              $ref: "#/components/schemas/ConfirmTripFareBody"
       responses:
         "200":
-          description: Trip started
+          description: The answer that holds
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TripResponse"
+                $ref: "#/components/schemas/ConfirmTripFareResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Not the trip's passenger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A cancel after the ride was kept or the time ran out
+            (`FARE_CONFIRM_CLOSED`), or the passenger was never asked or the
+            trip changed (`TRIP_CHANGED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripActionError"
 
   /trips/{id}/complete:
     post:
@@ -3158,6 +3595,8 @@ paths:
         needs details of 5–300 characters. A same-actor replay returns 200
         with `idempotentReplay`. Requests without `clientRequestId` (builds
         from before Part 23) may still send the old single reason list.
+        A passenger who cancels while the fare question is open pays nothing,
+        and it counts against nobody.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -4418,6 +4857,14 @@ paths:
         - fixed-loop
       operationId: listMyFixedLoopReservations
       parameters:
+        - name: active
+          in: query
+          description: >
+            true = only confirmed or boarded places on trips that have not
+            ended, soonest first. An older server ignores it, so filter in the
+            app too.
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -4472,7 +4919,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied
+          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
         '409':
           description: Availability or run state changed
   /fixed-loop/reservations/{id}/receipt:
@@ -4568,6 +5015,7 @@ paths:
       tags:
         - fixed-loop
       operationId: cancelFixedLoopReservation
+      description: Allowed while the place is `confirmed`, also after the trip has left (`canCancel`).
       parameters:
         - name: id
           in: path
@@ -4703,6 +5151,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FixedLoopStopsConflictResponse'
+  /admin/fixed-loop/service/road-line/from-saved-loop:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: buildFixedLoopRoadLineFromSavedLoop
+      summary: Copy the e-jeep road from the saved loop, split at ASC (admin only)
+      description: >
+        No body is needed. Both directions are set and wait for "Yes, this is
+        the road". Running it again with the same loop changes nothing and
+        keeps the confirmation.
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: No saved loop fits (SAVED_LOOP_NOT_FOUND), or more than one saved loop passes the stops or the loop does not match them (SAVED_LOOP_UNCLEAR; `error` says which)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+  /admin/fixed-loop/service/road-line/rebuild:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: rebuildFixedLoopRoadLine
+      summary: Make the e-jeep road from the stops with the road service (admin only)
+      description: >
+        No body is needed. Only directions where every stop has a map pin are
+        made. A new line must be confirmed again.
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Neither direction has all its map pins (STOPS_NEED_PINS)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '503':
+          description: The road service did not answer; nothing was changed (ROAD_SERVICE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+  /admin/fixed-loop/service/road-line/confirm:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: confirmFixedLoopRoadLine
+      summary: '"Yes, this is the road" for one direction (admin only)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmFixedLoopRoadLineBody'
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The line is not the one the admin looked at (LINE_CHANGED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
   /fixed-loop/operator/runs:
     get:
       security:
@@ -4738,6 +5300,11 @@ paths:
       tags:
         - fixed-loop
       operationId: getFixedLoopManifest
+      description: >
+        `?view=driver` leaves out completed walk-ins, to keep the answer small
+        on a weak signal; without it everyone is listed. It is not a listed
+        parameter because that would change the generated hook's arguments: the
+        client has `getDriverManifest`.
       parameters:
         - name: id
           in: path
@@ -4757,7 +5324,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied
+          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
         '409':
           description: Availability or run state changed
   /fixed-loop/runs/{id}/walk-ins:
@@ -4795,6 +5362,105 @@ paths:
           description: Access denied
         '409':
           description: Availability or run state changed
+  /fixed-loop/runs/{id}/hops:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: recordFixedLoopHop
+      summary: One person hopped on or got off (the run's driver, or an admin)
+      description: >
+        One tap, one person, anywhere on a boarding or running trip; the
+        vehicle's position is never looked at. The server picks the place. The
+        same `tapId` on the same run gives the same answer again with a fresh
+        `load`. A tap taken back on the phone is simply never sent.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordFixedLoopHopBody'
+      responses:
+        '200':
+          description: The place given or freed, and how full the e-jeep is
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopHopResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: Run not found (RUN_NOT_FOUND)
+        '409':
+          description: The trip is not running (RUN_NOT_ACTIVE), no place is left (FULL), or nobody is on board (NOBODY_ON_BOARD)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '429':
+          description: More than 120 taps in a minute
+  /fixed-loop/pickups:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: createFixedLoopPickup
+      summary: Book a place by a point on the road or by a stop (passenger)
+      description: >
+        Open for scheduled trips (7 days ahead) and also for boarding and
+        running ones (`pickupOpen`). The server picks the places. Send the
+        point on the line, never the phone's own position. The same requestId
+        replays the original reservation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFixedLoopPickupBody'
+      responses:
+        '200':
+          description: Replay of an earlier request; the same reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopReservationResponse'
+        '201':
+          description: FixedLoopReservationResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopReservationResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: Run not found
+        '409':
+          description: >
+            NO_ROAD_LINE, TOO_FAR_FROM_ROUTE (with `nearest`), ALREADY_PASSED,
+            WRONG_WAY, FULL, STOPS_CHANGED, PICKUP_CLOSED or ALREADY_BOOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '429':
+          description: Too many tries in a minute
   /fixed-loop/reservations/{id}/check-in:
     post:
       security:
@@ -4802,6 +5468,10 @@ paths:
       tags:
         - fixed-loop
       operationId: checkInFixedLoopReservation
+      description: >
+        `board` works at any stop while the trip is boarding or on route, from
+        `confirmed` or `no_show`. `no_show` works at any stop while on route. A
+        repeat returns 200 with the ticket.
       parameters:
         - name: id
           in: path
@@ -4829,7 +5499,14 @@ paths:
         '403':
           description: Access denied
         '409':
-          description: Availability or run state changed
+          description: >
+            No place left after a no-show (code FULL), the passenger has
+            another place on this trip (code ALREADY_BOOKED), or the run state
+            changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
   /fixed-loop/runs/{id}/control:
     post:
       security:
@@ -4837,6 +5514,13 @@ paths:
       tags:
         - fixed-loop
       operationId: controlFixedLoopRun
+      description: >
+        `finish` ends the trip from any stop while on route; people on board
+        need `confirmAlighted`. A repeat returns 200. With `keepBoarded`,
+        unanswered bookings never block `next_stop`; at the end of the trip they
+        become `no_show` with `noShowSource: run_end`. Without it (the installed
+        app), `next_stop` is a 409 until every booking up to this stop is
+        answered.
       parameters:
         - name: id
           in: path
@@ -5839,7 +6523,7 @@ paths:
       operationId: listFixedLoopPickupPins
       tags: [fixed-loop]
       summary: Assigned approved driver reads consenting passengers awaiting pickup
-      description: Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+      description: Excludes stale positions and boarded/cancelled reservations. A pin stays while the booking is confirmed, also after its stop was passed. Photos are loaded separately to avoid resending images on every GPS poll.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -5941,11 +6625,15 @@ paths:
     post:
       operationId: createEtrikeWait
       tags: [etrike]
-      summary: Tell the driver "I'm waiting" at a stop (passenger)
+      summary: Tell the driver "I'm waiting" at a stop or a point on the route (passenger)
       description: |
+        Send `stopId` or `spot`, never both and never neither (400). A spot is
+        stored under the next stop after it, so every driver app counts it.
         201 for a new wait, 200 with the same wait when `clientRequestId` is
-        replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
-        `ACTIVE_TRIP`.
+        replayed. 409 `ALREADY_WAITING` (carries the open `wait`), 409
+        `ACTIVE_TRIP`, and for a spot 409 `NO_ROAD_LINE`,
+        `TOO_FAR_FROM_ROUTE` (with `nearest`) or `DIRECTION_NEEDED` (with
+        `options`: send one as `nextStopId`).
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -5973,7 +6661,9 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Already waiting (`ALREADY_WAITING`) or on an active trip (`ACTIVE_TRIP`)
+          description: >-
+            `ALREADY_WAITING`, `ACTIVE_TRIP`, `NO_ROAD_LINE`,
+            `TOO_FAR_FROM_ROUTE` or `DIRECTION_NEEDED`
           content:
             application/json:
               schema:
@@ -6309,6 +6999,88 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  # ── Maps in the apps (release 2) ─────────────────────────────────────────────
+
+  /map/routes:
+    get:
+      operationId: getMapRoutes
+      tags: [map]
+      summary: The e-jeep and e-trike routes with their road lines (passenger and driver)
+      description: |
+        The only source of road lines for the apps. Never carries a vehicle,
+        driver, plate or position, so it may be saved on the phone. Answers
+        with an `ETag`; the server handles 304. An e-jeep line is sent only
+        after an admin confirmed it.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Routes and lines
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapRoutesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger or driver
+
+  /map/live:
+    get:
+      operationId: getMapLive
+      tags: [map]
+      summary: Vehicles online now, for the passenger's home map
+      description: |
+        Polled every 10 s while the map is in front. Never saved on the
+        phone. `online` always equals the number of vehicles sent. A part the
+        server could not read is named in `unavailable`: show "can't update",
+        not "none now".
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Vehicles online now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapLiveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger
+        "429":
+          description: More than 60 requests in a minute
+
+  /map/live/c-trikes/{driverId}:
+    get:
+      operationId: getMapCtrike
+      tags: [map]
+      summary: One online c-trike with its photo (passenger)
+      description: Asked for only when the passenger taps a c-trike. First name only.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The c-trike
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapCtrikeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger
+        "404":
+          description: No longer online
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /public/service-map:
     get:
@@ -6827,6 +7599,16 @@ components:
           type: string
       required: [refreshToken]
 
+    LogoutBody:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+        pushToken:
+          type: string
+          description: This phone's push token. It is removed from the account that owns the refresh token, never from another one.
+      required: [refreshToken]
+
     ForgotPasswordBody:
       type: object
       properties:
@@ -7286,6 +8068,63 @@ components:
       type: string
       description: A municipality of Apayao (Part 14). The code is the display name.
       enum: [Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
+
+    OfficePhoneArea:
+      type: string
+      description: Where an office number is for, the whole province or one Municipality.
+      enum: [province, Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
+
+    OfficePhone:
+      type: object
+      properties:
+        area:
+          $ref: "#/components/schemas/OfficePhoneArea"
+        phone:
+          type: string
+          nullable: true
+          description: Digits only, starting with 0 (09171234567). Null when the area has no number.
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the number was last changed; null without a number.
+        updatedByArea:
+          type: string
+          nullable: true
+          description: "`province` or the town of the admin who last changed the number."
+      required: [area, phone, updatedAt, updatedByArea]
+
+    OfficePhonesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OfficePhone"
+        canEdit:
+          type: array
+          description: The areas the caller may change.
+          items:
+            $ref: "#/components/schemas/OfficePhoneArea"
+      required: [items, canEdit]
+
+    OfficePhoneBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          nullable: true
+          description: The number as typed; null or an empty text removes it.
+      required: [phone]
+
+    DriverOfficePhoneResponse:
+      type: object
+      properties:
+        phone:
+          type: string
+          nullable: true
+          description: Null when neither the driver's town nor the province has a number.
+      required: [phone]
 
     MunicipalityBody:
       type: object
@@ -8393,7 +9232,25 @@ components:
           nullable: true
         distanceKm:
           type: number
+        fareEstimate:
+          nullable: true
+          description: The fare if this driver takes the ride. Null when `tripKm` was not sent.
+          allOf:
+            - $ref: "#/components/schemas/NearbyFareEstimate"
       required: [userId, vehicleType, isAvailable, rating, isNewDriver, distanceKm]
+
+    NearbyFareEstimate:
+      type: object
+      properties:
+        fareAmount:
+          type: number
+          description: Pesos, for the driver's road to the pickup plus the trip.
+        pickupLegKm:
+          type: number
+        approximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
+      required: [fareAmount, pickupLegKm, approximate]
 
     NearbyDriversResponse:
       type: object
@@ -8457,7 +9314,7 @@ components:
           description: >
             Set when the pickup lies inside an open trike terminal's radius
             (terminal mode). Offers go to that terminal's queue first, with a
-            20 s offer TTL, then fall back to nearest-driver matching (30 s).
+            30 s offer TTL, then fall back to nearest-driver matching (30 s).
         travelledKm:
           type: number
           nullable: true
@@ -8497,7 +9354,8 @@ components:
         pickupCode:
           type: string
           nullable: true
-          description: Passenger-only pickup verification PIN.
+          deprecated: true
+          description: Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.
         driverRating:
           type: integer
           nullable: true
@@ -8513,15 +9371,60 @@ components:
         status:
           type: string
           enum: [requested, matched, accepted, arrived, in_progress, completing, completed, cancelled]
+          description: While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.
+        offerPending:
+          type: boolean
+          description: For the passenger, a driver has been offered this ride and has not answered yet.
+        offerSecondsLeft:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Seconds the offer has left by the server's clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone's date.
+        searchElapsedSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: How long the search for a driver has gone on by the server's clock, for the passenger while the status is `requested`; otherwise null.
+        searchLimitSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: When the server stops asking new drivers, counted like `searchElapsedSeconds`. A driver who was asked last can still answer a little later.
         fareAmount:
           type: number
           nullable: true
+          description: The fixed fare once a driver accepted; the offer's fare for the offered driver; the estimate before that.
+        estimatedFareAmount:
+          type: number
+          nullable: true
+          description: The fare shown when the passenger booked. Null on trips booked before release 2.
+        estimatedPickupLegKm:
+          type: number
+          nullable: true
+          description: The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.
+        fareConfirm:
+          nullable: true
+          description: The question about a higher fare; null when it was never asked.
+          allOf:
+            - $ref: "#/components/schemas/TripFareConfirm"
         farePolicyId:
           type: integer
           nullable: true
         distanceKm:
           type: number
           nullable: true
+          description: Road km from pickup to destination (the trip leg only).
+        pickupLegKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.
+        pickupLegSource:
+          type: string
+          enum: [osrm, straight_line]
+          nullable: true
+        pickupLegApproximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
         routeDurationSeconds:
           type: integer
           nullable: true
@@ -8538,6 +9441,7 @@ components:
         cancelReasonCode:
           type: string
           nullable: true
+          description: A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.
         cancelDetails:
           type: string
           nullable: true
@@ -8592,6 +9496,58 @@ components:
           format: date-time
       required: [id, passengerId, pickupLat, pickupLon, dropoffLat, dropoffLon, status, createdAt]
 
+    TripFareConfirm:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, kept, declined]
+        estimateFareAmount:
+          type: number
+        newFareAmount:
+          type: number
+        expiresAt:
+          type: string
+          format: date-time
+        secondsLeft:
+          type: integer
+          minimum: 0
+          description: Seconds left by the server's clock; 0 when no longer pending. Count down from this, not from the phone's date.
+      required: [status, estimateFareAmount, newFareAmount, expiresAt, secondsLeft]
+
+    ConfirmTripFareBody:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [keep, cancel]
+      required: [decision]
+
+    ConfirmTripFareResponse:
+      type: object
+      properties:
+        trip:
+          $ref: "#/components/schemas/Trip"
+        result:
+          type: string
+          enum: [kept, cancelled]
+        idempotentReplay:
+          type: boolean
+      required: [trip, result]
+
+    TripActionError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: FARE_CONFIRM_PENDING, NOT_ARRIVED, TRIP_CHANGED or FARE_CONFIRM_CLOSED.
+        remainingSeconds:
+          type: integer
+          description: With FARE_CONFIRM_PENDING, seconds until the passenger's time runs out.
+      required: [error, code]
+
     TripResponse:
       type: object
       properties:
@@ -8629,7 +9585,10 @@ components:
         id: { type: string, format: uuid }
         fullName: { type: string, nullable: true }
         phone: { type: string, nullable: true }
-        avatarUrl: { type: string, nullable: true }
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Only for staff. The driver reads the photo once from /trips/{id}/passenger-photo; the passenger has it in the profile.
       required: [id]
 
     TripDriver:
@@ -8707,6 +9666,20 @@ components:
               enum: [gps, pin_adjusted, terminal]
               nullable: true
               description: gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.
+            shownFareAmount:
+              type: number
+              minimum: 0
+              maximum: 10000
+              description: The fare on the screen when the passenger tapped Book. Optional.
+            shownPickupLegKm:
+              type: number
+              nullable: true
+              minimum: 0
+              maximum: 200
+              description: The pickup leg inside `shownFareAmount`; null when the screen showed a fare for the trip only. Optional.
+            canConfirmFare:
+              type: boolean
+              description: This app can answer the fare question (`fareConfirm`). Without it the passenger is never asked. Optional.
           required: [clientRequestId]
 
     CreateIotVehicleBody:
@@ -8954,8 +9927,8 @@ components:
       properties:
         pickupCode:
           type: string
-          pattern: '^\\d{4}$'
-      required: [pickupCode]
+          deprecated: true
+          description: Ignored since release 2. Only an older server checks it.
 
     PassengerCancelReason:
       type: string
@@ -9186,6 +10159,10 @@ components:
         vehiclePlate:
           type: string
           nullable: true
+        fareAmount:
+          type: number
+          nullable: true
+          description: The fare paid, for c-trike trips only.
       required: [kind, id, completedAt, title, driverName, vehiclePlate]
 
     PendingRatingResponse:
@@ -9330,6 +10307,20 @@ components:
           $ref: "#/components/schemas/DrivingRoute"
         fareAmount:
           type: number
+          description: Pesos, for the pickup leg (when known) plus the trip.
+        tripKm:
+          type: number
+          description: Road km from pickup to destination.
+        pickupLegKm:
+          type: number
+          nullable: true
+          description: Road km from the nearest online c-trike to the pickup; null when none is online.
+        pickupLegApproximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
+        tripOnlyFareAmount:
+          type: number
+          description: Pesos for the trip without the pickup leg.
       required: [route, fareAmount]
 
     LoopStop:
@@ -9647,6 +10638,13 @@ components:
           type: integer
         bookingOpen:
           type: boolean
+          description: Seat booking by stop, which closes at departure.
+        pickupOpen:
+          type: boolean
+          description: A place can be booked with `/fixed-loop/pickups`, also while the trip is running.
+        hasRoadLine:
+          type: boolean
+          description: A point on the road can be chosen; otherwise only stops.
         distanceKm:
           type: number
           nullable: true
@@ -9771,6 +10769,17 @@ components:
           description: >
             Content version of both stop lists. Send it as expectedVersion when
             saving; a save based on an older version is refused with 409.
+        roadLines:
+          type: object
+          description: The road each direction takes.
+          properties:
+            outbound:
+              $ref: '#/components/schemas/FixedLoopRoadLineView'
+            return:
+              $ref: '#/components/schemas/FixedLoopRoadLineView'
+          required:
+            - outbound
+            - return
       required:
         - id
         - name
@@ -9779,6 +10788,94 @@ components:
         - outboundStops
         - returnStops
         - version
+    FixedLoopRoadLineView:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - none
+            - needs_check
+            - confirmed
+            - does_not_fit
+          description: >
+            Passengers can pick a point on the road only when it is confirmed.
+            does_not_fit = the stops no longer match the line.
+        polyline:
+          type: string
+          nullable: true
+          description: Google encoding, precision 5.
+        lengthM:
+          type: number
+          nullable: true
+        source:
+          type: string
+          nullable: true
+          enum:
+            - saved_loop
+            - osrm
+        builtAt:
+          type: string
+          format: date-time
+          nullable: true
+        confirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        missingStops:
+          type: array
+          description: Names of stops without a map pin. The line still works.
+          items:
+            type: string
+        farStops:
+          type: array
+          description: Stops whose pin is more than 100 m from the road.
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              distanceM:
+                type: number
+            required:
+              - name
+              - distanceM
+        stopsReady:
+          type: boolean
+          description: Every stop has a map pin, so the line can be made from the stops.
+      required:
+        - status
+        - polyline
+        - lengthM
+        - source
+        - builtAt
+        - confirmedAt
+        - missingStops
+        - farStops
+        - stopsReady
+    AdminFixedLoopRoadLineResponse:
+      type: object
+      properties:
+        service:
+          $ref: '#/components/schemas/AdminFixedLoopService'
+      required:
+        - service
+    ConfirmFixedLoopRoadLineBody:
+      type: object
+      properties:
+        direction:
+          type: string
+          enum:
+            - outbound
+            - return
+        builtAt:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The `builtAt` of the line the admin looked at, sent back as it came.
+      required:
+        - direction
+        - builtAt
     AdminFixedLoopServiceResponse:
       type: object
       properties:
@@ -10022,6 +11119,24 @@ components:
         passengerName:
           type: string
           nullable: true
+        pickup:
+          $ref: '#/components/schemas/FixedLoopRoutePlace'
+        dropoff:
+          $ref: '#/components/schemas/FixedLoopRoutePlace'
+        canCancel:
+          type: boolean
+          description: The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.
+        boardedAt:
+          type: string
+          format: date-time
+          nullable: true
+        noShowSource:
+          type: string
+          nullable: true
+          enum:
+            - driver
+            - run_end
+          description: run_end = the trip ended before the driver marked them on board.
       required:
         - id
         - reference
@@ -10035,6 +11150,230 @@ components:
         - status
         - source
         - createdAt
+    FixedLoopRoutePlace:
+      type: object
+      description: Where someone gets on or off.
+      properties:
+        kind:
+          type: string
+          enum:
+            - stop
+            - spot
+            - tell_driver
+        lat:
+          type: number
+          nullable: true
+        lon:
+          type: number
+          nullable: true
+        label:
+          type: string
+          description: A stop name, "Between A and B", or "Anywhere (passenger tells the driver)".
+        segment:
+          type: integer
+          nullable: true
+          description: The stretch of road it is on; segment i runs from stop i to stop i+1.
+      required:
+        - kind
+        - lat
+        - lon
+        - label
+        - segment
+    FixedLoopRunLoad:
+      type: object
+      description: How full the e-jeep is. The phone and the server count the same way.
+      properties:
+        onBoard:
+          type: integer
+        seated:
+          type: integer
+        standing:
+          type: integer
+        booked:
+          type: integer
+          description: Places of confirmed bookings not yet on board.
+        capacity:
+          type: integer
+        placesFree:
+          type: integer
+        full:
+          type: boolean
+        carried:
+          type: integer
+          description: Everyone who has been on board this trip.
+      required:
+        - onBoard
+        - seated
+        - standing
+        - booked
+        - capacity
+        - placesFree
+        - full
+        - carried
+    RecordFixedLoopHopBody:
+      type: object
+      properties:
+        tapId:
+          type: string
+          minLength: 10
+          maxLength: 100
+          description: Made once per tap and kept until the server has answered.
+        kind:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        reservationId:
+          type: integer
+          minimum: 1
+          description: For `off`, who got off. Omitted = the server picks.
+      required:
+        - tapId
+        - kind
+    FixedLoopHopResponse:
+      type: object
+      properties:
+        tapId:
+          type: string
+        kind:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        replayed:
+          type: boolean
+        place:
+          nullable: true
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - seated
+                - standing
+            number:
+              type: integer
+          required:
+            - type
+            - number
+        reservationId:
+          type: integer
+          nullable: true
+        load:
+          $ref: '#/components/schemas/FixedLoopRunLoad'
+      required:
+        - tapId
+        - kind
+        - replayed
+        - place
+        - reservationId
+        - load
+    FixedLoopSpotInput:
+      type: object
+      description: A point on the road line.
+      properties:
+        kind:
+          type: string
+          enum:
+            - spot
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          minimum: -180
+          maximum: 180
+      required:
+        - kind
+        - lat
+        - lon
+    FixedLoopStopChoiceInput:
+      type: object
+      description: One of the trip's stops.
+      properties:
+        kind:
+          type: string
+          enum:
+            - stop
+        index:
+          type: integer
+          minimum: 0
+        key:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The stop's key as the app showed it; refused with STOPS_CHANGED if it no longer matches.
+      required:
+        - kind
+        - index
+    FixedLoopTellDriverInput:
+      type: object
+      description: The passenger will tell the driver where to stop.
+      properties:
+        kind:
+          type: string
+          enum:
+            - tell_driver
+      required:
+        - kind
+    CreateFixedLoopPickupBody:
+      type: object
+      properties:
+        runId:
+          type: integer
+          minimum: 1
+        requestId:
+          type: string
+          minLength: 10
+          maxLength: 100
+        people:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 1
+        pickup:
+          oneOf:
+            - $ref: '#/components/schemas/FixedLoopSpotInput'
+            - $ref: '#/components/schemas/FixedLoopStopChoiceInput'
+        dropoff:
+          oneOf:
+            - $ref: '#/components/schemas/FixedLoopSpotInput'
+            - $ref: '#/components/schemas/FixedLoopStopChoiceInput'
+            - $ref: '#/components/schemas/FixedLoopTellDriverInput'
+      required:
+        - runId
+        - requestId
+        - pickup
+        - dropoff
+    FixedLoopActionError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: >
+            The code named in the endpoint's description. Missing on refusals
+            that had no code before release 2.
+        nearest:
+          $ref: '#/components/schemas/NearestRoutePoint'
+      required:
+        - error
+    NearestRoutePoint:
+      type: object
+      description: With TOO_FAR_FROM_ROUTE, the closest point on the line and how far away it is.
+      properties:
+        lat:
+          type: number
+        lon:
+          type: number
+        distanceM:
+          type: number
+      required:
+        - lat
+        - lon
+        - distanceM
     FixedLoopReservationResponse:
       type: object
       properties:
@@ -10048,7 +11387,7 @@ components:
       properties:
         label:
           type: string
-          enum: [Base fare, Distance, Extra passengers, Minimum fare top-up, Other]
+          enum: [Base fare, Distance, Driver to pickup, Trip distance, Extra passengers, Minimum fare top-up, Other]
         amount:
           type: number
       required: [label, amount]
@@ -10093,6 +11432,10 @@ components:
           type: number
           nullable: true
           description: Measured trip distance; null when it was not recorded (show a dash).
+        pickupKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup that the fare covers; null on trips without one.
         passengers:
           type: integer
         driver:
@@ -10344,9 +11687,13 @@ components:
             - start
             - next_stop
             - cancel
+            - finish
         confirmAlighted:
           type: boolean
-          description: Required to cancel a run with onboard passengers; operator confirms they have all alighted.
+          description: Required to cancel or finish a run with onboard passengers; operator confirms they have all alighted.
+        keepBoarded:
+          type: boolean
+          description: With next_stop, booked riders due at the stop stay on board until the driver counts them off. Omitted = they are completed on arrival.
         expectedStopIndex:
           type: integer
           minimum: 0
@@ -10392,6 +11739,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FixedLoopReservation'
+        load:
+          $ref: '#/components/schemas/FixedLoopRunLoad'
       required:
         - run
         - reservations
@@ -10981,6 +12330,11 @@ components:
         lon:
           type: number
           nullable: true
+        photo:
+          nullable: true
+          description: Set when the message is a photo. Check this before `kind`; the picture is at `/trips/{id}/messages/{messageId}/photo`.
+          allOf:
+            - $ref: "#/components/schemas/TripChatPhoto"
         clientMessageId:
           type: string
           nullable: true
@@ -10989,6 +12343,15 @@ components:
           type: string
           format: date-time
       required: [id, tripId, driverId, senderRole, mine, kind, body, quickReplyCode, lat, lon, clientMessageId, createdAt]
+
+    TripChatPhoto:
+      type: object
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+      required: [width, height]
 
     TripChatMessagesResponse:
       type: object
@@ -11004,6 +12367,9 @@ components:
           description: The other participant's read cursor ("Seen").
         chatOpen:
           type: boolean
+        photosAllowed:
+          type: boolean
+          description: True when this server takes chat photos.
         closesAt:
           type: string
           format: date-time
@@ -11141,6 +12507,11 @@ components:
         lon:
           type: number
           nullable: true
+        photo:
+          nullable: true
+          description: Set when the message is a photo. The picture itself is only at the audited admin photo endpoint.
+          allOf:
+            - $ref: "#/components/schemas/TripChatPhoto"
         createdAt:
           type: string
           format: date-time
@@ -11726,7 +13097,10 @@ components:
         minimum, 10 per extra passenger) and is broken down with it.
       properties:
         base: { type: number }
-        distance: { type: number, description: Route km x per-km fare. }
+        distance: { type: number, description: Charged km (pickup leg plus trip) x per-km fare. }
+        pickupDistance:
+          type: number
+          description: The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it.
         extraPassengers: { type: number }
         rounding: { type: number }
         minimumTopUp: { type: number }
@@ -11746,6 +13120,10 @@ components:
           type: number
           nullable: true
           description: Route km the fare was quoted on ("Route distance"); null for walk-ups.
+        pickupKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup that the fare covers; null when it has none.
         km:
           type: number
           nullable: true
@@ -11774,6 +13152,9 @@ components:
         fare: { type: number, description: All cash collected, in pesos. }
         base: { type: number }
         distance: { type: number }
+        pickupDistance:
+          type: number
+          description: The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it.
         extraPassengers: { type: number }
         rounding: { type: number }
         minimumTopUp: { type: number }
@@ -12318,7 +13699,12 @@ components:
         directionLabel:
           type: string
           description: '"towards " plus the name of the next end stop after this one in loop order.'
-        waitingCount: { type: integer }
+        waitingCount:
+          type: integer
+          description: Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).
+        spotWaitingCount:
+          type: integer
+          description: How many of `waitingCount` wait at a point on the road before this stop.
       required: [id, name, sequence, lat, lon, isEnd, directionLabel, waitingCount]
 
     EtrikeVehicleEta:
@@ -12339,6 +13725,10 @@ components:
         lon: { type: number }
         lastStopId: { type: integer, nullable: true }
         full: { type: boolean }
+        etaToMySpotSeconds:
+          type: integer
+          nullable: true
+          description: Seconds until it reaches the caller's waiting point; null when unknown or not waiting at a point.
         etas:
           type: array
           description: Empty until the vehicle reaches its first stop ("starting soon").
@@ -12363,7 +13753,31 @@ components:
         expiresAt: { type: string, format: date-time }
         endedAt: { type: string, format: date-time, nullable: true }
         endedReason: { type: string, nullable: true }
+        spot:
+          nullable: true
+          description: The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.
+          allOf:
+            - $ref: "#/components/schemas/EtrikeWaitSpot"
       required: [id, routeId, stopId, status, createdAt, expiresAt, endedAt, endedReason]
+
+    EtrikeWaitSpot:
+      type: object
+      properties:
+        lat: { type: number }
+        lon: { type: number }
+        label: { type: string, description: '"Between A and B".' }
+      required: [lat, lon, label]
+
+    DriverEtrikeSpotWait:
+      type: object
+      description: Someone waiting between stops. Never carries a name or photo.
+      properties:
+        id: { type: integer }
+        lat: { type: number }
+        lon: { type: number }
+        nextStopId: { type: integer }
+        label: { type: string }
+      required: [id, lat, lon, nextStopId, label]
 
     EtrikeRouteDetail:
       allOf:
@@ -12398,6 +13812,14 @@ components:
         lastStopId: { type: integer, nullable: true }
         full: { type: boolean }
         online: { type: boolean }
+        stopsVersion:
+          type: integer
+          description: Matches the route's `stopsVersion` in `/map/routes`, so a saved line is used only with the same stops.
+        spotWaits:
+          type: array
+          description: People waiting at a point on the road, already inside the stops' `waitingCount`.
+          items:
+            $ref: "#/components/schemas/DriverEtrikeSpotWait"
       required: [route, stops, lastStopId, full, online]
 
     AdminEtrikeRoute:
@@ -12478,6 +13900,227 @@ components:
               cancelled: { type: integer }
             required: [stopId, name, waitingNow, waits, served, expired, cancelled]
       required: [routeId, date, stops]
+
+    MapLine:
+      type: object
+      description: A road line. The two lists match the direction's or route's stops, in order.
+      properties:
+        polyline:
+          type: string
+          description: Google encoding, precision 5.
+        lengthM: { type: number }
+        stopMeasuresM:
+          type: array
+          description: Metres along the line for each stop.
+          items: { type: number }
+        stopPinned:
+          type: array
+          description: False = the stop has no map pin and its place on the line is a guess.
+          items: { type: boolean }
+      required: [polyline, lengthM, stopMeasuresM, stopPinned]
+
+    MapEjeepDirection:
+      type: object
+      properties:
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              name: { type: string }
+              lat: { type: number, nullable: true }
+              lon: { type: number, nullable: true }
+            required: [key, name, lat, lon]
+        line:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapLine"
+        noLineReason: { type: string, enum: [not_ready], nullable: true }
+      required: [direction, stops, line, noLineReason]
+
+    MapEjeepRoute:
+      type: object
+      properties:
+        serviceId: { type: integer }
+        name: { type: string }
+        unitLabel: { type: string }
+        directions:
+          type: array
+          items:
+            $ref: "#/components/schemas/MapEjeepDirection"
+      required: [serviceId, name, unitLabel, directions]
+
+    MapEtrikeRoute:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        fare: { type: number }
+        municipality: { type: string, nullable: true }
+        stopsVersion: { type: integer }
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              sequence: { type: integer }
+              lat: { type: number }
+              lon: { type: number }
+              isEnd: { type: boolean }
+              directionLabel: { type: string }
+            required: [id, name, sequence, lat, lon, isEnd, directionLabel]
+        line:
+          nullable: true
+          description: Null when no road is known; a straight-line guess is never sent.
+          allOf:
+            - $ref: "#/components/schemas/MapLine"
+      required: [id, name, fare, municipality, stopsVersion, stops, line]
+
+    MapRoutesResponse:
+      type: object
+      properties:
+        version: { type: string }
+        hopRadiusM:
+          type: integer
+          description: How far from the line a point may be, in metres.
+        attribution:
+          type: string
+          description: Show this wherever one of our own lines is drawn.
+        ejeep:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapEjeepRoute"
+        etrikeRoutes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MapEtrikeRoute"
+      required: [version, hopRadiusM, attribution, ejeep, etrikeRoutes]
+
+    MapLiveEjeep:
+      type: object
+      properties:
+        id: { type: integer }
+        unitLabel: { type: string }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+        runId: { type: integer, nullable: true }
+        direction: { type: string, enum: [to_asc, to_pudtol], nullable: true }
+        status: { type: string, enum: [between_trips, boarding, on_route] }
+        nextStopName: { type: string, nullable: true }
+        placesFree: { type: integer, nullable: true }
+        capacity: { type: integer }
+      required: [id, unitLabel, lat, lon, capturedAt, runId, direction, status, nextStopName, placesFree, capacity]
+
+    MapLiveEtrike:
+      type: object
+      properties:
+        id: { type: integer }
+        routeId: { type: integer }
+        routeName: { type: string }
+        plateNumber: { type: string, nullable: true }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+        full: { type: boolean }
+        directionLabel: { type: string, nullable: true }
+      required: [id, routeId, routeName, plateNumber, lat, lon, capturedAt, full, directionLabel]
+
+    MapLiveCtrike:
+      type: object
+      properties:
+        driverId: { type: string, format: uuid }
+        firstName: { type: string, nullable: true }
+        plateNumber: { type: string, nullable: true }
+        vehicleColor: { type: string, nullable: true }
+        rating: { type: number }
+        isNewDriver: { type: boolean }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+      required: [driverId, firstName, plateNumber, vehicleColor, rating, isNewDriver, lat, lon, capturedAt]
+
+    MapNextEjeepDeparture:
+      type: object
+      properties:
+        runId: { type: integer }
+        departureAt: { type: string, format: date-time }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        fromStopName: { type: string }
+        toStopName: { type: string }
+      required: [runId, departureAt, direction, fromStopName, toStopName]
+
+    MapLiveResponse:
+      type: object
+      properties:
+        generatedAt: { type: string, format: date-time }
+        staleAfterSeconds: { type: integer }
+        ejeep:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveEjeep"
+          required: [online, vehicles]
+        etrikes:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveEtrike"
+          required: [online, vehicles]
+        ctrikes:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveCtrike"
+          required: [online, vehicles]
+        nextEjeepDeparture:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapNextEjeepDeparture"
+        unavailable:
+          type: array
+          description: Parts the server could not read just now.
+          items:
+            type: string
+            enum: [ejeep, etrikes, ctrikes]
+      required: [generatedAt, staleAfterSeconds, ejeep, etrikes, ctrikes, nextEjeepDeparture, unavailable]
+
+    MapCtrike:
+      type: object
+      description: A `MapLiveCtrike` plus the vehicle type and the photo, which is too big for the poll.
+      properties:
+        driverId: { type: string, format: uuid }
+        firstName: { type: string, nullable: true }
+        avatarUrl: { type: string, nullable: true }
+        plateNumber: { type: string, nullable: true }
+        vehicleType: { type: string }
+        vehicleColor: { type: string, nullable: true }
+        rating: { type: number }
+        isNewDriver: { type: boolean }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+      required: [driverId, firstName, avatarUrl, plateNumber, vehicleType, vehicleColor, rating, isNewDriver, lat, lon, capturedAt]
+
+    MapCtrikeResponse:
+      type: object
+      properties:
+        driver:
+          $ref: "#/components/schemas/MapCtrike"
+      required: [driver]
 
     PublicServiceMap:
       type: object
@@ -12577,13 +14220,27 @@ components:
       type: object
       properties:
         routeId: { type: integer, minimum: 1 }
-        stopId: { type: integer, minimum: 1 }
+        stopId:
+          type: integer
+          minimum: 1
+          description: Wait at this stop. Send this or `spot`, not both.
+        spot:
+          type: object
+          description: Wait at this point on the road line, never the phone's own position.
+          properties:
+            lat: { type: number, minimum: -90, maximum: 90 }
+            lon: { type: number, minimum: -180, maximum: 180 }
+            nextStopId:
+              type: integer
+              minimum: 1
+              description: Which way, after a 409 `DIRECTION_NEEDED`.
+          required: [lat, lon]
         clientRequestId:
           type: string
           minLength: 8
           maxLength: 120
           description: Generated once per tap; a replay returns the same wait.
-      required: [routeId, stopId, clientRequestId]
+      required: [routeId, clientRequestId]
 
     AdminCreateEtrikeRouteBody:
       type: object
@@ -12640,7 +14297,8 @@ components:
           type: string
           description: >-
             ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT,
-            ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER.
+            ALREADY_ASSIGNED, EJEEP_VEHICLE, NOT_ETRIKE_DRIVER, NO_ROAD_LINE,
+            TOO_FAR_FROM_ROUTE or DIRECTION_NEEDED.
         wait:
           $ref: "#/components/schemas/EtrikeWait"
         currentVersion:
@@ -12649,4 +14307,15 @@ components:
         routeId:
           type: integer
           description: With ALREADY_ASSIGNED.
+        nearest:
+          $ref: "#/components/schemas/NearestRoutePoint"
+        options:
+          type: array
+          description: With DIRECTION_NEEDED, the ways the road passes that point.
+          items:
+            type: object
+            properties:
+              nextStopId: { type: integer }
+              directionLabel: { type: string }
+            required: [nextStopId, directionLabel]
       required: [error, code]

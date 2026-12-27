@@ -143,6 +143,13 @@ test("visibleReports leaves the other five cards as they are for everyone", () =
   }
 })
 
+test("the safety card names every kind of rating its report lists", () => {
+  assert.equal(
+    REPORTS.find((r) => r.key === "safety")?.description,
+    "Incidents, low ratings, complaints and comments, app feedback and tracker outages.",
+  )
+})
+
 test("the wellness statistics card says what it is", () => {
   const card = REPORTS.find((r) => r.key === "wellness-stats")
   assert.equal(card?.title, "Wellness statistics (anonymous)")

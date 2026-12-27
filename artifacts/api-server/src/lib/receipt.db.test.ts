@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { ejeepTestSkip, withEjeep } from "./ejeep-test-kit";
+import { ALL_STOPS } from "./fixtures/saved-loop";
 
 /**
  * The receipt loaders (Part 20) against a real Postgres with PostGIS and the
@@ -62,6 +64,22 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
       assert.ok(!JSON.stringify(ok.receipt).includes("+639170000099"));
     }
 
+    // A ride priced with the driver's road to the pickup: 40 + (1.5 + 2) x 8 + 10 = 78.
+    const legged = await trip("completed", "Rizal St, Luna");
+    await db.execute(sql`
+      update trips set distance_km = 2, pickup_leg_km = 1.5, pickup_leg_source = 'osrm', fare_amount = 78 where id = ${legged}`);
+    const withLeg = await loadTripReceipt(legged, passenger);
+    assert.ok(withLeg.ok);
+    if (withLeg.ok) {
+      assert.equal(withLeg.receipt.pickupKm, 1.5);
+      assert.deepEqual(withLeg.receipt.fare.lines, [
+        { label: "Base fare", amount: 40 },
+        { label: "Driver to pickup", amount: 12 },
+        { label: "Trip distance", amount: 16 },
+        { label: "Extra passengers", amount: 10 },
+      ]);
+    }
+
     // Addresses blanked by account deletion: still a receipt, with the rounded point.
     const coarse = await loadTripReceipt(blank, passenger);
     assert.ok(coarse.ok);
@@ -87,5 +105,42 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
     assert.match((await loadAccountEmail(passenger)) ?? "", /@example\.test$/);
   } finally {
     for (const undo of cleanup) await undo().catch(() => undefined);
+  }
+});
+
+// Release 2: a point on the road is named by the stops around it, also on the receipt and in the rating question.
+test("e-jeep receipt and rating question: where the passenger really got on and off", { skip: ejeepTestSkip }, async (ctx) => {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  const { loadReservationReceipt } = await import("./receipt-db");
+  const tell = "Anywhere (passenger tells the driver)";
+  for (const pinned of [ALL_STOPS, undefined]) {
+    await withEjeep(ctx, { pinned }, async (t) => {
+      /** A finished ride with this booking, as its receipt and as the title of the rating question. */
+      const ride = async (pickup: object, dropoff: object) => {
+        const user = await t.passenger();
+        const booked = await t.book(user, await t.trip(), { pickup, dropoff });
+        assert.equal(booked.status, 201, JSON.stringify(booked.json));
+        const { id } = booked.json.reservation;
+        await t.db.execute(t.sql`update fixed_loop_reservations set status = 'completed' where id = ${id}`);
+        const receipt = await loadReservationReceipt(id, user.id);
+        assert.ok(receipt.ok);
+        const { json: { item } } = await t.call("GET", "/passenger/pending-rating", user);
+        assert.deepEqual([item.kind, item.id], ["reservation", id]);
+        return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop, item.title];
+      };
+      const spot = (eastM: number, northM: number) => ({ kind: "spot", ...t.at(eastM, northM) });
+      const stop = (index: number) => ({ kind: "stop", index });
+      assert.deepEqual(await ride(stop(0), stop(2)), [
+        "Pudtol Public Market", "Luna NHS", "E-jeep: Pudtol Public Market to Luna NHS",
+      ]);
+      assert.deepEqual(await ride(stop(1), { kind: "tell_driver" }), ["Dagupan Gym", tell, "E-jeep: got on at Dagupan Gym"]);
+      // Without pins at the gym and the school nobody knows that the point is between them.
+      const from = pinned ? "Between Dagupan Gym and Luna NHS" : "Before Apayao Provincial Capitol";
+      assert.deepEqual(await ride(spot(500, 3500), spot(7700, 5100)), [
+        from,
+        "Between Apayao Provincial Capitol and Apayao State College",
+        `E-jeep: ${from} to between Apayao Provincial Capitol and Apayao State College`,
+      ]);
+    });
   }
 });

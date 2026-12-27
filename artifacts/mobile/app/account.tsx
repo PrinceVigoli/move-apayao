@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,7 @@ import { LoadingState } from "@/components/ui/StateView";
 import { spacing } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { openLegalDocument } from "@/lib/legal";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { ProfilePhotoEditor } from "@/components/ProfilePhotoEditor";
 
 export default function AccountScreen() {
@@ -57,11 +59,8 @@ export default function AccountScreen() {
           queryClient.invalidateQueries({ queryKey: getGetProfileQueryKey() });
           Alert.alert("Profile updated", "Your account information was saved.");
         },
-        onError: (error: any) =>
-          Alert.alert(
-            "Could not update",
-            error?.response?.data?.error ?? "Please try again.",
-          ),
+        onError: (error) =>
+          Alert.alert("Could not save your profile", offlineAwareErrorMessage(error)),
       },
     );
   };
@@ -83,11 +82,8 @@ export default function AccountScreen() {
           );
           await signOut();
         },
-        onError: (error: any) =>
-          Alert.alert(
-            "Could not change password",
-            error?.response?.data?.error ?? "Please try again.",
-          ),
+        onError: (error) =>
+          Alert.alert("Could not change your password", offlineAwareErrorMessage(error)),
       },
     );
   };
@@ -97,7 +93,7 @@ export default function AccountScreen() {
       return Alert.alert("Password required", "Enter your password first.");
     Alert.alert(
       "Deactivate account?",
-      "You will be signed out. Operational trip records will be retained for safety and audit purposes.",
+      "You will be signed out and can't sign in. We keep the records of your rides, for safety.",
       [
         { text: "Keep account", style: "cancel" },
         {
@@ -108,11 +104,8 @@ export default function AccountScreen() {
               { data: { password: deactivatePassword } },
               {
                 onSuccess: () => signOut(),
-                onError: (error: any) =>
-                  Alert.alert(
-                    "Could not deactivate",
-                    error?.response?.data?.error ?? "Please try again.",
-                  ),
+                onError: (error) =>
+                  Alert.alert("Could not deactivate your account", offlineAwareErrorMessage(error)),
               },
             ),
         },
@@ -121,7 +114,8 @@ export default function AccountScreen() {
   };
 
   return (
-    <Screen gap={spacing.md}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+    <Screen gap={spacing.md} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
       <ScreenHeader title="Account & security" onBack={() => router.back()} />
       <SectionHeader title="Personal information" />
       <Card style={styles.card}>
@@ -181,7 +175,7 @@ export default function AccountScreen() {
       </Card>
 
       <SectionHeader
-        title="Danger zone"
+        title="Close your account"
         subtitle="These actions affect your whole account."
         style={styles.section}
       />
@@ -193,9 +187,9 @@ export default function AccountScreen() {
           </AppText>
         </View>
         <AppText variant="bodySm" tone="muted">
-          Request permanent deletion on our secure website. Verify your
-          account there and keep your private request reference to follow its
-          progress. Active journeys or balances must be resolved first.
+          You ask for this on our website. Verify your account there, and keep
+          the reference number to see how far it is. Finish your rides and
+          settle any balance first.
         </AppText>
         <Button
           title="Request account deletion"
@@ -218,8 +212,8 @@ export default function AccountScreen() {
           </AppText>
         </View>
         <AppText variant="bodySm" tone="muted">
-          Deactivation blocks sign-in immediately. Contact the operations team
-          if you need the account restored.
+          After this you can't sign in. Contact support if you want your
+          account back.
         </AppText>
         <FormField
           label="Confirm password"
@@ -237,6 +231,7 @@ export default function AccountScreen() {
         />
       </Card>
     </Screen>
+    </KeyboardAvoidingView>
   );
 }
 

@@ -3,24 +3,32 @@ import { View, Text, StyleSheet, Pressable, RefreshControl } from "react-native"
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { useListTrips } from "@workspace/api-client-react";
 import { ExportTripsButton } from "@/components/ExportTripsSheet";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { SkeletonList, StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { cleanAddress } from "@/lib/clean-address";
 import { tripListDay } from "@/lib/earnings-view";
+import { noCharge, tripListFare } from "@/lib/offer-view";
 import { statusLabel } from "@/lib/status-label";
 
 export default function DriverTripsScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { data, isLoading, isError, isRefetching, refetch } = useListTrips({ limit: 50 });
+  const { data, isLoading, isError, refetch } = useListTrips({ limit: 50 });
+  useRefetchOnReturn(() => refetch({ cancelRefetch: false }));
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(() => refetch());
   const trips = data?.trips ?? [];
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.accent} />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
       <PageTitle
@@ -29,19 +37,24 @@ export default function DriverTripsScreen() {
         subtitle="Requests, active rides, and completed journeys."
         right={<ExportTripsButton />}
       />
+      {/* Earnings counts them too, so its numbers are higher than this list. */}
+      {APP_VARIANT === "trike" && (
+        <Text style={[styles.walkUps, { color: colors.foreground }]}>Walk-up rides are under Earnings.</Text>
+      )}
       {trips.length > 0 ? (
         <View style={styles.list}>
           {trips.map((trip) => {
             const done = trip.status === "completed";
-            const destination = trip.dropoffAddress || "Trip destination";
+            const destination = cleanAddress(trip.dropoffAddress, "Trip destination");
             const day = tripListDay(trip.createdAt);
-            const fare = `₱${trip.fareAmount?.toFixed(0) ?? "--"}`;
+            const fare = tripListFare(trip);
+            const free = noCharge(trip);
             return (
               <Pressable
                 key={trip.id}
                 onPress={() => router.push(`/trip/${trip.id}`)}
                 accessibilityRole="button"
-                accessibilityLabel={`${destination}, ${day}, ${statusLabel(trip.status)}, fare ${fare}`}
+                accessibilityLabel={`${destination}, ${day}, ${statusLabel(trip.status)}, ${fare.a11y}`}
                 accessibilityHint="Opens the trip details"
                 style={({ pressed }) => [
                   styles.row,
@@ -67,9 +80,11 @@ export default function DriverTripsScreen() {
                   <View style={styles.metaRow}>
                     <Text style={[styles.meta, { color: colors.mutedForeground }]}>{day}</Text>
                     <StatusPill status={trip.status} />
+                    {free && <Text style={[styles.meta, { color: colors.foreground }]}>{fare.text}</Text>}
                   </View>
                 </View>
-                <Text style={[styles.fare, { color: colors.foreground }]}>{fare}</Text>
+                {/* Words here would take the room of the address with large text. */}
+                {!free && <Text style={[styles.fare, { color: colors.foreground }]}>{fare.text}</Text>}
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
               </Pressable>
             );
@@ -99,6 +114,8 @@ export default function DriverTripsScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Close to the title block, which keeps room below itself.
+  walkUps: { ...typography.bodySm, marginTop: -space.md, marginBottom: space.xl },
   list: { gap: space.md },
   row: {
     borderWidth: 1,

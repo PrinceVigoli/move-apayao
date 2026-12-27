@@ -20,6 +20,7 @@ import {
   cancelEtrikeWait,
   createEtrikeWait,
   currentEtrikeWait,
+  liveSpotWaits,
   waitingCountsByStop,
 } from "../lib/etrike-waits-db";
 import { parseIdParam } from "../lib/http";
@@ -106,11 +107,8 @@ router.get("/etrike/routes/:id", ...passenger, safe(async (req, res) => {
   const route = await loadEtrikeRouteRow(routeId, { activeOnly: true });
   if (!route) throw new EtrikeError(404, "Route not found");
   const stops = await loadRouteStops(db, routeId);
-  const [waiting, vehicles, wait] = await Promise.all([
-    waitingCountsByStop([routeId]),
-    loadLiveEtrikeVehicles(route, stops),
-    currentEtrikeWait(userId(req)),
-  ]);
+  const wait = await currentEtrikeWait(userId(req));
+  const [waiting, vehicles] = await Promise.all([waitingCountsByStop([routeId]), loadLiveEtrikeVehicles(route, stops, wait)]);
   const detail: EtrikeRouteDetail = {
     ...toEtrikeRouteSummary(route, stops.length, vehicles.length),
     description: route.description,
@@ -122,11 +120,11 @@ router.get("/etrike/routes/:id", ...passenger, safe(async (req, res) => {
   res.json(detail);
 }));
 
-/** POST /api/etrike/waits — "I'm waiting": 201 new, 200 replay of the same clientRequestId (createEtrikeWait). */
+/** POST /api/etrike/waits — "I'm waiting" at a stop or a spot on the road: 201 new, 200 replay of the same clientRequestId (createEtrikeWait). */
 router.post("/etrike/waits", ...passenger, sensitiveActionLimiter, safe(async (req, res) => {
   const parsed = CreateEtrikeWaitBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "Send the wait as { routeId, stopId, clientRequestId }." });
+    res.status(400).json({ error: "Send the wait as { routeId, clientRequestId } with a stopId or a spot { lat, lon }." });
     return;
   }
   const { created, wait } = await createEtrikeWait(userId(req), parsed.data);
@@ -165,8 +163,9 @@ router.get("/drivers/me/etrike-route", ...etrikeDriver, safe(async (req, res) =>
     return;
   }
   const stops = await loadRouteStops(db, route.id);
-  const [waiting, live, { progress, full }] = await Promise.all([
+  const [waiting, spotWaits, live, { progress, full }] = await Promise.all([
     waitingCountsByStop([route.id]),
+    liveSpotWaits(route.id, stops),
     liveVehicleCounts([route.id]),
     readLiveState(driverId),
   ]);
@@ -177,6 +176,8 @@ router.get("/drivers/me/etrike-route", ...etrikeDriver, safe(async (req, res) =>
     lastStopId: current?.lastStopId ?? null,
     full,
     online: assignment.onShift,
+    stopsVersion: route.stopsVersion,
+    spotWaits,
   };
   res.json({ assignment: body });
 }));

@@ -1,138 +1,62 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
+import { AppState } from "react-native";
+import { onlineManager } from "@tanstack/react-query";
 import { getAccessToken } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
-import { openEventStream, type EventStreamHandle } from "@/lib/event-stream";
-
-export type DriverLocation = {
-  driverId: string;
-  vehicleId?: string | null;
-  lat: number;
-  lon: number;
-  ts: number;
-  source?: "iot_gps" | "smartphone_gps";
-  stale?: boolean;
-};
-
-export type TrackingState = {
-  location: DriverLocation | null;
-  tripStatus: string | null;
-  connected: boolean;
-  error: string | null;
-};
+import { openEventStream } from "@/lib/event-stream";
+import { isForegroundAppState } from "@/lib/screen-visibility";
+import { createTrackingLink, NO_TRACKING, type TicketAnswer, type TrackingSnapshot } from "@/lib/tracking-retry";
 
 /**
- * Subscribes to the server's Server-Sent Events tracking stream for a trip and
- * returns the driver's latest live position.
- *
- * The stream is read with the shared XHR client (lib/event-stream.ts), since
- * React Native has no EventSource.
- *
  * The access token is exchanged for a short-lived, trip-scoped ticket because
  * SSE requests can't carry an Authorization header. The access token itself
  * is never placed in a URL.
  */
+async function askTicket(url: string): Promise<TicketAnswer> {
+  const accessToken = await getAccessToken();
+  if (!accessToken) return { status: 401 };
+  const response = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!response.ok) return { status: response.status };
+  const { ticket } = (await response.json()) as { ticket?: string };
+  const serverNowMs = Date.parse(response.headers.get("date") ?? "");
+  return { status: 200, ticket, serverNowMs: Number.isFinite(serverNowMs) ? serverNowMs : null };
+}
+
+/**
+ * The driver's live position over the server's tracking stream. It keeps
+ * trying while `enabled` (lib/tracking-retry.ts), at once when the signal is
+ * back or the app comes to the front, and stops for good when the ride ends.
+ */
 export function useTripTracking(
   tripId: number | null,
   enabled: boolean,
-): TrackingState {
-  const [location, setLocation] = useState<DriverLocation | null>(null);
-  const [tripStatus, setTripStatus] = useState<string | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const streamRef = useRef<EventStreamHandle | null>(null);
-  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cleanup = useCallback((allowRetry: boolean) => {
-    streamRef.current?.close();
-    streamRef.current = null;
-    if (!allowRetry && retryRef.current) {
-      clearTimeout(retryRef.current);
-      retryRef.current = null;
-    }
-    setConnected(false);
-  }, []);
-
-  const connect = useCallback(async () => {
-    if (!tripId || !enabled || !API_BASE_URL) return;
-
-    const accessToken = await getAccessToken();
-    if (!accessToken) {
-      setError("Not authenticated");
-      return;
-    }
-
-    const ticketResponse = await fetch(
-      `${API_BASE_URL.replace(/\/+$/, "")}/api/trips/${tripId}/track/ticket`,
-      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (!ticketResponse.ok) {
-      setError("Tracking authorization failed");
-      return;
-    }
-    const { ticket } = (await ticketResponse.json()) as { ticket: string };
-
-    const url =
-      `${API_BASE_URL.replace(/\/+$/, "")}/api/trips/${tripId}/track/stream` +
-      `?ticket=${encodeURIComponent(ticket)}`;
-
-    streamRef.current = openEventStream(url, {}, {
-      onOpen: (status) => {
-        if (status === 200) {
-          setConnected(true);
-          setError(null);
-        } else {
-          setError(`Tracking unavailable (${status})`);
-        }
-      },
-      onEvent: ({ event, data }) => {
-        let payload: any = {};
-        try {
-          payload = JSON.parse(data);
-        } catch {
-          return;
-        }
-        if (event === "location") {
-          setLocation({
-            driverId: payload.driverId,
-            vehicleId: payload.vehicleId ?? null,
-            lat: payload.lat,
-            lon: payload.lon,
-            ts: payload.ts ?? Date.now(),
-            source: payload.source,
-            stale: payload.stale === true,
-          });
-        } else if (event === "status") {
-          setTripStatus(payload.status ?? null);
-        } else if (event === "end") {
-          // Stream is closing server-side; stop retrying.
-          cleanup(false);
-        }
-      },
-      onEnd: (why) => {
-        if (why === "error") setError("Connection lost");
-        // The server closed the stream or the network dropped: reconnect.
-        scheduleReconnect();
-      },
-    });
-  }, [tripId, enabled, cleanup]);
-
-  const scheduleReconnect = useCallback(() => {
-    cleanup(true);
-    if (!enabled) return;
-    if (retryRef.current) clearTimeout(retryRef.current);
-    retryRef.current = setTimeout(() => {
-      void connect();
-    }, 3000);
-  }, [cleanup, connect, enabled]);
+): TrackingSnapshot & { connected: boolean } {
+  const [snapshot, setSnapshot] = useState<TrackingSnapshot>(NO_TRACKING);
 
   useEffect(() => {
-    if (enabled && tripId) {
-      void connect();
-    }
-    return () => cleanup(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!enabled || !tripId || !API_BASE_URL) return;
+    const track = `${API_BASE_URL.replace(/\/+$/, "")}/api/trips/${tripId}/track`;
+    const link = createTrackingLink({
+      ticket: () => askTicket(`${track}/ticket`),
+      open: (ticket, handlers) =>
+        openEventStream(`${track}/stream?ticket=${encodeURIComponent(ticket)}`, {}, handlers),
+      now: () => performance.now(),
+      onChange: setSnapshot,
+    });
+    link.start();
+    const offOnline = onlineManager.subscribe((online) => {
+      if (online) link.nudge();
+    });
+    const appState = AppState.addEventListener("change", (state) => {
+      if (isForegroundAppState(state)) link.nudge();
+    });
+    return () => {
+      offOnline();
+      appState.remove();
+      link.stop();
+      setSnapshot((last) => ({ ...last, state: "stopped" }));
+    };
   }, [enabled, tripId]);
 
-  return { location, tripStatus, connected, error };
+  return { ...snapshot, connected: snapshot.state === "live" };
 }

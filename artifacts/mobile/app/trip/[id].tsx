@@ -1,48 +1,67 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   StyleSheet,
   ScrollView,
   Alert,
   Modal,
-  Pressable,
   TextInput,
   Linking,
   Platform,
   ActivityIndicator,
   RefreshControl,
-  KeyboardAvoidingView,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useShowEnd } from "@/hooks/useShowEnd";
+import { useStarNeeded } from "@/hooks/useStarNeeded";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
-import { IconButton } from "@/components/ui/IconButton";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StarRating } from "@/components/ui/StarRating";
 import { ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
+import { DriverNoteCard } from "@/components/DriverNoteCard";
+import { PlateBoxes } from "@/components/PlateBoxes";
+import { RatingWords } from "@/components/RatingWords";
 import { RouteMap } from "@/components/RouteMap";
+import { SearchTime } from "@/components/SearchTime";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
+  cancelTrip as sendCancelTrip,
+  rateTrip as sendRateTrip,
   useCancelTrip,
   useRateTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
   getGetPendingRatingQueryKey,
+  type TripResponse,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  gotNoReply,
+  isDeviceDisconnected,
+  mayHaveWorked,
+  NO_ANSWER_CANCEL,
+  NO_ANSWER_TITLE,
+  offlineAwareErrorMessage,
+} from "@/lib/offline-errors";
+import { useRatingOnceOver } from "@/hooks/usePendingRating";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
   CANCEL_DETAILS_MAX,
@@ -57,13 +76,30 @@ import {
 } from "@/lib/cancel-reasons";
 import type { PassengerCancelReason } from "@workspace/api-client-react";
 import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
+import { useTripTracking } from "@/hooks/useTripTracking";
+import {
+  pickupEtaSeconds,
+  tripClassLabel,
+  tripNoDriverMessage,
+  tripNoDriverTitle,
+} from "@/lib/ctrike-view";
+import { oldServerCodeText, orOldRatingWords } from "@/lib/old-server";
+import { stillShown } from "@/lib/rating-words";
+import { freshPosition } from "@/lib/tracking-retry";
+import { updatedText } from "@/lib/live-map";
+import { useIsOffline } from "@/lib/network";
+import { alreadyRated, tripPollMs, tripScreenView } from "@/lib/trip-view";
+import { rebookParams } from "@/lib/rebook";
 import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
   CHAT_QUERY_STATUSES,
+  chatAskOnReturn,
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
+import { chatButtonText } from "@/lib/chat-copy";
+import { cleanAddress } from "@/lib/place-label";
 
 function openInMaps(lat: number, lon: number, label: string) {
   const encodedLabel = encodeURIComponent(label);
@@ -79,20 +115,12 @@ function openInMaps(lat: number, lon: number, label: string) {
   );
 }
 
-const RATING_TAGS = [
-  "Safe driving",
-  "Polite",
-  "Clean vehicle",
-  "Easy pickup",
-  "Good route",
-  "Unsafe driving",
-] as const;
-
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams();
   const tripId = Number(id);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const sheetInsets = useModalInsets();
   const colors = useColors();
   const queryClient = useQueryClient();
 
@@ -100,40 +128,46 @@ export default function TripDetailScreen() {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [ratingTags, setRatingTags] = useState<string[]>([]);
+  const starNeeded = useStarNeeded();
   const [cancelVisible, setCancelVisible] = useState(false);
   const [cancelReason, setCancelReason] = useState<PassengerCancelReason | null>(null);
   const [cancelDetails, setCancelDetails] = useState("");
+  const cancelEnd = useShowEnd(cancelReason === "other");
   // Rule 6: made when the passenger confirms, kept until the cancel succeeds
   // (only an unknown outcome keeps it, so a retry is the same request).
   const cancelKey = useRef<string | null>(null);
   // Rule 7: one cancel in flight.
   const cancelInFlight = useRef(false);
+  // When a cancel last had no answer: only a newer answer about it tells how it is.
+  const unansweredAt = useRef(0);
 
+  // In front and the app open. Under the tracking or chat screen this one rests:
+  // they ask for the trip themselves.
+  const tripScreenVisible = useScreenVisible();
   const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
-      // While the trip is still being matched (or awaiting driver accept),
-      // poll so the background sweeper's rematch/expiry shows up without a
-      // manual refresh. Stops polling once the trip reaches a settled state.
-      refetchInterval: (query) => {
-        const s = query.state.data?.trip?.status;
-        // Poll through the whole active lifecycle — including in_progress —
-        // so the driver completing the trip shows up on the passenger's
-        // screen within seconds, without a manual refresh.
-        return ["requested", "matched", "accepted", "arrived", "in_progress"].includes(
-          s ?? "",
-        )
-          ? 5000
-          : false;
-      },
+      // Through the whole ride, so each step shows up within seconds without
+      // a manual refresh. Stops once the trip is over.
+      refetchInterval: (query) => (tripScreenVisible ? tripPollMs(query.state.data?.trip) : false),
     },
   });
   const { data, isLoading, isRefetching, refetch } = tripQuery;
-  const cancelTrip = useCancelTrip();
-  const rateTrip = useRateTrip();
+  const offline = useIsOffline();
+  // The sheet stays closed to Back while it sends, so never without a limit.
+  const cancelTrip = useCancelTrip({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(sendCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
+  });
+  const rateTrip = useRateTrip({
+    mutation: {
+      mutationFn: ({ id, data: body }) =>
+        orOldRatingWords(body, (data) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS)),
+    },
+  });
 
   const trip = data?.trip;
+  useRatingOnceOver(trip?.status === "completed");
   // Rule 16: the cancel reasons follow the trip as fetched this session,
   // never a restored copy. Until then the Cancel button stays disabled.
   const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
@@ -153,10 +187,32 @@ export default function TripDetailScreen() {
     setCancelVisible(false);
   };
 
+  // Close: back to where the passenger came from. With no screen to go back
+  // to (opened from a notification at app start) go Home rather than do
+  // nothing.
+  const closeTrip = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  // "Book again": back to the c-trike booking screen (or open it) with the
+  // same pickup, drop-off and passengers. After "Wrong pickup point" the
+  // pickup is left empty there (rebookParams).
+  const bookAgain = () => {
+    if (!trip) return;
+    Haptics.selectionAsync();
+    router.dismissTo({ pathname: "/ctrike", params: { ...rebookParams(trip, Date.now()) } });
+  };
+
   const refreshTrip = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
   };
+  // Home's ride card comes from the list: it must say the same, also when the signal goes next.
+  const status = trip?.status;
+  useEffect(() => {
+    if (status) void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+  }, [status, queryClient]);
 
   const submitCancel = () => {
     if (cancelInFlight.current || cancelPending) return;
@@ -164,12 +220,18 @@ export default function TripDetailScreen() {
     cancelInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     const key = (cancelKey.current ??= uuidV4());
+    const wasDisconnected = isDeviceDisconnected();
     cancelTrip.mutate(
       { id: tripId, data: passengerCancelBody(cancelReason, cancelDetails, key) },
       {
         onSuccess: (res) => {
           cancelKey.current = cancelKeyAfter(key, "success");
           setCancelVisible(false);
+          // The screen stays open and shows the cancelled ride at once, with
+          // "Book again".
+          queryClient.setQueryData<TripResponse>(getGetTripQueryKey(tripId), (old) =>
+            old ? { ...old, trip: res.trip } : old,
+          );
           refreshTrip();
           if (res.idempotentReplay) {
             // Already cancelled (Task 57 m12): the server answers with the
@@ -179,7 +241,6 @@ export default function TripDetailScreen() {
               cancelledTripNotice(res.trip) ?? "This trip was cancelled.",
             );
           }
-          router.back();
         },
         onError: (error: unknown) => {
           const failure = classifyCancelError(error);
@@ -195,7 +256,24 @@ export default function TripDetailScreen() {
             );
             return;
           }
-          if (failure.kind === "invalid") refetch();
+          // Without an answer the ride may be cancelled all the same.
+          if (failure.kind === "invalid" || failure.kind === "unknown") refetch();
+          // It is, and the screen shows it already.
+          if (
+            failure.kind === "unknown" &&
+            queryClient.getQueryData<TripResponse>(getGetTripQueryKey(tripId))?.trip.status === "cancelled"
+          ) {
+            cancelKey.current = null;
+            setCancelVisible(false);
+            refreshTrip();
+            return;
+          }
+          if (mayHaveWorked(error, wasDisconnected)) unansweredAt.current = Date.now();
+          const answeredAt = queryClient.getQueryState(getGetTripQueryKey(tripId))?.dataUpdatedAt ?? 0;
+          if (gotNoReply(error) && unansweredAt.current > answeredAt) {
+            Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
+            return;
+          }
           Alert.alert("Could not cancel", offlineAwareErrorMessage(error));
         },
         onSettled: () => {
@@ -205,9 +283,18 @@ export default function TripDetailScreen() {
     );
   };
 
+  const ratingSaved = () => {
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
+    setRateVisible(false);
+    setRating(0);
+    setComment("");
+    setRatingTags([]);
+  };
+
   const submitRating = () => {
     if (rating < 1) {
-      Alert.alert("Select a rating", "Please tap a star from 1 to 5.");
+      starNeeded.ask();
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -218,19 +305,11 @@ export default function TripDetailScreen() {
       },
       {
         onSuccess: () => {
-          queryClient.invalidateQueries({
-            queryKey: getGetTripQueryKey(tripId),
-          });
-          queryClient.invalidateQueries({
-            queryKey: getGetPendingRatingQueryKey(),
-          });
-          setRateVisible(false);
-          setRating(0);
-          setComment("");
-          setRatingTags([]);
+          ratingSaved();
           Alert.alert("Thank you!", "Your rating has been submitted.");
         },
         onError: (err: unknown) => {
+          if (alreadyRated(err)) return ratingSaved();
           Alert.alert(
             "Rating failed",
             offlineAwareErrorMessage(
@@ -247,29 +326,62 @@ export default function TripDetailScreen() {
   const MAP_W = 600;
   const MAP_H = 400;
 
-  const canTrack =
-    !!trip?.driverId &&
-    ["matched", "accepted", "arrived", "in_progress"].includes(trip?.status ?? "");
-
+  // Accepted: the driver's live position gives "N min away" (ruling D-4; no
+  // server ETA exists). Only while this screen is in front, so it never runs
+  // beside the track screen's own stream.
+  const tracking = useTripTracking(tripId, trip?.status === "accepted" && tripScreenVisible);
+  const driverLocation = freshPosition(tracking, trip?.driverId, performance.now());
+  const pickupEta =
+    trip && driverLocation
+      ? pickupEtaSeconds(driverLocation, { lat: trip.pickupLat, lon: trip.pickupLon })
+      : null;
+  const view = trip ? tripScreenView(trip, data?.driver, pickupEta) : null;
+  const driver = view?.driver ?? null;
+  const lines = view?.lines.map((line) => (
+    <AppText key={line} variant="body" tone="muted">
+      {line}
+    </AppText>
+  ));
+  const oldServerCode = trip ? oldServerCodeText(trip) : null;
+  const waiting = view?.stage === "searching" || view?.stage === "offered";
   // Driver chat (Part 26, trike trips only): the button and its unread badge.
   // While the trip is live and this screen is the one in front, the chat is
   // re-read every 15 s for the badge (a push refreshes it sooner). Paused
   // under the chat screen (which polls and streams itself) and in the
   // background, so the two screens never poll together (review m5).
-  const tripScreenVisible = useScreenVisible();
+  // Also after the ride until the server says that the chat is closed: the button
+  // says that it is open, and the phone's clock can be wrong.
   const chatQuery = useTripChatQuery(tripId, {
-    enabled: !!tripId && !!trip?.driverId && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
-    refetchInterval:
-      tripScreenVisible && CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
+    enabled: !!tripId && driver !== null && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
+    refetchInterval: (data) =>
+      tripScreenVisible &&
+      (CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") || (trip?.status === "completed" && data?.chatOpen))
+        ? CHAT_POLL_MS
+        : false,
   });
+  // The timer begins anew when the page comes to the front: do not wait for it.
+  const inFrontAfterRide = tripScreenVisible && trip?.status === "completed";
+  useEffect(() => {
+    if (inFrontAfterRide && chatAskOnReturn(chatQuery, Date.now())) void chatQuery.refetch({ cancelRefetch: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inFrontAfterRide]);
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
     status: trip?.status,
-    hasDriver: !!trip?.driverId,
+    hasDriver: driver !== null,
     messageCount: chat?.messages.length ?? 0,
     chatOpen: chat?.chatOpen ?? false,
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  const chatText =
+    trip &&
+    chatButtonText({
+      trip,
+      chat,
+      answeredAt: chatQuery.dataUpdatedAt,
+      firstName: driver?.firstName ?? null,
+      nowMs: Date.now(),
+    });
   // Spinner only for a user pull, not for the 5s background poll.
   const pull = usePullToRefresh(() => refetch());
 
@@ -279,14 +391,8 @@ export default function TripDetailScreen() {
           Edge-to-edge Android draws under the status bar, iOS sheets do not. */}
       <ScreenHeader
         title="Trip details"
-        subtitle={
-          trip?.vehicleClass === "etrike"
-            ? "E-trike"
-            : trip?.vehicleClass === "ctrike"
-              ? "C-trike"
-              : undefined
-        }
-        onBack={() => router.back()}
+        subtitle={trip ? tripClassLabel(trip) : undefined}
+        onBack={closeTrip}
         backIcon="down"
         right={trip ? <StatusPill status={trip.status} /> : undefined}
         style={[
@@ -318,7 +424,7 @@ export default function TripDetailScreen() {
             retrying={isRefetching}
             style={{ marginTop: spacing.lg }}
           />
-        ) : isLoading || !trip ? (
+        ) : isLoading || !trip || !view ? (
           <View
             style={{ gap: spacing.lg, marginTop: spacing.lg }}
             accessible
@@ -329,91 +435,127 @@ export default function TripDetailScreen() {
           </View>
         ) : (
           <>
-            {/* Searching / no-driver states */}
-            {trip.status === "requested" && (
-              <Card tone="outlined" style={[styles.stateCard, { borderColor: colors.primary }]}>
-                <ActivityIndicator color={colors.primary} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <AppText variant="bodyStrong">
-                    Looking for a driver…
-                  </AppText>
-                  <AppText variant="bodySm" tone="muted">
-                    We keep searching for up to 5 minutes as drivers come online
-                    nearby.
-                  </AppText>
-                </View>
-              </Card>
-            )}
-            {trip.status === "cancelled" && !isNoDriverCancel(trip) && (
-              <Card
-                tone="outlined"
-                style={styles.stateCard}
-                accessible
-                accessibilityRole="text"
-              >
-                <Feather name="x-circle" size={22} color={colors.mutedForeground} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <AppText variant="bodyStrong">
-                    Trip cancelled
-                  </AppText>
-                  <AppText variant="bodySm" tone="muted">
-                    {cancelledTripNotice(trip)}
-                  </AppText>
-                </View>
-              </Card>
-            )}
-            {isNoDriverCancel(trip) && (
-              <InlineNotice tone="error" title="No driver available" live="none">
-                {`We couldn't find an available ${
-                  trip.vehicleClass === "etrike"
-                    ? "E-trike"
-                    : trip.vehicleClass === "ctrike"
-                      ? "C-trike"
-                      : "trike"
-                } nearby. Please try booking again in a little while.`}
+            {/* The phone has a network, but MOVE did not answer. Without signal the banner says so. */}
+            {(tripQuery.isError || tripQuery.failureCount > 1) && !offline && tripPollMs(trip) !== false && (
+              <InlineNotice tone="warning">
+                {`Can't update right now. ${updatedText(tripQuery.dataUpdatedAt, Date.now())}`}
               </InlineNotice>
             )}
-
-            {data?.driver && (
-              <Card style={styles.identityCard}>
-                <View style={[styles.identityAvatar, { backgroundColor: colors.secondary }]}>
-                  <AppText variant="headline" tone="primary">
-                    {(data.driver.fullName ?? "D").charAt(0).toUpperCase()}
-                  </AppText>
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <AppText variant="bodyStrong">
-                    {data.driver.fullName ?? "MOVE driver"}
-                  </AppText>
-                  <AppText variant="caption" tone="muted">
-                    {data.driver.vehicleColor ? `${data.driver.vehicleColor} ` : ""}
-                    {data.driver.vehicleType} · {data.driver.plateNumber ?? "Plate pending"}
-                  </AppText>
-                  <AppText variant="caption" tone="primary">
-                    ★ {data.driver.rating.toFixed(1)} · {data.driver.totalTrips} trips
-                  </AppText>
-                </View>
-                {!!data.driver.phone &&
-                  ["accepted", "arrived", "in_progress"].includes(trip.status) && (
-                  <IconButton
-                    icon="phone"
-                    accessibilityLabel="Call driver"
-                    onPress={() => Linking.openURL(`tel:${data.driver?.phone}`)}
-                    variant="tinted"
-                    iconSize={20}
-                  />
+            {/* Where the ride is now, in words. */}
+            {!isNoDriverCancel(trip) && (
+              <View
+                style={[
+                  (waiting || view.stage === "cancelled") && styles.stateCard,
+                  waiting && { borderColor: colors.primary, backgroundColor: colors.card },
+                  view.stage === "cancelled" && { borderColor: colors.border, backgroundColor: colors.card },
+                ]}
+              >
+                {waiting && <ActivityIndicator color={colors.primary} />}
+                {view.stage === "cancelled" && (
+                  <Feather name="x-circle" size={22} color={colors.mutedForeground} />
                 )}
+                <View style={[{ gap: 2 }, (waiting || view.stage === "cancelled") && { flex: 1 }]}>
+                  <View accessibilityLiveRegion="polite" collapsable={false} style={{ gap: 2 }}>
+                    <AppText variant={waiting ? "subtitle" : "headline"} accessibilityRole="header">
+                      {view.title}
+                    </AppText>
+                    {/* Not "3 min away": it would be read out again with each new minute. */}
+                    {view.stage !== "accepted" && lines}
+                  </View>
+                  {view.stage === "accepted" && lines}
+                  {waiting && (
+                    <SearchTime trip={trip} answeredAt={tripQuery.dataUpdatedAt} visible={tripScreenVisible} />
+                  )}
+                </View>
+              </View>
+            )}
+            <DriverNoteCard trip={trip} stage={view.stage} />
+            {isNoDriverCancel(trip) && (
+              <InlineNotice
+                tone="error"
+                title={tripNoDriverTitle(trip.requestedClass)}
+                live="none"
+              >
+                {tripNoDriverMessage(trip.requestedClass)}
+              </InlineNotice>
+            )}
+            {view.bookAgain && (
+              <Button
+                title="Book again"
+                size="lg"
+                variant={view.bookAgain === "main" ? "default" : "outline"}
+                onPress={bookAgain}
+                accessibilityHint="Opens c-trike booking with the same places"
+                icon={
+                  <Feather
+                    name="refresh-cw"
+                    size={18}
+                    color={view.bookAgain === "main" ? colors.primaryForeground : colors.foreground}
+                  />
+                }
+              />
+            )}
+            {view.stage === "cancelled" && (
+              <Button title="Close" variant="ghost" onPress={closeTrip} />
+            )}
+
+            {driver && (
+              <Card style={{ gap: spacing.sm }}>
+                <View style={styles.identityCard}>
+                  <View style={[styles.identityAvatar, { backgroundColor: colors.secondary }]}>
+                    <AppText variant="headline" tone="primary">
+                      {driver.name.charAt(0).toUpperCase()}
+                    </AppText>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <AppText variant="bodyStrong">{driver.name}</AppText>
+                    <AppText variant="bodySm" tone="primary">
+                      {driver.ratingText}
+                    </AppText>
+                    {view.stage !== "arrived" && (
+                      <AppText variant="bodyStrong">{driver.vehicleText}</AppText>
+                    )}
+                  </View>
+                </View>
+                {view.stage === "arrived" && <PlateBoxes driver={driver} />}
+              </Card>
+            )}
+
+            {oldServerCode && (
+              <Card tone="outlined">
+                <AppText variant="bodyStrong" selectable>
+                  {oldServerCode}
+                </AppText>
+              </Card>
+            )}
+
+            {(view.fare || view.distances.length > 0) && (
+              <Card style={styles.fareCard}>
+                {view.fare && (
+                  <View style={styles.fareRow}>
+                    <AppText variant="body" style={{ flexShrink: 1 }}>
+                      {view.fare.label}
+                    </AppText>
+                    <AppText variant="title">{view.fare.value}</AppText>
+                  </View>
+                )}
+                {view.distances.map((row) => (
+                  <View key={row.label} style={styles.fareRow}>
+                    <AppText variant="bodySm" tone="muted" style={{ flexShrink: 1 }}>
+                      {row.label}
+                    </AppText>
+                    <AppText variant="bodyStrong">{row.value}</AppText>
+                  </View>
+                ))}
               </Card>
             )}
 
             {showChat && (
-              <Pressable
+              <TapOnce
                 onPress={() => router.push(`/trip/${tripId}/chat`)}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  unread > 0
-                    ? `Chat with your driver, ${unread} unread ${unread === 1 ? "message" : "messages"}`
-                    : "Chat with your driver"
+                  unread > 0 ? `${chatText}, ${unread} unread ${unread === 1 ? "message" : "messages"}` : chatText
                 }
                 style={({ pressed }) => [
                   styles.chatRow,
@@ -427,7 +569,7 @@ export default function TripDetailScreen() {
                   <Feather name="message-circle" size={20} color={colors.primaryStrong} />
                 </View>
                 <AppText variant="bodyStrong" style={{ flex: 1 }}>
-                  {CHAT_ACTIVE_STATUSES.includes(trip.status) ? "Message your driver" : "View chat"}
+                  {chatText}
                 </AppText>
                 {unread > 0 && (
                   <View style={[styles.unreadBadge, { backgroundColor: colors.destructive }]}>
@@ -437,35 +579,31 @@ export default function TripDetailScreen() {
                   </View>
                 )}
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-              </Pressable>
+              </TapOnce>
             )}
 
-            {trip.pickupCode && ["accepted", "arrived"].includes(trip.status) && (
-              <Card style={[styles.pinCard, { backgroundColor: colors.primary }]}>
-                <View style={{ flex: 1, gap: spacing.xxs }}>
-                  <AppText variant="overline" tone="onPrimary">Pickup verification PIN</AppText>
-                  <AppText variant="caption" tone="onPrimaryMuted">
-                    Share only after meeting the correct driver.
-                  </AppText>
-                </View>
-                <AppText variant="numeral" tone="onPrimary" style={styles.pinValue} selectable>
-                  {trip.pickupCode}
-                </AppText>
-              </Card>
+            {driver?.phone && (
+              <Button
+                title="Call your driver"
+                variant="outline"
+                size="lg"
+                onPress={() => Linking.openURL(`tel:${driver.phone}`)}
+                icon={<Feather name="phone" size={18} color={colors.foreground} />}
+              />
             )}
 
             {/* Embedded interactive route map */}
-            <Pressable
+            <TapOnce
               accessibilityRole="button"
-              accessibilityLabel={canTrack ? "Track driver" : "Open in Maps"}
+              accessibilityLabel={view.canTrack ? "Track on the map" : "Open in Maps"}
               onPress={() => {
-                if (canTrack) {
+                if (view.canTrack) {
                   router.push(`/trip/${tripId}/track`);
                 } else {
                   openInMaps(
                     trip.dropoffLat,
                     trip.dropoffLon,
-                    trip.dropoffAddress || "Dropoff",
+                    cleanAddress(trip.dropoffAddress) || "Dropoff",
                   );
                 }
               }}
@@ -489,16 +627,16 @@ export default function TripDetailScreen() {
                   pointerEvents="none"
                 >
                   <Feather
-                    name={canTrack ? "navigation" : "external-link"}
+                    name={view.canTrack ? "navigation" : "external-link"}
                     size={14}
                     color={colors.primaryStrong}
                   />
                   <AppText variant="label" tone="primary">
-                    {canTrack ? "Track driver" : "Open in Maps"}
+                    {view.canTrack ? "Track on the map" : "Open in Maps"}
                   </AppText>
                 </View>
               </Card>
-            </Pressable>
+            </TapOnce>
 
             <Card style={styles.detailsCard}>
               <View style={styles.locationRow}>
@@ -510,7 +648,7 @@ export default function TripDetailScreen() {
                     Pickup
                   </AppText>
                   <AppText variant="bodyStrong">
-                    {trip.pickupAddress || "Current Location"}
+                    {cleanAddress(trip.pickupAddress) || "Current Location"}
                   </AppText>
                 </View>
               </View>
@@ -526,38 +664,15 @@ export default function TripDetailScreen() {
                     Drop-off
                   </AppText>
                   <AppText variant="bodyStrong">
-                    {trip.dropoffAddress || "Destination"}
+                    {cleanAddress(trip.dropoffAddress) || "Destination"}
                   </AppText>
                 </View>
               </View>
             </Card>
 
-            <Card style={styles.fareCard}>
-              <View style={styles.fareRow}>
-                <AppText variant="bodySm" tone="muted">
-                  Estimated fare
-                </AppText>
-                <AppText variant="headline">
-                  {trip.fareAmount != null
-                    ? `₱${trip.fareAmount.toFixed(2)}`
-                    : "--"}
-                </AppText>
-              </View>
-              <View style={styles.fareRow}>
-                <AppText variant="bodySm" tone="muted">
-                  Distance
-                </AppText>
-                <AppText variant="bodyStrong">
-                  {trip.distanceKm != null
-                    ? `${trip.distanceKm.toFixed(1)} km`
-                    : "--"}
-                </AppText>
-              </View>
-            </Card>
-
-            {canTrack && (
+            {view.canTrack && (
               <Button
-                title="Track driver live"
+                title="Track on the map"
                 variant="default"
                 size="lg"
                 onPress={() => router.push(`/trip/${tripId}/track`)}
@@ -572,9 +687,9 @@ export default function TripDetailScreen() {
               />
             )}
 
-            {passengerCancelReasons(trip.status) ? (
+            {view.cancelLabel ? (
               <Button
-                title="Cancel trip"
+                title={view.cancelLabel}
                 variant="destructiveOutline"
                 onPress={openCancel}
                 loading={cancelPending}
@@ -614,7 +729,10 @@ export default function TripDetailScreen() {
                   title="Rate trip"
                   variant="default"
                   icon={<Feather name="star" size={18} color={colors.primaryForeground} />}
-                  onPress={() => setRateVisible(true)}
+                  onPress={() => {
+                    starNeeded.clear();
+                    setRateVisible(true);
+                  }}
                 />
               ))}
           </>
@@ -622,28 +740,59 @@ export default function TripDetailScreen() {
       </ScrollView>
 
       <Modal
-        visible={cancelVisible}
+        visible={cancelVisible && trip?.status !== "cancelled"}
         transparent
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        {/* The keyboard's height has the phone's bar in it, and the sheet keeps clear of that bar already. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
           {/* The backdrop is behind the sheet, hidden from screen readers
               ("Keep my ride" closes it), so the sheet's own controls stay
               reachable (review M3). */}
-          <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
+          <BottomSheet
+            onBackdropPress={closeCancel}
+            footer={
+              <>
+                {/* Here, not under the text field: the keyboard hides that place. Large text
+                    hardly grows: on one line, a short phone keeps room for the typed line. */}
+                {!cancelReady.ok && cancelReady.message && cancelReason && (
+                  <AppText
+                    variant="bodySm"
+                    tone="destructive"
+                    maxFontSizeMultiplier={1.1}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {cancelReady.message}
+                  </AppText>
+                )}
+                <Button
+                  title={view?.cancelLabel ?? "Cancel ride"}
+                  variant="destructive"
+                  onPress={submitCancel}
+                  loading={cancelPending}
+                  disabled={!cancelReady.ok}
+                  accessibilityHint={cancelReady.ok ? undefined : (cancelReady.message ?? "Choose a reason first")}
+                />
+                <Button
+                  title="Keep my ride"
+                  variant="ghost"
+                  onPress={closeCancel}
+                  disabled={cancelPending}
+                />
+              </>
+            }
+          >
             <ScrollView
+              {...cancelEnd}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel this ride?
               </AppText>
               <AppText variant="bodySm" tone="muted" style={{ marginBottom: spacing.xs }}>
-                {sessionTrip?.driverId
+                {driver
                   ? "Choose a reason so service problems can be reviewed. Your driver sees only a short, neutral note."
                   : "Choose a reason so service problems can be reviewed."}
               </AppText>
@@ -698,31 +847,6 @@ export default function TripDetailScreen() {
                   </AppText>
                 </View>
               )}
-              {!cancelReady.ok && cancelReady.message && cancelReason && (
-                <AppText
-                  variant="bodySm"
-                  tone="destructive"
-                  style={{ marginTop: spacing.xxs }}
-                  accessibilityLiveRegion="polite"
-                >
-                  {cancelReady.message}
-                </AppText>
-              )}
-              <Button
-                title="Cancel trip"
-                variant="destructive"
-                onPress={submitCancel}
-                loading={cancelPending}
-                disabled={!cancelReady.ok}
-                accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
-                style={{ marginTop: spacing.sm }}
-              />
-              <Button
-                title="Keep my ride"
-                variant="ghost"
-                onPress={closeCancel}
-                disabled={cancelPending}
-              />
             </ScrollView>
           </BottomSheet>
         </KeyboardAvoidingView>
@@ -734,51 +858,49 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={() => setRateVisible(false)}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
         <BottomSheet
           onBackdropPress={() => setRateVisible(false)}
-          title="Rate your trip"
-          subtitle="How was your ride?"
-          padBottomInset={false}
+          footer={
+            <>
+              <Button
+                title="Submit rating"
+                variant="default"
+                size="lg"
+                onPress={submitRating}
+                loading={rateTrip.isPending}
+              />
+              <Button title="Not now" variant="ghost" onPress={() => setRateVisible(false)} />
+            </>
+          }
         >
           <ScrollView
+            {...starNeeded.scroll}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm }}
+            contentContainerStyle={{ paddingBottom: spacing.md }}
           >
+          {/* The title scrolls too: with the keyboard open a small phone needs its room. */}
+          <View style={styles.rateHeader}>
+            <AppText variant="headline" accessibilityRole="header">
+              Rate your trip
+            </AppText>
+            <AppText variant="bodySm" tone="muted">
+              How was your ride?
+            </AppText>
+          </View>
           <StarRating
             value={rating}
+            {...starNeeded.stars}
             onChange={(star) => {
               Haptics.selectionAsync();
               setRating(star);
+              setRatingTags((chosen) => stillShown(chosen, star));
+              starNeeded.clear();
             }}
             style={styles.starsRow}
           />
 
-          <View style={styles.tagWrap}>
-            {RATING_TAGS.map((tag) => {
-              const selected = ratingTags.includes(tag);
-              return (
-                <ChoiceChip
-                  key={tag}
-                  role="checkbox"
-                  label={tag}
-                  selected={selected}
-                  onPress={() =>
-                    setRatingTags((current) =>
-                      selected
-                        ? current.filter((item) => item !== tag)
-                        : current.length < 5
-                          ? [...current, tag]
-                          : current,
-                    )
-                  }
-                />
-              );
-            })}
-          </View>
+          <RatingWords stars={rating} chosen={ratingTags} setChosen={setRatingTags} />
 
           <TextInput
             value={comment}
@@ -786,6 +908,7 @@ export default function TripDetailScreen() {
             placeholder="Add a comment (optional)"
             placeholderTextColor={colors.mutedForeground}
             accessibilityLabel="Comment, optional"
+            maxLength={500}
             multiline
             style={[
               styles.commentInput,
@@ -795,21 +918,6 @@ export default function TripDetailScreen() {
                 backgroundColor: colors.background,
               },
             ]}
-          />
-
-          <Button
-            title="Submit rating"
-            variant="default"
-            size="lg"
-            onPress={submitRating}
-            loading={rateTrip.isPending}
-            style={{ marginTop: spacing.md }}
-          />
-          <Button
-            title="Not now"
-            variant="ghost"
-            onPress={() => setRateVisible(false)}
-            style={{ marginTop: spacing.xs }}
           />
           </ScrollView>
         </BottomSheet>
@@ -828,6 +936,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 14,
     borderWidth: 1.5,
+    borderRadius: radius.lg,
+    padding: spacing.md,
   },
   ratedRow: { gap: spacing.xs },
   ratedComment: { fontStyle: "italic" },
@@ -868,13 +978,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pinCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    borderWidth: 0,
-  },
-  pinValue: { letterSpacing: 4 },
+
   mapHint: {
     position: "absolute",
     bottom: 10,
@@ -909,10 +1013,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
   },
+  rateHeader: { gap: spacing.xxs, marginBottom: spacing.md },
   starsRow: {
     marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
     minHeight: 88,
     borderWidth: 1,

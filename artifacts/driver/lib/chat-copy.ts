@@ -47,11 +47,16 @@ export interface MessageContent {
   kind: string;
   body: string | null;
   quickReplyCode: string | null;
+  /** Set when the message is a photo. Its kind and body are only for old apps. */
+  photo?: { width: number; height: number } | null;
 }
 
 /** What a message says, for the bubble, the screen reader and announcements. */
 export function messageText(message: MessageContent): string {
+  if (message.photo) return "Photo";
   switch (message.kind) {
+    case "photo": // one still on this phone
+      return "Photo";
     case "quick_reply":
       return quickReplyLabel(message.quickReplyCode, message.body);
     case "location":
@@ -83,10 +88,20 @@ export function closedReasonText(reason: string | null): string {
 export const MOVING_LOCK_TEXT = "Pull over to type — quick replies still work";
 export const FORBIDDEN_TEXT = "You're no longer the driver on this trip, so this chat is read-only.";
 export const TRIP_LIMIT_TEXT = "You've reached the message limit for this trip. Please call your passenger instead.";
-export const OFFLINE_TEXT = "You're offline. Messages will send when you're back online.";
+export const OFFLINE_TEXT = "No signal. Messages will send when it's back.";
 export const SAVED_TEXT = "Showing your saved chat. Reconnect to send messages.";
 export const LOADING_TEXT = "Loading chat…";
 export const OUTBOX_FULL_TEXT = "Waiting for your earlier messages to send…";
+
+export const PHOTO_MOVING_TEXT = "Pull over to send a photo";
+export const PHOTOS_WAITING_TEXT = "Wait for your photos to send first.";
+export const PHOTO_LIMIT_TEXT = "You have sent the most photos for this trip.";
+export const PHOTO_INVALID_TEXT = "This photo could not be read. Choose another photo.";
+export const PHOTO_TOO_LARGE_TEXT = "This photo is too big. Choose another photo.";
+export const PHOTO_NOT_SAVED_TEXT = "Couldn't save the photo. Free some space and try again.";
+export const PHOTO_TYPE_TEXT = "Only photos can be sent.";
+/** A server that is not updated yet has no address for photos. */
+export const PHOTO_NOT_YET_TEXT = "Photos can't be sent yet.";
 
 export function rateLimitedText(seconds: number): string {
   return `You're sending messages quickly. They'll go out in ${seconds} s.`;
@@ -112,6 +127,8 @@ export function failureText(failure: string | null, detail: string | null): stri
       return "Not sent — you're no longer on this trip";
     case "trip_limit":
       return "Not sent — message limit reached";
+    case "photo_limit":
+      return `Not sent — ${PHOTO_LIMIT_TEXT}`;
     case "invalid":
       return detail ? `Not sent — ${detail}` : "Not sent";
     default:

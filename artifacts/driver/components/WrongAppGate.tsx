@@ -4,17 +4,17 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { useColors } from "@/hooks/useColors";
-import { OTHER_APP } from "@/lib/app-variant";
+import { websiteDownloadUrl } from "@/lib/driver-mode";
+import { LEGAL_BASE_URL } from "@/lib/legal";
 import {
   GET_OTHER_APP_LABEL,
   WRONG_APP_BODY,
   WRONG_APP_TITLE,
-  playStoreUrl,
 } from "@/lib/wrong-app";
 
-/** Opens the other driver app's Play Store page. */
-export function openOtherAppStore(): void {
-  Linking.openURL(playStoreUrl(OTHER_APP.package)).catch(() => undefined);
+/** Opens the website's download section, where the other driver app is offered. */
+function openOtherAppDownload(): void {
+  Linking.openURL(websiteDownloadUrl(LEGAL_BASE_URL)).catch(() => undefined);
 }
 
 /**
@@ -42,7 +42,7 @@ export function WrongAppGate({
         {WRONG_APP_TITLE}
       </Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>{WRONG_APP_BODY}</Text>
-      <Button title={GET_OTHER_APP_LABEL} size="lg" onPress={openOtherAppStore} style={styles.button} />
+      <Button title={GET_OTHER_APP_LABEL} size="lg" onPress={openOtherAppDownload} style={styles.button} />
       {onSignOut && (
         <Button title="Sign out" variant="outline" size="lg" onPress={onSignOut} style={styles.button} />
       )}

@@ -343,7 +343,12 @@ test("fetchNavigationRoute: unavailable on NoRoute, HTTP 500, non-JSON, network 
     }) as typeof fetch,
     ((_input: string | URL | Request, init?: RequestInit) =>
       new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+        // A real open connection keeps Node awake. Without one, Node 22 may end here and cancel this test.
+        const connection = setTimeout(() => {}, 60_000);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(connection);
+          reject(init.signal!.reason);
+        });
       })) as typeof fetch,
   ];
   for (const impl of cases) {

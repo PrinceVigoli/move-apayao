@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  FOOT_TEXT_WIDTH,
   INITIAL_NUDGE_STATE,
   INITIAL_REROUTE_STATE,
   INITIAL_VOICE_STATE,
   NAV_FIX_MAX_AGE_MS,
   REROUTE_MIN_INTERVAL_MS,
-  FALLBACK_AFTER_FAILURES,
+  SHOW_FAILURE_AFTER,
   routeFailureStep,
+  breakAtDot,
   noticeRestartWanted,
   resumeDecision,
   classifyRouteError,
@@ -497,6 +499,29 @@ test("formatDistance matches the server's wording", () => {
   assert.equal(formatDistance(12_400), "12 km");
 });
 
+test("the foot's distance goes to a second line only before the dot", () => {
+  assert.equal(breakAtDot("1.4 km · 4 min"), "1.4\u00a0km ·\u00a04\u00a0min");
+  assert.equal(breakAtDot("340 m"), "340\u00a0m");
+  assert.equal(breakAtDot("--"), "--");
+});
+
+test("the foot is one row from 360 dp up to text size 1.3", () => {
+  // Measured in dp at text size 1, in the app's font: the word "Trip", and the widest parts that stay whole.
+  const trip = 31.6;
+  const whole = { "straight line": 78.5, "to drop-off": 73.7, "Drop-off at": 74.6, "120 km": 69.3, "· 25 min": 77.3 };
+  // The page without the foot's edges, the space between, and SOS, sound and Trip with theirs.
+  const free = (width: number, text: number) => width - 2 * 15 - 8 - (52 + 8 + 48 + 8 + (48 + trip * text));
+  const oneRow = (width: number, text: number) => free(width, text) >= FOOT_TEXT_WIDTH * text;
+  for (const text of [1, 1.1, 1.3]) assert.ok(oneRow(360, text), String(text));
+  assert.ok(oneRow(411, 1.3));
+  // Large text on a small phone: the buttons go under it.
+  assert.ok(!oneRow(360, 1.5));
+  assert.ok(!oneRow(411, 2));
+  for (const [words, width] of Object.entries(whole)) assert.ok(width <= FOOT_TEXT_WIDTH, words);
+  // The owner's phone: "straight line to drop-off" on one line, as drawn.
+  assert.ok(free(411, 1.1) > 171.5);
+});
+
 test("maneuverIcon picks an arrow for each maneuver", () => {
   const m = (type: string, modifier: string | null) => ({ type, modifier });
   assert.equal(maneuverIcon(m("turn", "left")), "corner-up-left");
@@ -585,25 +610,25 @@ test("voicePrompt (M5): a distance jittering around 300 m and 50 m still speaks 
   assert.equal(nearCount, 1);
 });
 
-test("routeFailureStep (I1): Google Maps after 3 failures in a row while online", () => {
+test("routeFailureStep (I1): the failure shows after 3 in a row while online", () => {
   const on = { online: true };
   let r = routeFailureStep(0, "other", on);
-  assert.deepEqual(r, { count: 1, offerFallback: false });
+  assert.deepEqual(r, { count: 1, showFailure: false });
   r = routeFailureStep(r.count, "network", on);
-  assert.equal(r.offerFallback, false);
+  assert.equal(r.showFailure, false);
   r = routeFailureStep(r.count, "other", on);
-  assert.equal(r.count, FALLBACK_AFTER_FAILURES);
-  assert.equal(r.offerFallback, true);
-  assert.deepEqual(routeFailureStep(r.count, "success", on), { count: 0, offerFallback: false });
+  assert.equal(r.count, SHOW_FAILURE_AFTER);
+  assert.equal(r.showFailure, true);
+  assert.deepEqual(routeFailureStep(r.count, "success", on), { count: 0, showFailure: false });
 });
 
-test("routeFailureStep (I1): the coded 503 offers it at once; 429, GPS waits and offline never do", () => {
+test("routeFailureStep (I1): the coded 503 shows it at once; 429, GPS waits and offline never do", () => {
   const on = { online: true };
-  assert.equal(routeFailureStep(0, "unavailable", on).offerFallback, true);
-  assert.deepEqual(routeFailureStep(2, "rate_limited", on), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "waiting_gps", on), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "network", { online: false }), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "not_navigable", on), { count: 2, offerFallback: false });
+  assert.equal(routeFailureStep(0, "unavailable", on).showFailure, true);
+  assert.deepEqual(routeFailureStep(2, "rate_limited", on), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "waiting_gps", on), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "network", { online: false }), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "not_navigable", on), { count: 2, showFailure: false });
 });
 
 test("classifyRouteError (I1): a 502 HTML body (parse error with a status) and a 400 count as failures", () => {

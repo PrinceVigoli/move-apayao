@@ -16,6 +16,7 @@ import type { ChatCache } from "@/lib/chat-outbox";
 import {
   CHAT_PAGE_SIZE,
   applyChatPatch,
+  chatRefused,
   classifyChatError,
   mergeChatSnapshot,
   newestId,
@@ -87,7 +88,10 @@ export function useTripChatQuery(
     queryKey: chatQueryKey(tripId),
     queryFn: ({ signal }) => fetchChat(client, tripId, signal),
     enabled: options.enabled && Number.isSafeInteger(tripId) && tripId > 0,
-    refetchInterval: typeof interval === "function" ? (query) => interval(query.state.data) : interval,
+    refetchInterval: (query) => {
+      if (chatRefused(query.state.error)) return false;
+      return typeof interval === "function" ? interval(query.state.data) : interval;
+    },
     retry: (count, error) => {
       const kind = classifyChatError(error).kind;
       return (kind === "network" || kind === "server") && count < 2;
@@ -107,6 +111,8 @@ export function useScreenVisible(): boolean {
   );
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
+    // A change since the first drawing was told to nobody.
+    setActive(AppState.currentState === "active");
     return () => sub.remove();
   }, []);
   return focused && active;

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db, refreshTokensTable } from "@workspace/db";
 import { logger } from "./logger";
 
@@ -17,7 +17,7 @@ import { logger } from "./logger";
  * stolen token is detectable. If a token that has already been revoked is
  * presented, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine. The one exception is a retry within REFRESH_GRACE_MS
+ * which one is genuine. The one exception is a retry within the grace window
  * of the rotation whose successor is still unused: that is a lost response,
  * not theft (see classifyRefresh).
  */
@@ -190,9 +190,24 @@ export async function issueSession(
  * How long after a rotation the OLD token may be presented again and still be
  * treated as a lost-response retry rather than theft. A phone in a dead zone
  * often sends /auth/refresh, the server rotates and commits, and the response
- * never arrives; the phone then retries with the token it still holds.
+ * never arrives; the phone then retries with the token it still holds, and
+ * that arrives only when it has signal again. On a road in the mountains this
+ * takes long: with one minute the driver was signed out in the middle of a
+ * shift, and passengers lost the vehicle.
+ *
+ * A thief with an old token does not stay: the token the phone got works no
+ * more then, so its next renewal, within 15 minutes of use, counts as a
+ * replay and ends every session.
  */
-export const REFRESH_GRACE_MS = 60_000;
+export const REFRESH_GRACE_MS = 3_600_000;
+/** For office accounts. They can do much more, and a computer has a steady line. */
+export const STAFF_REFRESH_GRACE_MS = 60_000;
+
+const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
+
+/** The grace window of an account; the short one when the account is not known. */
+export const refreshGraceMs = (role: string | undefined): number =>
+  role !== undefined && PHONE_APP_ROLES.has(role) ? REFRESH_GRACE_MS : STAFF_REFRESH_GRACE_MS;
 
 export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
 
@@ -211,7 +226,7 @@ export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
 export function classifyRefresh(
   token: { revokedAt: Date | null; replacedBy: string | null },
   now: Date,
-  graceMs: number = REFRESH_GRACE_MS,
+  graceMs: number,
 ): RefreshClassification {
   if (!token.revokedAt) return "rotate";
   if (!token.replacedBy) return "replay";
@@ -258,12 +273,12 @@ export async function rotateRefreshToken(
       return { kind: "replayed" as const, userId: row.userId };
     };
 
-    const classification = classifyRefresh(row, new Date());
+    const user = await lookupUser(row.userId);
+    const classification = classifyRefresh(row, new Date(), refreshGraceMs(user?.role));
     if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
 
-    const user = await lookupUser(row.userId);
     if (!user || !user.isActive) return { kind: "inactive" as const };
 
     if (classification === "grace_reissue") {
@@ -272,7 +287,7 @@ export async function rotateRefreshToken(
       // Concurrent retries of the same old token are serialised by the row
       // lock above: each one revokes the successor the previous one minted
       // and repoints replacedBy, so at most one successor is ever live, and
-      // the window still closes REFRESH_GRACE_MS after the original rotation.
+      // the window still closes at its time after the original rotation.
       const [superseded] = await trx
         .update(refreshTokensTable)
         .set({ revokedAt: new Date() })
@@ -349,6 +364,58 @@ export async function rotateRefreshToken(
   return { accessToken, refreshToken: result.newRaw, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
+export interface TokenOwner {
+  userId: string;
+  /** When the app was given this token. */
+  createdAt: Date;
+}
+
+/**
+ * Signs out this token's session (revokeRefreshToken) and says whose it is,
+ * also when it was signed out before; null for an unknown token. The lock is
+ * kept until it is revoked: a refresh that came before is waited for, and one
+ * that comes behind finds the token signed out.
+ */
+export async function signOutToken(rawToken: string): Promise<TokenOwner | null> {
+  return db.transaction(async (trx) => {
+    const [row] = await trx
+      .select({ userId: refreshTokensTable.userId, createdAt: refreshTokensTable.createdAt })
+      .from(refreshTokensTable)
+      .where(eq(refreshTokensTable.tokenHash, hashToken(rawToken)))
+      .for("update");
+    if (!row) return null;
+    await revokeRefreshToken(rawToken, trx);
+    return row;
+  });
+}
+
+/** An app in use gets a new token at least this often (the access token's life, and a minute for a slow network). */
+const SESSION_IN_USE_MS = (ACCESS_TOKEN_TTL_SECONDS + 60) * 1000;
+
+/**
+ * Whether the user has another session after this one was signed out: they
+ * signed in again later, or they are using a second phone now. A token that is
+ * merely not revoked says little: an app that was removed from an old phone
+ * leaves one behind for 30 days.
+ */
+export async function hasOtherSessionInUse(signedOut: TokenOwner): Promise<boolean> {
+  const now = Date.now();
+  const since = new Date(Math.min(signedOut.createdAt.getTime(), now - SESSION_IN_USE_MS));
+  const [other] = await db
+    .select({ id: refreshTokensTable.id })
+    .from(refreshTokensTable)
+    .where(
+      and(
+        eq(refreshTokensTable.userId, signedOut.userId),
+        isNull(refreshTokensTable.revokedAt),
+        gt(refreshTokensTable.expiresAt, new Date(now)),
+        gt(refreshTokensTable.createdAt, since),
+      ),
+    )
+    .limit(1);
+  return other !== undefined;
+}
+
 /** Rotations followed from a signed-out token; a real chain is far shorter. */
 export const LOGOUT_FAMILY_MAX_HOPS = 1000;
 
@@ -359,8 +426,8 @@ export const LOGOUT_FAMILY_MAX_HOPS = 1000;
  * (final review D-I1). Other sessions of the user (other devices) are kept.
  * Returns the user id when anything was revoked, else null.
  */
-export async function revokeRefreshToken(rawToken: string): Promise<string | null> {
-  const { rows } = await db.execute<{ user_id: string }>(sql`
+export async function revokeRefreshToken(rawToken: string, on: Pick<typeof db, "execute"> = db): Promise<string | null> {
+  const { rows } = await on.execute<{ user_id: string }>(sql`
     with recursive family as (
       select id, user_id, replaced_by, 0 as hops
         from refresh_tokens

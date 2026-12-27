@@ -1,16 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Platform, Pressable } from "react-native";
 import MapView, {
-  Marker,
   Polyline,
   PROVIDER_GOOGLE,
+  type EdgePadding,
   type Region,
 } from "react-native-maps";
 import { useColors } from "@/hooks/useColors";
+import { useMapCamera } from "@/hooks/useMapCamera";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
+import { PinMarker } from "@/components/PinMarker";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
+import { regionForBoth } from "@/lib/both-in-view";
+import { regionFor, regionKey } from "@/lib/map-region";
+import { mapFramePoints, mapPlacesKey, tripLine } from "@/lib/map-trip";
+import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -30,7 +36,7 @@ interface RouteMapProps {
   /** Trip mode: draws a pickup->dropoff route line. */
   pickup?: LatLng;
   dropoff?: LatLng;
-  /** Road geometry returned by the server-side Google Routes calculation. */
+  /** The road the server worked out. Without it the trip is a dotted straight line. */
   routePolyline?: string | null;
   /** Assigned driver being tracked (single moving pin). */
   driver?: LatLng | null;
@@ -38,18 +44,72 @@ interface RouteMapProps {
   driverIcon?: VehicleIconName;
   /** Nearby-available-drivers mode: multiple pins, no route line. */
   nearbyDrivers?: NearbyDriverPin[];
+  /** One place that is neither a pickup nor a drop-off (sent in the chat). */
+  place?: { point: LatLng; title: string };
   /** The passenger's own location (blue dot style pin). */
   userLocation?: LatLng | null;
+  /** Where the map opens while there is nothing to show yet; no pin. Without it: the middle of Apayao. */
+  near?: LatLng | null;
   /**
-   * Follow the driver at street level as they move (Part 24). Panning the
-   * map pauses following; the recenter button resumes it.
+   * Follow the driver at street level as they move (Part 24);
+   * "with_pickup" keeps the pickup in view too. Panning the map pauses
+   * following; the recenter button resumes it.
    */
-  followDriver?: boolean;
+  followDriver?: boolean | "with_pickup";
+  /**
+   * A dotted line between two points: a direction, not a road (the route did
+   * not load). Its ends join the frame.
+   */
+  straightLine?: [LatLng, LatLng];
+  /**
+   * How much of the map's edges other views cover. The frame and the followed
+   * vehicle stay in the part that is still visible.
+   */
+  mapPadding?: EdgePadding;
+  /** Fill the parent (full-screen Home map). */
+  fill?: boolean;
   /** Distance of the recenter button from the map's top (safe area). */
   recenterTop?: number;
   style?: any;
   interactive?: boolean;
   onDriverPress?: (id: string) => void;
+  /** Spoken name of the map as a whole. */
+  accessibilityLabel?: string;
+}
+
+/** A road route: bright on a dark edge, so it reads on the light map. */
+export function MapRoadLine({ coordinates }: { coordinates: LatLng[] }) {
+  if (coordinates.length < 2) return null;
+  return (
+    <>
+      <Polyline
+        coordinates={coordinates}
+        strokeColor={mapStyle.route.edgeColor}
+        strokeWidth={mapStyle.route.edgeWidth}
+        zIndex={1}
+      />
+      <Polyline
+        coordinates={coordinates}
+        strokeColor={mapStyle.route.color}
+        strokeWidth={mapStyle.route.width}
+        zIndex={2}
+      />
+    </>
+  );
+}
+
+/** Straight to a place, in dots: never mistaken for a road. */
+export function MapStraightLine({ points }: { points: [LatLng, LatLng] }) {
+  return (
+    <Polyline
+      coordinates={points}
+      strokeColor={mapStyle.straightLine.color}
+      strokeWidth={mapStyle.straightLine.width}
+      lineCap={mapStyle.straightLine.lineCap}
+      lineDashPattern={mapStyle.straightLine.dashPattern}
+      zIndex={1}
+    />
+  );
 }
 
 /** Street-level zoom (Part 24): about zoom 17-18. */
@@ -61,27 +121,6 @@ export function streetRegion(p: LatLng): Region {
     longitude: p.longitude,
     latitudeDelta: STREET_ZOOM_DELTA,
     longitudeDelta: STREET_ZOOM_DELTA,
-  };
-}
-
-function regionFor(points: LatLng[], fallback?: LatLng): Region {
-  if (points.length === 0) {
-    const c = fallback ?? { latitude: 18.3121, longitude: 121.3214 };
-    return { ...c, latitudeDelta: 0.05, longitudeDelta: 0.05 };
-  }
-  const lats = points.map((p) => p.latitude);
-  const lons = points.map((p) => p.longitude);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLon = Math.min(...lons);
-  const maxLon = Math.max(...lons);
-  const latDelta = Math.max((maxLat - minLat) * 1.6, 0.01);
-  const lonDelta = Math.max((maxLon - minLon) * 1.6, 0.01);
-  return {
-    latitude: (minLat + maxLat) / 2,
-    longitude: (minLon + maxLon) / 2,
-    latitudeDelta: latDelta,
-    longitudeDelta: lonDelta,
   };
 }
 
@@ -102,67 +141,130 @@ export function RouteMap({
   driver,
   driverIcon = DEFAULT_VEHICLE_ICON,
   nearbyDrivers,
+  place,
   userLocation,
+  near,
   followDriver = false,
+  straightLine,
+  mapPadding,
+  fill = false,
   recenterTop = 16,
   style,
   interactive = true,
   onDriverPress,
+  accessibilityLabel,
 }: RouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView | null>(null);
+  const camera = useMapCamera(mapRef, mapPadding);
   const [mapReady, setMapReady] = useState(false);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   // Following pauses when the driver pans, so it never fights them.
   const [following, setFollowing] = useState(true);
 
-  const framePoints: LatLng[] = [
-    ...(pickup ? [pickup] : []),
-    ...(dropoff ? [dropoff] : []),
+  const otherPoints: LatLng[] = [
     ...(driver ? [driver] : []),
+    ...(place ? [place.point] : []),
     ...(userLocation ? [userLocation] : []),
     ...(nearbyDrivers ?? []).map((d) => ({
       latitude: d.latitude,
       longitude: d.longitude,
     })),
   ];
-
+  // The same region as long as it shows both well: the map does not move with every position.
+  const bothFrame = useRef<Region | null>(null);
+  bothFrame.current =
+    followDriver === "with_pickup" && driver && pickup && size?.width
+      ? regionForBoth({
+          vehicle: driver,
+          place: pickup,
+          map: { ...size, top: mapPadding?.top ?? 0, bottom: mapPadding?.bottom ?? 0 },
+          closest: streetRegion(pickup),
+          shown: bothFrame.current,
+        })
+      : null;
   const initialRegion =
-    followDriver && driver
+    bothFrame.current ??
+    (followDriver && driver
       ? streetRegion(driver)
       : regionFor(
-          pickup && dropoff ? [pickup, dropoff] : framePoints,
-          userLocation ?? undefined,
-        );
+          mapFramePoints({ pickup, dropoff, straightLine, others: otherPoints }),
+          userLocation ?? near ?? undefined,
+        ));
+
+  // D2/D3: the frame is set again once the map is ready and whenever what
+  // it shows moves (a new offer's pickup and drop-off, the driver's first or
+  // newer position). Android can drop `initialRegion` when the map is laid
+  // out late, which left an embedded map showing forest far from anything.
+  const frame = followDriver && driver && !bothFrame.current ? null : initialRegion;
+  // New padding counts as a move: the frame must fit in what is still visible.
+  const paddingKey = mapPadding
+    ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
+    : "";
+  const frameKey = frame ? `${regionKey(frame)}|${paddingKey}` : null;
+  // The places the driver moved the map away from: only another place brings it back, not other padding or the
+  // vehicle's next position.
+  const places = mapPlacesKey([pickup, dropoff, place?.point]);
+  const movedFrom = useRef<string | null>(null);
+  // An accepted ride shows the way to the pickup, also when a finger moved the offer's map.
+  useEffect(() => {
+    movedFrom.current = null;
+  }, [followDriver]);
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !frame) return;
+    if (movedFrom.current === places) return;
+    movedFrom.current = null;
+    camera.animateToRegion(frame, 400);
+    // frameKey stands for the frame (rounded); a new object each render is not a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, frameKey]);
 
   useEffect(() => {
-    if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
+    if (!followDriver || frame || !following || !driver || !mapRef.current || !mapReady)
       return;
-    mapRef.current.animateToRegion(streetRegion(driver), 600);
+    camera.animateToRegion(streetRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady]);
+  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady, paddingKey]);
 
   const recenter = () => {
     if (!driver || !mapRef.current) return;
     setFollowing(true);
-    mapRef.current.animateToRegion(streetRegion(driver), 400);
+    movedFrom.current = null;
+    camera.animateToRegion(frame ?? streetRegion(driver), 400);
   };
 
-  const routeCoordinates =
-    routePolyline && pickup && dropoff
-      ? decodeRoutePolyline(routePolyline)
-      : pickup && dropoff
-        ? [pickup, dropoff]
-        : [];
+  const line = tripLine(pickup, dropoff, routePolyline ? decodeRoutePolyline(routePolyline) : null);
 
   return (
-    <View style={[styles.wrap, { backgroundColor: colors.muted }, style]}>
+    <View
+      style={[
+        styles.wrap,
+        { backgroundColor: MAP_BASE_COLORS.base },
+        fill && StyleSheet.absoluteFill,
+        style,
+      ]}
+      onLayout={(e) => {
+        camera.onLayout(e);
+        setSize(e.nativeEvent.layout);
+      }}
+    >
       <MapView
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
-        mapType="hybrid"
+        mapType="standard"
+        userInterfaceStyle="light"
+        customMapStyle={LIGHT_MAP_STYLE}
+        mapPadding={mapPadding}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
+        onRegionChangeStart={(e) => {
+          if (!e.nativeEvent.isGesture) return;
+          camera.stop();
+          movedFrom.current = frame && places;
+          // A pinch is no drag, and this view is not set again at every position: it stops, also before the first one.
+          if (followDriver === "with_pickup") setFollowing(false);
+        }}
         onPanDrag={
           followDriver && following ? () => setFollowing(false) : undefined
         }
@@ -173,84 +275,107 @@ export function RouteMap({
         showsUserLocation={!!userLocation}
         showsMyLocationButton={false}
         toolbarEnabled={false}
+        accessibilityLabel={accessibilityLabel}
       >
-        {pickup && dropoff && (
-          <Polyline
-            coordinates={routeCoordinates}
-            strokeColor={colors.primary}
-            strokeWidth={4}
-          />
-        )}
+        {straightLine && <MapStraightLine points={straightLine} />}
+
+        <MapRoadLine coordinates={line.road} />
+        {line.straight && <MapStraightLine points={line.straight} />}
 
         {pickup && (
-          <Marker
+          <PinMarker
             coordinate={pickup}
-            title="Pickup"
+            accessibilityLabel="Pickup"
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { backgroundColor: colors.success }]}>
-              <Feather
-                name="navigation"
-                size={14}
-                color={colors.successForeground}
-              />
+            <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
+              <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {dropoff && (
-          <Marker
+          <PinMarker
             coordinate={dropoff}
-            title="Dropoff"
+            accessibilityLabel="Dropoff"
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { backgroundColor: colors.primary }]}>
-              <Feather name="map-pin" size={14} color="#fff" />
+            <View style={[styles.pin, { backgroundColor: mapStyle.dropoffPin.background }]}>
+              <Feather name="map-pin" size={14} color={mapStyle.dropoffPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
+        )}
+
+        {place && (
+          <PinMarker
+            coordinate={place.point}
+            accessibilityLabel={place.title}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
+              <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
+            </View>
+          </PinMarker>
         )}
 
         {driver && (
-          <Marker
+          <PinMarker
             coordinate={driver}
-            title="Driver"
+            accessibilityLabel="Driver"
             anchor={{ x: 0.5, y: 0.5 }}
+            // Over the other pins: at the pickup both are at one spot.
+            zIndex={1}
             flat
+            look={driverIcon}
           >
             <View style={styles.driverPin}>
               <View
-                style={[styles.driverInner, { backgroundColor: colors.accent }]}
+                style={[
+                  styles.driverInner,
+                  {
+                    backgroundColor: mapStyle.vehiclePin.background,
+                    borderColor: mapStyle.vehiclePin.edge,
+                  },
+                ]}
               >
-                <MaterialCommunityIcons name={driverIcon} size={14} color="#fff" />
+                <MaterialCommunityIcons
+                  name={driverIcon}
+                  size={20}
+                  color={mapStyle.vehiclePin.icon}
+                />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {(nearbyDrivers ?? []).map((d) => (
-          <Marker
+          <PinMarker
             key={d.id}
             coordinate={{ latitude: d.latitude, longitude: d.longitude }}
-            title={d.label ?? "Available e-trike"}
+            accessibilityLabel={d.label ?? "Available e-trike"}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
+            look={d.icon ?? DEFAULT_VEHICLE_ICON}
             onPress={() => onDriverPress?.(d.id)}
           >
             <View style={styles.etrikePin}>
               <View
                 style={[
                   styles.etrikeInner,
-                  { backgroundColor: colors.primary },
+                  {
+                    backgroundColor: mapStyle.vehiclePin.background,
+                    borderColor: mapStyle.vehiclePin.edge,
+                  },
                 ]}
               >
                 <MaterialCommunityIcons
                   name={d.icon ?? DEFAULT_VEHICLE_ICON}
-                  size={13}
-                  color={colors.primaryForeground}
+                  size={16}
+                  color={mapStyle.vehiclePin.icon}
                 />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         ))}
       </MapView>
 
@@ -300,13 +425,12 @@ const styles = StyleSheet.create({
   },
   driverPin: { alignItems: "center", justifyContent: "center" },
   driverInner: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 3,
-    borderColor: "#fff",
     ...Platform.select({
       android: { elevation: 6 },
       default: {
@@ -339,7 +463,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: "#fff",
     ...Platform.select({
       android: { elevation: 4 },
       default: {

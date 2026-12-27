@@ -12,6 +12,15 @@ test("no previous user's cache survives a no-session cold start, a sign-in or a 
   assert.match(auth, /queryClient\.clear\(\);\s*await clearPersistedCache\(\)[^;]*;\s*setUser\(u\);[\s\S]*apiSignUp[\s\S]*queryClient\.clear\(\);\s*await clearPersistedCache\(\)[^;]*;\s*setUser\(u\);/);
 });
 
-test("Book stays disabled while the location reloads", () => {
-  assert.match(read("../components/OnDemandBookingScreen.tsx"), /disabled=\{!bothSet \|\| estimatedFare == null \|\| locLoading\}/);
+test("opening the app with no signal keeps the passenger signed in", () => {
+  const auth = read("../contexts/AuthContext.tsx");
+  assert.match(auth, /const signedIn = await startSession\(\{ load: loadStoredSession, refresh: getAccessToken, hasSession \}\);/);
+  assert.doesNotMatch(auth, /setAuthed\(!!token\)/);
+});
+
+test("Book stays disabled while the location reloads, unless the pickup was set by hand", () => {
+  assert.match(
+    read("../components/OnDemandBookingScreen.tsx"),
+    /disabled=\{!bothSet \|\| estimatedFare == null \|\| \(locLoading && pickupOrigin !== "manual"\)\}/,
+  );
 });

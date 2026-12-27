@@ -9,12 +9,10 @@ import { SERVICE_CLASS_LABEL } from "./service-class"
  * added, so:
  * - E-jeep: Bus.
  * - C-trike (incl. "tricycle"), and a trike of unknown class ("any"...): Motorbike.
- * - E-trike: Motorbike with a small Zap (charge) badge, see `chargeBadge`.
+ * - E-trike: Zap, the lightning bolt it has in the phone apps.
  * - Anything else: Truck, the neutral vehicle icon the dashboard used before.
  */
 export type VehicleKind = "ejeep" | "etrike" | "ctrike" | "trike" | "vehicle"
-
-export const VEHICLE_KINDS: readonly VehicleKind[] = ["ejeep", "etrike", "ctrike", "trike", "vehicle"]
 
 /** Accessible name for each kind; the three classes use the agreed spelling. */
 export const VEHICLE_KIND_LABEL: Readonly<Record<VehicleKind, string>> = {
@@ -25,20 +23,12 @@ export const VEHICLE_KIND_LABEL: Readonly<Record<VehicleKind, string>> = {
   vehicle: "Vehicle",
 }
 
-/** The base glyph. An E-trike also carries `CHARGE_BADGE_ICON` (see `chargeBadge`). */
 export const VEHICLE_KIND_ICON: Readonly<Record<VehicleKind, LucideIcon>> = {
   ejeep: Bus,
-  etrike: Motorbike,
+  etrike: Zap,
   ctrike: Motorbike,
   trike: Motorbike,
   vehicle: Truck,
-}
-
-export const CHARGE_BADGE_ICON: LucideIcon = Zap
-
-/** True when the kind's icon carries the small charge (Zap) badge. */
-export function chargeBadge(kind: VehicleKind): boolean {
-  return kind === "etrike"
 }
 
 /** "  E-Jeepney " -> "ejeepney"; "c_trike" -> "ctrike". */
@@ -87,8 +77,9 @@ const MOTORBIKE_SHAPES =
   '<path d="m18 14-1-3"/><path d="m3 9 6 2a2 2 0 0 1 2-2h2a2 2 0 0 1 1.99 1.81"/>' +
   '<path d="M8 17h3a1 1 0 0 0 1-1 6 6 0 0 1 6-6 1 1 0 0 0 1-1v-.75A5 5 0 0 0 17 5"/>' +
   '<circle cx="19" cy="17" r="3"/><circle cx="5" cy="17" r="3"/>'
-const ZAP_PATH =
-  "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+/** Filled: as an outline a bolt this small is hard to see. */
+const ZAP_SHAPE =
+  '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" fill="white"/>'
 /** The fleet map's original glyph, kept for a vehicle of unknown kind. */
 const NEUTRAL_MARKER_GLYPH =
   '<path d="M13 18.5h16l-2-5.5H15l-2 5.5Zm1 1.5v8m14-8v8M12 22h18v5H12z" fill="white"/>' +
@@ -108,10 +99,7 @@ export function vehicleMarkerGlyph(kind: VehicleKind): string {
     case "ejeep":
       return strokedGlyph(BUS_SHAPES)
     case "etrike":
-      return (
-        strokedGlyph(MOTORBIKE_SHAPES) +
-        `<path transform="translate(11 7.5) scale(.34)" d="${ZAP_PATH}" fill="white" stroke="white" stroke-width="2" stroke-linejoin="round"/>`
-      )
+      return strokedGlyph(ZAP_SHAPE)
     case "ctrike":
     case "trike":
       return strokedGlyph(MOTORBIKE_SHAPES)

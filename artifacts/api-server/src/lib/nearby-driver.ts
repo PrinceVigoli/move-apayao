@@ -16,12 +16,22 @@ export type NearbyDriverRow = {
   avatarUrl: string | null;
 };
 
+/** What the ride would cost with this driver: their road to the pickup plus the trip. */
+export type NearbyFareEstimate = {
+  fareAmount: number;
+  pickupLegKm: number;
+  /** The leg is a guess from the straight line; screens say "about". */
+  approximate: boolean;
+};
+
 export type NearbyDriverView = Omit<NearbyDriverRow, "totalTrips" | "fullName"> & {
   firstName: string | null;
   /** Deprecated alias of `firstName`, kept for installed v6 passenger apps (map-pin label). */
   fullName: string | null;
   isNewDriver: boolean;
   distanceKm: number;
+  /** Null while the passenger has no destination, or this driver has no fresh position. */
+  fareEstimate: NearbyFareEstimate | null;
 };
 
 /**
@@ -31,8 +41,12 @@ export type NearbyDriverView = Omit<NearbyDriverRow, "totalTrips" | "fullName"> 
  * 2026-12-23). Other endpoints (the passenger's accepted trip, admin, the
  * driver's own profile) are unchanged.
  */
-export function nearbyDriverView(row: NearbyDriverRow, distanceKm: number): NearbyDriverView {
+export function nearbyDriverView(
+  row: NearbyDriverRow,
+  distanceKm: number,
+  fareEstimate: NearbyFareEstimate | null = null,
+): NearbyDriverView {
   const { totalTrips, fullName, ...rest } = row;
   const firstName = firstNameOf(fullName);
-  return { ...rest, firstName, fullName: firstName, isNewDriver: totalTrips === 0, distanceKm };
+  return { ...rest, firstName, fullName: firstName, isNewDriver: totalTrips === 0, distanceKm, fareEstimate };
 }

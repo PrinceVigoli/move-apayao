@@ -11,6 +11,7 @@ import { clearPersistedCache } from "@/lib/query-persist";
 import { clearNavigationOnSignOut } from "@/lib/navigation-resume";
 import { clearChatOutbox } from "@/lib/chat-outbox";
 import { resetChatSession } from "@/hooks/useTripChat";
+import { forgetEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
 import {
   getAccessToken,
   getSessionIdentity,
@@ -24,6 +25,11 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import type { SessionIdentity } from "@/lib/session-identity";
+import { refreshOfficePhone, startOfficePhone } from "@/lib/office-phone";
+import { forgetTripsOfThisRun } from "@/lib/trips-this-run";
+import { clearRunTaps, setRunTapsOwner, startRunTaps } from "@/lib/run-taps";
+import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 /**
@@ -39,11 +45,11 @@ type DriverSignUp = Omit<SignUpDetails, "role">;
 
 /**
  * The signed-in account. After an interactive sign-in it is the full login
- * user; after a session restored at app start it is the stored id and role
- * only (final review B-I2: no name, email or photo is persisted). Screens
+ * user; after a session restored at app start it is the stored id, role and
+ * first letter only (final review B-I2: no name, email or photo is persisted). Screens
  * that show profile details read the profile query instead.
  */
-export type AuthContextUser = Pick<AuthUser, "id" | "role"> & Partial<Omit<AuthUser, "id" | "role">>;
+export type AuthContextUser = SessionIdentity & Partial<Omit<AuthUser, "id" | "role">>;
 
 interface AuthContextValue {
   user: AuthContextUser | null;
@@ -56,8 +62,13 @@ interface AuthContextValue {
    * Deliberate sign-out. With an SOS on this phone it asks first (Task 44
    * review I4) and does nothing if the driver stays; `sosConfirmed` when the
    * caller already asked (confirmSignOutWithSos).
+   *
+   * `taps`: the e-jeep driver's taps that were not sent yet. "ask" (default)
+   * sends them, and asks when some are left. "delete": the caller already
+   * asked. "keep": the session ended without the driver's choice, so they wait
+   * for the same driver.
    */
-  signOut: (opts?: { sosConfirmed?: boolean }) => Promise<void>;
+  signOut: (opts?: { sosConfirmed?: boolean; taps?: "ask" | "delete" | "keep" }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -88,8 +99,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // refresh is retried when the network returns (lib/network.ts).
         await getAccessToken();
         // Final review B-I2: a restored session knows its account (id and
-        // role, from storage; no network), so navigation resume, the
-        // shift-check status and the SOS owner work after a cold start.
+        // role, from storage; no network), so navigation resume and the SOS
+        // owner work after a cold start.
         const identity = hasSession() ? await getSessionIdentity().catch(() => null) : null;
         if (cancelled) return;
         if (identity && hasSession()) setUser((cur) => cur ?? identity);
@@ -116,12 +127,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Trip chat: forget which chats were fetched this session (rule
           // 16). Unsent messages stay, owner-tagged and unsent (rule 18).
           resetChatSession();
+          forgetTripsOfThisRun();
           queryClient.clear();
           void clearPersistedCache().catch(() => undefined);
         }
       }),
     [queryClient],
   );
+
+  // The e-jeep tap list is sent from here, whatever screen is open. A lost
+  // session only stops it: the taps stay for the same driver.
+  useEffect(() => startRunTaps(queryClient), [queryClient]);
+  useEffect(() => {
+    setRunTapsOwner(authed ? (user?.id ?? null) : null);
+  }, [authed, user?.id]);
+
+  // The office number for the call buttons, in both driver apps.
+  useEffect(() => startOfficePhone(), []);
+  useEffect(() => {
+    if (authed) refreshOfficePhone();
+  }, [authed, user?.id]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -159,13 +184,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sendPasswordReset: requestPasswordReset,
       async signOut(opts) {
         if (!opts?.sosConfirmed && !(await confirmSignOutWithSos())) return;
+        if ((opts?.taps ?? "ask") === "ask" && !(await confirmSignOutWithTaps())) return;
         await apiSignOut();
+        if (opts?.taps !== "keep") clearRunTaps();
         // Explicit sign-out: unsent chat messages go too (rule 18).
         clearChatOutbox();
         resetChatSession();
+        forgetTripsOfThisRun();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);
+        // Explicit sign-out: the e-trike route kept for a start without signal.
+        // An ended session keeps it: it only shows to the same driver.
+        await forgetEtrikeRoute();
         // Explicit sign-out only: the navigation resume marker goes too.
         await clearNavigationOnSignOut().catch(() => undefined);
         setUser(null);

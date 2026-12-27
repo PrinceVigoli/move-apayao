@@ -1,16 +1,28 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetCurrentEtrikeWaitQueryKey,
+  getGetPendingRatingQueryKey,
+  getGetTripQueryKey,
+  getListMyFixedLoopReservationsQueryKey,
   getListTripMessagesQueryKey,
+  getListTripsQueryKey,
   registerNotificationDevice,
   unregisterNotificationDevice,
 } from "@workspace/api-client-react";
-import { chatPushTripId, notificationRoute } from "@/lib/chat-core";
+import {
+  chatPushTripId,
+  isRouteOnScreen,
+  notificationRefreshes,
+  notificationRoute,
+  notificationTripId,
+} from "@/lib/chat-core";
+import { finishSignOuts } from "@/lib/session";
 
 export const PUSH_TOKEN_KEY = "moveapayao.passengerPushToken";
 
@@ -40,6 +52,10 @@ const handledResponses = new Set<string>();
 export function usePushNotifications(enabled: boolean) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  // Read inside the listeners, which are set up once.
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   useEffect(() => {
     if (!enabled || Platform.OS === "web") return;
     let active = true;
@@ -61,17 +77,49 @@ export function usePushNotifications(enabled: boolean) {
       if (previous && previous !== token) {
         await unregisterNotificationDevice({ token: previous }).catch(() => undefined);
       }
-      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "passenger" });
+      // An unfinished sign-out of the same account would take this phone off again.
+      await finishSignOuts();
+      if (!active) return;
+      // Noted first, so that one sent while this is on its way does not either.
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      try {
+        await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "passenger" });
+      } catch {
+        if (active && !previous) await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
+      }
     })().catch(() => undefined);
+
+    /** A push about the e-trike wait or an e-jeep ticket: fetch it again. */
+    const refresh = (data: unknown) => {
+      const old = notificationRefreshes(data);
+      if (old === "wait") {
+        void queryClient.invalidateQueries({ queryKey: getGetCurrentEtrikeWaitQueryKey() });
+      }
+      if (old === "reservations") {
+        // The lists and every ticket: all their keys begin with this path.
+        const path = getListMyFixedLoopReservationsQueryKey()[0];
+        void queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith(path) });
+      }
+    };
 
     const open = (response: Notifications.NotificationResponse) => {
       const id = response.notification.request.identifier;
       if (handledResponses.has(id)) return;
       handledResponses.add(id);
       // Chat push: `{type:"trip_chat", tripId, messageId}` opens the trip's chat.
-      const route = notificationRoute(response.notification.request.content.data);
-      if (route) router.push(route as never);
+      const data = response.notification.request.content.data;
+      const route = notificationRoute(data);
+      if (!route) return;
+      if (isRouteOnScreen(route, pathnameRef.current)) {
+        // Already in front: refresh it instead of stacking a second copy.
+        refresh(data);
+        const tripId = notificationTripId(data);
+        if (tripId !== null) {
+          void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+        }
+        return;
+      }
+      router.push(route as never);
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
@@ -87,10 +135,22 @@ export function usePushNotifications(enabled: boolean) {
     }
 
     // A chat push in the foreground: refresh that chat (the trip screen's badge).
+    // A trip status push in the foreground (e.g. no c-trike found): refresh
+    // that trip, so an open trip screen shows it at once. A ride that is over
+    // asks for its rating.
     const received = Notifications.addNotificationReceivedListener((notification) => {
-      const tripId = chatPushTripId(notification.request.content.data);
+      const data = notification.request.content.data;
+      refresh(data);
+      const tripId = chatPushTripId(data);
       if (tripId !== null) {
         void queryClient.invalidateQueries({ queryKey: getListTripMessagesQueryKey(tripId) });
+        return;
+      }
+      const statusTripId = notificationTripId(data);
+      if (statusTripId !== null) {
+        void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(statusTripId) });
+        void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
       }
     });
     return () => {

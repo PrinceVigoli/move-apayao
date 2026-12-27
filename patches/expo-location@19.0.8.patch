@@ -1,0 +1,125 @@
+diff --git a/android/src/main/AndroidManifest.xml b/android/src/main/AndroidManifest.xml
+index 2b645520b22c11a055f17ed4e7562cb4603d9296..8221d996c2472deea0802825f58e5f4cc1a7347f 100644
+--- a/android/src/main/AndroidManifest.xml
++++ b/android/src/main/AndroidManifest.xml
+@@ -1,6 +1,7 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
++  <uses-permission android:name="android.permission.WAKE_LOCK" />
+ 
+   <application>
+     <service
+diff --git a/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt b/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
+index e6592852ba2fcd97dcceee0ebd525fb5e5d68c7f..d52441684a4049e2a8bafea4bf46259c303eed6d 100644
+--- a/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
++++ b/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
+@@ -12,6 +12,7 @@ import android.os.Build
+ import android.os.Bundle
+ import android.os.IBinder
+ import android.os.PersistableBundle
++import android.os.PowerManager
+ import android.util.Log
+ import com.google.android.gms.location.FusedLocationProviderClient
+ import com.google.android.gms.location.LocationRequest
+@@ -100,7 +101,16 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+   }
+ 
+   override fun didExecuteJob(jobService: JobService, params: JobParameters): Boolean {
+-    val data = taskManagerUtils.extractDataFromJobParams(params)
++    val locationBundles = toLocationBundles(taskManagerUtils.extractDataFromJobParams(params))
++    executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }
++
++    // Returning `true` indicates that the job is still running, but in async mode.
++    // In that case we're obligated to call `jobService.jobFinished` as soon as the async block finishes.
++    return true
++  }
++
++  //region private
++  private fun toLocationBundles(data: List<PersistableBundle?>): ArrayList<Bundle> {
+     val locationBundles = ArrayList<Bundle>()
+     for (persistableLocationBundle in data) {
+       val locationBundle = Bundle()
+@@ -112,14 +122,9 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+         locationBundles.add(locationBundle)
+       }
+     }
+-    executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }
+-
+-    // Returning `true` indicates that the job is still running, but in async mode.
+-    // In that case we're obligated to call `jobService.jobFinished` as soon as the async block finishes.
+-    return true
++    return locationBundles
+   }
+ 
+-  //region private
+   private fun startLocationUpdates() {
+     val context = context ?: run {
+       Log.w(TAG, "The context has been abandoned")
+@@ -246,7 +251,9 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+     val context = context.applicationContext
+     val data: MutableList<PersistableBundle> = ArrayList()
+     for (location in mDeferredLocations) {
+-      val timestamp = location.time
++      // MOVE Apayao: the time since the phone was started, here and below. By the time of day no location was newer
++      // any more once the phone's clock had been put back, for as long as it had been ahead.
++      val timestamp = location.elapsedRealtimeNanos
+ 
+       // Some devices may broadcast the same location multiple times (mostly twice) so we're filtering out these locations,
+       // so only one location at the specific timestamp can schedule a job.
+@@ -262,8 +269,35 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+       mDeferredDistance = 0.0
+       mDeferredLocations.clear()
+ 
+-      // Schedule new job.
+-      taskManagerUtils.scheduleJob(context, mTask, data)
++      if (mService != null) {
++        // MOVE Apayao: the foreground service keeps the app alive, so no job is needed. Since Android 16 an app may
++        // run about 75 jobs an hour, also beside its foreground service: with one job for every location that was
++        // over after six minutes, and every later location waited.
++        executeTaskNow(context, data)
++      } else {
++        // Schedule new job.
++        taskManagerUtils.scheduleJob(context, mTask, data)
++      }
++    }
++  }
++
++  private fun executeTaskNow(context: Context, data: List<PersistableBundle>) {
++    // A job also kept the processor awake for its task.
++    val wakeLock = stayAwake(context)
++    executeTaskWithLocationBundles(toLocationBundles(data)) { wakeLock?.release() }
++  }
++
++  private fun stayAwake(context: Context): PowerManager.WakeLock? {
++    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return null
++    return try {
++      powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "expo-location:task").apply {
++        // Its time may be over before the task is: releasing it once more must not throw then.
++        setReferenceCounted(false)
++        acquire(MAX_TASK_EXECUTION_TIME_MS)
++      }
++    } catch (e: SecurityException) {
++      Log.w(TAG, "The app may not keep the processor awake.", e)
++      null
+     }
+   }
+ 
+@@ -281,7 +315,8 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+     val options: Arguments = MapHelper(task.options)
+     val distance = options.getDouble("deferredUpdatesDistance")
+     val interval = options.getLong("deferredUpdatesInterval")
+-    return newestLocation.time - oldestLocation.time >= interval && mDeferredDistance >= distance
++    val passed = (newestLocation.elapsedRealtimeNanos - oldestLocation.elapsedRealtimeNanos) / 1_000_000
++    return passed >= interval && mDeferredDistance >= distance
+   }
+ 
+   private fun preparePendingIntent(): PendingIntent {
+@@ -314,6 +349,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+   companion object {
+     private const val TAG = "LocationTaskConsumer"
+     private const val FOREGROUND_SERVICE_KEY = "foregroundService"
++    private const val MAX_TASK_EXECUTION_TIME_MS = 15_000L // as long as TaskService lets a job run
+     private var sLastTimestamp: Long = 0
+     fun shouldUseForegroundService(options: Map<String?, Any?>): Boolean {
+       return options.containsKey(FOREGROUND_SERVICE_KEY)

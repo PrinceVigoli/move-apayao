@@ -1,25 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   HOLD_IDLE,
+  SOS_ACTION_DISABLED_TEXT,
+  SOS_ACTION_TONES,
   SOS_ACTIVE_POLL_MS,
   SOS_CANCEL_RETRY_MS,
+  SOS_CLOSED_BODY,
+  SOS_CLOSED_TITLE,
   SOS_FIX_MAX_AGE_MS,
   SOS_HOLD_MS,
   SOS_LOCATION_BACKOFF_MS,
   SOS_LOCATION_INTERVAL_MS,
   SOS_LOCATION_RETRY_MS,
+  SOS_PAGE_BG,
   SOS_RAISE_RETRY_MS,
   applyActivePoll,
   applyCancelResult,
   applyLocationResult,
   applyRaiseResult,
   canCancelSos,
+  closedByOffice,
   createSosState,
   holdJustFired,
+  holdOutcome,
   holdProgress,
   holdReducer,
   holdSecondsLeft,
+  holdStep,
   locationBody,
   mergeStickyCancel,
   nextTriggerState,
@@ -29,6 +38,7 @@ import {
   sosNotSentBody,
   sosOverlayPlacement,
   sosOwnerFrom,
+  sosSentBody,
   raiseBody,
   requestSosCancel,
   showNoSignal,
@@ -38,13 +48,14 @@ import {
   sosOutboxNext,
   sosSmsText,
   sosSmsUrl,
-  supportPhoneFrom,
+  takesSms,
   withFix,
   type HoldState,
   type SosFix,
   type SosHttpResult,
   type SosLocalState,
 } from "./sos-core";
+import { contrastRatio } from "./contrast";
 import { locationTaskShouldRun, sosNoticeKey, taskTickAction } from "./location-mode";
 import { NO_ACTIVE_WORK, resolveDriverGate, withSosWork } from "./driver-gates";
 
@@ -412,7 +423,6 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
     ["trip", "[id]"],
     ["trip", "[id]", "navigate"],
     ["trip", "[id]", "chat"],
-    ["shift-check"],
   ]) {
     assert.equal(sosOverlayPlacement(s), null, s.join("/"));
   }
@@ -422,7 +432,7 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
   for (const tab of ["trips", "earnings", "charging", "profile"]) {
     assert.equal(sosOverlayPlacement(["(tabs)", tab]), "tabs", tab);
   }
-  for (const s of [["account"], ["wellness"], ["legal", "[doc]"], ["+not-found"]]) {
+  for (const s of [["account"], ["faq"], ["wellness"], ["legal", "[doc]"], ["+not-found"]]) {
     assert.equal(sosOverlayPlacement(s), "side", s.join("/"));
   }
 });
@@ -499,6 +509,135 @@ test("active poll: the raise landed but its answer was lost -> adopt it", () => 
   assert.equal(r.state?.sosId, 41);
 });
 
+// --- What an open SOS says -----------------------------------------------------------
+
+const WITH_PLACE = "The MOVE Apayao office has been alerted with your location.";
+const WITHOUT_PLACE =
+  "The MOVE Apayao office has your SOS, but not where you are. Turn on Location, or call and tell them.";
+
+test("an open SOS speaks of the driver's location only when the office got one", () => {
+  assert.equal(sosSentBody(opened()), WITH_PLACE);
+  // Location is off: the alert goes out without a place.
+  const none = applyRaiseResult(fresh(null), ok(OPEN), T0).state!;
+  assert.equal(sosSentBody(none), WITHOUT_PLACE);
+  assert.equal(sosSentBody(parseSosState(JSON.stringify(none))!), WITHOUT_PLACE, "after a restart too");
+  // Location is turned on: the page changes by itself, but not before the place has arrived.
+  const found = withFix(none, { ...FIX, capturedAt: T0 + 20_000 });
+  assert.equal(sosSentBody(found), WITHOUT_PLACE, "found");
+  const failed = applyLocationResult(found, NET, T0 + 20_000).state!;
+  assert.equal(sosSentBody(failed), WITHOUT_PLACE, "found, but no signal");
+  assert.equal(sosSentBody(applyLocationResult(failed, ok(OPEN, { stored: false }), T0 + 40_000).state!), WITHOUT_PLACE, "not taken");
+  const there = applyLocationResult(failed, ok(OPEN, { stored: true }), T0 + 40_000).state!;
+  assert.equal(sosSentBody(there), WITH_PLACE);
+  // From then on it stays, whatever becomes of the next one.
+  assert.equal(sosSentBody(applyLocationResult(there, NET, T0 + 60_000).state!), WITH_PLACE);
+  assert.equal(sosSentBody(applyLocationResult(there, ok(OPEN, { stored: false }), T0 + 60_000).state!), WITH_PLACE);
+  assert.equal(sosSentBody(parseSosState(JSON.stringify(there))!), WITH_PLACE, "after a restart too");
+  // No signal for long, and no new place: the old one was left out of the alert.
+  const old = applyRaiseResult(fresh({ ...FIX, capturedAt: T0 - SOS_FIX_MAX_AGE_MS - 1 }), ok(OPEN), T0).state!;
+  assert.equal(sosSentBody(old), WITHOUT_PLACE);
+});
+
+test("an SOS taken over from the server: this phone does not know if the office has a place", () => {
+  const adopted = applyActivePoll(null, { sos: OPEN, requestedAt: T0 }, OWNER, T0).state!;
+  assert.equal(sosSentBody(adopted), "The MOVE Apayao office has your SOS.");
+  // From here on this phone sends where it is.
+  const found = withFix(adopted, { ...FIX, capturedAt: T0 + 20_000 });
+  assert.equal(sosSentBody(found), "The MOVE Apayao office has your SOS.");
+  assert.equal(sosSentBody(applyLocationResult(found, ok(OPEN, { stored: true }), T0 + 20_000).state!), WITH_PLACE);
+});
+
+test("an SOS that the app before this one stored: its place went with the alert", () => {
+  const { placeSent: _, ...before } = opened();
+  assert.equal(sosSentBody(parseSosState(JSON.stringify(before))!), WITH_PLACE);
+  assert.equal(sosSentBody(parseSosState(JSON.stringify({ ...before, fix: null }))!), WITHOUT_PLACE);
+});
+
+test("wiring: the SOS page and the spoken text say that same sentence", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(
+    read("../components/SosScreen.tsx"),
+    /state\?\.phase === "open"\) \{\s*title = SOS_SENT_TITLE;\s*body = sosSentBody\(state\);\s*\}/,
+  );
+  assert.match(
+    read("../contexts/SosContext.tsx"),
+    /if \(state && event === "accepted"\) \{[\s\S]*?announceForAccessibility\(`\$\{SOS_SENT_TITLE\}\. \$\{sosSentBody\(state\)\}`\);\s*\} else if/,
+  );
+});
+
+test("who closed an SOS: the office, unless the driver asked for it himself", () => {
+  assert.equal(closedByOffice(opened()), true);
+  // The office closed it before this phone knew that it had arrived.
+  assert.equal(closedByOffice(fresh()), true);
+  // "I'm safe" was confirmed, also while the SOS was still being sent.
+  assert.equal(closedByOffice(requestSosCancel(opened(), T0)), false);
+  assert.equal(closedByOffice(requestSosCancel(fresh(), T0)), false);
+  // Nothing known about it: nothing is said about the office.
+  assert.equal(closedByOffice(null), false);
+});
+
+test("wiring: a box says that the office closed the SOS; after the driver's own \"I'm safe\" there is none", () => {
+  assert.equal(SOS_CLOSED_TITLE, "SOS closed");
+  assert.equal(
+    SOS_CLOSED_BODY,
+    "The MOVE Apayao office has closed your SOS. If you still need help, hold the SOS button again or call 911.",
+  );
+  const context = readFileSync(new URL("../contexts/SosContext.tsx", import.meta.url), "utf8");
+  // At "closed" the record is gone: the last one known is looked at, read before the new one is set.
+  assert.match(context, /sosRef\.current = sos;/);
+  assert.match(context, /const before = sosRef\.current;\s*setSos\(state\);/);
+  assert.match(
+    context,
+    /event === "closed"\) \{\s*setVisible\(false\);\s*(\/\/[^\n]*\s*)?if \(closedByOffice\(before\)\) tellClosed\(\);\s*else AccessibilityInfo\.announceForAccessibility\("Your SOS is closed\."\);/,
+  );
+  assert.equal(context.match(/Alert\.alert\(/g)?.length, 1);
+  // A locked phone, or the call to 911 in front: the box comes when the driver is back.
+  assert.match(
+    context,
+    /const show = \(\) => Alert\.alert\(SOS_CLOSED_TITLE, SOS_CLOSED_BODY\);\s*if \(AppState\.currentState === "active"\) return show\(\);\s*const sub = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) return;\s*sub\.remove\(\);\s*show\(\);/,
+  );
+});
+
+test("wiring: no window of Google stands between the driver and an SOS while Location is off", () => {
+  // Without this, Android asks "turn on Location?" over the SOS page, and nothing is sent until the driver answers.
+  const noWindow = (path: string, call: RegExp) =>
+    [...readFileSync(new URL(path, import.meta.url), "utf8").matchAll(call)].map((m) =>
+      /mayShowUserSettingsDialog: false/.test(m[1]!),
+    );
+  const once = /getCurrentPositionAsync\(\{([\s\S]*?)\}\)/g;
+  const watch = /watchPositionAsync\(\s*(?:\/\/[^\n]*\s*)?\{([\s\S]*?)\},\s*\(pos\)/g;
+  assert.deepEqual(noWindow("../contexts/SosContext.tsx", once), [true]);
+  // Only going online, the driver's own tap, may open it: not a shift brought back, nor the position every 45 s of a ride.
+  assert.deepEqual(noWindow("../contexts/DriverStatusContext.tsx", once), [false, true, true]);
+  // The window pauses the app, and these begin again when it is back: in the chat it opened without end.
+  assert.deepEqual(noWindow("../contexts/DriverStatusContext.tsx", watch), [true]);
+  assert.deepEqual(noWindow("../hooks/useTypingLock.ts", watch), [true]);
+  assert.deepEqual(noWindow("../app/trip/[id]/navigate.tsx", watch), [true]);
+});
+
+test("wiring: an SOS does not wait for a place that cannot come", () => {
+  const context = readFileSync(new URL("../contexts/SosContext.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const fresh = context.match(/async function freshFix\([\s\S]*?\n\}\n/)?.[0] ?? "";
+  // Location off is known at once: Google is not asked.
+  assert.match(
+    fresh,
+    /if \(recent\) return here\(recent\);\s*if \(\(await Location\.hasServicesEnabledAsync\(\)\.catch\(\(\) => null\)\) === false\) return null;/,
+  );
+  // Behind the call to 911, or with the phone locked, the 10 s limit stands still: the alert goes without a place then.
+  // Also when the app is behind already as the wait begins: no change is told any more.
+  assert.match(
+    fresh,
+    /if \(step !== "raise"\) return;\s*if \(AppState\.currentState !== "active"\) return resolve\(null\);\s*left = AppState\.addEventListener\("change", \(next\) => \{\s*if \(next !== "active"\) resolve\(null\);\s*\}\);/,
+  );
+  // A place came, so Location is on: the updates behind the page ask at once too, not at the next check within 30 s.
+  // The driver may put the phone away now, and the office must go on getting places.
+  assert.match(fresh, /clearTimeout\(timer\);\s*left\?\.remove\(\);\s*return pos && here\(pos\);/);
+  assert.match(
+    context,
+    /function here\(pos: Location\.LocationObject\): SosFix \| null \{\s*void askForPositionsAgain\(\)\.catch\(\(\) => undefined\);\s*return toFix\(pos\);\s*\}/,
+  );
+});
+
 // --- Restore after restart -----------------------------------------------------------
 
 test("restore: a stored sending SOS raises again at once with the same id", () => {
@@ -553,8 +692,21 @@ test("no signal copy and SMS fallback", () => {
   assert.equal(showSmsFallback({ supportPhone: null, deviceOffline: true, state: failing }), false);
   assert.equal(showSmsFallback({ supportPhone: "+639171234567", deviceOffline: true, state: fresh() }), true);
   assert.equal(showSmsFallback({ supportPhone: "+639171234567", deviceOffline: false, state: opened() }), false);
-  assert.equal(supportPhoneFrom("  "), null);
-  assert.equal(supportPhoneFrom(" 0917 "), "0917");
+});
+
+test("an SMS goes only to a mobile; a landline gets the call button alone", () => {
+  assert.equal(takesSms("09171234567"), true);
+  assert.equal(takesSms("+639171234567"), true);
+  for (const landline of ["0781234567", "078123456", "0281234567", "+63781234567"]) {
+    assert.equal(takesSms(landline), false, landline);
+    assert.equal(showSmsFallback({ supportPhone: landline, deviceOffline: true, state: fresh() }), false, landline);
+  }
+  assert.equal(takesSms(null), false);
+  const screen = readFileSync(new URL("../components/SosScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /\{officePhone && state && state\.phase !== "refused" && \(\s*<SosActionButton\s*title=\{SOS_CALL_OFFICE\}/);
+  assert.match(screen, /\{sms && \(\s*<SosActionButton\s*title=\{SOS_SEND_SMS\}/);
+  const card = readFileSync(new URL("../components/SosNotSentCard.tsx", import.meta.url), "utf8");
+  assert.match(card, /\{officePhone && \([\s\S]*?\{SOS_CALL_OFFICE\}[\s\S]*?\{takesSms\(officePhone\) && \([\s\S]*?\{SOS_SEND_SMS\}/);
 });
 
 test("SMS text and link", () => {
@@ -580,4 +732,85 @@ test("an open SOS defers every gate but wrong_app, even with work unknown", () =
   assert.equal(resolveDriverGate({ ...base, locationOff: true }).deferred, true);
   assert.equal(resolveDriverGate({ ...base, needsMunicipality: true }).stopsBroadcasting, false);
   assert.equal(resolveDriverGate({ ...base, wrongApp: true }).deferred, false);
+});
+
+// --- Release 2 (D03): a tap opens the SOS screen, and never sends ---------------------
+
+test("SOS button: a tap or an early release opens the SOS screen, and does not send", () => {
+  const down = holdReducer(HOLD_IDLE, { type: "press_in", now: T0 });
+  for (const heldMs of [0, 80, 1_500, SOS_HOLD_MS - 1]) {
+    const up = holdReducer(down, { type: "release", now: T0 + heldMs });
+    assert.equal(holdOutcome(down, up, false), "open_screen", `${heldMs} ms`);
+  }
+  // Still holding: nothing yet.
+  assert.equal(holdOutcome(HOLD_IDLE, down, false), "none");
+  assert.equal(holdOutcome(down, holdReducer(down, { type: "tick", now: T0 + 1_000 }), false), "none");
+});
+
+test("SOS button: the full hold fires once; letting go afterwards does nothing more", () => {
+  const down = holdReducer(HOLD_IDLE, { type: "press_in", now: T0 });
+  const fired = holdReducer(down, { type: "tick", now: T0 + SOS_HOLD_MS });
+  assert.equal(holdOutcome(down, fired, false), "fired");
+  assert.equal(holdOutcome(fired, holdReducer(fired, { type: "tick", now: T0 + 4_000 }), true), "none");
+  assert.equal(holdOutcome(fired, holdReducer(fired, { type: "release", now: T0 + 5_000 }), true), "none");
+  // The timer was late: the release itself completes the hold.
+  assert.equal(holdOutcome(down, holdReducer(down, { type: "release", now: T0 + SOS_HOLD_MS }), false), "fired");
+});
+
+test("SOS button: after any release nothing is held, so no full ring stays on the button", () => {
+  const down = holdStep(HOLD_IDLE, { type: "press_in", now: T0 }, false);
+  assert.deepEqual(down, { state: { kind: "holding", startedAt: T0 }, outcome: "none" });
+  // Completed by the release itself: sent once, and ready again.
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + SOS_HOLD_MS }, false), {
+    state: HOLD_IDLE,
+    outcome: "fired",
+  });
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + 900 }, false), {
+    state: HOLD_IDLE,
+    outcome: "open_screen",
+  });
+  const fired = holdStep(down.state, { type: "tick", now: T0 + SOS_HOLD_MS }, false);
+  assert.deepEqual(fired, { state: { kind: "fired" }, outcome: "fired" });
+  assert.deepEqual(holdStep(fired.state, { type: "release", now: T0 + 5_000 }, true), {
+    state: HOLD_IDLE,
+    outcome: "none",
+  });
+});
+
+test("SOS button: with an SOS active a tap opens its screen", () => {
+  assert.equal(holdOutcome(HOLD_IDLE, HOLD_IDLE, true), "open_screen");
+  assert.equal(holdOutcome(HOLD_IDLE, HOLD_IDLE, false), "none");
+});
+
+test("SOS screen: every button can be read on its own colour", () => {
+  for (const [name, tone] of Object.entries(SOS_ACTION_TONES)) {
+    assert.ok(contrastRatio(tone.text, tone.background ?? SOS_PAGE_BG) >= 4.5, name);
+  }
+  // A disabled button ("I'm safe" with no signal) is grey, but still readable.
+  for (const surface of [SOS_ACTION_TONES.outline.background!, SOS_PAGE_BG]) {
+    assert.ok(contrastRatio(SOS_ACTION_DISABLED_TEXT, surface) >= 4.5);
+  }
+  // The outline button's edge is what marks it as a button.
+  assert.ok(contrastRatio(SOS_ACTION_TONES.outline.edge!, SOS_PAGE_BG) >= 3);
+});
+
+test("wiring: only the hold (or a screen reader's confirm) sends; the screen has no dark-theme buttons", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const button = read("../components/SosButton.tsx");
+  assert.match(button, /outcome === "fired"\) \{\s*stopTimer\(\);\s*void sos\.trigger\(\);/);
+  assert.match(button, /outcome === "open_screen"\) \{\s*stopTimer\(\);\s*sos\.open\(\);/);
+  assert.equal(button.match(/sos\.trigger\(\)/g)?.length, 2);
+  // The same button in both builds.
+  assert.doesNotMatch(button, /APP_VARIANT|IN_APP_NAVIGATION/);
+  const screen = read("../components/SosScreen.tsx");
+  assert.doesNotMatch(screen, /components\/ui\/Button/);
+  assert.match(screen, /<SosActionButton/);
+  // "Call 911" stands once: with large text right under the title, else first of the buttons.
+  assert.equal(screen.match(/title=\{SOS_CALL_911\}/g)?.length, 1);
+  assert.match(screen, /const callFirst = useWindowDimensions\(\)\.fontScale >= 1\.3;/);
+  assert.match(screen, /\{title\}\s*<\/Text>\s*\{callFirst && call911\}/);
+  assert.match(screen, /<View style=\{styles\.actions\}>\s*\{!callFirst && call911\}/);
+  const action = read("../components/SosActionButton.tsx");
+  assert.match(action, /minHeight: 56/);
+  assert.match(action, /fontSize: 18/);
 });

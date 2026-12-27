@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, StyleSheet, Alert } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
@@ -14,23 +14,29 @@ import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
-import { openSupportEmail } from "@/lib/legal";
-import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
+import { contactSupport } from "@/lib/legal";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { driverGreeting } from "@/lib/greeting";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
+import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
+import { shiftWords } from "@/lib/shift-words";
+import { dutyWord } from "@/lib/shown-duty";
+import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
+import { LguVoiceRow } from "@/components/LguVoiceRow";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
 import { WellnessProfileRow } from "@/components/WellnessProfileRow";
 import { vehicleTypeLabel } from "@/lib/vehicle-label";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
+const WORDS = shiftWords(APP_VARIANT);
+
 export default function ProfileScreen() {
   const colors = useColors();
-  const { signOut } = useAuth();
+  const { signOut, user: account } = useAuth();
   const router = useRouter();
-  const { isOnline, goOffline } = useDriverStatus();
-  const offlineMap = useOfflineMapPrompt({ autoShow: false });
+  const { isOnline, duty, goOffline } = useDriverStatus();
   const navVoice = useNavVoiceSettings();
   // Part 25: "Navigation voice: English / Filipino". Shown once the build has
   // a speech engine (see lib/nav-voice.ts); Filipino only with a device voice.
@@ -41,7 +47,10 @@ export default function ProfileScreen() {
   const { data, isLoading } = useGetProfile();
   const user = data?.user;
   const dp = data?.driverProfile;
+  // As on Home: without signal the letter saved with the session, or the person icon.
+  const initial = driverGreeting(user?.fullName).initial ?? account?.initial;
 
+  const [signingOut, setSigningOut] = useState(false);
   const confirmSignOut = () => {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
@@ -49,10 +58,17 @@ export default function ProfileScreen() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
-          // An SOS on this phone: ask before going offline (review I4).
-          if (!(await confirmSignOutWithSos())) return;
-          if (isOnline) await goOffline();
-          await signOut({ sosConfirmed: true });
+          setSigningOut(true);
+          try {
+            // An SOS on this phone: ask before going offline (review I4).
+            if (!(await confirmSignOutWithSos())) return;
+            // E-jeep taps that were not sent yet, for up to 12 seconds: also before the duty ends.
+            if (!(await confirmSignOutWithTaps())) return;
+            if (isOnline) await goOffline();
+            await signOut({ sosConfirmed: true, taps: "delete" });
+          } finally {
+            setSigningOut(false);
+          }
         },
       },
     ]);
@@ -66,47 +82,51 @@ export default function ProfileScreen() {
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <Text style={[styles.avatarText, { color: colors.accent }]}>
-            {(user?.fullName || user?.email || "D").charAt(0).toUpperCase()}
-          </Text>
+          {initial ? (
+            <Text style={[styles.avatarText, { color: colors.accent }]}>{initial}</Text>
+          ) : (
+            <Feather name="user" size={28} color={colors.accent} />
+          )}
         </View>
         <View style={{ flex: 1 }}>
           {isLoading ? (
             <Skeleton style={{ height: 26, width: 160 }} />
           ) : (
             <Text style={[styles.name, { color: colors.foreground }]} accessibilityRole="header">
-              {user?.fullName || "Driver"}
+              {user?.fullName || "Your profile"}
             </Text>
           )}
           <View style={styles.statusLine}>
             <View
               style={[
                 styles.statusDot,
-                { backgroundColor: isOnline ? colors.success : colors.mutedForeground },
+                { backgroundColor: duty === "on" ? colors.success : colors.mutedForeground },
               ]}
             />
             <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-              {isOnline ? "Online" : "Offline"}
+              {dutyWord(duty, WORDS)}
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Rating + trips */}
-      <StatRow style={styles.statsRow}>
-        <StatTile
-          icon="star"
-          label="Rating"
-          value={dp?.rating != null ? dp.rating.toFixed(1) : "—"}
-          style={styles.statTile}
-        />
-        <StatTile
-          icon="check-circle"
-          label="Trips"
-          value={String(dp?.totalTrips ?? 0)}
-          style={styles.statTile}
-        />
-      </StatRow>
+      {/* Both count C-trike rides only: an LGU driver would always see 0. */}
+      {APP_VARIANT === "trike" && (
+        <StatRow style={styles.statsRow}>
+          <StatTile
+            icon="star"
+            label="Rating"
+            value={dp ? ratingText(dp.rating) : "--"}
+            style={styles.statTile}
+          />
+          <StatTile
+            icon="check-circle"
+            label="Trips"
+            value={dp ? String(dp.totalTrips) : "--"}
+            style={styles.statTile}
+          />
+        </StatRow>
+      )}
 
       {/* Part 18: E-Jeep "My work" summary (renders nothing in the Trike build). */}
       <WorkSummaryCard enabled={user?.role === "driver"} />
@@ -150,6 +170,7 @@ export default function ProfileScreen() {
         <ListRow icon="credit-card" label="License" value={dp?.licenseNumber || "—"} inlineValue />
       </Card>
 
+      {APP_VARIANT !== "trike" && <LguVoiceRow />}
       {showNavVoice && (
         <>
           <SectionTitle title="Navigation voice" />
@@ -177,7 +198,12 @@ export default function ProfileScreen() {
 
       <SectionTitle title="Legal & support" />
       <Card padding={space.sm} style={styles.card}>
-        <ListRow icon="map" label="Offline map" onPress={offlineMap.open} divider />
+        <ListRow
+          icon="message-square"
+          label="Common questions"
+          onPress={() => router.push("/faq" as never)}
+          divider
+        />
         <ListRow
           icon="file-text"
           label="Terms of Service"
@@ -193,23 +219,18 @@ export default function ProfileScreen() {
         <ListRow
           icon="help-circle"
           label="Help & support"
-          onPress={() => openSupportEmail()}
+          onPress={contactSupport}
           external
           accessibilityHint="Opens your email app"
         />
       </Card>
-
-      <OfflineMapSetupSheet
-        visible={offlineMap.visible}
-        onDone={offlineMap.markDone}
-        onLater={offlineMap.remindLater}
-      />
 
       <Button
         title="Sign out"
         variant="destructiveOutline"
         icon={<Feather name="log-out" size={18} color={colors.destructiveText} />}
         onPress={confirmSignOut}
+        loading={signingOut}
         style={{ marginTop: space.sm }}
       />
     </TabScreen>

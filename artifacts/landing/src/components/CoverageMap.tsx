@@ -15,13 +15,13 @@ import {
 
 const browserMapsKey = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_API_KEY?.trim();
 
-/** Line colour and weight per service; the coverage legend uses the same colours. */
+/** Line colours per service, the same as in the passenger app; the coverage legend uses them too. */
 export const COVERAGE_LINE_STYLE: Record<
   CoverageLayer["kind"],
-  { color: string; weight: number }
+  { color: string; edge: string }
 > = {
-  ejeep: { color: "#1B5E3A", weight: 6 },
-  etrike: { color: "#C2410C", weight: 5 },
+  ejeep: { color: "#FFB020", edge: "#8A5A00" },
+  etrike: { color: "#1D4F8C", edge: "#FFFFFF" },
 };
 
 function stopMarkerIcon(index: number, total: number) {
@@ -82,11 +82,20 @@ export function CoverageMap({ layers }: { layers: CoverageLayer[] }) {
             <FitGoogleRoute path={points} />
             {layers.map((layer) => (
               <GooglePolyline
+                key={`${layer.key}-edge`}
+                path={layer.path}
+                strokeColor={COVERAGE_LINE_STYLE[layer.kind].edge}
+                strokeWeight={9}
+                zIndex={1}
+              />
+            ))}
+            {layers.map((layer) => (
+              <GooglePolyline
                 key={layer.key}
                 path={layer.path}
                 strokeColor={COVERAGE_LINE_STYLE[layer.kind].color}
-                strokeWeight={COVERAGE_LINE_STYLE[layer.kind].weight}
-                strokeOpacity={0.9}
+                strokeWeight={6}
+                zIndex={2}
               />
             ))}
             {layers.flatMap((layer) =>

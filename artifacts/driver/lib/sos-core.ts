@@ -46,6 +46,10 @@ export const SOS_RELEASED_EARLY = "Released early. SOS not sent. Hold for 3 seco
 export const SOS_SENT_TITLE = "SOS sent";
 export const SOS_SENDING_TITLE = "Sending SOS…";
 export const SOS_SENT_BODY = "The MOVE Apayao office has been alerted with your location.";
+export const SOS_SENT_NO_PLACE_BODY =
+  "The MOVE Apayao office has your SOS, but not where you are. Turn on Location, or call and tell them.";
+/** Raised on another phone, or before this app was installed again. */
+export const SOS_SENT_ELSEWHERE_BODY = "The MOVE Apayao office has your SOS.";
 export const SOS_SENDING_BODY = "Keep the app open if you can. We keep trying until the office gets it.";
 export const SOS_NO_SIGNAL = "No signal — still trying. Call 911 if you can.";
 export const SOS_ACKNOWLEDGED = "The office has seen your SOS and is responding.";
@@ -57,6 +61,10 @@ export const SOS_CANCEL_CONFIRM_TITLE = "Cancel SOS?";
 export const SOS_CANCEL_CONFIRM_BODY = "Only cancel if you are safe. The office will see that you cancelled it.";
 export const SOS_CANCEL_PENDING = "Your cancel will be sent as soon as there is signal.";
 export const SOS_CANCEL_NEEDS_SIGNAL = "Saved — reconnect to cancel.";
+/** The office closed it, not the driver. */
+export const SOS_CLOSED_TITLE = "SOS closed";
+export const SOS_CLOSED_BODY =
+  "The MOVE Apayao office has closed your SOS. If you still need help, hold the SOS button again or call 911.";
 export const SOS_REFUSED = "This account cannot send an SOS. Call 911 if you need help.";
 export const SOS_ARM_TITLE = "Emergency";
 export const SOS_ARM_BODY = "Hold the SOS button for 3 seconds to alert the MOVE Apayao office with your location.";
@@ -79,6 +87,20 @@ export const SOS_SIGN_OUT_OPEN =
   "The office still has your SOS open, but signing out stops sharing your location with them.";
 export const SOS_SIGN_OUT_STAY = "Stay signed in";
 export const SOS_SIGN_OUT_CONFIRM = "Sign out anyway";
+
+// --- Colours of the SOS screen (light in every theme) ---------------------------
+
+export const SOS_RED = "#C81E1E";
+export const SOS_PAGE_BG = "#FFF5F5";
+export type SosActionTone = "solid" | "outline" | "plain";
+/** Null: no fill, or no edge. */
+export const SOS_ACTION_TONES: Record<SosActionTone, { text: string; background: string | null; edge: string | null }> = {
+  solid: { text: "#FFFFFF", background: SOS_RED, edge: null },
+  outline: { text: "#7F1D1D", background: "#FFFFFF", edge: "#7F1D1D" },
+  plain: { text: "#1F2937", background: null, edge: null },
+};
+/** Grey, not faded: a button that waits for signal must still be readable. */
+export const SOS_ACTION_DISABLED_TEXT = "#4B5563";
 
 // --- State --------------------------------------------------------------------
 
@@ -110,6 +132,8 @@ export interface SosLocalState {
   acknowledged: boolean;
   /** The newest fix known; sent with the raise and used for the SMS text. */
   fix: SosFix | null;
+  /** A place reached the office: with the raise, or later. */
+  placeSent: boolean;
   raiseAttempts: number;
   nextRaiseAt: number;
   /** The last raise attempt got no answer (or a server error). */
@@ -158,6 +182,7 @@ export function createSosState(input: {
     phase: "sending",
     acknowledged: false,
     fix: input.fix,
+    placeSent: false,
     raiseAttempts: 0,
     // Due at once: the first raise goes out as soon as it is stored.
     nextRaiseAt: input.now,
@@ -203,6 +228,8 @@ export function parseSosState(raw: string | null): SosLocalState | null {
     phase: s.phase,
     acknowledged: s.acknowledged === true,
     fix: validFix(s.fix),
+    // A record of the app before: its fix went with the alert.
+    placeSent: typeof s.placeSent === "boolean" ? s.placeSent : validFix(s.fix) !== null,
     raiseAttempts: isFiniteNumber(s.raiseAttempts) ? s.raiseAttempts : 0,
     nextRaiseAt: isFiniteNumber(s.nextRaiseAt) ? s.nextRaiseAt : 0,
     raiseFailing: s.raiseFailing === true,
@@ -303,8 +330,8 @@ export function sosNotDelivered(state: SosLocalState | null): boolean {
 
 /**
  * I3 (C16): where the shared SOS button floats, from the route segments.
- * Null where the screen places its own (Home/Runs, trip, navigate, the
- * pre-shift check) or no one is signed in (auth): never two on a screen.
+ * Null where the screen places its own (Home/Runs, trip, navigate) or no one
+ * is signed in (auth): never two on a screen.
  * "tabs": just above the floating tab bar, right. "side": right edge, a bit
  * above the middle, clear of headers, top banners and bottom actions.
  */
@@ -314,7 +341,6 @@ export function sosOverlayPlacement(segments: readonly string[]): "tabs" | "side
   if (first === "(tabs)") return second === undefined || second === "index" ? null : "tabs";
   // Trip, navigate and (fix round 2) the chat header place their own.
   if (first === "trip") return null;
-  if (first === "shift-check") return null;
   return "side";
 }
 
@@ -359,7 +385,7 @@ export function sosOutboxNext(state: SosLocalState | null, now: number): SosOutb
 }
 
 /** Whether a location send needs a fresh fix (the raise can go without one). */
-export function sosStepWantsFix(step: SosOutboxStep): boolean {
+export function sosStepWantsFix(step: SosOutboxStep): step is { kind: "raise" } | { kind: "location" } {
   return step.kind === "raise" || step.kind === "location";
 }
 
@@ -404,6 +430,12 @@ export function sendableFix(fix: SosFix | null, now: number): SosFix | null {
   return now - fix.capturedAt <= SOS_FIX_MAX_AGE_MS ? fix : null;
 }
 
+/** What an open SOS says, on the page and aloud: it speaks of the location only when the office got one. */
+export function sosSentBody(state: Pick<SosLocalState, "placeSent" | "requestId">): string {
+  if (state.placeSent) return SOS_SENT_BODY;
+  return state.requestId === null ? SOS_SENT_ELSEWHERE_BODY : SOS_SENT_NO_PLACE_BODY;
+}
+
 /**
  * POST /drivers/me/sos/:id/location body, or null without a fix to send: no
  * fix, one too old, or one captured before the SOS was raised (the server
@@ -443,6 +475,7 @@ function adoptOpen(state: SosLocalState, sos: ServerSos, now: number): SosLocalS
     acknowledged: sos.acknowledged === true,
     raiseFailing: false,
     openedAt: opening ? now : state.openedAt,
+    placeSent: state.placeSent || (opening && sendableFix(state.fix, now) !== null),
     // The raise carried its own point; with no fix, send one as soon as there is.
     nextLocationAt: opening
       ? sendableFix(state.fix, now)
@@ -511,7 +544,11 @@ export function applyLocationResult(state: SosLocalState, result: SosHttpResult,
     if (sos && !isOpenStatus(sos.status)) return { state: null, event: "closed" };
     // A stale id is applied to the current open SOS: follow the server's id.
     const next = sos ? adoptOpen(state, sos, now) : state;
-    return { state: { ...next, nextLocationAt: now + SOS_LOCATION_INTERVAL_MS }, event: "updated" };
+    const stored = (result.body as { stored?: unknown } | null)?.stored !== false;
+    return {
+      state: { ...next, placeSent: next.placeSent || stored, nextLocationAt: now + SOS_LOCATION_INTERVAL_MS },
+      event: "updated",
+    };
   }
   if (result.kind === "http") {
     // 409 SOS_CLOSED: this id is closed, stop sending for it. 404: the id is
@@ -555,6 +592,11 @@ export function requestSosCancel(state: SosLocalState, now: number): SosLocalSta
   if (state.phase === "refused") return null;
   if (state.cancelRequested) return state;
   return { ...state, cancelRequested: true, nextCancelAt: now };
+}
+
+/** Who closed an SOS, from the last state known before it closed: the office, unless "I'm safe" was confirmed. */
+export function closedByOffice(before: Pick<SosLocalState, "cancelRequested"> | null): boolean {
+  return before !== null && !before.cancelRequested;
 }
 
 /**
@@ -642,6 +684,32 @@ export function holdJustFired(prev: HoldState, next: HoldState): boolean {
   return prev.kind !== "fired" && next.kind === "fired";
 }
 
+/**
+ * What the SOS button does on a step (release 2, D10): a full hold sends; a
+ * tap or an early release opens the SOS screen, which has the big button and
+ * the instructions, so a tap is never silent. Only "fired" ever sends. With an
+ * SOS active nothing is held (prev and next stay idle): a tap shows its screen.
+ */
+export function holdOutcome(prev: HoldState, next: HoldState, active: boolean): "fired" | "open_screen" | "none" {
+  if (holdJustFired(prev, next)) return "fired";
+  if (next.kind !== "idle") return "none";
+  if (prev.kind === "holding") return "open_screen";
+  return prev.kind === "idle" && active ? "open_screen" : "none";
+}
+
+/**
+ * One step of the button: the state it is in next, and what it does. After a
+ * release nothing is held, also when that release completed the hold.
+ */
+export function holdStep(
+  prev: HoldState,
+  event: HoldEvent,
+  active: boolean,
+): { state: HoldState; outcome: ReturnType<typeof holdOutcome> } {
+  const next = holdReducer(prev, event);
+  return { state: event.type === "release" ? HOLD_IDLE : next, outcome: holdOutcome(prev, next, active) };
+}
+
 /** Progress of the ring, 0..1. */
 export function holdProgress(state: HoldState, now: number): number {
   if (state.kind === "fired") return 1;
@@ -657,10 +725,9 @@ export function holdSecondsLeft(state: HoldState, now: number): number {
 
 // --- Fallbacks (Part 17) -------------------------------------------------------------
 
-/** EXPO_PUBLIC_SUPPORT_PHONE, trimmed; null when unset or blank. */
-export function supportPhoneFrom(value: string | undefined | null): string | null {
-  const v = (value ?? "").trim();
-  return v.length > 0 ? v : null;
+/** Whether the office number can get an SMS: a mobile (09...), not a landline. */
+export function takesSms(phone: string | null): phone is string {
+  return phone !== null && /^(0|\+63)9\d{9}$/.test(phone);
 }
 
 /** "MOVE SOS: <driver name>, <plate>, at https://maps.google.com/?q=<lat>,<lon>". */
@@ -679,13 +746,13 @@ export function sosSmsUrl(phone: string, text: string, platform: string): string
   return `sms:${phone}${sep}body=${encodeURIComponent(text)}`;
 }
 
-/** Whether to offer "Send SMS instead": a support number and no way through. */
+/** Whether to offer "Send SMS instead": an office mobile number and no way through. */
 export function showSmsFallback(input: {
   supportPhone: string | null;
   deviceOffline: boolean;
   state: SosLocalState | null;
 }): boolean {
-  if (!input.supportPhone || !input.state) return false;
+  if (!takesSms(input.supportPhone) || !input.state) return false;
   if (input.deviceOffline) return true;
   return input.state.phase === "sending" && input.state.raiseFailing;
 }

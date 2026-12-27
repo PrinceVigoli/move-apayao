@@ -305,6 +305,16 @@ describe("arrivalNotice and speech", () => {
     assert.equal(loc?.banner, "Passenger shared their location");
   });
 
+  it("a photo is announced as a photo, never with the sentence for old apps", () => {
+    const m = msg(1, { body: "Sent a photo. Update the app to see it.", photo: { width: 4, height: 3 } });
+    assert.deepEqual(arrivalNotice([m]), {
+      banner: "Passenger sent a photo",
+      announcement: "Passenger sent a photo",
+      speech: "Passenger sent a photo",
+    });
+    assert.equal(isSpeakable(m), false);
+  });
+
   it("a burst (backfill after a reconnect) is one summary, never a storm", () => {
     const n = arrivalNotice([msg(1), msg(2), msg(3)]);
     assert.deepEqual(n, {

@@ -20,6 +20,7 @@ function trip(id: number, over: Partial<TrikeExportTrip> = {}): TrikeExportTrip 
     dropoffLat: 18.2456789,
     dropoffLon: 121.4123456,
     distanceKm: 3,
+    pickupLegKm: null,
     travelledKm: 3.2,
     travelledKmSource: "gps",
     passengerCount: 2,
@@ -69,6 +70,17 @@ test("the Excel file has the header, driver, period, totals and one row per trip
   assert.ok(!header.some((h) => /passenger (name|phone|id|ref)/i.test(h)));
 });
 
+test("the Excel file has a Rating column for the office only", async () => {
+  const input = { driver, range, trips: [trip(1)], walkUps: [], generatedAt };
+  const header = async (doc: Parameters<typeof workbook>[0]) => {
+    const row = (await workbook(doc)).getWorksheet("Trips")!.getRow(1);
+    return Array.from({ length: row.cellCount }, (_, i) => String(row.getCell(i + 1).value));
+  };
+  const own = await header(buildTrikeExport(input));
+  assert.equal(own.at(-1), "Other PHP");
+  assert.deepEqual(await header(buildTrikeExport({ ...input, forOffice: true })), [...own, "Rating"]);
+});
+
 test("the Excel file says who generated it: the driver by default, the admin when given", async () => {
   const doc = buildTrikeExport({ driver, range, trips: [trip(1)], walkUps: [], generatedAt });
   const byDriver = cellTexts((await workbook(doc)).getWorksheet("Summary")!);
@@ -107,7 +119,7 @@ test("the PDF is written for trike and e-jeep, also when the table crosses pages
   assert.equal(ejeepPdf.subarray(0, 5).toString("latin1"), "%PDF-");
 });
 
-test("totals lines: trips or runs, km, passengers, and the fare total for trike only", () => {
+test("totals lines: trips, km, passengers, and the fare total for trike only", () => {
   const trike = buildTrikeExport({ driver, range, trips: [trip(1)], walkUps: [], generatedAt });
   assert.deepEqual(
     totalLines(trike).map((l) => l.label),
@@ -117,7 +129,7 @@ test("totals lines: trips or runs, km, passengers, and the fare total for trike 
   const ejeep = buildEjeepExport({ driver, range, runs: [], generatedAt });
   assert.deepEqual(
     totalLines(ejeep).map((l) => l.label),
-    ["Runs", "Distance (measured km)", "Passengers"],
+    ["Trips", "Distance (measured km)", "Passengers"],
   );
-  assert.deepEqual(tripExportReportDocument(ejeep).kpiTables[0]!.rows.map((r) => r.label), ["Runs", "Distance (measured km)", "Passengers"]);
+  assert.deepEqual(tripExportReportDocument(ejeep).kpiTables[0]!.rows.map((r) => r.label), ["Trips", "Distance (measured km)", "Passengers"]);
 });

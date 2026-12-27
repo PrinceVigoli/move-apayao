@@ -2,14 +2,18 @@ const base = require("./app.json").expo;
 
 const VARIANTS = {
   ejeep: {
-    name: "MOVE E-Jeep Driver",
+    name: "MOVE LGU Driver",
     scheme: "moveapayaodriver",
     id: "com.moveapayao.driver",
+    locationText:
+      "MOVE LGU Driver uses your location while you are online, during trips and during an SOS, to show your vehicle to signed-in passengers and to keep you safe.",
   },
   trike: {
-    name: "MOVE Trike Driver",
+    name: "MOVE C-trike Driver",
     scheme: "moveapayaotrike",
     id: "com.moveapayao.trike",
+    locationText:
+      "MOVE C-trike Driver uses your location to show your position to passengers and match you with ride requests.",
   },
 };
 
@@ -69,6 +73,34 @@ module.exports = () => {
     ...base,
     name: variant.name,
     scheme: variant.scheme,
+    plugins: base.plugins.map((plugin) => {
+      if (Array.isArray(plugin) && plugin[0] === "expo-location") {
+        return [
+          plugin[0],
+          {
+            ...plugin[1],
+            locationAlwaysAndWhenInUsePermission: variant.locationText,
+            locationWhenInUsePermission: variant.locationText,
+          },
+        ];
+      }
+      // Only the C-trike app has a chat, so only it may use the camera.
+      if (Array.isArray(plugin) && plugin[0] === "expo-image-picker" && appVariant === "trike") {
+        return [
+          plugin[0],
+          {
+            ...plugin[1],
+            cameraPermission: "MOVE C-trike Driver uses the camera to send a photo to your passenger.",
+            photosPermission: "Choose a photo to send to your passenger.",
+          },
+        ];
+      }
+      // Only the C-trike app gets ride offers, so only it carries their sound.
+      if (plugin === "expo-notifications" && appVariant === "trike") {
+        return [plugin, { sounds: ["./assets/sounds/offer_ring.wav"] }];
+      }
+      return plugin;
+    }),
     extra: { ...base.extra, appVariant },
     ios: {
       ...base.ios,

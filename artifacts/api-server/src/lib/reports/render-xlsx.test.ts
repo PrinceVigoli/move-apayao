@@ -96,6 +96,70 @@ test("Summary: report name, period, generated line in Manila time, notes and the
   assert.ok(texts.includes("Second table"));
 });
 
+test("Summary: the small tables stand under the key figures, each with its own header", async () => {
+  const ws = (
+    await render({
+      ...doc,
+      tops: [
+        {
+          title: "Busiest days",
+          columns: [
+            { header: "Date", key: "date", type: "date" },
+            { header: "Trips", key: "trips", type: "int" },
+          ],
+          rows: [{ date: "2027-03-02", trips: 9 }],
+        },
+        {
+          title: "No driver found",
+          columns: [
+            { header: "Pickup area or terminal", key: "pickup", type: "text" },
+            { header: "Requests", key: "requests", type: "int" },
+            { header: "Passengers", key: "passengers", type: "int" },
+          ],
+          rows: [
+            { pickup: "Luna Terminal", requests: 4, passengers: 3 },
+            { pickup: "Flora Terminal", requests: "few", passengers: "few" },
+          ],
+        },
+        { title: "Busiest hours", columns: [{ header: "Hour", key: "hour", type: "text" }], rows: [] },
+      ],
+    })
+  ).getWorksheet("Summary")!;
+  const lines: string[][] = [];
+  ws.eachRow({ includeEmpty: true }, (row) => {
+    lines.push([1, 2, 3].map((i) => row.getCell(i).value).map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ""))));
+  });
+  const from = lines.findIndex(([label]) => label === "Rate");
+  assert.deepEqual(lines.slice(from + 1), [
+    ["", "", ""],
+    ["Busiest days", "", ""],
+    ["Date", "Trips", ""],
+    ["2027-03-02", "9", ""],
+    ["", "", ""],
+    ["No driver found", "", ""],
+    ["Pickup area or terminal", "Requests", "Passengers"],
+    ["Luna Terminal", "4", "3"],
+    ["Flora Terminal", "few", "few"],
+    ["", "", ""],
+    ["Busiest hours", "", ""],
+    ["No data for this period.", "", ""],
+  ]);
+  const cell = (label: string, column: number) => ws.getRow(lines.findIndex(([first]) => first === label) + 1).getCell(column);
+  for (const bold of ["Busiest days", "Date", "Busiest hours"]) assert.equal(cell(bold, 1).font?.bold, true, bold);
+  assert.ok(cell("2027-03-02", 1).value instanceof Date, "a real date");
+  assert.equal(cell("Luna Terminal", 2).value, 4);
+  assert.equal(cell("Flora Terminal", 2).alignment?.horizontal, "right", "a word in a column of numbers");
+});
+
+test("Summary: a small table with more columns than the key figures gets columns wide enough for it", async () => {
+  const column = (key: string, type: "text" | "int" | "datetime") => ({ header: key, key, type });
+  const columns = [column("plate", "text"), column("kind", "text"), column("started", "datetime"), column("minutes", "int"), column("open", "text")];
+  const ws = (await render({ ...doc, tops: [{ title: "Longest tracker outages", columns, rows: [] }] })).getWorksheet("Summary")!;
+  assert.deepEqual([1, 2, 3, 4, 5].map((i) => ws.getColumn(i).width), [44, 20, 17, 16, 20]);
+  const plain = (await render()).getWorksheet("Summary")!;
+  assert.deepEqual([1, 2, 3].map((i) => plain.getColumn(i).width), [44, 16, 16]);
+});
+
 test("detail sheets: bold frozen header, widths, real dates and numbers", async () => {
   const ws = (await render()).getWorksheet("Trips")!;
   const header = ws.getRow(1);

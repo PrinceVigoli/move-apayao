@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { useColors } from "@/hooks/useColors";
 import { MIN_TARGET, hitSlopFor, radius } from "@/constants/theme";
 
@@ -9,6 +10,8 @@ type FeatherName = React.ComponentProps<typeof Feather>["name"];
 export interface IconButtonProps {
   icon: FeatherName;
   onPress: () => void;
+  /** Plus and minus: every fast tap counts. */
+  repeats?: boolean;
   /** Required: icon-only controls must say what they do ("Back", "Trip history"). */
   accessibilityLabel: string;
   accessibilityHint?: string;
@@ -40,6 +43,7 @@ export interface IconButtonProps {
 export function IconButton({
   icon,
   onPress,
+  repeats = false,
   accessibilityLabel,
   accessibilityHint,
   variant = "plain",
@@ -75,8 +79,9 @@ export function IconButton({
       : variant === "tinted"
         ? colors.primaryStrong
         : colors.foreground);
+  const Press = repeats ? Pressable : TapOnce;
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={disabled}
       hitSlop={size < MIN_TARGET ? hitSlopFor(size) : undefined}
@@ -105,6 +110,6 @@ export function IconButton({
           color={fg}
         />
       </View>
-    </Pressable>
+    </Press>
   );
 }

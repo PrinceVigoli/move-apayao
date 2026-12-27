@@ -1,11 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
+import { driverGreeting } from "@/lib/greeting";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
+import { forgetSignOuts, keepSignOut, sendPendingSignOuts, takePhoneOff } from "@/lib/pending-sign-out";
 import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
+import { withinTime } from "@/lib/within-time";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 import { jwtStringClaim, restoredSessionIdentity, type SessionIdentity } from "@/lib/session-identity";
 
@@ -31,10 +35,20 @@ const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 const SESSION_USER_KEY = "moveapayao.sessionUserId";
 // The account's role, beside its id (final review B-I2). Removed with the session.
 const SESSION_ROLE_KEY = "moveapayao.sessionUserRole";
+// The first letter of the name, for the round profile button of a start
+// without signal. Never the name itself. Removed with the session.
+const SESSION_INITIAL_KEY = "moveapayao.sessionUserInitial";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
 const EXPIRY_SKEW_MS = 60_000;
+
+/**
+ * If the answer is lost, the same token must be shown again within an hour of
+ * the first time (REFRESH_GRACE_MS on the server). Later it looks stolen, and
+ * the driver is signed out.
+ */
+const REFRESH_TIMEOUT_MS = 20_000;
 
 export interface AuthUser {
   id: string;
@@ -121,6 +135,7 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   // session knows its account without the network.
   const role = s.user?.role ?? jwtStringClaim(s.accessToken, "role");
   if (role) await AsyncStorage.setItem(SESSION_ROLE_KEY, role);
+  if (s.user) await keepSessionInitial(s.user.id, driverGreeting(s.user.fullName).initial);
   // Signed in again: location points may be recorded once more.
   await AsyncStorage.removeItem(SESSION_ENDED_KEY);
   notify();
@@ -134,6 +149,13 @@ export async function getSessionUserId(): Promise<string | null> {
   return (await AsyncStorage.getItem(SESSION_USER_KEY)) ?? jwtSubject(accessToken);
 }
 
+/** Saves the first letter of this account's name; nothing for an account that is not signed in (any more). */
+export async function keepSessionInitial(userId: string, initial: string | null): Promise<void> {
+  if ((await getSessionUserId()) !== userId) return;
+  if (initial) await AsyncStorage.setItem(SESSION_INITIAL_KEY, initial);
+  else await AsyncStorage.removeItem(SESSION_INITIAL_KEY);
+}
+
 /**
  * The restored session's account id and role (final review B-I2), from
  * stored session data and the access token's claims; no network. Null when
@@ -141,11 +163,12 @@ export async function getSessionUserId(): Promise<string | null> {
  */
 export async function getSessionIdentity(): Promise<SessionIdentity | null> {
   if (!hasSession()) return null;
-  const [storedId, storedRole] = await Promise.all([
+  const [storedId, storedRole, storedInitial] = await Promise.all([
     AsyncStorage.getItem(SESSION_USER_KEY).catch(() => null),
     AsyncStorage.getItem(SESSION_ROLE_KEY).catch(() => null),
+    AsyncStorage.getItem(SESSION_INITIAL_KEY).catch(() => null),
   ]);
-  return restoredSessionIdentity({ storedId, storedRole, accessToken });
+  return restoredSessionIdentity({ storedId, storedRole, accessToken, storedInitial });
 }
 
 /** Per-account cache of the charging-stations list; removed with the session. */
@@ -174,15 +197,19 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     await AsyncStorage.removeItem(SESSION_USER_KEY);
     const { clearLocationQueue } = await import("@/lib/location-queue");
     await clearLocationQueue();
+    // The office number was given to this driver. office-phone imports session too.
+    const { forgetOfficePhone } = await import("@/lib/office-phone");
+    await forgetOfficePhone();
     // A go-offline still waiting to be sent belongs to this account too; the
     // server's logout takes the driver out of the pool anyway.
     await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY]);
     // The SOS outbox (Task 44, review I4): never silently dropped. One the
     // office already has goes (it stays open there). One that never reached
     // the office is kept, after the sign-out confirmation said so: the
-    // sign-in screen shows "SOS not sent" with Call 911 and SMS, and the
-    // same driver signing in sends it. Its owner tag keeps another account
-    // from ever sending it. An involuntary sign-out keeps it too (rule 18).
+    // sign-in screen shows "SOS not sent" with Call 911, and the same driver
+    // signing in sends it. Its owner tag keeps another account from ever
+    // sending it. An involuntary sign-out keeps it too (rule 18), and the
+    // office number with it.
     const sos = parseSosState(await AsyncStorage.getItem(SOS_STATE_KEY).catch(() => null));
     if (!sosNotDelivered(sos)) await AsyncStorage.removeItem(SOS_STATE_KEY);
   } else {
@@ -197,6 +224,7 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     EXPIRY_KEY,
     CHARGING_CACHE_KEY,
     SESSION_ROLE_KEY,
+    SESSION_INITIAL_KEY,
   ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();
@@ -220,19 +248,24 @@ async function doRefresh(): Promise<string | null> {
   // replay to the server.
   const stored = await readStoredRefreshToken().catch(() => null);
   if (stored) refreshToken = stored;
+  const sent = refreshToken;
   try {
-    const resp = await fetch(`${base()}/api/auth/refresh`, {
+    // Also while the phone is locked: without a new token the passengers lose the vehicle.
+    const resp = await backgroundFetch(`${base()}/api/auth/refresh`, {
       method: "POST",
       headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify({ refreshToken: sent }),
+      timeoutMs: REFRESH_TIMEOUT_MS,
     });
-    if (!resp.ok) {
+    const data = resp.ok ? ((await resp.json()) as SessionPayload) : null;
+    // Signed out before the answer came: it must not sign the driver in again.
+    if (refreshToken !== sent) return null;
+    if (!data) {
       // 401 means the refresh token is dead — sign out rather than retrying.
       // The user did not choose this, so the queued GPS is kept.
       if (resp.status === 401) await clearSession("expired");
       return null;
     }
-    const data = (await resp.json()) as SessionPayload;
     await persistSession(data);
     return data.accessToken;
   } catch {
@@ -316,6 +349,7 @@ export async function signIn(
       password,
     },
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
@@ -344,31 +378,27 @@ export async function signUp(details: SignUpDetails): Promise<AuthUser> {
     "/api/auth/register",
     details,
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
 
+/** On a weak signal the phone itself waits for an answer without end. */
+const SIGN_OUT_WAIT_MS = 5_000;
+
 export async function signOut(): Promise<void> {
   const token = refreshToken;
-  const authToken = await getAccessToken();
+  const userId = await getSessionUserId();
+  const authToken = await withinTime(getAccessToken(), SIGN_OUT_WAIT_MS).catch(() => null);
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
-  if (authToken && pushToken) {
-    await fetch(`${base()}/api/notifications/device`, {
-      method: "DELETE",
-      headers: { ...appHeaders(), "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({ token: pushToken }),
-    }).catch(() => undefined);
-  }
+  // Kept until the server answers: without signal it is told later.
+  const newest = refreshToken ?? token;
+  if (newest) await keepSignOut({ userId, refreshToken: newest, pushToken });
   await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
   await clearSession();
-  if (token) {
-    // Best effort — the local session is already gone either way.
-    fetch(`${base()}/api/auth/logout`, {
-      method: "POST",
-      headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: token }),
-    }).catch(() => {});
-  }
+  // Only now: nothing waits for the network, and an app that is closed in the
+  // middle of this is not left signed in.
+  void sendPendingSignOuts(authToken && pushToken ? () => takePhoneOff(authToken, pushToken) : undefined);
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {

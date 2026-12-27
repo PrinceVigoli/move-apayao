@@ -143,5 +143,21 @@ test("ejeepRunsDocument: a Runs sheet with the Part 9 columns", () => {
     assert.ok(headers.includes(h), h);
   }
   const labels = doc.kpiTables[0]!.rows.map((r) => r.label);
-  for (const l of ["Runs", "Average load factor", "No-show rate", "Total km"]) assert.ok(labels.includes(l), l);
+  for (const l of ["Runs", "Average boarded per place", "No-show rate", "Total km"]) assert.ok(labels.includes(l), l);
+  assert.ok(doc.notes!.includes("No-shows include booked places the driver had not marked when the trip ended."));
+});
+
+test("ejeepRunsDocument: a busy trip over 100% does not read as an overloaded e-jeep", () => {
+  // 25 people get on, 15 get off on the way, 15 others take their places.
+  const rows = buildRunRows([run()], Array.from({ length: 40 }, (_, i) => places(1, i + 1, "completed", "walk_in", [(i % 25) + 1])).flat());
+  assert.equal(rows[0]!.loadFactor, 1.3793);
+  const doc = ejeepRunsDocument({ period: { from: "2027-03-01", to: "2027-03-01" }, runs: rows, summary: summarizeRuns(rows) });
+  assert.ok(!/load factor|fullest/i.test(JSON.stringify([doc.notes, doc.kpiTables, doc.tops, doc.sheets[0]!.columns])));
+  const column = doc.sheets[0]!.columns.find((c) => c.key === "loadFactor")!;
+  assert.equal(column.header, "Boarded per place");
+  assert.ok(column.width! > column.header.length, "the bold header fits in Excel");
+  const top = doc.tops.find((t) => t.title === "Runs with the most passengers")!;
+  assert.equal(top.columns.at(-1)!.header, "Boarded per place");
+  assert.equal(top.rows[0]!.loadFactor, 1.3793);
+  assert.ok(doc.notes!.some((note) => note.includes("It can be more than 100%, because a place is used again when someone gets off.")));
 });

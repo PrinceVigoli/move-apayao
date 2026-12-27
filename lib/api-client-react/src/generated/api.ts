@@ -27,6 +27,7 @@ import type {
   AdminCreateEtrikeRouteBody,
   AdminDriverDetailResponse,
   AdminEtrikeRoute,
+  AdminFixedLoopRoadLineResponse,
   AdminFixedLoopServiceResponse,
   AdminGetEtrikeWaitStatsParams,
   AdminListEtrikeRoutesResponse,
@@ -56,6 +57,9 @@ import type {
   ChargingStationUpdate,
   CheckInFixedLoopReservationBody,
   CompleteWalkUpTripBody,
+  ConfirmFixedLoopRoadLineBody,
+  ConfirmTripFareBody,
+  ConfirmTripFareResponse,
   ConflictResponse,
   ControlFixedLoopRunBody,
   CreateAccountDeletionBody,
@@ -64,6 +68,7 @@ import type {
   CreateEnvironmentalFactorSetBody,
   CreateEtrikeWaitBody,
   CreateFeedbackBody,
+  CreateFixedLoopPickupBody,
   CreateFixedLoopReservationBody,
   CreateIncidentBody,
   CreateIotVehicle201,
@@ -86,6 +91,7 @@ import type {
   DriverLocationBatchBody,
   DriverLocationBatchResult,
   DriverMunicipalityResponse,
+  DriverOfficePhoneResponse,
   DriverProfileResponse,
   DriverQueueResponse,
   DriverServiceClassBody,
@@ -108,7 +114,9 @@ import type {
   ExportMyTripsParams,
   FarePolicyResponse,
   FeedbackResponse,
+  FixedLoopActionError,
   FixedLoopAvailabilityResponse,
+  FixedLoopHopResponse,
   FixedLoopManifestResponse,
   FixedLoopOperatorRunsResponse,
   FixedLoopReservationRatingResponse,
@@ -143,6 +151,7 @@ import type {
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
   GetTerminalStatsParams,
+  GetTripPassengerPhoto200,
   GetTripReceiptParams,
   GetWeatherParams,
   GisCandidateList,
@@ -183,10 +192,14 @@ import type {
   ListWalletsParams,
   ListWalletsResponse,
   LoginBody,
+  LogoutBody,
   LoopDriverAssignmentsResponse,
   LoopRouteDetailResponse,
   LoopVehicleResponse,
   LoopVehiclesResponse,
+  MapCtrikeResponse,
+  MapLiveResponse,
+  MapRoutesResponse,
   MarkTripChatReadBody,
   MessageResponse,
   MunicipalityBody,
@@ -199,6 +212,10 @@ import type {
   NavigationUnavailableResponse,
   NearbyDriversResponse,
   NotFoundResponse,
+  OfficePhone,
+  OfficePhoneArea,
+  OfficePhoneBody,
+  OfficePhonesResponse,
   OkResponse,
   PendingRatingResponse,
   PickupSharingPoint,
@@ -214,6 +231,7 @@ import type {
   RateTripBody,
   ReceiptEmailResponse,
   RecordConsentBody,
+  RecordFixedLoopHopBody,
   RecordFixedLoopWalkInBody,
   RefreshBody,
   RegisterNotificationDeviceBody,
@@ -228,6 +246,7 @@ import type {
   ReviewGisCandidateBody,
   RevokeGpsDevice200,
   SendTripChatMessageBody,
+  SendTripMessagePhotoParams,
   SessionResponse,
   SessionTokens,
   SetEtrikeFullBody,
@@ -258,6 +277,7 @@ import type {
   TrackerAlertResponse,
   TrackerListResponse,
   TrackingTicketResponse,
+  TripActionError,
   TripChatError,
   TripChatMessageResponse,
   TripChatMessagesResponse,
@@ -783,16 +803,17 @@ export const getLogoutUrl = () => {
 }
 
 /**
+ * Takes a driver off duty, unless they are using another session (this may be sent long after the sign-out). Always answers 204, also for a token that is unknown or was signed out before.
  * @summary Revoke a refresh token
  */
-export const logout = async (refreshBody: RefreshBody, options?: RequestInit): Promise<void> => {
+export const logout = async (logoutBody: LogoutBody, options?: RequestInit): Promise<void> => {
 
   return customFetch<void>(getLogoutUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(refreshBody)
+    body: JSON.stringify(logoutBody)
   }
 );}
 
@@ -800,8 +821,8 @@ export const logout = async (refreshBody: RefreshBody, options?: RequestInit): P
 
 
 export const getLogoutMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext> => {
 
 const mutationKey = ['logout'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -813,7 +834,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof logout>>, {data: BodyType<RefreshBody>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof logout>>, {data: BodyType<LogoutBody>}> = (props) => {
           const {data} = props ?? {};
 
           return  logout(data,requestOptions)
@@ -827,18 +848,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type LogoutMutationResult = NonNullable<Awaited<ReturnType<typeof logout>>>
-    export type LogoutMutationBody = BodyType<RefreshBody>
+    export type LogoutMutationBody = BodyType<LogoutBody>
     export type LogoutMutationError = ErrorType<unknown>
 
     /**
  * @summary Revoke a refresh token
  */
 export const useLogout = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof logout>>,
         TError,
-        {data: BodyType<RefreshBody>},
+        {data: BodyType<LogoutBody>},
         TContext
       > => {
       return useMutation(getLogoutMutationOptions(options));
@@ -2477,6 +2498,234 @@ export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAd
 
 
 
+export const getListOfficePhonesUrl = () => {
+
+
+
+
+  return `/api/admin/office-phones`
+}
+
+/**
+ * A provincial admin gets 8 items: the province first, then the towns in list order. A municipal admin gets 2: the province, whose number is used while theirs is empty, and their own town. An area without a number has `phone: null`. `canEdit` lists the areas the caller may change.
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+export const listOfficePhones = async ( options?: RequestInit): Promise<OfficePhonesResponse> => {
+
+  return customFetch<OfficePhonesResponse>(getListOfficePhonesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOfficePhonesQueryKey = () => {
+    return [
+    `/api/admin/office-phones`
+    ] as const;
+    }
+
+
+export const getListOfficePhonesQueryOptions = <TData = Awaited<ReturnType<typeof listOfficePhones>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOfficePhonesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOfficePhones>>> = ({ signal }) => listOfficePhones({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListOfficePhonesQueryResult = NonNullable<Awaited<ReturnType<typeof listOfficePhones>>>
+export type ListOfficePhonesQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+
+export function useListOfficePhones<TData = Awaited<ReturnType<typeof listOfficePhones>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListOfficePhonesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateOfficePhoneUrl = (area: OfficePhoneArea,) => {
+
+
+
+
+  return `/api/admin/office-phones/${area}`
+}
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a landline with its area code (9 or 10 digits in all). It is stored as digits starting with 0. Null or an empty text removes it. Audited `office_phone.updated` when the number changes; the same number again changes nothing.
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const updateOfficePhone = async (area: OfficePhoneArea,
+    officePhoneBody: OfficePhoneBody, options?: RequestInit): Promise<OfficePhone> => {
+
+  return customFetch<OfficePhone>(getUpdateOfficePhoneUrl(area),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(officePhoneBody)
+  }
+);}
+
+
+
+
+export const getUpdateOfficePhoneMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext> => {
+
+const mutationKey = ['updateOfficePhone'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateOfficePhone>>, {area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}> = (props) => {
+          const {area,data} = props ?? {};
+
+          return  updateOfficePhone(area,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateOfficePhoneMutationResult = NonNullable<Awaited<ReturnType<typeof updateOfficePhone>>>
+    export type UpdateOfficePhoneMutationBody = BodyType<OfficePhoneBody>
+    export type UpdateOfficePhoneMutationError = ErrorType<ErrorResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const useUpdateOfficePhone = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateOfficePhone>>,
+        TError,
+        {area: OfficePhoneArea;data: BodyType<OfficePhoneBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateOfficePhoneMutationOptions(options));
+    }
+
+export const getGetDriverOfficePhoneUrl = () => {
+
+
+
+
+  return `/api/driver/office-phone`
+}
+
+/**
+ * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+export const getDriverOfficePhone = async ( options?: RequestInit): Promise<DriverOfficePhoneResponse> => {
+
+  return customFetch<DriverOfficePhoneResponse>(getGetDriverOfficePhoneUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDriverOfficePhoneQueryKey = () => {
+    return [
+    `/api/driver/office-phone`
+    ] as const;
+    }
+
+
+export const getGetDriverOfficePhoneQueryOptions = <TData = Awaited<ReturnType<typeof getDriverOfficePhone>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDriverOfficePhoneQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDriverOfficePhone>>> = ({ signal }) => getDriverOfficePhone({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDriverOfficePhoneQueryResult = NonNullable<Awaited<ReturnType<typeof getDriverOfficePhone>>>
+export type GetDriverOfficePhoneQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+
+export function useGetDriverOfficePhone<TData = Awaited<ReturnType<typeof getDriverOfficePhone>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDriverOfficePhoneQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getRaiseSosUrl = () => {
 
 
@@ -3596,9 +3845,9 @@ export const getExportMyTripsUrl = (params: ExportMyTripsParams,) => {
  *   trips and walk-ups) with the date and time completed, pickup and
  *   drop-off place, measured km, passengers, the cash fare, its parts
  *   (base, distance, extra passengers, minimum top-up, and "other" for
- *   rounding) and the passenger's rating of the trip. No passenger name,
- *   phone or id; places are a terminal's name or a point rounded to
- *   about 1 km, never the address the passenger typed.
+ *   rounding). No passenger name, phone or id, and no rating; places are
+ *   a terminal's name or a point rounded to about 1 km, never the
+ *   address the passenger typed.
  * - E-Jeep drivers: one row per completed run with the date, loop name,
  *   start and end time, measured km and passengers (completed
  *   reservations). No fare.
@@ -3701,11 +3950,12 @@ export const getExportAdminDriverTripsUrl = (id: string,
 }
 
 /**
- * The same file as `GET /drivers/me/trips/export`, for the driver in the
- * path. A municipal admin gets only drivers of their own municipality;
- * any other driver, or a user with no driver profile, is 404. Each export
- * is audited as `admin.driver_trips_exported` (target user the driver;
- * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * The file of `GET /drivers/me/trips/export`, for the driver in the path.
+ * For trike drivers it has one more column, last: the passenger's rating
+ * of the driver. A municipal admin gets only drivers of their own
+ * municipality; any other driver, or a user with no driver profile, is 404.
+ * Each export is audited as `admin.driver_trips_exported` (target user the
+ * driver; metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
  * admin, like the reports.
  * @summary A driver's trip history as a file (admin or municipal admin)
  */
@@ -5745,6 +5995,10 @@ export const getCreateTripUrl = () => {
 }
 
 /**
+ * The fare covers driver → pickup → destination. The estimate stored
+ * with the booking is `shownFareAmount` when it is at least the
+ * trip-only fare, otherwise the server's own. The fare is fixed when a
+ * driver accepts. Bookings no longer get a pickup PIN.
  * @summary Request a trip (passenger only)
  */
 export const createTrip = async (createTripBody: CreateTripBody, options?: RequestInit): Promise<TripResponse> => {
@@ -5899,6 +6153,9 @@ export const getPreviewTripFareUrl = () => {
 }
 
 /**
+ * `fareAmount` covers the nearest online c-trike's road to the pickup
+ * plus the trip. `pickupLegKm: null` means no c-trike is online; the
+ * fare is then for the trip only.
  * @summary Preview road distance, route geometry, and fare (passenger only)
  */
 export const previewTripFare = async (tripRouteBody: TripRouteBody, options?: RequestInit): Promise<TripFarePreviewResponse> => {
@@ -6370,8 +6627,9 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * (Incidents, feedback and tracker alerts), `sustainability`
  * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
  * anonymous). The file starts with a Summary sheet
- * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
- * then one sheet per detail table. Each detail sheet holds at most
+ * (period, "Generated <Manila time> by <admin>", notes, the key figures
+ * and, at the end, the report's small tables of at most 10 rows), then
+ * one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
@@ -6379,7 +6637,7 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * municipality }`, municipality null for the province). Limited to 10
  * downloads a minute per admin. `format=xlsx` is the full workbook;
  * `format=pdf` is a printable A4 portrait summary (title, period, key
- * figures and up to two top-10 tables, page numbers in the footer, no
+ * figures and all the small tables, page numbers in the footer, no
  * detail rows).
  *
  * Part 14: open to admins and superadmins (the whole province) and to a
@@ -6538,6 +6796,85 @@ export function useGetTrip<TData = Awaited<ReturnType<typeof getTrip>>, TError =
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTripQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTripPassengerPhotoUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/passenger-photo`
+}
+
+/**
+ * Only from acceptance until the ride ends. Read once per ride: a photo
+ * is large, so no other trip answer carries it.
+ * @summary The driver of a running ride reads the passenger's profile photo
+ */
+export const getTripPassengerPhoto = async (id: number, options?: RequestInit): Promise<GetTripPassengerPhoto200> => {
+
+  return customFetch<GetTripPassengerPhoto200>(getGetTripPassengerPhotoUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripPassengerPhotoQueryKey = (id: number,) => {
+    return [
+    `/api/trips/${id}/passenger-photo`
+    ] as const;
+    }
+
+
+export const getGetTripPassengerPhotoQueryOptions = <TData = Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError = ErrorType<ErrorResponse | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripPassengerPhotoQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripPassengerPhoto>>> = ({ signal }) => getTripPassengerPhoto(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripPassengerPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getTripPassengerPhoto>>>
+export type GetTripPassengerPhotoQueryError = ErrorType<ErrorResponse | NotFoundResponse>
+
+
+/**
+ * @summary The driver of a running ride reads the passenger's profile photo
+ */
+
+export function useGetTripPassengerPhoto<TData = Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError = ErrorType<ErrorResponse | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripPassengerPhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripPassengerPhotoQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -6827,6 +7164,8 @@ export const getListTripMessagesUrl = (id: number,
  * driver sees only the messages of their own assignment; a driver the
  * trip was rematched away from gets 403. Admins use
  * `GET /admin/trips/{id}/chat`.
+ * `photosAllowed: true` means this server takes chat photos; without it
+ * an app shows no camera or gallery button.
  * @summary Read a trip's chat (passenger or the assigned driver)
  */
 export const listTripMessages = async (id: number,
@@ -6980,6 +7319,177 @@ export const useSendTripMessage = <TError = ErrorType<TripChatError | NotFoundRe
       > => {
       return useMutation(getSendTripMessageMutationOptions(options));
     }
+
+export const getSendTripMessagePhotoUrl = (id: number,
+    params: SendTripMessagePhotoParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trips/${id}/messages/photo?${stringifiedParams}` : `/api/trips/${id}/messages/photo`
+}
+
+/**
+ * Open and closed at the same times as text, and idempotent by
+ * `clientMessageId` in the same way. The body is the raw JPEG: at most
+ * 1 MB received, 600 KB after cleaning, longest side 2048 pixels. The
+ * server removes location and other metadata, so the phone saves the
+ * picture upright first. The message is `kind: text` with `photo` set
+ * and a body old apps can show. At most 20 photos per sender per trip;
+ * photos also count toward the text limits.
+ * @summary Send a chat photo (JPEG)
+ */
+export const sendTripMessagePhoto = async (id: number,
+    sendTripMessagePhotoBody: Blob,
+    params: SendTripMessagePhotoParams, options?: RequestInit): Promise<TripChatMessageResponse> => {
+
+  return customFetch<TripChatMessageResponse>(getSendTripMessagePhotoUrl(id,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'image/jpeg', ...options?.headers },
+    body: sendTripMessagePhotoBody
+  }
+);}
+
+
+
+
+export const getSendTripMessagePhotoMutationOptions = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessagePhoto>>, TError,{id: number;data: BodyType<Blob>;params: SendTripMessagePhotoParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTripMessagePhoto>>, TError,{id: number;data: BodyType<Blob>;params: SendTripMessagePhotoParams}, TContext> => {
+
+const mutationKey = ['sendTripMessagePhoto'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTripMessagePhoto>>, {id: number;data: BodyType<Blob>;params: SendTripMessagePhotoParams}> = (props) => {
+          const {id,data,params} = props ?? {};
+
+          return  sendTripMessagePhoto(id,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTripMessagePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof sendTripMessagePhoto>>>
+    export type SendTripMessagePhotoMutationBody = BodyType<Blob>
+    export type SendTripMessagePhotoMutationError = ErrorType<TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Send a chat photo (JPEG)
+ */
+export const useSendTripMessagePhoto = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessagePhoto>>, TError,{id: number;data: BodyType<Blob>;params: SendTripMessagePhotoParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTripMessagePhoto>>,
+        TError,
+        {id: number;data: BodyType<Blob>;params: SendTripMessagePhotoParams},
+        TContext
+      > => {
+      return useMutation(getSendTripMessagePhotoMutationOptions(options));
+    }
+
+export const getGetTripMessagePhotoUrl = (id: number,
+    messageId: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages/${messageId}/photo`
+}
+
+/**
+ * Same visibility as the message. `private, no-store`: an app never
+ * saves it on the phone.
+ * @summary The picture of a photo message (passenger or the assigned driver)
+ */
+export const getTripMessagePhoto = async (id: number,
+    messageId: number, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetTripMessagePhotoUrl(id,messageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripMessagePhotoQueryKey = (id: number,
+    messageId: number,) => {
+    return [
+    `/api/trips/${id}/messages/${messageId}/photo`
+    ] as const;
+    }
+
+
+export const getGetTripMessagePhotoQueryOptions = <TData = Awaited<ReturnType<typeof getTripMessagePhoto>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError>>(id: number,
+    messageId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripMessagePhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripMessagePhotoQueryKey(id,messageId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripMessagePhoto>>> = ({ signal }) => getTripMessagePhoto(id,messageId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined && messageId !== null && messageId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripMessagePhoto>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripMessagePhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getTripMessagePhoto>>>
+export type GetTripMessagePhotoQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError>
+
+
+/**
+ * @summary The picture of a photo message (passenger or the assigned driver)
+ */
+
+export function useGetTripMessagePhoto<TData = Awaited<ReturnType<typeof getTripMessagePhoto>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError>>(
+ id: number,
+    messageId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripMessagePhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripMessagePhotoQueryOptions(id,messageId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getMarkTripMessagesReadUrl = (id: number,) => {
 
@@ -7297,6 +7807,90 @@ export function useGetAdminTripChat<TData = Awaited<ReturnType<typeof getAdminTr
 
 
 
+export const getGetAdminTripMessagePhotoUrl = (id: number,
+    messageId: number,) => {
+
+
+
+
+  return `/api/admin/trips/${id}/messages/${messageId}/photo`
+}
+
+/**
+ * Every call writes an audit row `trip_chat.photo_viewed` before the
+ * picture is sent, so load it only when an admin asks for it.
+ * @summary The picture of a photo message for province admins (audited)
+ */
+export const getAdminTripMessagePhoto = async (id: number,
+    messageId: number, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetAdminTripMessagePhotoUrl(id,messageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminTripMessagePhotoQueryKey = (id: number,
+    messageId: number,) => {
+    return [
+    `/api/admin/trips/${id}/messages/${messageId}/photo`
+    ] as const;
+    }
+
+
+export const getGetAdminTripMessagePhotoQueryOptions = <TData = Awaited<ReturnType<typeof getAdminTripMessagePhoto>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | TripChatError>>(id: number,
+    messageId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripMessagePhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminTripMessagePhotoQueryKey(id,messageId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminTripMessagePhoto>>> = ({ signal }) => getAdminTripMessagePhoto(id,messageId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined && messageId !== null && messageId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminTripMessagePhoto>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminTripMessagePhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminTripMessagePhoto>>>
+export type GetAdminTripMessagePhotoQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | TripChatError>
+
+
+/**
+ * @summary The picture of a photo message for province admins (audited)
+ */
+
+export function useGetAdminTripMessagePhoto<TData = Awaited<ReturnType<typeof getAdminTripMessagePhoto>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | TripChatError>>(
+ id: number,
+    messageId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripMessagePhoto>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminTripMessagePhotoQueryOptions(id,messageId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getAcceptTripUrl = (id: number,) => {
 
 
@@ -7306,7 +7900,7 @@ export const getAcceptTripUrl = (id: number,) => {
 }
 
 /**
- * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23).
+ * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23). The fare the driver was offered becomes fixed. When it is more than ₱10 above the passenger's estimate and their app can answer, the trip comes back with `fareConfirm.status: pending` for 30 seconds.
  * @summary Driver accepts a trip
  */
 export const acceptTrip = async (id: number, options?: RequestInit): Promise<TripResponse> => {
@@ -7448,6 +8042,7 @@ export const getArriveTripUrl = (id: number,) => {
 }
 
 /**
+ * Allowed while the fare question is still open.
  * @summary Driver confirms arrival at pickup
  */
 export const arriveTrip = async (id: number, options?: RequestInit): Promise<TripResponse> => {
@@ -7518,10 +8113,13 @@ export const getStartTripUrl = (id: number,) => {
 }
 
 /**
- * @summary Verify passenger pickup PIN and start the ride
+ * No PIN since release 2: the body is optional and its content is
+ * ignored. Starting a trip this driver already started returns 200 with
+ * `idempotentReplay`.
+ * @summary Start the ride (the driver has the passenger on board)
  */
 export const startTrip = async (id: number,
-    startTripBody: StartTripBody, options?: RequestInit): Promise<TripResponse> => {
+    startTripBody?: StartTripBody, options?: RequestInit): Promise<TripResponse> => {
 
   return customFetch<TripResponse>(getStartTripUrl(id),
   {
@@ -7535,9 +8133,9 @@ export const startTrip = async (id: number,
 
 
 
-export const getStartTripMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data: BodyType<StartTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data: BodyType<StartTripBody>}, TContext> => {
+export const getStartTripMutationOptions = <TError = ErrorType<ErrorResponse | TripActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data?: BodyType<StartTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data?: BodyType<StartTripBody>}, TContext> => {
 
 const mutationKey = ['startTrip'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -7549,7 +8147,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startTrip>>, {id: number;data: BodyType<StartTripBody>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startTrip>>, {id: number;data?: BodyType<StartTripBody>}> = (props) => {
           const {id,data} = props ?? {};
 
           return  startTrip(id,data,requestOptions)
@@ -7563,21 +8161,95 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type StartTripMutationResult = NonNullable<Awaited<ReturnType<typeof startTrip>>>
-    export type StartTripMutationBody = BodyType<StartTripBody>
-    export type StartTripMutationError = ErrorType<unknown>
+    export type StartTripMutationBody = BodyType<StartTripBody> | undefined
+    export type StartTripMutationError = ErrorType<ErrorResponse | TripActionError>
 
     /**
- * @summary Verify passenger pickup PIN and start the ride
+ * @summary Start the ride (the driver has the passenger on board)
  */
-export const useStartTrip = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data: BodyType<StartTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useStartTrip = <TError = ErrorType<ErrorResponse | TripActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTrip>>, TError,{id: number;data?: BodyType<StartTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof startTrip>>,
         TError,
-        {id: number;data: BodyType<StartTripBody>},
+        {id: number;data?: BodyType<StartTripBody>},
         TContext
       > => {
       return useMutation(getStartTripMutationOptions(options));
+    }
+
+export const getConfirmTripFareUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/fare-confirm`
+}
+
+/**
+ * Answers `fareConfirm` while it is pending (30 seconds). No answer
+ * means kept. A cancel here has no charge and counts against nobody. A
+ * repeat of the same answer returns 200 with `idempotentReplay`.
+ * @summary Passenger keeps the ride at the new fare, or cancels for free
+ */
+export const confirmTripFare = async (id: number,
+    confirmTripFareBody: ConfirmTripFareBody, options?: RequestInit): Promise<ConfirmTripFareResponse> => {
+
+  return customFetch<ConfirmTripFareResponse>(getConfirmTripFareUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(confirmTripFareBody)
+  }
+);}
+
+
+
+
+export const getConfirmTripFareMutationOptions = <TError = ErrorType<BadRequestResponse | ErrorResponse | NotFoundResponse | TripActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTripFare>>, TError,{id: number;data: BodyType<ConfirmTripFareBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmTripFare>>, TError,{id: number;data: BodyType<ConfirmTripFareBody>}, TContext> => {
+
+const mutationKey = ['confirmTripFare'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmTripFare>>, {id: number;data: BodyType<ConfirmTripFareBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmTripFare(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmTripFareMutationResult = NonNullable<Awaited<ReturnType<typeof confirmTripFare>>>
+    export type ConfirmTripFareMutationBody = BodyType<ConfirmTripFareBody>
+    export type ConfirmTripFareMutationError = ErrorType<BadRequestResponse | ErrorResponse | NotFoundResponse | TripActionError>
+
+    /**
+ * @summary Passenger keeps the ride at the new fare, or cancels for free
+ */
+export const useConfirmTripFare = <TError = ErrorType<BadRequestResponse | ErrorResponse | NotFoundResponse | TripActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTripFare>>, TError,{id: number;data: BodyType<ConfirmTripFareBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmTripFare>>,
+        TError,
+        {id: number;data: BodyType<ConfirmTripFareBody>},
+        TContext
+      > => {
+      return useMutation(getConfirmTripFareMutationOptions(options));
     }
 
 export const getCompleteTripUrl = (id: number,) => {
@@ -7668,6 +8340,8 @@ export const getCancelTripUrl = (id: number,) => {
  * needs details of 5–300 characters. A same-actor replay returns 200
  * with `idempotentReplay`. Requests without `clientRequestId` (builds
  * from before Part 23) may still send the old single reason list.
+ * A passenger who cancels while the fare question is open pays nothing,
+ * and it counts against nobody.
  * @summary Cancel a trip
  */
 export const cancelTrip = async (id: number,
@@ -11050,6 +11724,9 @@ export const getCancelFixedLoopReservationUrl = (id: number,) => {
   return `/api/fixed-loop/reservations/${id}/cancel`
 }
 
+/**
+ * Allowed while the place is `confirmed`, also after the trip has left (`canCancel`).
+ */
 export const cancelFixedLoopReservation = async (id: number,
     cancelFixedLoopReservationBody?: CancelFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
 
@@ -11340,6 +12017,218 @@ export const useUpdateAdminFixedLoopStops = <TError = ErrorType<ErrorResponse | 
       return useMutation(getUpdateAdminFixedLoopStopsMutationOptions(options));
     }
 
+export const getBuildFixedLoopRoadLineFromSavedLoopUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/service/road-line/from-saved-loop`
+}
+
+/**
+ * No body is needed. Both directions are set and wait for "Yes, this is the road". Running it again with the same loop changes nothing and keeps the confirmation.
+ * @summary Copy the e-jeep road from the saved loop, split at ASC (admin only)
+ */
+export const buildFixedLoopRoadLineFromSavedLoop = async ( options?: RequestInit): Promise<AdminFixedLoopRoadLineResponse> => {
+
+  return customFetch<AdminFixedLoopRoadLineResponse>(getBuildFixedLoopRoadLineFromSavedLoopUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getBuildFixedLoopRoadLineFromSavedLoopMutationOptions = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>, TError,void, TContext> => {
+
+const mutationKey = ['buildFixedLoopRoadLineFromSavedLoop'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>, void> = () => {
+
+
+          return  buildFixedLoopRoadLineFromSavedLoop(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BuildFixedLoopRoadLineFromSavedLoopMutationResult = NonNullable<Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>>
+
+    export type BuildFixedLoopRoadLineFromSavedLoopMutationError = ErrorType<void | ErrorResponse | FixedLoopActionError>
+
+    /**
+ * @summary Copy the e-jeep road from the saved loop, split at ASC (admin only)
+ */
+export const useBuildFixedLoopRoadLineFromSavedLoop = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof buildFixedLoopRoadLineFromSavedLoop>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getBuildFixedLoopRoadLineFromSavedLoopMutationOptions(options));
+    }
+
+export const getRebuildFixedLoopRoadLineUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/service/road-line/rebuild`
+}
+
+/**
+ * No body is needed. Only directions where every stop has a map pin are made. A new line must be confirmed again.
+ * @summary Make the e-jeep road from the stops with the road service (admin only)
+ */
+export const rebuildFixedLoopRoadLine = async ( options?: RequestInit): Promise<AdminFixedLoopRoadLineResponse> => {
+
+  return customFetch<AdminFixedLoopRoadLineResponse>(getRebuildFixedLoopRoadLineUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getRebuildFixedLoopRoadLineMutationOptions = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>, TError,void, TContext> => {
+
+const mutationKey = ['rebuildFixedLoopRoadLine'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>, void> = () => {
+
+
+          return  rebuildFixedLoopRoadLine(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RebuildFixedLoopRoadLineMutationResult = NonNullable<Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>>
+
+    export type RebuildFixedLoopRoadLineMutationError = ErrorType<void | ErrorResponse | FixedLoopActionError>
+
+    /**
+ * @summary Make the e-jeep road from the stops with the road service (admin only)
+ */
+export const useRebuildFixedLoopRoadLine = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rebuildFixedLoopRoadLine>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRebuildFixedLoopRoadLineMutationOptions(options));
+    }
+
+export const getConfirmFixedLoopRoadLineUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/service/road-line/confirm`
+}
+
+/**
+ * @summary "Yes, this is the road" for one direction (admin only)
+ */
+export const confirmFixedLoopRoadLine = async (confirmFixedLoopRoadLineBody: ConfirmFixedLoopRoadLineBody, options?: RequestInit): Promise<AdminFixedLoopRoadLineResponse> => {
+
+  return customFetch<AdminFixedLoopRoadLineResponse>(getConfirmFixedLoopRoadLineUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(confirmFixedLoopRoadLineBody)
+  }
+);}
+
+
+
+
+export const getConfirmFixedLoopRoadLineMutationOptions = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>, TError,{data: BodyType<ConfirmFixedLoopRoadLineBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>, TError,{data: BodyType<ConfirmFixedLoopRoadLineBody>}, TContext> => {
+
+const mutationKey = ['confirmFixedLoopRoadLine'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>, {data: BodyType<ConfirmFixedLoopRoadLineBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmFixedLoopRoadLine(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmFixedLoopRoadLineMutationResult = NonNullable<Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>>
+    export type ConfirmFixedLoopRoadLineMutationBody = BodyType<ConfirmFixedLoopRoadLineBody>
+    export type ConfirmFixedLoopRoadLineMutationError = ErrorType<void | ErrorResponse | FixedLoopActionError>
+
+    /**
+ * @summary "Yes, this is the road" for one direction (admin only)
+ */
+export const useConfirmFixedLoopRoadLine = <TError = ErrorType<void | ErrorResponse | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>, TError,{data: BodyType<ConfirmFixedLoopRoadLineBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmFixedLoopRoadLine>>,
+        TError,
+        {data: BodyType<ConfirmFixedLoopRoadLineBody>},
+        TContext
+      > => {
+      return useMutation(getConfirmFixedLoopRoadLineMutationOptions(options));
+    }
+
 export const getListFixedLoopOperatorRunsUrl = (params?: ListFixedLoopOperatorRunsParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -11426,6 +12315,9 @@ export const getGetFixedLoopManifestUrl = (id: number,) => {
   return `/api/fixed-loop/runs/${id}/manifest`
 }
 
+/**
+ * `?view=driver` leaves out completed walk-ins, to keep the answer small on a weak signal; without it everyone is listed. It is not a listed parameter because that would change the generated hook's arguments: the client has `getDriverManifest`.
+ */
 export const getFixedLoopManifest = async (id: number, options?: RequestInit): Promise<FixedLoopManifestResponse> => {
 
   return customFetch<FixedLoopManifestResponse>(getGetFixedLoopManifestUrl(id),
@@ -11554,6 +12446,149 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getRecordFixedLoopWalkInMutationOptions(options));
     }
 
+export const getRecordFixedLoopHopUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/runs/${id}/hops`
+}
+
+/**
+ * One tap, one person, anywhere on a boarding or running trip; the vehicle's position is never looked at. The server picks the place. The same `tapId` on the same run gives the same answer again with a fresh `load`. A tap taken back on the phone is simply never sent.
+ * @summary One person hopped on or got off (the run's driver, or an admin)
+ */
+export const recordFixedLoopHop = async (id: number,
+    recordFixedLoopHopBody: RecordFixedLoopHopBody, options?: RequestInit): Promise<FixedLoopHopResponse> => {
+
+  return customFetch<FixedLoopHopResponse>(getRecordFixedLoopHopUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recordFixedLoopHopBody)
+  }
+);}
+
+
+
+
+export const getRecordFixedLoopHopMutationOptions = <TError = ErrorType<void | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopHop>>, TError,{id: number;data: BodyType<RecordFixedLoopHopBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopHop>>, TError,{id: number;data: BodyType<RecordFixedLoopHopBody>}, TContext> => {
+
+const mutationKey = ['recordFixedLoopHop'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordFixedLoopHop>>, {id: number;data: BodyType<RecordFixedLoopHopBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  recordFixedLoopHop(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordFixedLoopHopMutationResult = NonNullable<Awaited<ReturnType<typeof recordFixedLoopHop>>>
+    export type RecordFixedLoopHopMutationBody = BodyType<RecordFixedLoopHopBody>
+    export type RecordFixedLoopHopMutationError = ErrorType<void | FixedLoopActionError>
+
+    /**
+ * @summary One person hopped on or got off (the run's driver, or an admin)
+ */
+export const useRecordFixedLoopHop = <TError = ErrorType<void | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopHop>>, TError,{id: number;data: BodyType<RecordFixedLoopHopBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordFixedLoopHop>>,
+        TError,
+        {id: number;data: BodyType<RecordFixedLoopHopBody>},
+        TContext
+      > => {
+      return useMutation(getRecordFixedLoopHopMutationOptions(options));
+    }
+
+export const getCreateFixedLoopPickupUrl = () => {
+
+
+
+
+  return `/api/fixed-loop/pickups`
+}
+
+/**
+ * Open for scheduled trips (7 days ahead) and also for boarding and running ones (`pickupOpen`). The server picks the places. Send the point on the line, never the phone's own position. The same requestId replays the original reservation.
+ * @summary Book a place by a point on the road or by a stop (passenger)
+ */
+export const createFixedLoopPickup = async (createFixedLoopPickupBody: CreateFixedLoopPickupBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getCreateFixedLoopPickupUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createFixedLoopPickupBody)
+  }
+);}
+
+
+
+
+export const getCreateFixedLoopPickupMutationOptions = <TError = ErrorType<void | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopPickup>>, TError,{data: BodyType<CreateFixedLoopPickupBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopPickup>>, TError,{data: BodyType<CreateFixedLoopPickupBody>}, TContext> => {
+
+const mutationKey = ['createFixedLoopPickup'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createFixedLoopPickup>>, {data: BodyType<CreateFixedLoopPickupBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createFixedLoopPickup(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateFixedLoopPickupMutationResult = NonNullable<Awaited<ReturnType<typeof createFixedLoopPickup>>>
+    export type CreateFixedLoopPickupMutationBody = BodyType<CreateFixedLoopPickupBody>
+    export type CreateFixedLoopPickupMutationError = ErrorType<void | FixedLoopActionError>
+
+    /**
+ * @summary Book a place by a point on the road or by a stop (passenger)
+ */
+export const useCreateFixedLoopPickup = <TError = ErrorType<void | FixedLoopActionError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopPickup>>, TError,{data: BodyType<CreateFixedLoopPickupBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createFixedLoopPickup>>,
+        TError,
+        {data: BodyType<CreateFixedLoopPickupBody>},
+        TContext
+      > => {
+      return useMutation(getCreateFixedLoopPickupMutationOptions(options));
+    }
+
 export const getCheckInFixedLoopReservationUrl = (id: number,) => {
 
 
@@ -11562,6 +12597,9 @@ export const getCheckInFixedLoopReservationUrl = (id: number,) => {
   return `/api/fixed-loop/reservations/${id}/check-in`
 }
 
+/**
+ * `board` works at any stop while the trip is boarding or on route, from `confirmed` or `no_show`. `no_show` works at any stop while on route. A repeat returns 200 with the ticket.
+ */
 export const checkInFixedLoopReservation = async (id: number,
     checkInFixedLoopReservationBody: CheckInFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
 
@@ -11577,7 +12615,7 @@ export const checkInFixedLoopReservation = async (id: number,
 
 
 
-export const getCheckInFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+export const getCheckInFixedLoopReservationMutationOptions = <TError = ErrorType<void | FixedLoopActionError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext> => {
 
@@ -11606,9 +12644,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CheckInFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof checkInFixedLoopReservation>>>
     export type CheckInFixedLoopReservationMutationBody = BodyType<CheckInFixedLoopReservationBody>
-    export type CheckInFixedLoopReservationMutationError = ErrorType<void>
+    export type CheckInFixedLoopReservationMutationError = ErrorType<void | FixedLoopActionError>
 
-    export const useCheckInFixedLoopReservation = <TError = ErrorType<void>,
+    export const useCheckInFixedLoopReservation = <TError = ErrorType<void | FixedLoopActionError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof checkInFixedLoopReservation>>,
@@ -11627,6 +12665,9 @@ export const getControlFixedLoopRunUrl = (id: number,) => {
   return `/api/fixed-loop/runs/${id}/control`
 }
 
+/**
+ * `finish` ends the trip from any stop while on route; people on board need `confirmAlighted`. A repeat returns 200. With `keepBoarded`, unanswered bookings never block `next_stop`; at the end of the trip they become `no_show` with `noShowSource: run_end`. Without it (the installed app), `next_stop` is a 409 until every booking up to this stop is answered.
+ */
 export const controlFixedLoopRun = async (id: number,
     controlFixedLoopRunBody: ControlFixedLoopRunBody, options?: RequestInit): Promise<FixedLoopRunResponse> => {
 
@@ -14407,7 +15448,7 @@ export const getListFixedLoopPickupPinsUrl = (id: number,) => {
 }
 
 /**
- * Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+ * Excludes stale positions and boarded/cancelled reservations. A pin stays while the booking is confirmed, also after its stop was passed. Photos are loaded separately to avoid resending images on every GPS poll.
  * @summary Assigned approved driver reads consenting passengers awaiting pickup
  */
 export const listFixedLoopPickupPins = async (id: number, options?: RequestInit): Promise<ListFixedLoopPickupPins200> => {
@@ -14722,10 +15763,14 @@ export const getCreateEtrikeWaitUrl = () => {
 }
 
 /**
+ * Send `stopId` or `spot`, never both and never neither (400). A spot is
+ * stored under the next stop after it, so every driver app counts it.
  * 201 for a new wait, 200 with the same wait when `clientRequestId` is
- * replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
- * `ACTIVE_TRIP`.
- * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ * replayed. 409 `ALREADY_WAITING` (carries the open `wait`), 409
+ * `ACTIVE_TRIP`, and for a spot 409 `NO_ROAD_LINE`,
+ * `TOO_FAR_FROM_ROUTE` (with `nearest`) or `DIRECTION_NEEDED` (with
+ * `options`: send one as `nextStopId`).
+ * @summary Tell the driver "I'm waiting" at a stop or a point on the route (passenger)
  */
 export const createEtrikeWait = async (createEtrikeWaitBody: CreateEtrikeWaitBody, options?: RequestInit): Promise<EtrikeWaitResponse> => {
 
@@ -14773,7 +15818,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateEtrikeWaitMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>
 
     /**
- * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ * @summary Tell the driver "I'm waiting" at a stop or a point on the route (passenger)
  */
 export const useCreateEtrikeWait = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEtrikeWait>>, TError,{data: BodyType<CreateEtrikeWaitBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -15608,6 +16653,246 @@ export function useAdminGetEtrikeWaitStats<TData = Awaited<ReturnType<typeof adm
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getAdminGetEtrikeWaitStatsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMapRoutesUrl = () => {
+
+
+
+
+  return `/api/map/routes`
+}
+
+/**
+ * The only source of road lines for the apps. Never carries a vehicle,
+ * driver, plate or position, so it may be saved on the phone. Answers
+ * with an `ETag`; the server handles 304. An e-jeep line is sent only
+ * after an admin confirmed it.
+ * @summary The e-jeep and e-trike routes with their road lines (passenger and driver)
+ */
+export const getMapRoutes = async ( options?: RequestInit): Promise<MapRoutesResponse> => {
+
+  return customFetch<MapRoutesResponse>(getGetMapRoutesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMapRoutesQueryKey = () => {
+    return [
+    `/api/map/routes`
+    ] as const;
+    }
+
+
+export const getGetMapRoutesQueryOptions = <TData = Awaited<ReturnType<typeof getMapRoutes>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMapRoutesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMapRoutes>>> = ({ signal }) => getMapRoutes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMapRoutes>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMapRoutesQueryResult = NonNullable<Awaited<ReturnType<typeof getMapRoutes>>>
+export type GetMapRoutesQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The e-jeep and e-trike routes with their road lines (passenger and driver)
+ */
+
+export function useGetMapRoutes<TData = Awaited<ReturnType<typeof getMapRoutes>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMapRoutesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMapLiveUrl = () => {
+
+
+
+
+  return `/api/map/live`
+}
+
+/**
+ * Polled every 10 s while the map is in front. Never saved on the
+ * phone. `online` always equals the number of vehicles sent. A part the
+ * server could not read is named in `unavailable`: show "can't update",
+ * not "none now".
+ * @summary Vehicles online now, for the passenger's home map
+ */
+export const getMapLive = async ( options?: RequestInit): Promise<MapLiveResponse> => {
+
+  return customFetch<MapLiveResponse>(getGetMapLiveUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMapLiveQueryKey = () => {
+    return [
+    `/api/map/live`
+    ] as const;
+    }
+
+
+export const getGetMapLiveQueryOptions = <TData = Awaited<ReturnType<typeof getMapLive>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapLive>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMapLiveQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMapLive>>> = ({ signal }) => getMapLive({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMapLive>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMapLiveQueryResult = NonNullable<Awaited<ReturnType<typeof getMapLive>>>
+export type GetMapLiveQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Vehicles online now, for the passenger's home map
+ */
+
+export function useGetMapLive<TData = Awaited<ReturnType<typeof getMapLive>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapLive>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMapLiveQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMapCtrikeUrl = (driverId: string,) => {
+
+
+
+
+  return `/api/map/live/c-trikes/${driverId}`
+}
+
+/**
+ * Asked for only when the passenger taps a c-trike. First name only.
+ * @summary One online c-trike with its photo (passenger)
+ */
+export const getMapCtrike = async (driverId: string, options?: RequestInit): Promise<MapCtrikeResponse> => {
+
+  return customFetch<MapCtrikeResponse>(getGetMapCtrikeUrl(driverId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMapCtrikeQueryKey = (driverId: string,) => {
+    return [
+    `/api/map/live/c-trikes/${driverId}`
+    ] as const;
+    }
+
+
+export const getGetMapCtrikeQueryOptions = <TData = Awaited<ReturnType<typeof getMapCtrike>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ErrorResponse>>(driverId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapCtrike>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMapCtrikeQueryKey(driverId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMapCtrike>>> = ({ signal }) => getMapCtrike(driverId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: driverId !== null && driverId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMapCtrike>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMapCtrikeQueryResult = NonNullable<Awaited<ReturnType<typeof getMapCtrike>>>
+export type GetMapCtrikeQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ErrorResponse>
+
+
+/**
+ * @summary One online c-trike with its photo (passenger)
+ */
+
+export function useGetMapCtrike<TData = Awaited<ReturnType<typeof getMapCtrike>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ErrorResponse>>(
+ driverId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapCtrike>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMapCtrikeQueryOptions(driverId,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

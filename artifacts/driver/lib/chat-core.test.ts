@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   OUTBOX_MAX_AGE_MS,
@@ -10,7 +12,9 @@ import {
   applySendFailure,
   buildTimeline,
   chatEntryVisible,
+  chatLoadFailed,
   chatPushTripId,
+  chatRefused,
   notificationRoute,
   classifyChatError,
   closeTripOutbox,
@@ -38,11 +42,13 @@ import {
   streamOpenOutcome,
   tripOutbox,
   unreadCount,
+  dropExpiredPhotos,
+  droppedFiles,
   type ChatMessage,
   type ChatSnapshot,
   type OutboxItem,
 } from "./chat-core";
-import { MOVING_LOCK_TEXT } from "./chat-copy";
+import { MOVING_LOCK_TEXT, PHOTO_NOT_YET_TEXT } from "./chat-copy";
 
 const A = "user-a";
 const B = "user-b";
@@ -299,6 +305,83 @@ describe("outbox: chat closed, forbidden and persistence", () => {
   });
 });
 
+describe("photos in the outbox", () => {
+  const photo = (n: number, over: Partial<OutboxItem> = {}) => item(n, { kind: "photo", body: null, fileUri: `file:///${n}.jpg`, ...over });
+  const NOW = 100_000;
+  const next = (items: OutboxItem[], lane?: "photo" | "message") => {
+    const r = nextDue(items, A, NOW, lane);
+    return r && "item" in r ? r.item.clientMessageId : r;
+  };
+
+  it("text and photos go in their own lanes, each oldest first", () => {
+    const items = [photo(1), photo(2), item(3), item(4)];
+    assert.equal(next(items, "photo"), CID(1));
+    assert.equal(next(items, "message"), CID(3));
+    assert.equal(next(items), CID(3), "a waiting photo never holds back a text");
+    assert.equal(next([photo(1)], "message"), null);
+  });
+
+  it("at most 3 photos wait per trip; texts still go in", () => {
+    let items: OutboxItem[] = [];
+    for (const n of [1, 2, 3]) {
+      const r = enqueue(items, photo(n));
+      assert.ok(r.ok);
+      items = r.items;
+    }
+    assert.deepEqual(enqueue(items, photo(4)), { ok: false, reason: "photos_full" });
+    assert.ok(enqueue(items, item(5)).ok);
+    assert.ok(enqueue(items, photo(6, { tripId: 8 })).ok);
+  });
+
+  it("a message saved before photos existed still loads, with no file", () => {
+    const { fileUri: _none, ...old } = item(1);
+    const [loaded] = parseStoredOutbox({ v: 1, items: [old] });
+    assert.equal(loaded?.clientMessageId, CID(1));
+    assert.equal(loaded?.fileUri, null);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [photo(2)] }), [photo(2)]);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [photo(3, { fileUri: null })] }), [], "a photo without its file is dropped");
+  });
+
+  it("the photo limit stops this trip's photos only", () => {
+    const out = applySendFailure([photo(1), photo(2), item(3), photo(4, { tripId: 8 })], CID(1), { kind: "photo_limit" }, NOW);
+    assert.deepEqual(out.map((i) => i.failure), ["photo_limit", "photo_limit", null, null]);
+  });
+
+  it("a server without the photo address fails that photo, not the chat", () => {
+    const out = applySendFailure([photo(1), item(2)], CID(1), { kind: "not_found" }, NOW);
+    assert.equal(out[0]?.failure, "invalid");
+    assert.equal(out[0]?.failureMessage, PHOTO_NOT_YET_TEXT);
+    assert.equal(out[1]?.status, "pending");
+    // A text's 404 still closes the chat, as before.
+    assert.equal(applySendFailure([photo(1), item(2)], CID(2), { kind: "not_found" }, NOW)[0]?.failure, "forbidden");
+  });
+
+  it("photos are dropped after a day, and their files are named for deleting", () => {
+    const items = [photo(1, { createdAtMs: 0 }), item(2, { createdAtMs: 0 }), photo(3, { createdAtMs: OUTBOX_MAX_AGE_MS })];
+    const kept = dropExpiredPhotos(items, OUTBOX_MAX_AGE_MS + 1);
+    assert.deepEqual(kept.map((i) => i.clientMessageId), [CID(2), CID(3)]);
+    assert.deepEqual(droppedFiles(items, kept), ["file:///1.jpg"]);
+    assert.deepEqual(droppedFiles(kept, items), []);
+    assert.equal(dropExpiredPhotos(kept, OUTBOX_MAX_AGE_MS + 1), kept, "nothing to drop: the same list");
+  });
+
+  it("reads the server's photo answers by code", () => {
+    const at = (status: number, code?: string) => classifyChatError({ status, data: code ? { error: "x", code } : null });
+    assert.deepEqual(at(400, "PHOTO_INVALID"), { kind: "invalid", message: "This photo could not be read. Choose another photo." });
+    assert.deepEqual(at(413, "PHOTO_TOO_LARGE"), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(413), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(415, "PHOTO_TYPE_UNSUPPORTED"), { kind: "invalid", message: "Only photos can be sent." });
+    assert.deepEqual(at(429, "CHAT_PHOTO_LIMIT"), { kind: "photo_limit" });
+    assert.equal(at(429, "CHAT_RATE_LIMITED").kind, "rate_limited");
+  });
+
+  it("whether photos are allowed always comes from the newest answer", () => {
+    const merged = mergeChatSnapshot(snap([], { photosAllowed: true }), snap([]));
+    assert.notEqual(merged.photosAllowed, true, "an old server does not say it");
+    assert.equal(mergeChatSnapshot(snap([]), snap([], { photosAllowed: true })).photosAllowed, true);
+  });
+});
+
 describe("merge and order", () => {
   it("sorts by server id and de-duplicates by id (the newer copy wins)", () => {
     const merged = mergeMessages([msg(3), msg(1)], [msg(2), msg(3, { body: "edited" }), msg(1)]);
@@ -477,6 +560,8 @@ describe("composerState", () => {
   const base = {
     latched: true,
     offline: false,
+    loadFailed: false,
+    saved: true,
     chatOpen: true,
     closedReason: null,
     forbidden: false,
@@ -546,10 +631,77 @@ describe("composerState", () => {
     assert.equal(composerState({ ...base, latched: false }).mode, "loading");
   });
 
+  it("a server that does not answer is no loading: the phone has a network, but the chat cannot come", () => {
+    const failed = { ...base, latched: false, loadFailed: true };
+    const offline = { ...base, latched: false, offline: true };
+    assert.deepEqual(composerState(failed), composerState(offline));
+    // Nothing saved: the page itself says that the chat did not load.
+    for (const input of [failed, offline]) assert.equal(composerState({ ...input, saved: false }).notice, null);
+    // One failed question later on changes nothing: messages wait on the phone.
+    assert.equal(composerState({ ...base, loadFailed: true }).mode, "open");
+  });
+
+  it("a chat that does not load says it once: no 'Loading' again at every new try, until the messages are there", async () => {
+    // The real React Query, and a server that answers when the test says so.
+    const asked: { answer: () => void; fail: () => void }[] = [];
+    const chat = new QueryObserver<string>(new QueryClient(), {
+      queryKey: ["chat"],
+      queryFn: () =>
+        new Promise((resolve, reject) =>
+          asked.push({ answer: () => resolve("messages"), fail: () => reject(new Error("Network request failed")) }),
+        ),
+      retry: 1,
+      retryDelay: 1,
+    });
+    const seen: string[] = [];
+    const draw = () => {
+      const query = chat.getCurrentResult();
+      const now = query.data ?? (chatLoadFailed(query, false) ? "failed" : "loading");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    const close = chat.subscribe(draw);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+    draw();
+    await settle();
+    asked[0]!.fail();
+    await settle();
+    assert.equal(asked.length, 2, "the first try failed, the second is under way");
+    assert.deepEqual(seen, ["loading", "failed"]);
+    asked[1]!.fail();
+    await settle();
+    void chat.refetch(); // the next poll
+    await settle();
+    asked[2]!.answer();
+    await settle();
+    close();
+    assert.deepEqual(seen, ["loading", "failed", "messages"]);
+    // Once the chat was there, a failed poll is no reason to stop.
+    assert.equal(chatLoadFailed({ failureCount: 2, isFetchedAfterMount: true }, true), false);
+  });
+
+  it("the page: one answer for the text, the box and the button, which is busy only after a tap", () => {
+    const page = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8");
+    assert.match(page, /const loadFailed = chatLoadFailed\(chatQuery, latched\);/);
+    // With one's own waiting message in the list the page has no text of its own.
+    assert.match(page, /\bloadFailed,\s*saved: !!snapshot \|\| tripItems\.length > 0,/);
+    assert.match(page, /: loadFailed \? \([\s\S]{0,200}Couldn't load the chat\.[\s\S]{0,120}\btryAgain\b/);
+    assert.doesNotMatch(page, /chatQuery\.(isError|isFetching)/);
+    assert.match(page, /setRetrying\(true\);\s*void chatQuery\.refetch\(\)\.finally\(\(\) => setRetrying\(false\)\);/);
+  });
+
+  it("a chat that is not this person's is asked for once, not every 15 seconds", () => {
+    for (const status of [403, 404]) assert.equal(chatRefused({ status, data: null }), true);
+    for (const other of [null, new Error("Network request failed"), { status: 401, data: null }, { status: 429, data: null }, { status: 503, data: null }]) {
+      assert.equal(chatRefused(other), false);
+    }
+    const hook = readFileSync(new URL("../hooks/useTripChat.ts", import.meta.url), "utf8");
+    assert.match(hook, /refetchInterval: \(query\) => \{\s*if \(chatRefused\(query\.state\.error\)\) return false;/);
+  });
+
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
     const s = composerState({ ...base, offline: true });
     assert.equal(s.canSend, true);
-    assert.match(s.notice ?? "", /offline/i);
+    assert.match(s.notice ?? "", /^No signal\./);
   });
 
   it("closed: read-only with the reason", () => {
@@ -622,8 +774,8 @@ describe("noticeAnnouncement (m3: no per-second chatter)", () => {
   });
 
   it("when it ends because the device went offline, speaks the offline notice instead", () => {
-    const offline = { notice: "You're offline.", rateLimitedSeconds: 0 };
-    assert.equal(noticeAnnouncement(limited(5), offline), "You're offline.");
+    const offline = { notice: "No signal.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(limited(5), offline), "No signal.");
   });
 
   it("speaks other notices once when they appear or change, and never their removal", () => {

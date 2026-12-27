@@ -44,7 +44,7 @@ export function TabScreen({ children, refreshControl, contentContainerStyle, scr
   const insets = useSafeAreaInsets();
   const bottom = useTabScreenBottomPadding();
   const padding: ViewStyle = {
-    paddingTop: insets.top + space.lg,
+    paddingTop: (scroll ? 0 : insets.top) + space.lg,
     paddingHorizontal: space.screenX,
     paddingBottom: bottom,
   };
@@ -56,15 +56,18 @@ export function TabScreen({ children, refreshControl, contentContainerStyle, scr
     );
   }
   return (
-    <ScrollView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      contentContainerStyle={[padding, contentContainerStyle]}
-      refreshControl={refreshControl}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      {children}
-    </ScrollView>
+    // The page begins below the phone's clock, so nothing scrolls through it.
+    <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      <ScrollView
+        style={styles.page}
+        contentContainerStyle={[padding, contentContainerStyle]}
+        refreshControl={refreshControl}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 

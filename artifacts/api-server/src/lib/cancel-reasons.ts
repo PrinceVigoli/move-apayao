@@ -87,9 +87,21 @@ export type AdminCancelReason = (typeof ADMIN_CANCEL_REASONS)[number];
 /** The code `POST /admin/trips/:id/force-close` writes (D3); not accepted on /cancel. */
 export const ADMIN_FORCE_CLOSE_REASON = "admin_force_close";
 
+/**
+ * Written only by `POST /trips/:id/fare-confirm`: the passenger did not take the
+ * higher fare. Free, and counted against nobody; not accepted on /cancel.
+ */
+export const FARE_CANCEL_REASON = "fare_change_declined";
+
 /** Written only by the trip sweeper. */
 export const SYSTEM_CANCEL_REASONS = ["no_driver_found", "offer_timeouts_exhausted"] as const;
 export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[number];
+
+/** What the sweeper of older servers wrote; the first one wrote it to `cancel_reason` only, with no code. */
+export const LEGACY_NO_DRIVER_REASON = "no_driver_available";
+
+/** A request the system ended because no driver was found. */
+export const NO_DRIVER_REASONS: readonly string[] = [...SYSTEM_CANCEL_REASONS, LEGACY_NO_DRIVER_REASON];
 
 /**
  * The single reason list of builds before Part 23, offered at every stage.
@@ -189,7 +201,7 @@ export function validateCancel(input: {
     // A pre-accept reason after accept: the driver accepted while the
     // passenger chose it. That is a lost race (409), not a bad request.
     if (actor === "passenger" && !includes(PRE_ACCEPT, stage) && includes(PASSENGER_PRE_ACCEPT_REASONS, reason)) {
-      return { ok: false, status: 409, code: "TRIP_CHANGED", error: "This trip already changed — refresh" };
+      return { ok: false, status: 409, code: "TRIP_CHANGED", error: "This trip already changed. Refresh and try again." };
     }
     return { ok: false, status: 400, code: "CANCEL_REASON_INVALID", error: "Choose one of the listed reasons for this stage." };
   }
@@ -296,24 +308,36 @@ const DRIVER_REASON_LABEL_FOR_PASSENGER: Record<string, string> = {
 };
 
 const NO_SHOW_NOTICE = "Your driver waited 5 minutes at the pickup and cancelled the trip.";
+const NOT_COUNTED = "This does not count against you.";
 
 export type CancelAudience = "passenger" | "driver";
 
 /**
  * The push copy for `audience` when `actor` cancelled with `reasonCode`.
  * Neutral: a short label at most, never the free-text details, never the
- * passenger's blame.
+ * passenger's blame. A passenger's cancel while the fare question was open
+ * (`fareConfirmStatus` declined) is free for the driver too, and says so.
  */
 export function cancelNotice(
-  cancel: { actor: CancelActor; reasonCode: string | null },
+  cancel: { actor: CancelActor; reasonCode: string | null; fareConfirmStatus?: string | null },
   audience: CancelAudience,
 ): { title: string; body: string } {
   const title = "Trip cancelled";
   const { actor, reasonCode } = cancel;
+  if (reasonCode === FARE_CANCEL_REASON) {
+    return {
+      title: "Ride cancelled",
+      body:
+        audience === "passenger"
+          ? "You did not take the new fare."
+          : `The passenger did not OK the new fare. ${NOT_COUNTED}`,
+    };
+  }
   if (actor === "passenger") {
     const label = reasonCode ? PASSENGER_REASON_LABEL_FOR_DRIVER[reasonCode] : undefined;
     if (audience === "passenger") return { title, body: "You cancelled the trip." };
-    return { title, body: label ? `The passenger cancelled — ${label}` : "The passenger cancelled the trip" };
+    const body = label ? `The passenger cancelled — ${label}` : "The passenger cancelled the trip";
+    return { title, body: cancel.fareConfirmStatus === "declined" ? `${body}. ${NOT_COUNTED}` : body };
   }
   if (actor === "driver") {
     if (audience === "driver") return { title, body: "You cancelled the trip." };
@@ -334,6 +358,7 @@ type CancelFields = {
   cancelReasonCode: string | null;
   cancelReason: string | null;
   cancelDetails: string | null;
+  fareConfirmStatus?: string | null;
 };
 
 /**
@@ -350,11 +375,12 @@ export function cancelFieldsForViewer<T extends CancelFields>(
   const actor = trip.cancelledByRole as CancelActor | null;
   if (!actor) return { ...trip, cancelReasonLabel: null };
   const audience: CancelAudience = viewer === "driver" ? "driver" : "passenger";
-  const cancelReasonLabel = cancelNotice({ actor, reasonCode: trip.cancelReasonCode }, audience).body;
+  const cancelReasonLabel = cancelNotice({ actor, reasonCode: trip.cancelReasonCode, fareConfirmStatus: trip.fareConfirmStatus }, audience).body;
   if (viewer === "admin" || viewer === actor) return { ...trip, cancelReasonLabel };
   const code = trip.cancelReasonCode;
   const neutral =
     actor === "system" ||
+    code === FARE_CANCEL_REASON ||
     (actor === "passenger" && code != null && code in PASSENGER_REASON_LABEL_FOR_DRIVER) ||
     (actor === "driver" && code != null && (code in DRIVER_REASON_LABEL_FOR_PASSENGER || code === "passenger_no_show"));
   return {

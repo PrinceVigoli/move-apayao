@@ -1,21 +1,30 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { sortTerminalsByDistance } from "../../api-server/src/lib/terminal-queue";
 import {
   FARE_MAX,
+  QUEUE_POLL_MS,
+  TERMINALS_POLL_MS,
   WALK_UP_PASSENGER_COUNTS,
+  WALK_UP_POLL_MS,
   createSingleFlight,
+  driversInLine,
   formatDistance,
   formatElapsed,
+  goOfflineQuestion,
   httpStatus,
   offlineBlockedMessage,
   offerSecondsLeft,
+  onlineButtonLine,
   parseFare,
   queueCardState,
   queueDropNotice,
   queueLabel,
-  roundCoord,
+  terminalLine,
+  terminalsFrom,
   uuidV4,
   walkUpKeyAfter,
+  walkUpPollMs,
   walkUpRequestKey,
   type QueueCardInput,
 } from "./trike-home";
@@ -53,7 +62,7 @@ describe("queueCardState", () => {
       terminals: undefined,
       queue: { queue: { terminal: { id: 1, name: "Luna Terminal" }, place: 2, waitingCount: 5 } },
     });
-    assert.deepEqual(state, { kind: "queued", terminalName: "Luna Terminal", label: "In queue · #2 of 5" });
+    assert.deepEqual(state, { kind: "queued", terminalName: "Luna Terminal", place: 2, label: "In queue · #2 of 5" });
   });
 
   it("enables Join only inside the radius", () => {
@@ -81,6 +90,33 @@ describe("queueCardState", () => {
     const state = queueCardState({ ...base, terminals: [terminal({ id: 9, name: "Near", distanceM: 10 }), terminal({ id: 3, name: "Far" })] });
     assert.equal(state.kind === "nearest" && state.terminal.id, 9);
     assert.deepEqual(queueCardState({ ...base, terminals: [] }), { kind: "no_terminal" });
+  });
+});
+
+describe("driversInLine", () => {
+  it("counts drivers, not \"waiting\"", () => {
+    assert.equal(driversInLine(0), "No drivers in line");
+    assert.equal(driversInLine(1), "1 driver in line");
+    assert.equal(driversInLine(3), "3 drivers in line");
+  });
+});
+
+describe("the other terminals", () => {
+  const names = (terminals: QueueCardInput["terminals"]) => {
+    const card = queueCardState({ ...base, terminals });
+    return card.kind === "nearest" ? card.others.map((t) => t.name) : null;
+  };
+  it("are at most three after the nearest, in the same order", () => {
+    const at = (id: number, km: number) => terminal({ id, name: `T${id}`, distanceM: km * 1000 });
+    assert.deepEqual(names([at(1, 0.1), at(2, 4), at(3, 9), at(4, 15), at(5, 22)]), ["T2", "T3", "T4"]);
+    assert.deepEqual(names([at(1, 0.1), at(2, 4)]), ["T2"]);
+    assert.deepEqual(names([at(1, 0.1)]), []);
+  });
+  it("say how far they are and how many drivers wait there", () => {
+    assert.equal(terminalLine(terminal({ distanceM: 4_200, waitingCount: 0 })), "4.2 km · No drivers in line");
+    assert.equal(terminalLine(terminal({ distanceM: 640, waitingCount: 1 })), "640 m · 1 driver in line");
+    // No distance is made up.
+    assert.equal(terminalLine(terminal({ distanceM: null, waitingCount: 2 })), "2 drivers in line");
   });
 });
 
@@ -119,10 +155,45 @@ describe("formatDistance", () => {
   });
 });
 
-describe("roundCoord", () => {
-  it("rounds to 4 decimals so small GPS jitter keeps the same query key", () => {
-    assert.equal(roundCoord(18.123456), 18.1235);
-    assert.equal(roundCoord(121.00001), 121);
+describe("terminalsFrom", () => {
+  const rows = [
+    { id: 1, name: "Luna Terminal", lat: 18.3401, lon: 121.3705, radiusM: 60 },
+    { id: 2, name: "Pudtol Market", lat: 18.2333, lon: 121.3712, radiusM: 80 },
+    { id: 3, name: "Conner Public Market", lat: 17.7889, lon: 121.3001, radiusM: 50 },
+    { id: 4, name: "Flora Terminal", lat: 18.2141, lon: 121.4188, radiusM: 60 },
+  ].map((row) => ({ ...row, waitingCount: row.id }));
+  /** The server's answer to a driver who was at `lat`, `lon` then. */
+  const answer = (lat: number, lon: number) => sortTerminalsByDistance(rows, { lat, lon });
+
+  it("says from where the phone is now what the server would say from there", () => {
+    const asked = answer(18.3401, 121.3705);
+    assert.deepEqual(asked.map((t) => [t.name, t.insideRadius])[0], ["Luna Terminal", true]);
+    for (const [lat, lon] of [[18.3401, 121.3705], [18.34055, 121.3705], [18.3408, 121.3705], [18.2339, 121.3712], [18.22, 121.41], [17.79, 121.3]]) {
+      assert.deepEqual(terminalsFrom(asked, { lat: lat!, lon: lon! }), answer(lat!, lon!), `${lat}, ${lon}`);
+    }
+    // Driven on: no longer inside, before the server is asked again.
+    const card = (lat: number) => queueCardState({ ...base, terminals: terminalsFrom(asked, { lat, lon: 121.3705 }) });
+    const [inside, outside] = [card(18.3405), card(18.3409)];
+    assert.equal(inside.kind === "nearest" && inside.canJoin, true);
+    assert.equal(outside.kind === "nearest" && outside.canJoin, false);
+  });
+  it("keeps the server's answer while the phone has no position, and nothing before there is one", () => {
+    const asked = answer(18.2141, 121.4188);
+    assert.deepEqual(terminalsFrom(asked, null), asked);
+    assert.equal(terminalsFrom(undefined, { lat: 18.2, lon: 121.4 }), undefined);
+    assert.deepEqual(terminalsFrom([], { lat: 18.2, lon: 121.4 }), []);
+  });
+});
+
+describe("how often Home asks", () => {
+  it("the place in line every 15 s, the terminals every 30 s, the walk-up every 60 s, off duty every 15 s", () => {
+    assert.deepEqual([QUEUE_POLL_MS, TERMINALS_POLL_MS, WALK_UP_POLL_MS], [15_000, 30_000, 60_000]);
+    assert.equal(walkUpPollMs("success", true), 60_000);
+    assert.equal(walkUpPollMs("pending", true), 60_000);
+    // After a question that failed: soon again, so "No signal" goes when the signal is back.
+    assert.equal(walkUpPollMs("error", true), 15_000);
+    // Off duty no other question comes so often: it is the one that finds a dead line.
+    for (const status of ["success", "pending", "error"]) assert.equal(walkUpPollMs(status, false), 15_000, status);
   });
 });
 
@@ -178,6 +249,14 @@ describe("offerSecondsLeft", () => {
   it("follows a 30 s nearest offer too", () => {
     const offerExpiresAt = new Date(t0 + 30_000).toISOString();
     assert.equal(offerSecondsLeft({ offerExpiresAt, matchedAt }, t0 + 1_000), 29);
+  });
+  it("shows the longer offers in full with no app change (the server picks the length)", () => {
+    const terminal = new Date(t0 + 30_000).toISOString();
+    const nearest = new Date(t0 + 45_000).toISOString();
+    assert.equal(offerSecondsLeft({ offerExpiresAt: terminal, matchedAt }, t0), 30);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0), 45);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0 + 31_000), 14);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0 - 60_000), 45);
   });
   it("never shows more than the offer's own length when the device clock is behind", () => {
     const offerExpiresAt = new Date(t0 + 20_000).toISOString();
@@ -270,6 +349,68 @@ describe("createSingleFlight", () => {
       throw new Error("boom");
     }));
     assert.equal(flight.isRunning("finish"), false);
+  });
+});
+
+describe("onlineButtonLine", () => {
+  const waiting = { busy: false, on: true, isOnline: true, workOpen: false, locationOff: false, noSignal: false };
+
+  it("says what is happening, or what keeps requests away", () => {
+    assert.equal(onlineButtonLine(waiting), "Waiting for ride requests");
+    assert.equal(onlineButtonLine({ ...waiting, noSignal: true }), "No signal. Requests can't reach you.");
+    assert.equal(onlineButtonLine({ ...waiting, locationOff: true }), "Turn on Location to get requests");
+    assert.equal(onlineButtonLine({ ...waiting, workOpen: true }), null);
+    assert.equal(onlineButtonLine({ ...waiting, on: false, isOnline: false }), "Start receiving ride requests");
+    assert.equal(onlineButtonLine({ ...waiting, busy: true }), "One moment…");
+  });
+
+  it("the first that fits is said", () => {
+    const all = { busy: true, on: false, isOnline: false, workOpen: true, locationOff: true, noSignal: true };
+    assert.equal(onlineButtonLine(all), "One moment…");
+    assert.equal(onlineButtonLine({ ...all, busy: false }), "Start receiving ride requests");
+    const on = { ...all, busy: false, on: true, isOnline: true };
+    assert.equal(onlineButtonLine(on), null);
+    assert.equal(onlineButtonLine({ ...on, workOpen: false }), "Turn on Location to get requests");
+    assert.equal(onlineButtonLine({ ...on, workOpen: false, locationOff: false }), "No signal. Requests can't reach you.");
+  });
+
+  it("after an app start the shift counts as on before it runs: nothing is waiting for requests yet", () => {
+    const comingBack = { ...waiting, isOnline: false };
+    assert.equal(onlineButtonLine(comingBack), "One moment…");
+    // Without signal that can take long.
+    assert.equal(onlineButtonLine({ ...comingBack, noSignal: true }), "No signal. Requests can't reach you.");
+    assert.equal(onlineButtonLine({ ...comingBack, workOpen: true }), null);
+  });
+});
+
+describe("goOfflineQuestion", () => {
+  const inLine = (place: number) =>
+    queueCardState({ ...base, queue: { queue: { terminal: { id: 1, name: "Luna Terminal" }, place, waitingCount: 5 } } });
+  const tapped = { asked: true, canEnd: true, request: false, inFront: true, card: inLine(2) };
+
+  it("names the place that would be lost, as it is now", () => {
+    assert.equal(goOfflineQuestion(tapped), "You are #2 in line at Luna Terminal. You will lose your place.");
+    assert.equal(goOfflineQuestion({ ...tapped, card: inLine(1) }), "You are #1 in line at Luna Terminal. You will lose your place.");
+  });
+
+  it("is asked only after a tap, and only in a line", () => {
+    assert.equal(goOfflineQuestion({ ...tapped, asked: false }), null);
+    const others: QueueCardInput[] = [
+      { ...base, online: false },
+      { ...base, queue: undefined },
+      { ...base, terminals: [] },
+      base,
+    ];
+    for (const other of others) {
+      const card = queueCardState(other);
+      assert.equal(goOfflineQuestion({ ...tapped, card }), null, card.kind);
+    }
+  });
+
+  it("goes by itself: a ride request, no way to go offline any more, another page", () => {
+    assert.equal(goOfflineQuestion({ ...tapped, request: true }), null);
+    assert.equal(goOfflineQuestion({ ...tapped, canEnd: false }), null);
+    assert.equal(goOfflineQuestion({ ...tapped, inFront: false }), null);
   });
 });
 

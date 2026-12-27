@@ -17,12 +17,15 @@ import { radius, spacing } from "@/constants/theme";
 import { Feather } from "@expo/vector-icons";
 import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { openSupportEmail } from "@/lib/legal";
+import { confirmSignOut } from "@/lib/confirm-sign-out";
+import { contactSupport } from "@/lib/legal";
+import { useIsOffline } from "@/lib/network";
 
 export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
   const { signOut } = useAuth();
+  const offline = useIsOffline();
 
   const {
     data: profileData,
@@ -38,7 +41,7 @@ export default function ProfileScreen() {
     <Screen tabBar gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="Profile" />
 
-      {isError && !profileData ? (
+      {isError && !profileData && !offline ? (
         <ErrorState
           title="Could not load your profile"
           message="Check your connection and try again."
@@ -62,17 +65,19 @@ export default function ProfileScreen() {
                   />
                 ) : (
                   <AppText variant="title" tone="onPrimary">
-                    {profileData?.user?.fullName?.[0]?.toUpperCase() || "U"}
+                    {profileData?.user?.fullName?.[0]?.toUpperCase() || "P"}
                   </AppText>
                 )}
               </View>
               <View style={styles.profileInfo}>
                 <AppText variant="headline">
-                  {profileData?.user?.fullName || "User"}
+                  {profileData?.user?.fullName || "Passenger"}
                 </AppText>
-                <AppText variant="bodySm" tone="muted">
-                  {profileData?.user?.email || "No email provided"}
-                </AppText>
+                {profileData && (
+                  <AppText variant="bodySm" tone="muted">
+                    {profileData.user?.email || "No email provided"}
+                  </AppText>
+                )}
                 <View style={{ marginTop: spacing.xs, alignSelf: "flex-start" }}>
                   <StatusPill
                     status={profileData?.user?.role || "passenger"}
@@ -84,6 +89,36 @@ export default function ProfileScreen() {
           )}
         </Card>
       )}
+
+      <SectionHeader title="Help & safety" size="label" style={styles.section} />
+      <Card style={styles.listCard}>
+        <ListRow
+          icon="help-circle"
+          title="Common questions (FAQ)"
+          subtitle="How to ride, fares, booking, account"
+          onPress={() => router.push("/faq" as never)}
+          divider
+        />
+        <ListRow
+          icon="mail"
+          title="Contact support"
+          subtitle="Email the MOVE Apayao team"
+          onPress={contactSupport}
+          divider
+        />
+        <ListRow
+          icon="alert-triangle"
+          title="Report a ride issue"
+          onPress={() => router.push("/report" as never)}
+          divider
+        />
+        <ListRow
+          icon="message-square"
+          title="Send feedback"
+          subtitle="App bugs and suggestions"
+          onPress={() => router.push("/feedback" as never)}
+        />
+      </Card>
 
       <SectionHeader title="Account" size="label" style={styles.section} />
       <Card style={styles.listCard}>
@@ -117,35 +152,12 @@ export default function ProfileScreen() {
         />
       </Card>
 
-      <SectionHeader title="Help & safety" size="label" style={styles.section} />
-      <Card style={styles.listCard}>
-        <ListRow
-          icon="message-square"
-          title="Send feedback"
-          subtitle="App bugs and suggestions"
-          onPress={() => router.push("/feedback" as never)}
-          divider
-        />
-        <ListRow
-          icon="help-circle"
-          title="Help & support"
-          subtitle="Email the MOVE Apayao team"
-          onPress={() => openSupportEmail()}
-          divider
-        />
-        <ListRow
-          icon="alert-triangle"
-          title="Report a ride issue"
-          onPress={() => router.push("/report" as never)}
-        />
-      </Card>
-
       <Button
         title="Sign out"
         variant="destructiveOutline"
         style={{ marginTop: spacing.md }}
         icon={<Feather name="log-out" size={20} color={colors.destructive} />}
-        onPress={() => signOut()}
+        onPress={() => confirmSignOut(signOut)}
       />
     </Screen>
   );

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
@@ -45,30 +45,26 @@ const hasNoActiveTrip = sql<boolean>`not exists (
     and ${inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])}
 )`;
 
+type EligibilityOptions = {
+  requireAvailable?: boolean;
+  requireFreshLocation?: boolean;
+  classes?: ServiceClass[];
+};
+
 /**
- * PostgreSQL is the authority for dispatch eligibility. Redis is only a fast
- * spatial candidate index and may contain stale members after a network
- * failure, process crash, approval change, or expired subscription.
+ * Whether a driver can be sent a passenger, as a condition on
+ * driver_profiles joined with users; null when nobody can be.
  */
-export async function getEligibleDriverProfiles(
-  driverIds: string[],
-  options: {
-    requireAvailable?: boolean;
-    requireFreshLocation?: boolean;
-    classes?: ServiceClass[];
-  } = {},
-) {
-  if (driverIds.length === 0) return [];
+export function eligibleDriver(options: EligibilityOptions = {}): SQL | null {
   // Only on-demand classes (c-trikes) are ever dispatchable: e-trikes run
   // fixed LGU routes and e-jeeps fixed loops. A requested class list can only
   // narrow this; an empty intersection matches nobody (inArray with [] would
   // be invalid SQL).
   const classes = ON_DEMAND_CLASSES.filter((c) => !options.classes || options.classes.includes(c));
-  if (classes.length === 0) return [];
+  if (classes.length === 0) return null;
   const requireAvailable = options.requireAvailable ?? true;
   const requireFreshLocation = options.requireFreshLocation ?? true;
   const filters = [
-    inArray(driverProfilesTable.userId, driverIds),
     eq(driverProfilesTable.approvalStatus, "approved"),
     eq(driverProfilesTable.isOnShift, true),
     eq(usersTable.isActive, true),
@@ -91,7 +87,17 @@ export async function getEligibleDriverProfiles(
       ),
     );
   }
+  return and(...filters)!;
+}
 
+/**
+ * PostgreSQL is the authority for dispatch eligibility. Redis is only a fast
+ * spatial candidate index and may contain stale members after a network
+ * failure, process crash, approval change, or expired subscription.
+ */
+export async function getEligibleDriverProfiles(driverIds: string[], options: EligibilityOptions = {}) {
+  const eligible = eligibleDriver(options);
+  if (driverIds.length === 0 || !eligible) return [];
   return db
     .select({
       userId: driverProfilesTable.userId,
@@ -102,7 +108,7 @@ export async function getEligibleDriverProfiles(
     })
     .from(driverProfilesTable)
     .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
-    .where(and(...filters));
+    .where(and(inArray(driverProfilesTable.userId, driverIds), eligible));
 }
 
 export async function getEligibleDriverProfile(driverId: string) {

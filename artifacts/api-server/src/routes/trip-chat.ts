@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, usersTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
+import { chatPhotoLimiter } from "../lib/rate-limit";
 import { getRedisSub } from "../lib/redis";
 import { signChatTicket, verifyChatTicket } from "../lib/tokens";
 import {
@@ -21,6 +22,7 @@ import {
 import {
   accessFor,
   adminChatTranscript,
+  chatSenderRole,
   fetchChatMessages,
   fetchVisibleAfter,
   loadChatTrip,
@@ -31,7 +33,16 @@ import {
   sendChatMessage,
   toChatMessageView,
   type ChatError,
+  type SendChatResult,
 } from "../lib/chat-db";
+import {
+  adminChatPhoto,
+  chatPhotoFor,
+  PHOTO_INVALID,
+  PHOTO_TOO_LARGE,
+  PHOTO_TYPE_UNSUPPORTED,
+  sendChatPhoto,
+} from "../lib/chat-photo-db";
 import {
   chatChannel,
   clearChatPresence,
@@ -69,6 +80,13 @@ function tripIdOf(req: Request, res: Response): number | null {
   return tripId;
 }
 
+function messageIdOf(req: Request, res: Response): number | null {
+  const messageId = parseMessageId(String(req.params.messageId ?? ""));
+  if (messageId !== null && messageId >= 1) return messageId;
+  res.status(400).json({ error: "Invalid message ID" });
+  return null;
+}
+
 const userOf = (req: Request) => {
   const { id, role } = (req as AuthenticatedRequest).user;
   return { id, role };
@@ -82,24 +100,23 @@ function isDeletedAccountGuard(error: unknown): boolean {
   return code === "23514" && message.includes("deleted account");
 }
 
-/**
- * POST /api/trips/:id/messages
- * 201 new message; 200 replay of the same clientMessageId (rule 6).
- */
-router.post("/trips/:id/messages", noStore, requireAuth, async (req, res): Promise<void> => {
-  const tripId = tripIdOf(req, res);
-  if (tripId === null) return;
-  const user = userOf(req);
+/** Runs a send and answers it: 201 new, 200 replay, or its error. */
+async function answerSend(
+  req: Request,
+  res: Response,
+  tripId: number,
+  send: () => Promise<SendChatResult>,
+): Promise<void> {
   let result;
   try {
-    result = await sendChatMessage(tripId, user, req.body);
+    result = await send();
   } catch (error) {
     if (isDeletedAccountGuard(error)) {
       res.status(403).json({ error: "This account is no longer active" });
       return;
     }
-    // A failed-query error carries the bound parameters, the message body
-    // among them. Rethrow without them so no log ever holds the text.
+    // A failed-query error carries the bound parameters, the message body or
+    // photo among them. Rethrow without them so no log ever holds the content.
     const code = (error as { code?: string; cause?: { code?: string } })?.code ??
       (error as { cause?: { code?: string } })?.cause?.code;
     throw Object.assign(new Error("Chat send failed"), { code, tripId });
@@ -108,13 +125,92 @@ router.post("/trips/:id/messages", noStore, requireAuth, async (req, res): Promi
     sendError(res, result);
     return;
   }
-  const message = toChatMessageView(result.message, user.id);
+  const message = toChatMessageView(result.message, userOf(req).id);
   if (result.kind === "replay") {
     res.status(200).json({ message, idempotentReplay: true });
     return;
   }
   res.status(201).json({ message, idempotentReplay: false });
   await result.after();
+}
+
+/**
+ * POST /api/trips/:id/messages
+ * 201 new message; 200 replay of the same clientMessageId (rule 6).
+ */
+router.post("/trips/:id/messages", noStore, requireAuth, async (req, res): Promise<void> => {
+  const tripId = tripIdOf(req, res);
+  if (tripId === null) return;
+  await answerSend(req, res, tripId, () => sendChatMessage(tripId, userOf(req), req.body));
+});
+
+const readPhotoBody = express.raw({ type: "image/jpeg", limit: "1mb", inflate: false });
+
+/** The uploaded bytes, or the chat's own answer for a body that can't be read (the app-wide handler would say 500). */
+function readPhoto(req: Request, res: Response): Promise<Buffer | ChatError> {
+  return new Promise((resolve) => {
+    readPhotoBody(req, res, (error?: unknown) => {
+      if (!error) return resolve(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+      const type = (error as { type?: string }).type;
+      if (type === "entity.too.large") return resolve(PHOTO_TOO_LARGE);
+      resolve(type === "encoding.unsupported" ? PHOTO_TYPE_UNSUPPORTED : PHOTO_INVALID);
+    });
+  });
+}
+
+/**
+ * POST /api/trips/:id/messages/photo?clientMessageId=<uuid>
+ * The body is the raw JPEG. Who is asking is checked before the photo is read.
+ */
+router.post("/trips/:id/messages/photo", noStore, requireAuth, chatPhotoLimiter, async (req, res): Promise<void> => {
+  const tripId = tripIdOf(req, res);
+  if (tripId === null) return;
+  const clientMessageId = z.string().uuid().safeParse(req.query.clientMessageId);
+  if (!clientMessageId.success) {
+    res.status(400).json({ error: "Invalid message", code: "INVALID_MESSAGE" });
+    return;
+  }
+  const user = userOf(req);
+  const sender = await chatSenderRole(tripId, user);
+  if (sender.kind === "error") {
+    sendError(res, sender);
+    return;
+  }
+  const contentType = (req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const photo = contentType === "image/jpeg" ? await readPhoto(req, res) : PHOTO_TYPE_UNSUPPORTED;
+  if (!Buffer.isBuffer(photo)) {
+    sendError(res, photo);
+    return;
+  }
+  await answerSend(req, res, tripId, () => sendChatPhoto(tripId, user, sender.role, clientMessageId.data, photo));
+});
+
+/** The picture itself: shown in the app, never kept by it or by anything between. */
+function sendPhoto(res: Response, bytes: Buffer): void {
+  res
+    .status(200)
+    .set({
+      "Content-Type": "image/jpeg",
+      "Content-Length": String(bytes.length),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "inline",
+    })
+    .end(bytes);
+}
+
+/** GET /api/trips/:id/messages/:messageId/photo — for whoever sees the message in the chat. */
+router.get("/trips/:id/messages/:messageId/photo", noStore, requireAuth, async (req, res): Promise<void> => {
+  const tripId = tripIdOf(req, res);
+  if (tripId === null) return;
+  const messageId = messageIdOf(req, res);
+  if (messageId === null) return;
+  const result = await chatPhotoFor(tripId, messageId, userOf(req));
+  if (result.kind === "error") {
+    sendError(res, result);
+    return;
+  }
+  sendPhoto(res, result.bytes);
 });
 
 /**
@@ -173,11 +269,8 @@ router.post("/trips/:id/messages/read", noStore, requireAuth, async (req, res): 
 router.post("/trips/:id/messages/:messageId/report", noStore, requireAuth, async (req, res): Promise<void> => {
   const tripId = tripIdOf(req, res);
   if (tripId === null) return;
-  const messageId = parseMessageId(String(req.params.messageId ?? ""));
-  if (messageId === null || messageId < 1) {
-    res.status(400).json({ error: "Invalid message ID" });
-    return;
-  }
+  const messageId = messageIdOf(req, res);
+  if (messageId === null) return;
   let result;
   try {
     result = await reportChatMessage(tripId, messageId, userOf(req));
@@ -219,6 +312,26 @@ router.get("/admin/trips/:id/chat", noStore, requireAuth, requireRole("admin"), 
   }
   res.json(result.transcript);
 });
+
+/** GET /api/admin/trips/:id/messages/:messageId/photo — every view writes `trip_chat.photo_viewed`. */
+router.get(
+  "/admin/trips/:id/messages/:messageId/photo",
+  noStore,
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const tripId = tripIdOf(req, res);
+    if (tripId === null) return;
+    const messageId = messageIdOf(req, res);
+    if (messageId === null) return;
+    const result = await adminChatPhoto(tripId, messageId, userOf(req));
+    if (result.kind === "error") {
+      sendError(res, result);
+      return;
+    }
+    sendPhoto(res, result.bytes);
+  },
+);
 
 /** POST /api/trips/:id/chat/ticket — a two-minute ticket scoped to this trip's chat. */
 router.post("/trips/:id/chat/ticket", noStore, requireAuth, async (req, res): Promise<void> => {

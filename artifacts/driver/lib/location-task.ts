@@ -1,8 +1,10 @@
 import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
+import { backgroundFetch } from "@workspace/api-client-react";
 import { getAccessToken, hasSession, loadSessionIfStored } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
-import { appHeaders } from "@/lib/app-variant";
+import { APP_DISPLAY_NAME, APP_VARIANT, appHeaders } from "@/lib/app-variant";
+import { shiftWords } from "@/lib/shift-words";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 import {
@@ -11,6 +13,7 @@ import {
   activeWorkMarkerLive,
   locationTaskShouldRun,
   needsLocationRestart,
+  positionIsLate,
   taskTickAction,
   sosNoticeKey,
   type SosNoticeKey,
@@ -19,6 +22,8 @@ import {
   type LocationReason,
 } from "@/lib/location-mode";
 import { navigationNotice, noticeRestartWanted, type NavLeg } from "@/lib/navigation";
+import { clearOldRingsNowAndThen } from "@/lib/offer-ring";
+import { recheckRunTaps } from "@/lib/run-taps";
 import { drainSos, readSos } from "@/lib/sos-outbox";
 import { sosIsActive, type SosFix } from "@/lib/sos-core";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -56,17 +61,72 @@ function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
  *
  * This runs OUTSIDE the React tree — even when the app is backgrounded or the
  * phone is locked — so it can't use the generated api-client hooks or the
- * app's fetch wrapper. It talks to the backend with a raw fetch, reading the
+ * app's fetch wrapper. It talks to the backend with backgroundFetch (the
+ * answers of a plain fetch wait until the app is in front again), reading the
  * access token straight from the shared session store. On native builds the
  * refresh token lives in SecureStore and getAccessToken() hydrates it even
  * after Android restarts only this headless task.
  *
  * expo-task-manager requires the task to be DEFINED at module top-level and
- * this module to be imported once at app startup (see _layout.tsx) so the task
- * is registered before Location.startLocationUpdatesAsync references it.
+ * this module to be imported once at app startup, before the pages (see
+ * index.js: without a screen no page is loaded).
  */
 
 export const BACKGROUND_LOCATION_TASK = "move-apayao-driver-location";
+
+const LIVE_PUT_TIMEOUT_MS = 20_000;
+let livePutRunning = false;
+let leftOut: QueuedPoint | null = null;
+let newestLiveAtMs: number | null = null;
+let lastWasLate = false;
+
+/**
+ * The newest position, so the map stays real-time. The track itself comes with
+ * the upload of the queue (enqueuePoints).
+ *
+ * One at a time, whoever sends it: a fix comes every 4 to 5 s, so on a silent
+ * line several requests ran at once. A phone keeps five open to one server: an
+ * SOS or the renewal of the session then had to wait for its turn.
+ *
+ * The newest one that had to wait goes out right after. Without "Allow all the
+ * time" a vehicle that stands gives no further position, and the server does
+ * not take one from the upload that is older than its last answer: the map
+ * would keep the place before the last one.
+ */
+export async function sendLivePosition(point: QueuedPoint): Promise<void> {
+  if (!API_BASE_URL) return;
+  const takenAtMs = Date.parse(point.capturedAt);
+  lastWasLate = positionIsLate({ takenAtMs, newestAtMs: newestLiveAtMs, nowMs: Date.now(), lastWasLate });
+  if (lastWasLate) return;
+  newestLiveAtMs = takenAtMs;
+  if (livePutRunning) {
+    leftOut = point;
+    return;
+  }
+  livePutRunning = true;
+  try {
+    const token = await getAccessToken();
+    if (!token) return;
+    await backgroundFetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
+      method: "PUT",
+      headers: {
+        ...appHeaders(),
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(point),
+      timeoutMs: LIVE_PUT_TIMEOUT_MS,
+    });
+  } catch (e) {
+    console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
+  } finally {
+    livePutRunning = false;
+    const next = leftOut;
+    leftOut = null;
+    // Not awaited: the upload that follows must not wait for it.
+    if (next) void sendLivePosition(next);
+  }
+}
 
 type LocationTaskData = {
   locations: Location.LocationObject[];
@@ -105,6 +165,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   const { locations } = data as LocationTaskData;
   if (!locations?.length || !API_BASE_URL) return;
   lastTaskFixAtMs = Date.now();
+  void clearOldRingsNowAndThen();
 
   try {
     // In a headless runtime nothing else stops this task when the session
@@ -163,19 +224,11 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       return;
     }
 
-    // The live PUT carries only the newest fix, so the map stays real-time.
-    // If it fails, the point is still queued and the flush below retries it.
-    await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
-      method: "PUT",
-      headers: {
-        ...appHeaders(),
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(latest),
-    }).catch((e: unknown) => {
-      console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
-    });
+    // Taps of an e-jeep driver that did not get through: the timer for their
+    // next try stands still behind the lock screen.
+    recheckRunTaps();
+
+    await sendLivePosition(latest);
 
     // Then upload any backlog (this run's points are in it too; the server
     // dedupes on devicePointId).
@@ -202,6 +255,9 @@ let startedMode: LocationMode | null = null;
 // notification reads "MOVE: Navigating to pickup — tap to return".
 let navigationLeg: NavLeg | null = null;
 let startedNavigationLeg: NavLeg | null = null;
+// The running updates began while Location was off: expo-location then asks
+// the phone for nothing, and never does later (askForPositionsAgain).
+let startedUnasked = false;
 // When this JS runtime last received a fix from the task (for the
 // stationary keepalive in DriverStatusContext).
 let lastTaskFixAtMs: number | null = null;
@@ -431,22 +487,57 @@ export async function setActiveWorkLocationReason(on: boolean): Promise<void> {
   await applyMode();
 }
 
+let look: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Nobody tells when Location comes on: the quick panel does not pause the
+ * app. So the updates look by themselves, as long as they are not asking (the
+ * driver may lock the phone right after). Timers stand still behind another app.
+ */
+function lookAgain(): void {
+  clearTimeout(look);
+  look = setTimeout(() => void askForPositionsAgain().catch(() => undefined), 1_000);
+}
+
+/**
+ * Location is on: updates that began while it was off ask for positions now.
+ * Called at every check that finds it on (useLocationGateCheck), and every
+ * second by themselves (lookAgain). Without a stop first: Android refuses a
+ * start while the app is not in front, and the updates then stay as they are
+ * until the next check.
+ */
+export function askForPositionsAgain(): Promise<void> {
+  return serialised(async () => {
+    if (!startedUnasked) return;
+    const running = await Location.hasStartedLocationUpdatesAsync(
+      BACKGROUND_LOCATION_TASK,
+    ).catch(() => false);
+    if (!running) return;
+    // Still off: a start would ask for nothing again.
+    if ((await Location.hasServicesEnabledAsync().catch(() => null)) === false) return lookAgain();
+    await startUpdates();
+  });
+}
+
 async function startUpdates(): Promise<void> {
+  const locationOn = (await Location.hasServicesEnabledAsync().catch(() => null)) !== false;
   const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
   const sosOnly = sosOnlyNotice();
+  // "Online" in the C-trike build, "On duty" in the LGU build.
+  const shiftOn = shiftWords(APP_VARIANT).on;
   const notice = sosOnly !== "none"
     ? {
         title: "MOVE SOS active",
         body: sosOnly === "sos_shift"
-          ? "Sharing your location with the MOVE Apayao office (and passengers while online)."
+          ? `Sharing your location with the MOVE Apayao office (and passengers while ${shiftOn.toLowerCase()}).`
           : "Sharing your location with the MOVE Apayao office.",
       }
     : leg
       ? navigationNotice(leg)
       : {
-          title: "MOVE Apayao Driver — Online",
+          // The build's own name (D7): "MOVE C-trike Driver" or "MOVE LGU Driver".
+          title: `${APP_DISPLAY_NAME} — ${shiftOn}`,
           body: "Sharing your location so passengers can find you.",
         };
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
@@ -475,6 +566,8 @@ async function startUpdates(): Promise<void> {
   startedMode = mode;
   startedNavigationLeg = leg;
   startedSosOnly = sosOnly;
+  startedUnasked = !locationOn;
+  if (startedUnasked) lookAgain();
 }
 
 /**

@@ -212,7 +212,7 @@ test("dispatch: a driver with no check, a failed check or an old check date stay
       values (${passenger.id}, 18.2, 121.1, 18.21, 121.1, 'requested') returning id`);
     const { commitOffer } = await import("./dispatch");
     const target = { driverId: driver.id, mode: "nearest" as const, ttlMs: 30_000, serviceClass: "ctrike" };
-    assert.equal((await commitOffer(trip!.id, target, null)).kind, "matched");
+    assert.equal((await commitOffer(trip!.id, target, null, null)).kind, "matched");
   } finally {
     if (driverId) await t.db.execute(t.sql`delete from subscriptions where user_id = ${driverId}`);
     await t.cleanup();

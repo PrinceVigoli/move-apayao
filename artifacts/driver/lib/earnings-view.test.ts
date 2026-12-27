@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   CUSTOM_MAX_DAYS,
@@ -254,6 +255,33 @@ describe("line visibility", () => {
     );
   });
 
+  it("splits the distance into the way to the pickup and the trip, to the centavo", () => {
+    for (const [distance, pickupDistance] of [[69.64, 20.31], [0.3, 0.1], [45, 45], [1234.56, 0.01]] as const) {
+      const lines = breakdownLines({ ...ZERO_BREAKDOWN, distance, pickupDistance });
+      assert.deepEqual(
+        lines.map((l) => [l.key, l.label]),
+        [["base", "Base fare"], ["pickupDistance", "Driver to pickup"], ["tripDistance", "Trip distance"]],
+      );
+      assert.equal(lines[1]!.amount, pickupDistance);
+      assert.equal(Math.round(lines[1]!.amount * 100) + Math.round(lines[2]!.amount * 100), Math.round(distance * 100));
+    }
+  });
+
+  it("keeps one Distance line when the server does not split it, or no way to the pickup was paid", () => {
+    const one = [["base", ZERO_BREAKDOWN.base], ["distance", 30]];
+    const at = (over: { pickupDistance?: number }) =>
+      breakdownLines({ ...ZERO_BREAKDOWN, distance: 30, ...over }).map((l) => [l.key, l.amount]);
+    assert.deepEqual(at({}), one);
+    assert.deepEqual(at({ pickupDistance: undefined }), one);
+    assert.deepEqual(at({ pickupDistance: 0 }), one, "walk-ups and trips before the update");
+  });
+
+  it("the period's lines are split the same way and still add up to all cash collected", () => {
+    const lines = totalsLines({ ...ZERO_BREAKDOWN, base: 120, distance: 69.64, pickupDistance: 20.31, walkUps: 1, walkUpFare: 47.5 });
+    assert.deepEqual(lines.map((l) => l.key), ["base", "pickupDistance", "tripDistance", "walkUpFare"]);
+    assert.equal(lines.reduce((s, l) => s + Math.round(l.amount * 100), 0), 23_714);
+  });
+
   it("treats float noise below a centavo as zero", () => {
     const keys = breakdownLines({ ...ZERO_BREAKDOWN, rounding: 1e-9, unexplained: -0.004 }).map((l) => l.key);
     assert.equal(keys.includes("rounding"), false);
@@ -324,10 +352,22 @@ describe("line visibility", () => {
     assert.equal(stats.some((s) => s.value.includes("₱")), false);
   });
 
+  it("the work summary says trip, as the e-jeep home does", () => {
+    const [trips, , , time] = workSummaryStats({ runs: 2, km: 32.4, passengers: 4, activeMinutes: 150 });
+    assert.deepEqual([trips.label, trips.a11y], ["Trips", "2 trips"]);
+    assert.equal(workSummaryStats({ runs: 1, km: 0, passengers: 0, activeMinutes: 0 })[0].a11y, "1 trip");
+    assert.equal(time.label, "Time on trips");
+    assert.match(time.a11y, / on trips$/);
+    const card = readFileSync(new URL("../components/WorkSummaryCard.tsx", import.meta.url), "utf8");
+    assert.match(card, /No completed trips in this period\./);
+    assert.equal(card.match(/\{d\.runs === 1 \? "trip" : "trips"\}/g)?.length, 2);
+    assert.doesNotMatch(card, /"runs?"|completed runs/);
+  });
+
   it("unmeasured caveat", () => {
-    assert.equal(unmeasuredCaveat(0, "trip"), null);
-    assert.equal(unmeasuredCaveat(1, "trip"), "1 trip had no measured distance and is not counted in km.");
-    assert.equal(unmeasuredCaveat(3, "run"), "3 runs had no measured distance and are not counted in km.");
+    assert.equal(unmeasuredCaveat(0), null);
+    assert.equal(unmeasuredCaveat(1), "1 trip had no measured distance and is not counted in km.");
+    assert.equal(unmeasuredCaveat(3), "3 trips had no measured distance and are not counted in km.");
   });
 
   it("trip keys combine source and id", () => {

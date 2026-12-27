@@ -7,7 +7,7 @@ import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
-import { coarsenDeletedPassengerTrips, eraseDriverReceiptSnapshots, eraseReservationRatingText } from "../lib/account-deletion-erase";
+import { coarsenDeletedPassengerSpots, coarsenDeletedPassengerTrips, eraseDriverReceiptSnapshots, eraseReservationRatingText } from "../lib/account-deletion-erase";
 import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { deleteShareLinksForAccount } from "../lib/trip-share-db";
 import { deleteWellnessDataForAccount, lockWellnessConsentForDeletion } from "../lib/wellness-db";
@@ -112,7 +112,8 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
        (select count(*) from driver_shift_checks where driver_id=${uid})+
        (select count(*) from vehicle_driver_assignments where driver_id=${uid})+
        (select count(*) from etrike_waits where passenger_id=${uid})+
-       (select count(*) from etrike_duty_sessions where driver_id=${uid}))::int as history`);
+       (select count(*) from etrike_duty_sessions where driver_id=${uid})+
+       (select count(*) from fixed_loop_taps where actor_id=${uid}))::int as history`);
     if (checks!.active || checks!.balance) throw new DeletionError(409,"Resolve active trips/reservations, pending top-ups and any wallet balance before completing deletion. The request remains open.");
     if (checks!.assigned) throw new DeletionError(409,"Reassign or disable the driver's fixed-loop service before completing deletion.");
     const retaining = Number(checks!.history)>0 || !!body.data.retentionReason || !!body.data.retentionUntil;
@@ -146,6 +147,8 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // (fare, km, times) but the places are coarsened: address text and the
     // planned route cleared, coordinates rounded to 2 decimals.
     await coarsenDeletedPassengerTrips(tx,uid);
+    // Release 2: so are the points on the road of their e-jeep rides and e-trike waits.
+    await coarsenDeletedPassengerSpots(tx,uid);
     // Part 20: the driver's name and plate stored for receipts go too.
     await eraseDriverReceiptSnapshots(tx,uid);
     // Part 23: the user's own cancel free text goes like rating comments; the

@@ -40,6 +40,28 @@ export async function coarsenDeletedPassengerTrips(tx: Tx, userId: string): Prom
 }
 
 /**
+ * Release 2: the points on the road where a deleted passenger got on or off
+ * the e-jeep, or waited for an e-trike, are coarsened like their trips. The
+ * stops, times and counts stay for the LGU's reports; the metres along the
+ * road go, as they say exactly where the point was.
+ */
+export async function coarsenDeletedPassengerSpots(tx: Tx, userId: string): Promise<void> {
+  const d = DELETED_TRIP_COORD_DECIMALS;
+  await tx.execute(sql`update fixed_loop_reservations set
+    pickup_lat=round(pickup_lat::numeric, ${d}::int)::double precision,
+    pickup_lon=round(pickup_lon::numeric, ${d}::int)::double precision,
+    dropoff_lat=round(dropoff_lat::numeric, ${d}::int)::double precision,
+    dropoff_lon=round(dropoff_lon::numeric, ${d}::int)::double precision,
+    pickup_measure_m=null
+    where passenger_id=${userId} and 'spot' in (pickup_kind,dropoff_kind)`);
+  await tx.execute(sql`update etrike_waits set
+    spot_lat=round(spot_lat::numeric, ${d}::int)::double precision,
+    spot_lon=round(spot_lon::numeric, ${d}::int)::double precision,
+    spot_measure_m=null
+    where passenger_id=${userId} and spot_lat is not null`);
+}
+
+/**
  * Part 20: a deleted driver's name and plate, kept on trips and reservations
  * so receipts do not change, go with the account. Receipts then show them
  * blank, as they do when the profile name is null. Runs in the deletion

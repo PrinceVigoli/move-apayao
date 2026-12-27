@@ -106,6 +106,7 @@ export function LegalDocumentView({
             )
           }
           accessibilityRole="link"
+          accessibilityLabel="View on website"
           style={({ pressed }) => [
             styles.website,
             { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },

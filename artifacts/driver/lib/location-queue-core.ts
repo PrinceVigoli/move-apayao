@@ -210,13 +210,24 @@ export function capturedBefore(points: QueuedPoint[], endedAt: string | null): Q
   return points.filter((p) => Date.parse(p.capturedAt) <= end);
 }
 
-/** Appends points and keeps only the newest `max`, dropping the oldest first. */
+/**
+ * Appends points and keeps only the newest `max`, dropping the oldest first.
+ * A point that is in the queue is not added again: while a task run lasts
+ * longer than 5 s, Android hands its points over once more with every new one,
+ * and those copies pushed the oldest of the trail out.
+ */
 export function appendCapped(
   queue: QueuedPoint[],
   points: QueuedPoint[],
   max: number = MAX_QUEUED_POINTS,
 ): QueuedPoint[] {
-  const merged = queue.concat(points);
+  const known = new Set(queue.map((p) => p.devicePointId));
+  const merged = [...queue];
+  for (const point of points) {
+    if (known.has(point.devicePointId)) continue;
+    known.add(point.devicePointId);
+    merged.push(point);
+  }
   return merged.length > max ? merged.slice(merged.length - max) : merged;
 }
 

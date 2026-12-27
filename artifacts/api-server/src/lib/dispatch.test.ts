@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   OFFER_TTL_MS,
+  REQUEST_TTL_MS,
   TERMINAL_OFFER_TTL_MS,
+  acceptedNotice,
   nextOfferTarget,
+  offerNotice,
   offerPlan,
   pickFromQueue,
   ttlFor,
@@ -32,8 +35,8 @@ const profile = (userId: string, serviceClass: ServiceClass, capacity = 4) => ({
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-test("terminal offers live 20 s, ordinary offers 30 s", () => {
-  assert.equal(TERMINAL_OFFER_TTL_MS, 20_000);
+test("terminal offers live 30 s, ordinary offers 30 s", () => {
+  assert.equal(TERMINAL_OFFER_TTL_MS, 30_000);
   assert.equal(OFFER_TTL_MS, 30_000);
   assert.equal(ttlFor("terminal"), TERMINAL_OFFER_TTL_MS);
   assert.equal(ttlFor("nearest"), OFFER_TTL_MS);
@@ -44,6 +47,15 @@ test("OFFER_TTL_MS is defined once (A2): trips.ts and the sweeper import it", ()
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!/const OFFER_TTL_MS\s*=/.test(text), `${file} still defines OFFER_TTL_MS`);
   }
+});
+
+test("the search window is 5 minutes, defined once: the sweeper imports it", () => {
+  assert.equal(REQUEST_TTL_MS, 5 * 60_000);
+  const text = readFileSync(new URL("./trip-sweeper.ts", import.meta.url), "utf8");
+  assert.ok(!/const REQUEST_TTL_MS\s*=/.test(text), "trip-sweeper.ts still defines REQUEST_TTL_MS");
+  // Worst case for the passenger: an offer made just inside the window runs
+  // its full TTL, then the next 5 s sweep releases and cancels the trip.
+  assert.ok(REQUEST_TTL_MS + OFFER_TTL_MS + 5_000 <= 6 * 60_000);
 });
 
 /* ------------------------------------------------------------------ */
@@ -131,14 +143,14 @@ test("the line choice is sticky: an attempted head keeps its place and its line 
 /* nextOfferTarget / offerPlan (A2, A3)                                */
 /* ------------------------------------------------------------------ */
 
-test("expiry of a terminal offer goes to queue #2 with 20 s", () => {
+test("expiry of a terminal offer goes to queue #2 with 30 s", () => {
   const target = nextOfferTarget({
     terminalId: 7,
     queue: ["q1", "q2", "q3"],
     attempted: new Set(["q1"]),
     nearest: ["n1", "q1"],
   });
-  assert.deepEqual(target, { driverId: "q2", ttlMs: 20_000, mode: "terminal" });
+  assert.deepEqual(target, { driverId: "q2", ttlMs: 30_000, mode: "terminal" });
 });
 
 test("queue exhausted falls back to nearest with 30 s", () => {
@@ -193,4 +205,43 @@ test("offerPlan lists queue targets before nearest ones, each driver once", () =
       ["n1", "nearest"],
     ],
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* Push copy (release 2, contract 3.4)                                 */
+/* ------------------------------------------------------------------ */
+
+test("offer push: km to the pickup, km of the trip and the fare; about = a guess", () => {
+  const trip = {
+    pickupLegKm: 1.4,
+    pickupLegSource: "osrm",
+    distanceKm: 2,
+    fareAmount: 67,
+    pickupAddress: "Market",
+    dropoffAddress: "School",
+  };
+  assert.deepEqual(offerNotice(trip), {
+    title: "New ride request",
+    body: "To pickup 1.4 km · Trip 2.0 km · ₱67\nMarket → School",
+  });
+  assert.equal(
+    offerNotice({ ...trip, pickupLegSource: "straight_line", fareAmount: 67.5 }).body,
+    "To pickup about 1.4 km · Trip 2.0 km · ₱67.50\nMarket → School",
+  );
+  // Booked before release 2: no leg to name.
+  assert.equal(offerNotice({ ...trip, pickupLegKm: null, pickupLegSource: null }).body, "Trip 2.0 km · ₱67\nMarket → School");
+  const unknown = { pickupLegKm: null, pickupLegSource: null, distanceKm: null, fareAmount: null, pickupAddress: null, dropoffAddress: null };
+  assert.equal(offerNotice(unknown).body, "Pickup → Destination");
+});
+
+test("accepted push: the fixed fare, or the question", () => {
+  assert.deepEqual(acceptedNotice({ fareAmount: 67, fareConfirmStatus: null }), {
+    title: "Your driver accepted",
+    body: "Your driver is on the way. Fare ₱67.",
+  });
+  assert.deepEqual(acceptedNotice({ fareAmount: 82, fareConfirmStatus: "pending" }), {
+    title: "New fare ₱82",
+    body: "Your driver is farther away. Keep the ride or cancel for free within 30 seconds.",
+  });
+  assert.equal(acceptedNotice({ fareAmount: null, fareConfirmStatus: null }).body, "Your driver is on the way.");
 });

@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useIsOffline } from "@/lib/network";
+import { NO_SIGNAL_BANNER, SIGNAL_BACK_BANNER } from "@/lib/offline-errors";
+import { topBanners } from "@/lib/home-layout";
 import { typography } from "@/constants/theme";
 
 export type OfflineBannerStatus = "offline" | "back-online" | "hidden";
@@ -36,14 +38,20 @@ export function useOfflineBannerStatus(): OfflineBannerStatus {
 }
 
 /**
- * Slim bar overlaid at the top of signed-in screens, below the status bar
- * (offset by the real top inset). It floats over content and does not change
- * any screen's layout.
+ * Slim bar at the top of signed-in screens, below the status bar (offset by
+ * the real top inset). It is drawn over them, and they start below it
+ * (lib/home-layout.ts topBanners).
  */
 export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  if (status === "hidden") return null;
+  const hidden = status === "hidden";
+  // Layout effect: it runs before the new bar reports its height, never after.
+  useLayoutEffect(() => {
+    if (hidden) topBanners.set("signal", 0);
+    return () => topBanners.set("signal", 0);
+  }, [hidden]);
+  if (hidden) return null;
 
   const isOffline = status === "offline";
   const background = isOffline ? colors.warning : colors.success;
@@ -56,12 +64,15 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
     >
       <View
         pointerEvents="none"
+        onLayout={(e) => topBanners.set("signal", e.nativeEvent.layout.height)}
+        collapsable={false}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: background }]}
       >
-        <Text style={[styles.text, { color: foreground }]}>
-          {isOffline ? "You're offline. Showing saved information." : "Back online"}
+        {/* With both bars there, larger text leaves a small phone no room for its page. */}
+        <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: foreground }]}>
+          {isOffline ? NO_SIGNAL_BANNER : SIGNAL_BACK_BANNER}
         </Text>
       </View>
     </View>
@@ -81,7 +92,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
   },
-  // caption is 13/18: with the 6 dp padding the bar stays 30 dp tall, which
-  // DeferredGateBanner uses to sit below it.
   text: { ...typography.caption, textAlign: "center" },
 });

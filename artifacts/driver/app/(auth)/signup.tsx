@@ -3,16 +3,15 @@ import {
   View,
   Text,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
-  ScrollView,
   Pressable,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { useShowEnd } from "@/hooks/useShowEnd";
 import { Button } from "@/components/ui/Button";
+import { FormScrollView } from "@/components/ui/FormScrollView";
 import { PremiumField } from "@/components/PremiumField";
 import { Notice } from "@/components/ui/Notice";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
@@ -26,24 +25,17 @@ import {
   ConsentBlock,
   NO_CONSENT,
   consentComplete,
+  errorAfterTicks,
 } from "@/components/ConsentBlock";
 import { APP_VARIANT } from "@/lib/app-variant";
 import type { Municipality } from "@workspace/api-client-react";
 import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
 import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
-import { vehicleTypeLabel } from "@/lib/vehicle-label";
+import { signupVehiclesFor } from "@/lib/signup-vehicles";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
-const VEHICLES =
-  APP_VARIANT === "trike"
-    ? [
-        { value: "e-trike", label: vehicleTypeLabel("e-trike"), seats: 4 },
-        { value: "c-trike", label: `${vehicleTypeLabel("c-trike")} (converted)`, seats: 4 },
-      ]
-    : [
-        { value: "e-jeepney", label: vehicleTypeLabel("e-jeepney"), seats: 20 },
-        { value: "jeepney", label: vehicleTypeLabel("jeepney"), seats: 12 },
-      ];
+const VEHICLES = signupVehiclesFor(APP_VARIANT);
+
 export default function DriverSignupScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
@@ -64,6 +56,8 @@ export default function DriverSignupScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
+  // The message appears above the last button, on both steps.
+  const end = useShowEnd(!!error);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
   const next = () => {
@@ -109,22 +103,28 @@ export default function DriverSignupScreen() {
       setLoading(false);
     }
   };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
   return (
-    <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
+    <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      <FormScrollView
+        {...end}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 30 },
+          { paddingTop: 18, paddingBottom: insets.bottom + 30 },
         ]}
-        keyboardShouldPersistTaps="handled"
       >
         <SosNotSentCard />
         <View style={styles.top}>
           <Pressable
-            onPress={() => (step === 2 ? setStep(1) : router.back())}
+            onPress={() => {
+              if (step === 1) return router.back();
+              setError(null);
+              setStep(1);
+            }}
             accessibilityRole="button"
             accessibilityLabel={step === 2 ? "Back to step 1" : "Back"}
             style={({ pressed }) => [
@@ -193,6 +193,7 @@ export default function DriverSignupScreen() {
         {info ? (
           <View
             style={[styles.successCard, { borderColor: colors.warning, backgroundColor: colors.card }]}
+            collapsable={false}
             accessibilityLiveRegion="polite"
           >
             <View
@@ -231,14 +232,14 @@ export default function DriverSignupScreen() {
                 icon="user"
                 label="Full name"
                 value={fullName}
-                onChangeText={setFullName}
+                onChangeText={typed(setFullName)}
                 placeholder="e.g. Juan Dela Cruz"
               />
               <PremiumField
                 icon="mail"
                 label="Email"
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={typed(setEmail)}
                 placeholder="name@example.com"
                 autoCapitalize="none"
                 keyboardType="email-address"
@@ -247,7 +248,7 @@ export default function DriverSignupScreen() {
                 icon="phone"
                 label="Phone (optional)"
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={typed(setPhone)}
                 placeholder="09XX XXX XXXX"
                 keyboardType="phone-pad"
               />
@@ -256,7 +257,7 @@ export default function DriverSignupScreen() {
                 label="Password"
                 hint="At least 8 characters."
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={typed(setPassword)}
                 secure
               />
             </View>
@@ -298,7 +299,7 @@ export default function DriverSignupScreen() {
                 icon="credit-card"
                 label="Plate number"
                 value={plateNumber}
-                onChangeText={setPlateNumber}
+                onChangeText={typed(setPlateNumber)}
                 placeholder="e.g. ABC 1234"
                 autoCapitalize="characters"
               />
@@ -306,21 +307,24 @@ export default function DriverSignupScreen() {
                 icon="file-text"
                 label="License number"
                 value={licenseNumber}
-                onChangeText={setLicenseNumber}
+                onChangeText={typed(setLicenseNumber)}
                 autoCapitalize="characters"
               />
               <PremiumField
                 icon="droplet"
                 label="Vehicle color (optional)"
                 value={vehicleColor}
-                onChangeText={setVehicleColor}
+                onChangeText={typed(setVehicleColor)}
                 placeholder="e.g. White"
               />
             </View>
             <View style={{ marginTop: space.xl }}>
               <MunicipalityPicker
                 value={municipality}
-                onChange={setMunicipality}
+                onChange={(town) => {
+                  setMunicipality(town);
+                  setError(null);
+                }}
                 disabled={loading}
               />
             </View>
@@ -334,7 +338,13 @@ export default function DriverSignupScreen() {
               Your application will be reviewed to keep every journey safe and
               trusted.
             </Notice>
-            <ConsentBlock value={consent} onChange={setConsent} />
+            <ConsentBlock
+              value={consent}
+              onChange={(next) => {
+                setConsent(next);
+                setError((old) => errorAfterTicks(old, next, false));
+              }}
+            />
             {error && (
               <Notice tone="error" style={styles.error}>
                 {error}
@@ -350,8 +360,8 @@ export default function DriverSignupScreen() {
             />
           </>
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </FormScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({

@@ -33,10 +33,9 @@ test("pickup sharing is limited to an upcoming confirmed app reservation", () =>
     canSharePickupLocation({ ...reservation, source: "walk_in" }, run, now),
     false,
   );
-  assert.equal(
-    canSharePickupLocation(reservation, { ...run, currentStopIndex: 2 }, now),
-    false,
-  );
+  // Release 2 (R20): the e-jeep may stop anywhere, so a passed stop does not end sharing.
+  const passed = { ...run, status: "on_route", currentStopIndex: 2 };
+  assert.equal(canSharePickupLocation(reservation, passed, now), true);
   assert.equal(
     canSharePickupLocation(
       reservation,

@@ -5,11 +5,15 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { AppState } from "react-native";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearChatOutbox } from "@/lib/chat-outbox";
+import { driverNote } from "@/lib/driver-note-store";
+import { startSession, tokenForRequest } from "@/lib/session-core";
 import {
+  finishSignOuts,
   getAccessToken,
   loadStoredSession,
   onSessionChange,
@@ -54,27 +58,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Bridge the generated API client to our token store. Called once; the
   // getter refreshes on demand, so hooks never deal with expiry themselves.
   useEffect(() => {
-    setAuthTokenGetter(() => getAccessToken());
+    setAuthTokenGetter(() => tokenForRequest(getAccessToken, hasSession));
     return () => setAuthTokenGetter(null);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = await loadStoredSession();
+      // A saved session stays signed in without signal. Only the server's
+      // 401 ends it: now, or later through onSessionChange.
+      const signedIn = await startSession({ load: loadStoredSession, refresh: getAccessToken, hasSession });
       if (cancelled) return;
-      if (stored) {
-        // Validate by actually obtaining a token; an expired or revoked
-        // refresh token resolves to null and we treat that as signed out.
-        const token = await getAccessToken();
-        if (!cancelled) setAuthed(!!token);
+      if (signedIn) {
+        setAuthed(true);
       } else {
         // Final review C minor 5: a cold start with no session never fires
         // onSessionChange, so drop a cache a previous user left behind.
         queryClient.clear();
         void clearPersistedCache().catch(() => undefined);
       }
-      if (!cancelled) setIsLoading(false);
+      setIsLoading(false);
     })();
     return () => {
       cancelled = true;
@@ -95,6 +98,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     [queryClient],
   );
+
+  // A sign-out made without signal: the server hears of it now, or when the
+  // signal is back. On a weak signal the phone was never offline: then when
+  // the app is opened again.
+  useEffect(() => {
+    void finishSignOuts();
+    const stopOnline = onlineManager.subscribe((online) => {
+      if (online) void finishSignOuts();
+    });
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void finishSignOuts();
+    });
+    return () => {
+      stopOnline();
+      appState.remove();
+    };
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -127,6 +147,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // (the session died) keeps them, owner-tagged (rule 18).
         clearChatOutbox();
         await apiSignOut();
+        // The same for the note for the driver. Not before: a booking that is
+        // answered while the sign-out takes its time can still save one.
+        driverNote.clear();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);

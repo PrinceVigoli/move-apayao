@@ -2,10 +2,9 @@ import React, { useRef, useState } from "react";
 import {
   View,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
   ScrollView,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -19,12 +18,14 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import {
   CONSENT_INCOMPLETE_MESSAGE,
   ConsentBlock,
   NO_CONSENT,
   consentComplete,
+  errorAfterTicks,
 } from "@/components/ConsentBlock";
 
 export default function SignupScreen() {
@@ -39,10 +40,15 @@ export default function SignupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
+  const page = useRef<ScrollView>(null);
+  // Each press makes its own message, also when the words stay the same.
+  const [press, setPress] = useState(0);
+  const shownFor = useRef(0);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
   const submit = async () => {
     if (inFlight.current) return;
+    setPress((n) => n + 1);
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
       return setError(
@@ -64,27 +70,33 @@ export default function SignupScreen() {
         privacyVersion: PRIVACY_VERSION,
         ageConfirmed: true,
       });
-    } catch (err: any) {
-      setError(err?.message ?? "Could not create your account.");
+    } catch (err) {
+      setError(offlineAwareErrorMessage(err, "Could not create your account."));
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
   };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
   const benefits = [
-    ["zap", "Quick bookings"],
+    ["clock", "Quick bookings"],
     ["shield", "Safe & reliable"],
     ["heart", "Support local"],
   ] as const;
   return (
     <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}
+      behavior="padding"
     >
       <ScrollView
+        ref={page}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + spacing.xs, paddingBottom: insets.bottom + spacing.xl },
+          { paddingTop: spacing.xs, paddingBottom: insets.bottom + spacing.xl },
         ]}
         keyboardShouldPersistTaps="handled"
       >
@@ -133,7 +145,7 @@ export default function SignupScreen() {
             label="Full name"
             icon="user"
             value={fullName}
-            onChangeText={setFullName}
+            onChangeText={typed(setFullName)}
             placeholder="Full name"
             autoComplete="name"
           />
@@ -141,7 +153,7 @@ export default function SignupScreen() {
             label="Email"
             icon="mail"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={typed(setEmail)}
             placeholder="Email"
             autoCapitalize="none"
             keyboardType="email-address"
@@ -151,7 +163,7 @@ export default function SignupScreen() {
             label="Phone (optional)"
             icon="phone"
             value={phone}
-            onChangeText={setPhone}
+            onChangeText={typed(setPhone)}
             placeholder="Phone (optional)"
             keyboardType="phone-pad"
             autoComplete="tel"
@@ -160,7 +172,7 @@ export default function SignupScreen() {
             label="Password"
             icon="lock"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={typed(setPassword)}
             placeholder="Password"
             secure
             autoComplete="password-new"
@@ -168,11 +180,28 @@ export default function SignupScreen() {
           />
         </View>
         <SectionHeader title="Agreements" size="label" style={styles.section} />
-        <ConsentBlock value={consent} onChange={setConsent} showAge />
+        <ConsentBlock
+          value={consent}
+          onChange={(next) => {
+            setConsent(next);
+            setError((old) => errorAfterTicks(old, next, true));
+          }}
+          showAge
+        />
         {error && (
-          <InlineNotice tone="error" style={styles.notice}>
-            {error}
-          </InlineNotice>
+          // Not to the page's end: over an open keyboard "Sign in" would take the message's place on a small phone.
+          <View
+            key={press}
+            style={styles.notice}
+            onLayout={(e) => {
+              // Once: with large text it moves a little with every field that is tapped or left.
+              if (shownFor.current === press) return;
+              shownFor.current = press;
+              page.current?.scrollTo({ y: e.nativeEvent.layout.y - spacing.md, animated: true });
+            }}
+          >
+            <InlineNotice tone="error">{error}</InlineNotice>
+          </View>
         )}
         <Button
           title="Create account"

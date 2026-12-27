@@ -44,6 +44,7 @@ async function loadTrikeRows(trx: Transaction, driverId: string, range: ManilaRa
       dropoffLat: tripsTable.dropoffLat,
       dropoffLon: tripsTable.dropoffLon,
       distanceKm: tripsTable.distanceKm,
+      pickupLegKm: tripsTable.pickupLegKm,
       travelledKm: tripsTable.travelledKm,
       travelledKmSource: tripsTable.travelledKmSource,
       passengerCount: tripsTable.passengerCount,
@@ -100,6 +101,7 @@ async function loadTrikeRows(trx: Transaction, driverId: string, range: ManilaRa
     dropoffLat: t.dropoffLat,
     dropoffLon: t.dropoffLon,
     distanceKm: t.distanceKm,
+    pickupLegKm: t.pickupLegKm,
     travelledKm: t.travelledKm,
     travelledKmSource: t.travelledKmSource,
     passengerCount: t.passengerCount,
@@ -182,9 +184,9 @@ async function loadEjeepRuns(trx: Transaction, driverId: string, range: ManilaRa
  * The driver's trip history for `range` as an export document. The service
  * class on the driver's profile picks the layout: e-jeep drivers get runs,
  * trike drivers (both classes) get trips. Everything is read in one read-only
- * snapshot. With `scope`, the admin variant: throws DriverNotFound when the
- * driver is outside it. Also throws DriverNotFound for an account with no
- * driver profile.
+ * snapshot. With `scope`, the admin variant: it has the passengers' ratings,
+ * and throws DriverNotFound when the driver is outside the scope. Also throws
+ * DriverNotFound for an account with no driver profile.
  */
 export async function loadTripExport(
   driverId: string,
@@ -206,6 +208,6 @@ export async function loadTripExport(
       return buildEjeepExport({ driver, range: period, runs: await loadEjeepRuns(trx, driverId, range), generatedAt });
     }
     const { appTrips, walkUpRows } = await loadTrikeRows(trx, driverId, range);
-    return buildTrikeExport({ driver, range: period, trips: appTrips, walkUps: walkUpRows, generatedAt });
+    return buildTrikeExport({ driver, range: period, trips: appTrips, walkUps: walkUpRows, generatedAt, forOffice: scope != null });
   }, REPORT_SNAPSHOT);
 }

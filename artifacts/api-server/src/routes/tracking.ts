@@ -8,6 +8,7 @@ import { getRedisSub } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { canWatchTripStream } from "../lib/fleet-live";
+import { passengerAssignment } from "../lib/trip-view";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -146,6 +147,10 @@ router.post("/trips/:id/track/ticket", requireAuth, async (req, res): Promise<vo
  *   event: status    data: { status }              (when the trip state changes)
  *   event: ping      data: {}                       (heartbeat / keep-alive)
  *   event: end       data: { reason }               (stream closing)
+ *
+ * While an offer is out the passenger's stream says `requested` and holds no
+ * position: they never follow a driver who was only asked (lib/trip-view.ts).
+ * Once the ride is over they get its status and the end, and no position.
  */
 router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
   const tripId = parseIdParam(req.params.id);
@@ -206,9 +211,12 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     return;
   }
 
-  let currentDriverId = trip.driverId;
-  let currentVehicleId = trip.vehicleId;
-  let lastStatus = trip.status;
+  const isPassenger = trip.passengerId === userId;
+  const shown = (row: Parameters<typeof passengerAssignment>[0]) => (isPassenger ? passengerAssignment(row) : row);
+  const opened = shown(trip);
+  let currentDriverId = opened.driverId;
+  let currentVehicleId = opened.vehicleId;
+  let lastStatus = opened.status;
   let lastIotAtMs = 0;
 
   // --- Open the SSE stream --------------------------------------------------
@@ -226,11 +234,11 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
-  // If there's no driver yet (trip still 'requested'), tell the client and
-  // keep the connection open — they'll get a status event once matched, and
-  // can re-open to pick up the driver channel.
+  // If there's nobody to follow yet (trip still 'requested'), tell the client
+  // and keep the connection open — they'll get a status event once matched, and
+  // can re-open to pick up the driver channel. A finished ride ends below.
   if (!currentDriverId) {
-    send("status", { status: trip.status });
+    send("status", { status: opened.status });
   } else {
     // Emit the last known position right away so the map isn't empty while we
     // wait for the first live update.
@@ -317,13 +325,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
         redisSub = getRedisSub().duplicate();
         redisSub.on("message", onMessage);
       }
-      if (subscribedChannels.length > 0) {
-        await redisSub.unsubscribe(...subscribedChannels);
-      }
+      // onMessage reads this list: from here on nothing of the driver before
+      // is sent, also not what comes in while Redis is being told.
+      const before = subscribedChannels;
       subscribedChannels = [
         ...(driverId ? [`driver:location:${driverId}`] : []),
         ...(vehicleId ? [`vehicle:location:${vehicleId}`] : []),
       ];
+      if (before.length > 0) await redisSub.unsubscribe(...before);
       if (subscribedChannels.length > 0) {
         await redisSub.subscribe(...subscribedChannels);
       }
@@ -334,6 +343,17 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       redisSub = null;
       subscribedChannels = [];
     }
+  }
+
+  /** The stored position, once; nothing when a live one already came in. */
+  async function sendStoredLocation(): Promise<void> {
+    if (!currentDriverId) return;
+    const location = await getBestTripLocation(currentDriverId, currentVehicleId);
+    if (!location || closed || lastLat !== null) return;
+    if (location.source === "iot_gps") lastIotAtMs = location.ts;
+    lastLat = location.lat;
+    lastLon = location.lon;
+    send("location", location);
   }
 
   teardown = cleanup;
@@ -352,32 +372,47 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     if (closed || polling) return;
     polling = true;
     try {
-      const [current] = await db
+      const [row] = await db
         .select({
           status: tripsTable.status,
+          passengerId: tripsTable.passengerId,
+          acceptedAt: tripsTable.acceptedAt,
           driverId: tripsTable.driverId,
           vehicleId: tripsTable.vehicleId,
         })
         .from(tripsTable)
         .where(eq(tripsTable.id, tripId));
 
-      if (!current) {
+      if (closed) return;
+      if (!row) {
         send("end", { reason: "trip_not_found" });
         cleanup();
         res.end();
         return;
       }
+      // A driver who declined, or whose offer ran out, must not go on to the
+      // next driver's channel: checked again each time, as the trip chat does.
+      if (!canWatchTripStream({ id: userId, role }, row)) {
+        send("end", { reason: "reassigned" });
+        cleanup();
+        res.end();
+        return;
+      }
+      const current = shown(row);
 
+      let firstDriver = false;
       if (
         current.driverId !== currentDriverId ||
         current.vehicleId !== currentVehicleId
       ) {
+        firstDriver = currentDriverId === null && current.driverId !== null;
         currentDriverId = current.driverId;
         currentVehicleId = current.vehicleId;
         lastIotAtMs = 0;
         lastLat = null;
         lastLon = null;
         await switchRedisSources(currentDriverId, currentVehicleId);
+        if (closed) return;
       }
 
       if (current.status !== lastStatus) {
@@ -406,6 +441,10 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
         } catch (err) {
           logger.warn({ err }, "SSE location DB poll failed");
         }
+      } else if (isPassenger && firstDriver) {
+        // A driver just accepted: the passenger's map must not stay empty until
+        // the driver next moves. After the status, so no app drops it.
+        await sendStoredLocation().catch((err) => logger.warn({ err }, "SSE first location failed"));
       }
     } catch (err) {
       logger.warn({ err }, "SSE DB poll failed");

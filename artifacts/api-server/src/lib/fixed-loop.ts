@@ -1,19 +1,28 @@
-import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable, usersTable } from "@workspace/db";
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
 import { STOPS_CHANGED, stopKeysMismatch } from "./fixed-loop-stops";
+import { lineForRun } from "./road-line";
+import { addDays, manilaDate } from "./manila-time";
 
 export type FixedRun = typeof runs.$inferSelect;
+type Service = typeof services.$inferSelect;
+/** The service's two roads; every answer that shows a trip says whether a point on its road can be chosen. */
+export type RoadLines = Pick<Service, "outboundLine" | "returnLine">;
 export type Reservation = typeof reservations.$inferSelect;
 export type Allocation = typeof places.$inferSelect;
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Reader = Pick<typeof db, "select">;
 export class FixedLoopError extends Error {
-  /** `code`, when set, is sent with the message so the apps can key on it. */
-  constructor(public status: number, message: string, public code?: string) { super(message); }
+  /** `code` and the `extra` fields, when set, are sent with the message so the apps can key on them. */
+  constructor(public status: number, message: string, public code?: string, public extra?: Record<string, unknown>) { super(message); }
 }
+export const stopsChanged = () => new FixedLoopError(409, "The stops for this departure changed. Check your pickup and drop-off again.", STOPS_CHANGED);
+
+/** People can be on board, or get on, now. */
+export const isRunActive = (run: Pick<FixedRun, "status">) => run.status === "boarding" || run.status === "on_route";
 
 export async function loadService() {
   const [row] = await db.select({ service: services, driverId: loopVehiclesTable.driverId, active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, onShift: driverProfilesTable.isOnShift })
@@ -28,23 +37,29 @@ export function published(row: Awaited<ReturnType<typeof loadService>>) {
   return !!row && row.service.enabled && row.active && row.role === "driver" && row.approval === "approved";
 }
 
+/** Where the e-jeep is, when its driver is on shift and the position is under 3 minutes old, and the trip it is on. */
+export async function vehicleNow({ service, driverId }: NonNullable<Awaited<ReturnType<typeof loadService>>>) {
+  const location = (await getBestDriverLocations([driverId])).get(driverId);
+  const fresh = location && location.isOnShift && location.capturedAt.getTime() >= Date.now() - 3 * 60_000;
+  const [activeRun] = await db.select().from(runs).where(and(eq(runs.serviceId, service.id), inArray(runs.status, ["boarding", "on_route"]))).limit(1);
+  return { location: fresh ? location : null, activeRun: activeRun ?? null };
+}
+
 export async function serviceResponse() {
   const row = await loadService();
   if (!published(row) || !row) return { service: null };
-  const location = (await getBestDriverLocations([row.driverId])).get(row.driverId);
-  const fresh = location && location.isOnShift && location.capturedAt.getTime() >= Date.now() - 3 * 60_000;
-  const [activeRun] = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), inArray(runs.status, ["boarding", "on_route"]))).limit(1);
+  const { location, activeRun } = await vehicleNow(row);
   return { service: {
     id: row.service.id, name: row.service.name, vehicleId: row.service.vehicleId, unitLabel: row.service.unitLabel,
     seatedCapacity: SEATED_CAPACITY, standingCapacity: STANDING_CAPACITY, bookingDays: BOOKING_DAYS,
     outboundStops: row.service.outboundStops, returnStops: row.service.returnStops,
     vehicleStatus: activeRun?.status ?? (row.onShift ? "scheduled" : "off_duty"),
-    location: fresh ? { lat: location.lat, lon: location.lon, updatedAt: location.capturedAt.toISOString() } : null,
-    activeRun: activeRun ? runResponse(activeRun) : null,
+    location: location ? { lat: location.lat, lon: location.lon, updatedAt: location.capturedAt.toISOString() } : null,
+    activeRun: activeRun ? runResponse(activeRun, row.service) : null,
   } };
 }
 
-export async function ensureRuns(service: typeof services.$inferSelect, date: string) {
+export async function ensureRuns(service: Service, date: string) {
   if (!validBookingDate(date)) throw new FixedLoopError(400, "Choose a date within the next seven days in Philippine time.");
   const existing = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date)));
   if (existing.length >= 16) return;
@@ -60,19 +75,37 @@ export async function ensureRuns(service: typeof services.$inferSelect, date: st
   });
 }
 
-export function runResponse(run: FixedRun) {
+export async function roadLinesOf(serviceId: number): Promise<RoadLines> {
+  const [lines] = await db.select({ outboundLine: services.outboundLine, returnLine: services.returnLine }).from(services).where(eq(services.id, serviceId));
+  return lines ?? { outboundLine: null, returnLine: null };
+}
+
+/**
+ * A departure over this late that never started is not coming any more. It must
+ * equal LATE_KEPT_MS in artifacts/driver/lib/ejeep-home.ts, or people book a
+ * trip that the driver does not see (fixed-loop-late.test.ts compares them).
+ */
+export const LATE_DEPARTURE_MS = 20 * 60_000;
+
+/** Whether `/fixed-loop/pickups` takes bookings for this trip: also while it is boarding or running, but not when the driver forgot to end it yesterday. */
+export function pickupOpen(run: FixedRun, nowMs = Date.now()): boolean {
+  return validBookingDate(run.serviceDate) && (isRunActive(run) || (run.status === "scheduled" && run.departureAt.getTime() >= nowMs - LATE_DEPARTURE_MS));
+}
+
+export function runResponse(run: FixedRun, roads: RoadLines) {
   return {
     id: run.id, serviceDate: run.serviceDate, direction: run.direction, unitLabel: run.unitLabel,
     departureAt: run.departureAt.toISOString(), arrivalAt: run.arrivalAt.toISOString(),
     stops: run.stops, status: run.status, currentStopIndex: run.currentStopIndex,
     bookingOpen: ["scheduled", "boarding"].includes(run.status) && run.departureAt.getTime() > Date.now(),
+    pickupOpen: pickupOpen(run), hasRoadLine: lineForRun(roads, run) !== null,
     distanceKm: run.distanceKm ?? null, distanceSource: run.distanceSource ?? null,
   };
 }
 
 export function assertJourney(run: FixedRun, pickupIndex: number, dropoffIndex: number) {
   if (pickupIndex < 0 || dropoffIndex <= pickupIndex || dropoffIndex >= run.stops.length) {
-    throw new FixedLoopError(400, "Choose pickup and drop-off stops in this run's travel order.");
+    throw new FixedLoopError(400, "Choose pickup and drop-off stops in this trip's travel order.");
   }
 }
 
@@ -87,82 +120,181 @@ export async function availablePlaces(reader: Reader, run: FixedRun, pickupIndex
   };
 }
 
-export function ticketResponse(reservation: Reservation, run: FixedRun, allocations: Allocation[], passengerName?: string | null) {
+export type Place = { type: string; number: number };
+export const samePlace = (a: Place, b: Place) => a.type === b.type && a.number === b.number;
+
+/** The places people on board are in. A rider the driver has not counted off yet keeps theirs past their own drop-off stop, where it is not booked any more. */
+export async function placesAboard(reader: Pick<typeof db, "selectDistinct">, runId: number): Promise<Place[]> {
+  return reader.selectDistinct({ type: places.placeType, number: places.placeNumber }).from(places)
+    .innerJoin(reservations, eq(reservations.id, places.reservationId))
+    .where(and(eq(places.runId, runId), eq(reservations.status, "boarded"), isNull(places.releasedAt)));
+}
+
+type Side = "pickup" | "dropoff";
+type Places = Pick<Reservation, "pickupIndex" | "dropoffIndex" | "pickupKind" | "dropoffKind">;
+
+/** The stretch of road the place is on; for a stop, the one its seat is held for next to it. */
+const segmentOf = (reservation: Places, side: Side) => side === "pickup" ? reservation.pickupIndex : reservation.dropoffIndex - 1;
+
+/**
+ * Where someone gets on or off, in words. A point on the road is named after
+ * the nearest stops that have a map pin: where the others are is not known.
+ */
+export function placeLabel(stops: FixedRun["stops"], reservation: Places, side: Side): string {
+  const kind = reservation[`${side}Kind`];
+  if (kind === "tell_driver") return "Anywhere (passenger tells the driver)";
+  if (kind === "stop") return stops[reservation[`${side}Index`]]!.name;
+  const next = segmentOf(reservation, side) + 1;
+  const hasPin = (stop: FixedRun["stops"][number]) => stop.lat != null && stop.lon != null;
+  const before = stops.slice(0, next).filter(hasPin).at(-1);
+  const after = stops.slice(next).find(hasPin);
+  if (before && after) return `Between ${before.name} and ${after.name}`;
+  return before ? `After ${before.name}` : after ? `Before ${after.name}` : "On the route";
+}
+
+/** The ride in one line, for the question how it was. Where someone got off who only told the driver is not known. */
+export function rideTitle(stops: FixedRun["stops"], ride: Places): string {
+  const inLine = (side: Side) => {
+    const label = placeLabel(stops, ride, side);
+    return ride[`${side}Kind`] === "stop" ? label : label.charAt(0).toLowerCase() + label.slice(1);
+  };
+  if (ride.dropoffKind !== "tell_driver") return `E-jeep: ${placeLabel(stops, ride, "pickup")} to ${inLine("dropoff")}`;
+  return `E-jeep: got on ${ride.pickupKind === "stop" ? "at " : ""}${inLine("pickup")}`;
+}
+
+function routePlace(run: FixedRun, reservation: Reservation, side: Side) {
+  const kind = reservation[`${side}Kind`] as "stop" | "spot" | "tell_driver";
+  const place = kind === "stop" ? run.stops[reservation[`${side}Index`]] : { lat: reservation[`${side}Lat`], lon: reservation[`${side}Lon`] };
   return {
-    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse(run),
+    kind, lat: place?.lat ?? null, lon: place?.lon ?? null, label: placeLabel(run.stops, reservation, side),
+    segment: kind === "tell_driver" ? null : segmentOf(reservation, side),
+  };
+}
+
+/** The place numbers in some place rows, seats and standing. */
+export function placeNumbers(allocations: Allocation[]) {
+  const numbers = (type: string) => [...new Set(allocations.filter(p => p.placeType === type).map(p => p.placeNumber))].sort((a,b) => a-b);
+  return { seats: numbers("seated"), standing: numbers("standing") };
+}
+
+/** The passenger can still take the booking back: until they are on board, also on a running trip. */
+export const canCancel = (reservation: Reservation, run: FixedRun) => reservation.status === "confirmed" && (run.status === "scheduled" || isRunActive(run));
+
+export function ticketResponse(reservation: Reservation, run: FixedRun, roads: RoadLines, allocations: Allocation[], passengerName?: string | null) {
+  const pickup = routePlace(run, reservation, "pickup");
+  const dropoff = routePlace(run, reservation, "dropoff");
+  // While a group is on board: the places of those who have not got off yet.
+  const { seats, standing } = placeNumbers(reservation.status === "boarded" ? allocations.filter(p => p.releasedAt === null) : allocations);
+  return {
+    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse(run, roads),
     pickupIndex: reservation.pickupIndex, dropoffIndex: reservation.dropoffIndex,
-    pickupName: run.stops[reservation.pickupIndex]!.name, dropoffName: run.stops[reservation.dropoffIndex]!.name,
-    seats: [...new Set(allocations.filter(p => p.placeType === "seated").map(p => p.placeNumber))].sort((a,b) => a-b),
-    standing: [...new Set(allocations.filter(p => p.placeType === "standing").map(p => p.placeNumber))].sort((a,b) => a-b),
+    // Installed apps show these two as they are.
+    pickupName: pickup.label, dropoffName: dropoff.label, pickup, dropoff, seats, standing,
     status: reservation.status, source: reservation.source, createdAt: reservation.createdAt.toISOString(),
     // Part 23: the passenger's optional cancel reason (code only; details stay with the office).
     cancelReasonCode: reservation.cancelReasonCode ?? null,
+    canCancel: canCancel(reservation, run), boardedAt: reservation.boardedAt?.toISOString() ?? null, noShowSource: reservation.noShowSource,
     ...(passengerName !== undefined ? { passengerName } : {}),
   };
 }
 
+/** The code tells the driver app that this server knows the tap: a 404 without one is an old server. */
+const departureNotFound = () => new FixedLoopError(404, "Departure not found.", "RUN_NOT_FOUND");
+
 export async function lockRun(tx: Transaction, id: number) {
   const [run] = await tx.select().from(runs).where(eq(runs.id, id)).for("update");
-  if (!run) throw new FixedLoopError(404, "Departure not found.");
+  if (!run) throw departureNotFound();
   return run;
 }
 
-export async function getRun(id: number) {
-  const [run] = await db.select().from(runs).where(eq(runs.id, id));
-  if (!run) throw new FixedLoopError(404, "Departure not found.");
+export async function getRun(id: number, reader: Reader = db) {
+  const [run] = await reader.select().from(runs).where(eq(runs.id, id));
+  if (!run) throw departureNotFound();
   return run;
 }
 
-export async function requireOperator(user: { id: string; role: string }, run: FixedRun) {
+export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">) {
   if (user.role === "admin" || user.role === "superadmin") return;
   const [assignment] = await db.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
-  if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This run is assigned to another operator.");
+  if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This trip is assigned to another operator.");
+}
+
+/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that is still under way stays readable, so it can still be ended. */
+export const tooOldFor = (user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) =>
+  user.role === "driver" && !isRunActive(run) && run.serviceDate < addDays(manilaDate(), -1);
+
+export function requireRecentRun(user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) {
+  if (tooOldFor(user, run)) {
+    throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", "RUN_TOO_OLD");
+  }
+}
+
+/** The run's service, and why it takes no new riders (null when it does). */
+export async function serviceForRun(tx: Transaction, run: FixedRun): Promise<{ service: Service; problem: string | null }> {
+  const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId));
+  if (!service!.enabled || service!.key !== FIXED_LOOP_KEY) return { service: service!, problem: "This fixed-loop service is unavailable." };
+  const [operator] = await tx.select({ id: usersTable.id }).from(loopVehiclesTable)
+    .innerJoin(usersTable, eq(loopVehiclesTable.driverId, usersTable.id))
+    .innerJoin(driverProfilesTable, eq(usersTable.id, driverProfilesTable.userId))
+    .where(and(eq(loopVehiclesTable.id, run.vehicleId), eq(usersTable.isActive, true), eq(usersTable.role, "driver"), eq(driverProfilesTable.approvalStatus, "approved")));
+  return { service: service!, problem: operator ? null : "The assigned operator is unavailable." };
+}
+
+export const ALREADY_BOOKED = "ALREADY_BOOKED";
+/** The passenger's place on this trip that is still open: booked, or on board. */
+export async function activeReservationId(tx: Transaction, runId: number, passengerId: string): Promise<number | null> {
+  const [active] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.runId, runId), eq(reservations.passengerId, passengerId), inArray(reservations.status, ["confirmed", "boarded"])));
+  return active?.id ?? null;
+}
+
+/** Saves a reservation and holds its places for every stretch of the ride. */
+export async function saveReservation(
+  tx: Transaction, run: FixedRun, roads: RoadLines,
+  values: Omit<typeof reservations.$inferInsert, "runId" | "status" | "source"> & { source: "app" | "walk_in" },
+  chosen: { seats: number[]; standing: number[] },
+) {
+  const state = values.source === "walk_in" ? { status: "boarded", boardedAt: new Date(), boardedStopIndex: run.currentStopIndex } : { status: "confirmed" };
+  const [created] = await tx.insert(reservations).values({ ...values, runId: run.id, ...state }).returning();
+  const allocations = Array.from({ length: values.dropoffIndex - values.pickupIndex }, (_, i) => values.pickupIndex + i).flatMap(segment => [
+    ...chosen.seats.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "seated", placeNumber, segment })),
+    ...chosen.standing.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "standing", placeNumber, segment })),
+  ]);
+  const saved = await tx.insert(places).values(allocations).returning();
+  await tx.insert(auditLogsTable).values({ actorUserId: values.bookedById, action: values.source === "app" ? "fixed_loop.reserved" : "fixed_loop.walk_in", metadata: { reservationId: created!.id, runId: run.id, seated: chosen.seats.length, standing: chosen.standing.length } });
+  return ticketResponse(created!, run, roads, saved);
 }
 
 export async function allocate(tx: Transaction, run: FixedRun, actorId: string, body: { requestId: string; pickupIndex: number; dropoffIndex: number; pickupKey?: string | null; dropoffKey?: string | null; seats: number[]; standing: number[] }, source: "app" | "walk_in") {
   assertJourney(run, body.pickupIndex, body.dropoffIndex);
   if (stopKeysMismatch(run.stops, [{ index: body.pickupIndex, key: body.pickupKey }, { index: body.dropoffIndex, key: body.dropoffKey }])) {
-    throw new FixedLoopError(409, "The stops for this departure changed. Check your pickup and drop-off again.", STOPS_CHANGED);
+    throw stopsChanged();
   }
+  const { service, problem } = await serviceForRun(tx, run);
   const [existing] = await tx.select().from(reservations).where(and(eq(reservations.bookedById, actorId), eq(reservations.requestId, body.requestId)));
   if (existing) {
     if (existing.runId !== run.id || existing.source !== source || existing.pickupIndex !== body.pickupIndex || existing.dropoffIndex !== body.dropoffIndex) throw new FixedLoopError(409, "This request was already used for a different reservation.");
     const allocations = await tx.select().from(places).where(eq(places.reservationId, existing.id));
-    const ticket = ticketResponse(existing, run, allocations);
+    const booked = placeNumbers(allocations);
     const normalized = (values: number[]) => [...values].sort((a,b)=>a-b).join(",");
-    if (normalized(ticket.seats) !== normalized(body.seats) || normalized(ticket.standing) !== normalized(body.standing)) {
+    if (normalized(booked.seats) !== normalized(body.seats) || normalized(booked.standing) !== normalized(body.standing)) {
       throw new FixedLoopError(409, "This request was already used for a different reservation.");
     }
-    return ticket;
+    return ticketResponse(existing, run, service, allocations);
   }
-  const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId));
-  if (!service?.enabled || service.key !== FIXED_LOOP_KEY) throw new FixedLoopError(409, "This fixed-loop service is unavailable.");
-  const [operator] = await tx.select({ id: usersTable.id }).from(loopVehiclesTable)
-    .innerJoin(usersTable, eq(loopVehiclesTable.driverId, usersTable.id))
-    .innerJoin(driverProfilesTable, eq(usersTable.id, driverProfilesTable.userId))
-    .where(and(eq(loopVehiclesTable.id, run.vehicleId), eq(usersTable.isActive, true), eq(usersTable.role, "driver"), eq(driverProfilesTable.approvalStatus, "approved")));
-  if (!operator) throw new FixedLoopError(409, "The assigned operator is unavailable.");
+  if (problem) throw new FixedLoopError(409, problem);
   if (source === "app" && !validBookingDate(run.serviceDate)) throw new FixedLoopError(409, "This departure is outside the booking window.");
-  if (source === "app" && !runResponse(run).bookingOpen) throw new FixedLoopError(409, "Reservations for this departure have closed.");
-  if (source === "walk_in" && (!["boarding", "on_route"].includes(run.status) || body.pickupIndex !== run.currentStopIndex)) throw new FixedLoopError(409, "Record walk-ins at the vehicle's current stop during an active run.");
-  if (source === "app") {
-    const [active] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.passengerId, actorId), inArray(reservations.status, ["confirmed", "boarded"])));
-    if (active) throw new FixedLoopError(409, "You already have a reservation on this departure. Cancel it before changing places.");
+  if (source === "app" && !runResponse(run, service).bookingOpen) throw new FixedLoopError(409, "Reservations for this departure have closed.");
+  if (source === "walk_in" && (!isRunActive(run) || body.pickupIndex !== run.currentStopIndex)) throw new FixedLoopError(409, "Record walk-ins at the vehicle's current stop during an active trip.");
+  if (source === "app" && await activeReservationId(tx, run.id, actorId)) {
+    throw new FixedLoopError(409, "You already have a reservation on this departure. Cancel it before changing places.", ALREADY_BOOKED);
   }
   const available = await availablePlaces(tx, run, body.pickupIndex, body.dropoffIndex);
   if (!body.seats.every(n => available.availableSeats.includes(n)) || !body.standing.every(n => available.availableStanding.includes(n))) throw new FixedLoopError(409, "Some selected places were just booked. Refresh availability and choose again.");
-  const [created] = await tx.insert(reservations).values({ runId: run.id, passengerId: source === "app" ? actorId : null, bookedById: actorId, requestId: body.requestId, pickupIndex: body.pickupIndex, dropoffIndex: body.dropoffIndex, source, status: source === "walk_in" ? "boarded" : "confirmed" }).returning();
-  const allocations = Array.from({ length: body.dropoffIndex - body.pickupIndex }, (_, i) => body.pickupIndex + i).flatMap(segment => [
-    ...body.seats.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "seated", placeNumber, segment })),
-    ...body.standing.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "standing", placeNumber, segment })),
-  ]);
-  const saved = await tx.insert(places).values(allocations).returning();
-  await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: source === "app" ? "fixed_loop.reserved" : "fixed_loop.walk_in", metadata: { reservationId: created!.id, runId: run.id, seated: body.seats.length, standing: body.standing.length } });
-  return ticketResponse(created!, run, saved);
+  return saveReservation(tx, run, service, { passengerId: source === "app" ? actorId : null, bookedById: actorId, requestId: body.requestId, pickupIndex: body.pickupIndex, dropoffIndex: body.dropoffIndex, source }, body);
 }
 
-export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show") {
+export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show", noShowSource: "driver" | "run_end" | null = null) {
   // Part 20: a completed ride's receipt keeps the run's driver name as it is now.
   let snapshot: { driverNameSnapshot?: string | null } = {};
   if (status === "completed") {
@@ -172,13 +304,16 @@ export async function releaseReservation(tx: Transaction, id: number, status: "c
       .where(eq(reservations.id, id));
     snapshot = { driverNameSnapshot: receiptSnapshotFields(driver?.name, null).driverNameSnapshot };
   }
-  await tx.update(reservations).set({ status, ...snapshot }).where(eq(reservations.id, id));
+  await tx.update(reservations).set({ status, noShowSource, ...snapshot }).where(eq(reservations.id, id));
   await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
 }
 
-export async function reservationsForRun(run: FixedRun) {
-  const rows = await db.select({ reservation: reservations, name: usersTable.fullName }).from(reservations)
-    .leftJoin(usersTable, eq(reservations.passengerId, usersTable.id)).where(eq(reservations.runId, run.id)).orderBy(asc(reservations.pickupIndex), asc(reservations.createdAt));
-  const allocations = rows.length ? await db.select().from(places).where(inArray(places.reservationId, rows.map(r=>r.reservation.id))) : [];
-  return rows.map(row => ticketResponse(row.reservation, run, allocations.filter(p=>p.reservationId===row.reservation.id), row.reservation.source === "walk_in" ? "Walk-in" : row.name));
+/** Everyone of a trip. `driverView` leaves out the walk-ins who got off: a day of taps would make the list long, and nobody can do anything with them. */
+export async function reservationsForRun(reader: Reader, run: FixedRun, roads: RoadLines, driverView: boolean) {
+  const rows = await reader.select({ reservation: reservations, name: usersTable.fullName }).from(reservations)
+    .leftJoin(usersTable, eq(reservations.passengerId, usersTable.id))
+    .where(and(eq(reservations.runId, run.id), driverView ? or(ne(reservations.source, "walk_in"), ne(reservations.status, "completed")) : undefined))
+    .orderBy(asc(reservations.pickupIndex), asc(reservations.createdAt));
+  const allocations = rows.length ? await reader.select().from(places).where(inArray(places.reservationId, rows.map(r=>r.reservation.id))) : [];
+  return rows.map(row => ticketResponse(row.reservation, run, roads, allocations.filter(p=>p.reservationId===row.reservation.id), row.reservation.source === "walk_in" ? "Walk-in" : row.name));
 }

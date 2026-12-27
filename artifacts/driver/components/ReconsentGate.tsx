@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getGetProfileQueryKey,
+  recordConsent,
   useRecordConsent,
   type ProfileResponse,
 } from "@workspace/api-client-react";
@@ -13,15 +14,19 @@ import {
   CONSENT_INCOMPLETE_MESSAGE,
   ConsentBlock,
   consentComplete,
+  errorAfterTicks,
   type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { useOpenBox } from "@/hooks/useOpenBox";
 import { space, typography } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
+import { topBanners } from "@/lib/home-layout";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 
 export const RECONSENT_TITLE = "We've updated our terms and privacy notice";
 
@@ -55,12 +60,17 @@ export function ReconsentGate({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
-  const record = useRecordConsent();
+  // This page is outside the frame that moves the other screens below the bar.
+  const barHeight = useSyncExternalStore(topBanners.subscribe, topBanners.height, topBanners.height);
+  const record = useRecordConsent({
+    mutation: { mutationFn: ({ data }) => withinTime(recordConsent(data), ANSWER_TIMEOUT_MS) },
+  });
   const [error, setError] = useState<string | null>(null);
   // The Terms and Privacy open inside this gate: it replaces the whole
   // navigator, so a pushed route has nowhere to show. Closing the reader never
   // dismisses the gate or touches the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
+  const openBox = useOpenBox(consent, showAge);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -77,7 +87,9 @@ export function ReconsentGate({
     if (inFlight.current) return;
     setError(null);
     if (!consentComplete(consent, showAge)) {
+      // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
+      openBox.show(0); // the page begins below the bar
       return;
     }
     inFlight.current = true;
@@ -118,11 +130,13 @@ export function ReconsentGate({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + barHeight }}>
       <ScrollView
+        {...openBox.scroll}
+        style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + 40,
-          paddingBottom: insets.bottom + 24,
+          paddingTop: 40,
+          paddingBottom: 24,
           paddingHorizontal: 24,
         }}
         keyboardShouldPersistTaps="handled"
@@ -137,22 +151,34 @@ export function ReconsentGate({
         </Text>
         <ConsentBlock
           value={consent}
-          onChange={onConsentChange}
+          onChange={(next) => {
+            onConsentChange(next);
+            setError((old) => errorAfterTicks(old, next, showAge));
+          }}
           showAge={showAge}
           onOpenDocument={setLegalDoc}
+          onPlace={openBox.onPlace}
         />
+      </ScrollView>
+      {/* The page is longer than the phone, and nothing else closes it. */}
+      <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + space.lg }]}>
         {error && (
-          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert">
+          <Text
+            style={[styles.error, { color: colors.destructiveText }]}
+            accessibilityRole="alert"
+            numberOfLines={3}
+            maxFontSizeMultiplier={1.7}
+          >
             {error}
           </Text>
         )}
         <Button
           title="Agree and continue"
           size="lg"
+          wrap
           loading={record.isPending}
           disabled={record.isPending}
           onPress={() => void agree()}
-          style={{ marginTop: 20 }}
         />
         <Button
           title="Sign out"
@@ -160,9 +186,8 @@ export function ReconsentGate({
           size="lg"
           disabled={record.isPending}
           onPress={onSignOut}
-          style={{ marginTop: 10 }}
         />
-      </ScrollView>
+      </View>
       <OfflineBanner status={bannerStatus} />
     </View>
   );
@@ -171,5 +196,11 @@ export function ReconsentGate({
 const styles = StyleSheet.create({
   title: { ...typography.title, textAlign: "center", marginTop: space.md },
   body: { ...typography.body, textAlign: "center", marginTop: space.sm },
-  error: { ...typography.bodyStrong, textAlign: "center", marginTop: space.md },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: space.md,
+    gap: space.md,
+  },
+  error: { ...typography.bodyStrong, textAlign: "center" },
 });

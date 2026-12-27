@@ -10,11 +10,13 @@ import {
   type TripChatMessage,
 } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
+import { isForegroundAppState } from "@/lib/screen-visibility";
 import { openEventStream, type EventStreamHandle } from "@/lib/event-stream";
 import type { ChatCache } from "@/lib/chat-outbox";
 import {
   CHAT_PAGE_SIZE,
   applyChatPatch,
+  chatRefused,
   classifyChatError,
   mergeChatSnapshot,
   newestId,
@@ -81,7 +83,10 @@ export function useTripChatQuery(
     queryKey: chatQueryKey(tripId),
     queryFn: ({ signal }) => fetchChat(client, tripId, signal),
     enabled: options.enabled && Number.isSafeInteger(tripId) && tripId > 0,
-    refetchInterval: typeof interval === "function" ? (query) => interval(query.state.data) : interval,
+    refetchInterval: (query) => {
+      if (chatRefused(query.state.error)) return false;
+      return typeof interval === "function" ? interval(query.state.data) : interval;
+    },
     retry: (count, error) => {
       const kind = classifyChatError(error).kind;
       return (kind === "network" || kind === "server") && count < 2;
@@ -92,15 +97,21 @@ export function useTripChatQuery(
 /** True while this screen is focused and the app is in the foreground. */
 export function useScreenVisible(): boolean {
   const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(AppState.currentState === "active");
+  const [active, setActive] = useState(isForegroundAppState(AppState.currentState));
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      // Gaining focus means the app is on screen, whatever a stale
+      // AppState.currentState said at mount (stuck at "background" on some
+      // Android starts); later change events keep `active` up to date.
+      setActive(true);
       return () => setFocused(false);
     }, []),
   );
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
+    const sub = AppState.addEventListener("change", (state) =>
+      setActive(isForegroundAppState(state)),
+    );
     return () => sub.remove();
   }, []);
   return focused && active;

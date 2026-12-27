@@ -1,31 +1,55 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getGetFixedLoopReservationQueryKey } from "@workspace/api-client-react";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import {
   fixedLoopDirection,
   formatManilaDay,
   formatManilaTime,
+  cancelFixedLoopReservation,
   getListMyFixedLoopReservationsQueryKey,
   useCancelFixedLoopReservation,
   useGetFixedLoopReservation,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { useShowEnd } from "@/hooks/useShowEnd";
+import { positionKnown } from "@/lib/ejeep-booking";
+import {
+  dropoffText,
+  placesText,
+  sharingWindow,
+  ticketEndText,
+  ticketLive,
+  ticketNotice,
+  ticketPill,
+} from "@/lib/ejeep-ticket";
+import { updatedText } from "@/lib/live-map";
+import { useIsOffline } from "@/lib/network";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  gotNoReply,
+  isDeviceDisconnected,
+  mayHaveWorked,
+  NO_ANSWER_CANCEL,
+  NO_ANSWER_TITLE,
+  offlineAwareErrorMessage,
+} from "@/lib/offline-errors";
+import { ticketCancellable } from "@/lib/old-server";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -38,15 +62,21 @@ import { ErrorState, LoadingState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, spacing, type as typeScale } from "@/constants/theme";
 import { PassengerLocationSharing } from "@/components/PassengerLocationSharing";
+import { useRatingOnceOver } from "@/hooks/usePendingRating";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
   CANCEL_DETAILS_MAX,
   RESERVATION_CANCEL_REASONS,
 } from "@/lib/cancel-reasons";
 import type { ReservationCancelReason } from "@workspace/api-client-react";
+
+/** Sharing opens by the clock, not by an answer from the server. */
+const CLOCK_MS = 15_000;
+
 export default function ReservationScreen() {
   const colors = useColors(),
     insets = useSafeAreaInsets(),
+    sheetInsets = useModalInsets(),
     router = useRouter(),
     client = useQueryClient();
   const params = useLocalSearchParams<{ id: string }>(),
@@ -59,15 +89,28 @@ export default function ReservationScreen() {
       refetchInterval: useFixedLoopPoll(10_000),
     },
   });
-  const cancel = useCancelFixedLoopReservation();
+  const offline = useIsOffline();
+  // The sheet stays closed to Back while it sends, so never without a limit.
+  const cancel = useCancelFixedLoopReservation({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(cancelFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS) },
+  });
   const ticket = query.data?.reservation;
+  useRatingOnceOver(ticket?.status === "completed");
   // Rule 16: cancel only a ticket fetched this session, never a restored copy.
   const sessionTicket = useSessionData(query, valid)?.reservation;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState<ReservationCancelReason | null>(null);
   const [details, setDetails] = useState("");
+  const cancelEnd = useShowEnd(reason === "other");
   // Rule 7: one cancel in flight.
   const inFlight = useRef(false);
+  // When a cancel last had no answer: only a newer answer about it tells how it is.
+  const unansweredAt = useRef(0);
   const openCancel = () => {
     setReason(null);
     setDetails("");
@@ -85,6 +128,7 @@ export default function ReservationScreen() {
     const data = reason
       ? { reason, ...(reason === "other" && trimmed ? { details: trimmed } : {}) }
       : {};
+    const wasDisconnected = isDeviceDisconnected();
     cancel.mutate(
       { id, data },
       {
@@ -97,9 +141,23 @@ export default function ReservationScreen() {
         },
         onError: (error) => {
           const status = (error as { status?: unknown } | null)?.status;
-          if (status === 409) {
+          // Without an answer it may be cancelled all the same.
+          query.refetch();
+          if (status === 409) setCancelOpen(false);
+          // It is, and the screen shows it already.
+          if (
+            (status === undefined || gotNoReply(error)) &&
+            client.getQueryData<typeof query.data>(getGetFixedLoopReservationQueryKey(id))?.reservation.status === "cancelled"
+          ) {
             setCancelOpen(false);
-            query.refetch();
+            client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+            return;
+          }
+          if (mayHaveWorked(error, wasDisconnected)) unansweredAt.current = Date.now();
+          const answeredAt = client.getQueryState(getGetFixedLoopReservationQueryKey(id))?.dataUpdatedAt ?? 0;
+          if (gotNoReply(error) && unansweredAt.current > answeredAt) {
+            Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
+            return;
           }
           Alert.alert(
             "Could not cancel",
@@ -117,25 +175,30 @@ export default function ReservationScreen() {
   };
   // Spinner only for a user pull, not for the 10s background poll.
   const pull = usePullToRefresh(() => query.refetch());
+  const sharing = ticket ? sharingWindow(ticket, nowMs) : { state: "off" as const };
   // Location sharing has its own filled button; keep one obvious primary.
-  const sharingOffered =
-    ticket?.status === "confirmed" &&
-    ["scheduled", "boarding", "on_route"].includes(ticket.run.status);
+  const sharingFirst = sharing.state === "open";
+  const endText = ticket ? ticketEndText(ticket) : null;
+  const notice =
+    ticket && ticketLive(ticket)
+      ? ticketNotice(
+          ticket,
+          positionKnown({ offline, isError: query.isError, dataUpdatedAt: query.dataUpdatedAt }, nowMs),
+          nowMs,
+        )
+      : null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={valid ? pull.onRefresh : undefined}>
         <ScreenHeader title="Your reservation" onBack={() => router.back()} />
-        {query.isLoading ? (
-          <LoadingState label="Loading your reservation…" />
-        ) : !valid || query.isError || !ticket ? (
-          <ErrorState
-            title="This reservation could not be loaded"
-            message="Please try again in a moment."
-            onRetry={() => query.refetch()}
-            retrying={query.isRefetching}
-          />
-        ) : (
+        {ticket ? (
           <>
+            {/* The ticket stays: the driver asks for its reference. Without signal the banner says so. */}
+            {query.isError && !offline && (
+              <InlineNotice tone="warning">
+                {`Can't update right now. ${updatedText(query.dataUpdatedAt, nowMs)}`}
+              </InlineNotice>
+            )}
             <Card style={styles.ticket}>
               <View style={styles.ticketTop}>
                 <View style={{ flex: 1, gap: 2 }}>
@@ -146,7 +209,7 @@ export default function ReservationScreen() {
                     {ticket.reference}
                   </AppText>
                 </View>
-                <StatusPill status={ticket.status} />
+                <StatusPill status={ticket.status} {...ticketPill(ticket)} />
               </View>
               <View style={{ gap: 2 }}>
                 <AppText variant="headline">
@@ -158,41 +221,41 @@ export default function ReservationScreen() {
                 </AppText>
               </View>
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <DetailRow label="Pickup" value={ticket.pickupName} />
-              <DetailRow label="Drop-off" value={ticket.dropoffName} />
-              <DetailRow
-                label="Seats"
-                value={ticket.seats.length ? ticket.seats.join(", ") : "None"}
-              />
-              <DetailRow
-                label="Standing places"
-                value={
-                  ticket.standing.length
-                    ? ticket.standing.map((n) => `S${n}`).join(", ")
-                    : "None"
-                }
-              />
+              <DetailRow label="Get on" value={ticket.pickupName} />
+              <DetailRow label="Get off" value={dropoffText(ticket)} />
+              <DetailRow label="Your place" value={placesText(ticket)} />
               <DetailRow label="Vehicle" value={ticket.run.unitLabel} />
             </Card>
-            {["confirmed", "boarded"].includes(ticket.status) && (
-              <InlineNotice tone="info" icon="check-square" live="none">
-                {`Show this reference to the driver for check-in. The time shown is departure from ${ticket.run.stops[0]?.name}; follow the vehicle location for pickup at your selected stop.`}
-              </InlineNotice>
+            {endText && ticket.status !== "completed" && (
+              <InlineNotice tone="info">{endText}</InlineNotice>
             )}
-            <Button
-              title="Track the E-jeep"
-              size="lg"
-              variant={sharingOffered ? "outline" : "default"}
-              icon={
-                <Feather
-                  name="navigation"
-                  size={18}
-                  color={sharingOffered ? colors.foreground : colors.primaryForeground}
+            {notice && (
+              <>
+                <InlineNotice
+                  tone={notice.tone}
+                  icon={notice.tone === "info" ? "check-square" : undefined}
+                  live={notice.tone === "info" ? "none" : "polite"}
+                >
+                  {notice.text}
+                </InlineNotice>
+                <Button
+                  title="Track the e-jeep"
+                  size="lg"
+                  variant={sharingFirst ? "outline" : "default"}
+                  icon={
+                    <Feather
+                      name="navigation"
+                      size={18}
+                      color={sharingFirst ? colors.foreground : colors.primaryForeground}
+                    />
+                  }
+                  onPress={() => router.push(`/reservation/${id}/track` as never)}
                 />
-              }
-              onPress={() => router.push("/(tabs)" as never)}
-            />
-            {sharingOffered && <PassengerLocationSharing reservationId={id} />}
+              </>
+            )}
+            {sharing.state !== "off" && (
+              <PassengerLocationSharing reservationId={id} notYet={sharing.state === "early" ? sharing.text : null} />
+            )}
             {ticket.status === "completed" && (
               <Button
                 title="View receipt"
@@ -204,50 +267,78 @@ export default function ReservationScreen() {
               />
             )}
             <Button
-              title="My reservations"
+              title="E-jeep tickets"
               variant="outline"
               onPress={() => router.push("/reservations" as never)}
             />
-            {ticket.status === "confirmed" && ticket.run.bookingOpen && (
-              <Button
-                title="Cancel reservation"
-                variant="destructiveOutline"
-                loading={cancel.isPending}
-                disabled={
-                  !(
-                    sessionTicket?.status === "confirmed" &&
-                    sessionTicket.run.bookingOpen
-                  )
-                }
-                onPress={openCancel}
-              />
+            {ticketCancellable(ticket) && (
+              <View style={{ gap: spacing.xxs }}>
+                <Button
+                  title="Cancel reservation"
+                  variant="destructiveOutline"
+                  loading={cancel.isPending}
+                  disabled={!sessionTicket || !ticketCancellable(sessionTicket)}
+                  onPress={openCancel}
+                />
+                {/* An old server closes it when the trip leaves. */}
+                {ticket.canCancel !== undefined && (
+                  <AppText variant="caption" tone="muted" style={{ textAlign: "center" }}>
+                    You can cancel until you are on board.
+                  </AppText>
+                )}
+              </View>
             )}
           </>
+        ) : valid && query.isLoading ? (
+          <LoadingState label="Loading your reservation…" />
+        ) : (
+          <ErrorState
+            title="This reservation could not be loaded"
+            message={offline ? "No signal. Try again when it's back." : "Please try again in a moment."}
+            onRetry={() => query.refetch()}
+            retrying={query.isRefetching}
+          />
         )}
       </Screen>
       <Modal
-        visible={cancelOpen}
+        visible={cancelOpen && ticket?.status !== "cancelled"}
         transparent
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        {/* The keyboard's height has the phone's bar in it, and the sheet keeps clear of that bar already. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
           {/* Backdrop behind the sheet is hidden from screen readers; "Keep
               reservation" closes it (review M3). */}
-          <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
+          <BottomSheet
+            onBackdropPress={closeCancel}
+            footer={
+              <>
+                <Button
+                  title="Cancel reservation"
+                  variant="destructive"
+                  loading={cancel.isPending}
+                  onPress={submitCancel}
+                />
+                <Button
+                  title="Keep reservation"
+                  variant="ghost"
+                  disabled={cancel.isPending}
+                  onPress={closeCancel}
+                />
+              </>
+            }
+          >
             <ScrollView
+              {...cancelEnd}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel reservation?
               </AppText>
               <AppText variant="bodySm" tone="muted" style={{ marginBottom: spacing.xs }}>
-                Your selected places will be released for other passengers.
-                A reason is optional.
+                Your place goes to other passengers. A reason is optional.
               </AppText>
               <View accessibilityRole="radiogroup" style={{ gap: spacing.xs }}>
                 {RESERVATION_CANCEL_REASONS.map(({ code, label }) => {
@@ -287,19 +378,6 @@ export default function ReservationScreen() {
                   ]}
                 />
               )}
-              <Button
-                title="Cancel reservation"
-                variant="destructive"
-                loading={cancel.isPending}
-                onPress={submitCancel}
-                style={{ marginTop: spacing.sm }}
-              />
-              <Button
-                title="Keep reservation"
-                variant="ghost"
-                disabled={cancel.isPending}
-                onPress={closeCancel}
-              />
             </ScrollView>
           </BottomSheet>
         </KeyboardAvoidingView>

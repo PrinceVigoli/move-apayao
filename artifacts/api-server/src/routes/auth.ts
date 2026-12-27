@@ -9,6 +9,7 @@ import {
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
+  devicePushTokensTable,
   hashPassword,
   verifyPassword,
   needsRehash,
@@ -20,7 +21,8 @@ import { defaultCapacityForVehicleType } from "../lib/vehicle-capacity";
 import {
   issueSession,
   rotateRefreshToken,
-  revokeRefreshToken,
+  signOutToken,
+  hasOtherSessionInUse,
   revokeAllUserSessions,
   RefreshTokenError,
   hashToken,
@@ -460,13 +462,32 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
   }
 });
 
+/** A push token that makes no sense must not stop the sign-out. */
+const LogoutBody = RefreshBody.extend({ pushToken: z.string().trim().optional().catch(undefined) });
+
+/**
+ * POST /api/auth/logout
+ *
+ * May come long after the driver signed out: a phone without signal sends it
+ * when it can. By then they may be on duty with another session. With
+ * `pushToken` that phone gets no more notices of this account, also when the
+ * session had ended before.
+ */
 router.post("/auth/logout", async (req, res): Promise<void> => {
-  const parsed = RefreshBody.safeParse(req.body);
+  const parsed = LogoutBody.safeParse(req.body);
   const cookieToken = req.cookies?.[DASHBOARD_REFRESH_COOKIE] as string | undefined;
   const rawToken = cookieToken ?? (parsed.success ? parsed.data.refreshToken : undefined);
   if (rawToken) {
-    const userId = await revokeRefreshToken(rawToken);
-    if (userId) await takeAccountOutOfDriverPool(userId);
+    const owner = await signOutToken(rawToken);
+    if (owner) {
+      const pushToken = parsed.success ? parsed.data.pushToken : undefined;
+      if (pushToken) {
+        await db
+          .delete(devicePushTokensTable)
+          .where(and(eq(devicePushTokensTable.userId, owner.userId), eq(devicePushTokensTable.token, pushToken)));
+      }
+      if (!(await hasOtherSessionInUse(owner))) await takeAccountOutOfDriverPool(owner.userId);
+    }
   }
   if (cookieToken) clearDashboardRefreshCookie(res);
   // Always 204 — a client signing out has nothing useful to do with the

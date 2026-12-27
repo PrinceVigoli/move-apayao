@@ -8,7 +8,8 @@
  *   the fare parts from Part 18's `fareBreakdown`. No passenger name, phone
  *   or id, and never the passenger-typed address: the source types below do
  *   not even have those fields. Places are the terminal's name or a point
- *   rounded to about 1 km (`tripPlaceLabel`).
+ *   rounded to about 1 km (`tripPlaceLabel`). The passengers' stars are only
+ *   in the office's file: the privacy text says ratings are for the office.
  * - E-Jeep drivers: one row per completed run, with passengers counted as
  *   places once per reservation (C10). No fare is recorded for e-jeep.
  * - Money is summed in integer centavos and km in integer metres, so every
@@ -110,6 +111,8 @@ export interface TrikeExportTrip {
   dropoffLat: number;
   dropoffLon: number;
   distanceKm: number | null;
+  /** The driver's road to the pickup that the fare also covers; null before release 2. */
+  pickupLegKm: number | null;
   travelledKm: number | null;
   travelledKmSource: string | null;
   passengerCount: number;
@@ -144,13 +147,14 @@ export interface TrikeExportRow {
   km: number | null;
   passengers: number;
   fare: number;
-  /** The fare parts; null for a walk-up (no breakdown). */
+  /** The fare parts; null for a walk-up (no breakdown). `distance` covers the road to the pickup and the trip. */
   base: number | null;
   distance: number | null;
   extraPassengers: number | null;
   minimumTopUp: number | null;
   /** Rounding to whole pesos and anything the trip's policy cannot explain, so the parts add up to the fare. */
   other: number | null;
+  /** Always null in the driver's own file. */
   rating: number | null;
 }
 
@@ -167,8 +171,8 @@ export const TRIKE_COLUMNS: ReportColumn[] = [
   { header: "Extra passengers PHP", key: "extraPassengers", type: "money", width: 14 },
   { header: "Minimum top-up PHP", key: "minimumTopUp", type: "money", width: 14 },
   { header: "Other PHP", key: "other", type: "money", width: 10 },
-  { header: "Rating", key: "rating", type: "int", width: 8 },
 ];
+const RATING_COLUMN: ReportColumn = { header: "Rating", key: "rating", type: "int", width: 8 };
 
 interface Built<Row> {
   row: Row;
@@ -184,11 +188,13 @@ export function buildTrikeExport(input: {
   trips: readonly TrikeExportTrip[];
   walkUps: readonly WalkUpExportTrip[];
   generatedAt: Date;
+  /** The office's file: with the passengers' stars. */
+  forOffice?: boolean;
 }): TripExportDocument<TrikeExportRow> {
   const built: Built<TrikeExportRow>[] = [];
   for (const t of input.trips) {
     const parts = fareBreakdownCentavos(
-      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, passengerCount: t.passengerCount },
+      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, pickupLegKm: t.pickupLegKm, passengerCount: t.passengerCount },
       t.policy,
     );
     const km = measuredKm(t.travelledKm, t.travelledKmSource);
@@ -211,7 +217,7 @@ export function buildTrikeExport(input: {
         extraPassengers: toPesos(parts.extraPassengers),
         minimumTopUp: toPesos(parts.minimumTopUp),
         other: toPesos(parts.rounding + parts.unexplained),
-        rating: t.rating,
+        rating: input.forOffice ? t.rating : null,
       },
     });
   }
@@ -255,7 +261,7 @@ export function buildTrikeExport(input: {
     driver: input.driver,
     period: input.range,
     generatedAt: input.generatedAt,
-    columns: TRIKE_COLUMNS,
+    columns: input.forOffice ? [...TRIKE_COLUMNS, RATING_COLUMN] : TRIKE_COLUMNS,
     rows: built.map((b) => b.row),
     totals: { count: built.length, km: metres / 1000, passengers, fare: toPesos(fareC) },
     empty: built.length === 0,

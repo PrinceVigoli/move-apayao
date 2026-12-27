@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-react";
 import { shouldPersistQuery } from "./query-persist-rules";
@@ -9,6 +11,7 @@ import {
   failureFromError,
   formatReceiptDay,
   formatReceiptDistance,
+  formatReceiptMoment,
   formatReceiptPeso,
   formatReceiptStamp,
   receiptEmailSentMessage,
@@ -95,8 +98,45 @@ describe("formatting", () => {
     assert.equal(formatReceiptDay(""), RECEIPT_BLANK);
   });
 
+  it("formats a moment in Philippine time, whatever the phone's language or clock", () => {
+    assert.equal(formatReceiptMoment("2026-12-25T01:38:26.123Z"), "Dec 25, 2026, 9:38 AM");
+    assert.equal(formatReceiptMoment("2026-12-31T16:05:00.000Z"), "Jan 1, 2027, 12:05 AM");
+    assert.equal(formatReceiptMoment(null), RECEIPT_BLANK);
+    assert.equal(formatReceiptMoment("soon"), RECEIPT_BLANK);
+  });
+
+  it("no page lets the phone write a date in its own way", () => {
+    // "12/25/2026, 9:38:26 AM" in Trip history, "Dec 25, 2026, 9:38 AM" on the receipt (F25).
+    const pages = ["mobile", "driver"].flatMap((app) =>
+      ["app", "components"].flatMap((folder) => {
+        const root = join(import.meta.dirname, "../..", app, folder);
+        return readdirSync(root, { recursive: true, encoding: "utf8" })
+          .filter((file) => file.endsWith(".tsx"))
+          .map((file) => join(root, file));
+      }),
+    );
+    assert.ok(pages.length > 100, String(pages.length));
+    for (const page of pages) {
+      const source = readFileSync(page, "utf8");
+      assert.doesNotMatch(source, /\.toLocale(Date)?String\(/, page);
+      // Only the driver's arrival time: it stands beside the clock of the same phone.
+      if (!page.endsWith("navigate.tsx")) assert.doesNotMatch(source, /\.toLocaleTimeString\(/, page);
+    }
+    const history = readFileSync(join(import.meta.dirname, "../app/history.tsx"), "utf8");
+    assert.match(history, /const when = formatReceiptMoment\(trip\.createdAt\);/);
+  });
+
+  it("writes the time of a chat message in Philippine time, as the receipt of the same ride", () => {
+    for (const app of ["mobile", "driver"]) {
+      const chat = readFileSync(join(import.meta.dirname, "../..", app, "app/trip/[id]/chat.tsx"), "utf8");
+      const timeLabel = chat.slice(chat.indexOf("function timeLabel("), chat.indexOf("}", chat.indexOf("function timeLabel(")));
+      assert.match(timeLabel, /if \(Number\.isNaN\(d\.getTime\(\)\)\) return "";\s*return formatManilaTime\(iso\);/, app);
+    }
+  });
+
   it("formats distance to one decimal and a dash when missing", () => {
     assert.equal(formatReceiptDistance(3.42), "3.4 km");
+    assert.equal(formatReceiptDistance(0.02), "under 0.1 km");
     assert.equal(formatReceiptDistance(null), RECEIPT_BLANK);
   });
 });
@@ -118,6 +158,17 @@ describe("tripReceiptView", () => {
     ]);
     assert.deepEqual(view.total, { label: "Total fare (cash)", value: "₱1,254.50" });
     assert.equal(view.footer, FOOTER);
+  });
+
+  it("writes the vehicle as the rest of the app does", () => {
+    // The server sends "C-Trike", which its reports use.
+    const vehicle = (vehicleClass: string) =>
+      row(tripReceiptView(tripReceipt({ driver: { name: null, plate: null, vehicleClass } })), "Vehicle");
+    assert.equal(vehicle("C-Trike"), "C-trike");
+    assert.equal(vehicle("E-Trike"), "E-trike");
+    assert.equal(vehicle("E-Jeep"), "E-jeep");
+    assert.equal(vehicle("C-trike"), "C-trike");
+    assert.equal(vehicle("Tricycle"), "Tricycle");
   });
 
   it("renders an erased driver, missing times, distance and fare as dashes", () => {
@@ -150,8 +201,10 @@ describe("reservationReceiptView", () => {
     assert.equal(view.number, "MA-E-000007");
     assert.equal(row(view, "Route"), "Kabugao Loop (Clockwise)");
     assert.equal(row(view, "Boarding stop"), "Town Hall");
-    assert.equal(row(view, "Run date"), "Dec 15, 2026");
-    assert.equal(row(view, "Departure"), "Dec 15, 2026, 8:00 AM");
+    // The times of the whole trip, beside the passenger's own stops.
+    assert.equal(row(view, "Trip date"), "Dec 15, 2026");
+    assert.equal(row(view, "Trip start"), "Dec 15, 2026, 8:00 AM");
+    assert.equal(row(view, "Trip end"), "Dec 15, 2026, 8:40 AM");
     assert.equal(row(view, "Unit"), "EJ-3");
     assert.equal(view.note, "Fare: none recorded");
     assert.equal(view.total, null);
@@ -186,9 +239,9 @@ describe("pdf address and file name", () => {
 
 describe("receiptErrorMessage", () => {
   it("uses the exact offline wording for the PDF", () => {
-    assert.equal(receiptErrorMessage("pdf", { offline: true }), "You're offline. Connect to share the PDF receipt.");
-    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "You're offline. Connect to share the PDF receipt.");
-    assert.match(receiptErrorMessage("email", { offline: true }), /offline/i);
+    assert.equal(receiptErrorMessage("pdf", { offline: true }), "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(receiptErrorMessage("email", { offline: true }), "No signal. You can email the receipt when it's back.");
   });
 
   it("maps the server's answers", () => {
@@ -266,4 +319,20 @@ describe("persisted cache", () => {
     assert.equal(shouldPersistQuery(q("/api/trips/abc/receipt")), false);
     assert.equal(shouldPersistQuery(q("/api/fixed-loop/reservations/7/receipt/x")), false);
   });
+});
+
+it("a plus code in a saved address does not show on the receipt", () => {
+  const view = tripReceiptView(tripReceipt({ pickupLabel: "8F5G+2X, Public Market" }));
+  assert.equal(view.rows.find((row) => row.label === "From")?.value, "Public Market");
+});
+
+it("a fare that covers both parts shows both distances", () => {
+  const view = tripReceiptView(tripReceipt({ pickupKm: 1.44, distanceKm: 2 }));
+  assert.equal(row(view, "Driver to pickup"), "1.4 km");
+  assert.equal(row(view, "Trip distance"), "2.0 km");
+  assert.equal(row(view, "Distance"), undefined);
+  // An older trip, or an older server.
+  for (const pickupKm of [null, undefined]) {
+    assert.equal(row(tripReceiptView(tripReceipt({ pickupKm })), "Distance"), "3.4 km");
+  }
 });

@@ -84,7 +84,7 @@ export interface KpiTable {
   rows: KpiRow[];
 }
 
-/** A "top 10" table, used by the PDF summary (Task 19). */
+/** A "top 10" table: in the PDF, and on the Excel file's Summary sheet. */
 export interface TopTable {
   title: string;
   columns: ReportColumn[];
@@ -100,7 +100,6 @@ export interface ReportDocument {
   notes: string[];
   kpiTables: KpiTable[];
   sheets: ReportSheet[];
-  /** At most two, for the PDF. */
   tops: TopTable[];
   /**
    * Part 14 (Task 35): the town a municipal admin's report covers, shown as
@@ -275,3 +274,6 @@ export function topN<T>(items: Iterable<T>, n: number, compare: (a: T, b: T) => 
 }
 
 export const TOP_N = 10;
+
+/** Stands in place of a "top 10" table without rows. */
+export const NO_ROWS_TEXT = "No data for this period.";

@@ -27,11 +27,11 @@ export function getPilotServiceArea(
   env: NodeJS.ProcessEnv = process.env,
 ): PilotServiceArea {
   return {
-    // The repository is currently a Pudtol-Luna pilot. Explicitly set false
-    // for development data outside Apayao or when a database-managed polygon
-    // replaces this radius later.
+    // The service covers Pudtol and Luna. Explicitly set false for development
+    // data outside Apayao or when a database-managed polygon replaces this
+    // radius later.
     enabled: env.PILOT_SERVICE_AREA_ENABLED?.toLowerCase() !== "false",
-    label: env.PILOT_SERVICE_AREA_LABEL?.trim() || "Pudtol–Luna pilot area",
+    label: env.PILOT_SERVICE_AREA_LABEL?.trim() || "Pudtol–Luna service area",
     centerLat: boundedNumber(env.PILOT_SERVICE_AREA_CENTER_LAT, 18.283, -90, 90),
     centerLon: boundedNumber(env.PILOT_SERVICE_AREA_CENTER_LON, 121.372, -180, 180),
     radiusKm: boundedNumber(env.PILOT_SERVICE_AREA_RADIUS_KM, 20, 0.5, 100),

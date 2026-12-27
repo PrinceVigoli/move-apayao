@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   OUTBOX_MAX_AGE_MS,
@@ -10,8 +12,14 @@ import {
   applySendFailure,
   buildTimeline,
   chatEntryVisible,
+  chatLoadFailed,
   chatPushTripId,
+  chatAskOnReturn,
+  chatRefused,
+  isRouteOnScreen,
+  notificationRefreshes,
   notificationRoute,
+  notificationTripId,
   classifyChatError,
   closeTripOutbox,
   composerState,
@@ -26,6 +34,7 @@ import {
   nextDue,
   parseStoredOutbox,
   persistableOutbox,
+  photoBlockedText,
   readPointerToSend,
   reconcileOutbox,
   reconnectDelayMs,
@@ -38,10 +47,14 @@ import {
   streamOpenOutcome,
   tripOutbox,
   unreadCount,
+  dropExpiredPhotos,
+  droppedFiles,
+  MAX_WAITING_PHOTOS,
   type ChatMessage,
   type ChatSnapshot,
   type OutboxItem,
 } from "./chat-core";
+import { PHOTOS_WAITING_TEXT, PHOTO_LIMIT_TEXT, PHOTO_NOT_YET_TEXT } from "./chat-copy";
 
 const A = "user-a";
 const B = "user-b";
@@ -290,10 +303,101 @@ describe("outbox: chat closed, forbidden and persistence", () => {
     assert.deepEqual(parseStoredOutbox({ v: 2, items: [good] }), [], "unknown version");
   });
 
+  it("a message for one driver is still for that driver after a restart", () => {
+    const one = newOutboxItem({ ownerId: A, tripId: 7, kind: "text", body: "x", clientMessageId: CID(1), nowMs: 1, onlyDriverId: "d1" });
+    assert.equal(one.onlyDriverId, "d1");
+    assert.equal("onlyDriverId" in item(2), false);
+    const saved = JSON.parse(JSON.stringify({ v: 1, items: [one, item(2), { ...item(3), onlyDriverId: 5 }] }));
+    assert.deepEqual(parseStoredOutbox(saved), [one, item(2)], "a broken mark is not a message for everybody");
+  });
+
   it("reconcileOutbox drops messages whose echo arrived (case-insensitive id)", () => {
     const items = [item(1), item(2)];
     const echo = mine(40, 1, { clientMessageId: CID(1).toUpperCase() });
     assert.deepEqual(reconcileOutbox(items, [echo, msg(41)]).map((i) => i.clientMessageId), [CID(2)]);
+  });
+});
+
+describe("photos in the outbox", () => {
+  const photo = (n: number, over: Partial<OutboxItem> = {}) =>
+    item(n, { kind: "photo", body: null, fileUri: `file:///${n}.jpg`, photoWidth: 1600, photoHeight: 1200, ...over });
+  const NOW = 100_000;
+  const next = (items: OutboxItem[], lane?: "photo" | "message") => {
+    const r = nextDue(items, A, NOW, lane);
+    return r && "item" in r ? r.item.clientMessageId : r;
+  };
+
+  it("text and photos go in their own lanes, each oldest first", () => {
+    const items = [photo(1), photo(2), item(3), item(4)];
+    assert.equal(next(items, "photo"), CID(1));
+    assert.equal(next(items, "message"), CID(3));
+    assert.equal(next(items), CID(3), "a waiting photo never holds back a text");
+    assert.equal(next([photo(1)], "message"), null);
+  });
+
+  it("at most 3 photos wait per trip; texts still go in", () => {
+    assert.equal(MAX_WAITING_PHOTOS, 3);
+    let items: OutboxItem[] = [];
+    for (const n of [1, 2, 3]) {
+      const r = enqueue(items, photo(n));
+      assert.ok(r.ok);
+      items = r.items;
+    }
+    assert.deepEqual(enqueue(items, photo(4)), { ok: false, reason: "photos_full" });
+    assert.ok(enqueue(items, item(5)).ok);
+    assert.ok(enqueue(items, photo(6, { tripId: 8 })).ok);
+  });
+
+  it("a photo survives save and load with its file and size", () => {
+    const saved = JSON.parse(JSON.stringify({ v: 1, items: persistableOutbox([photo(2)], NOW) }));
+    assert.deepEqual(parseStoredOutbox(saved), [photo(2)]);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [photo(3, { fileUri: null })] }), [], "a photo without its file is dropped");
+  });
+
+  it("a message saved before photos existed still loads, with no file", () => {
+    const { fileUri: _f, photoWidth: _w, photoHeight: _h, ...old } = item(1);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [old] }), [item(1)]);
+    assert.equal(item(1).fileUri, null);
+  });
+
+  it("the photo limit stops this trip's photos only", () => {
+    const out = applySendFailure([photo(1), photo(2), item(3), photo(4, { tripId: 8 })], CID(1), { kind: "photo_limit" }, NOW);
+    assert.deepEqual(out.map((i) => i.failure), ["photo_limit", "photo_limit", null, null]);
+  });
+
+  it("a server without the photo address fails that photo, not the chat", () => {
+    const out = applySendFailure([photo(1), item(2)], CID(1), { kind: "not_found" }, NOW);
+    assert.equal(out[0]?.failure, "invalid");
+    assert.equal(out[0]?.failureMessage, PHOTO_NOT_YET_TEXT);
+    assert.equal(out[1]?.status, "pending");
+    // A text's 404 still closes the chat, as before.
+    assert.equal(applySendFailure([photo(1), item(2)], CID(2), { kind: "not_found" }, NOW)[0]?.failure, "forbidden");
+  });
+
+  it("photos are dropped after a day, and their files are named for deleting", () => {
+    const items = [photo(1, { createdAtMs: 0 }), item(2, { createdAtMs: 0 }), photo(3, { createdAtMs: OUTBOX_MAX_AGE_MS })];
+    const kept = dropExpiredPhotos(items, OUTBOX_MAX_AGE_MS + 1);
+    assert.deepEqual(kept.map((i) => i.clientMessageId), [CID(2), CID(3)]);
+    assert.deepEqual(droppedFiles(items, kept), ["file:///1.jpg"]);
+    assert.deepEqual(droppedFiles(kept, items), []);
+    assert.equal(dropExpiredPhotos(kept, OUTBOX_MAX_AGE_MS + 1), kept, "nothing to drop: the same list");
+  });
+
+  it("reads the server's photo answers by code", () => {
+    const at = (status: number, code?: string) => classifyChatError({ status, data: code ? { error: "x", code } : null });
+    assert.deepEqual(at(400, "PHOTO_INVALID"), { kind: "invalid", message: "This photo could not be read. Choose another photo." });
+    assert.deepEqual(at(413, "PHOTO_TOO_LARGE"), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(413), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(415, "PHOTO_TYPE_UNSUPPORTED"), { kind: "invalid", message: "Only photos can be sent." });
+    assert.deepEqual(at(429, "CHAT_PHOTO_LIMIT"), { kind: "photo_limit" });
+    assert.equal(at(429, "CHAT_RATE_LIMITED").kind, "rate_limited");
+  });
+
+  it("whether photos are allowed always comes from the newest answer", () => {
+    const merged = mergeChatSnapshot(snap([], { photosAllowed: true }), snap([]));
+    assert.notEqual(merged.photosAllowed, true, "an old server does not say it");
+    assert.equal(mergeChatSnapshot(snap([]), snap([], { photosAllowed: true })).photosAllowed, true);
+    assert.equal(applyChatPatch(snap([], { photosAllowed: true }), { messages: [msg(1)] })?.photosAllowed, true);
   });
 });
 
@@ -475,6 +579,8 @@ describe("composerState", () => {
   const base = {
     latched: true,
     offline: false,
+    loadFailed: false,
+    saved: true,
     chatOpen: true,
     closedReason: null,
     forbidden: false,
@@ -511,10 +617,98 @@ describe("composerState", () => {
     assert.equal(composerState({ ...base, latched: false }).mode, "loading");
   });
 
+  it("a server that does not answer is no loading: the phone has a network, but the chat cannot come", () => {
+    const failed = { ...base, latched: false, loadFailed: true };
+    const offline = { ...base, latched: false, offline: true };
+    assert.deepEqual(composerState(failed), composerState(offline));
+    // Nothing saved: the page itself says that the chat did not load.
+    for (const input of [failed, offline]) assert.equal(composerState({ ...input, saved: false }).notice, null);
+    // One failed question later on changes nothing: messages wait on the phone.
+    assert.equal(composerState({ ...base, loadFailed: true }).mode, "open");
+  });
+
+  it("a chat that does not load says it once: no 'Loading' again at every new try, until the messages are there", async () => {
+    // The real React Query, and a server that answers when the test says so.
+    const asked: { answer: () => void; fail: () => void }[] = [];
+    const chat = new QueryObserver<string>(new QueryClient(), {
+      queryKey: ["chat"],
+      queryFn: () =>
+        new Promise((resolve, reject) =>
+          asked.push({ answer: () => resolve("messages"), fail: () => reject(new Error("Network request failed")) }),
+        ),
+      retry: 1,
+      retryDelay: 1,
+    });
+    const seen: string[] = [];
+    const draw = () => {
+      const query = chat.getCurrentResult();
+      const now = query.data ?? (chatLoadFailed(query, false) ? "failed" : "loading");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    const close = chat.subscribe(draw);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+    draw();
+    await settle();
+    asked[0]!.fail();
+    await settle();
+    assert.equal(asked.length, 2, "the first try failed, the second is under way");
+    assert.deepEqual(seen, ["loading", "failed"]);
+    asked[1]!.fail();
+    await settle();
+    void chat.refetch(); // the next poll
+    await settle();
+    asked[2]!.answer();
+    await settle();
+    close();
+    assert.deepEqual(seen, ["loading", "failed", "messages"]);
+    // Once the chat was there, a failed poll is no reason to stop.
+    assert.equal(chatLoadFailed({ failureCount: 2, isFetchedAfterMount: true }, true), false);
+  });
+
+  it("the page: one answer for the text, the box and the button, which is busy only after a tap", () => {
+    const page = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8");
+    assert.match(page, /const loadFailed = chatLoadFailed\(chatQuery, latched\);/);
+    // With one's own waiting message in the list the page has no text of its own.
+    assert.match(page, /\bloadFailed,\s*saved: !!snapshot \|\| tripItems\.length > 0,/);
+    assert.match(page, /: loadFailed \? \([\s\S]{0,200}Couldn't load the chat\.[\s\S]{0,120}\btryAgain\b/);
+    assert.doesNotMatch(page, /chatQuery\.(isError|isFetching)/);
+    assert.match(page, /setRetrying\(true\);\s*void chatQuery\.refetch\(\)\.finally\(\(\) => setRetrying\(false\)\);/);
+  });
+
+  it("a chat that is not this person's is asked for once, not every 15 seconds", () => {
+    for (const status of [403, 404]) assert.equal(chatRefused({ status, data: null }), true);
+    for (const other of [null, new Error("Network request failed"), { status: 401, data: null }, { status: 429, data: null }, { status: 503, data: null }]) {
+      assert.equal(chatRefused(other), false);
+    }
+    const hook = readFileSync(new URL("../hooks/useTripChat.ts", import.meta.url), "utf8");
+    assert.match(hook, /refetchInterval: \(query\) => \{\s*if \(chatRefused\(query\.state\.error\)\) return false;/);
+  });
+
+  it("back on the ride's page after the ride: an open chat is asked for once at once, not when it just was", () => {
+    const now = Date.parse("2026-12-26T08:10:00Z");
+    const chat = (age: number, over: object = {}) => ({ data: { chatOpen: true }, dataUpdatedAt: now - age, error: null, ...over });
+    for (const age of [5_000, 90_000, 20 * 60_000]) assert.equal(chatAskOnReturn(chat(age), now), true, String(age));
+    for (const age of [0, 4_999]) assert.equal(chatAskOnReturn(chat(age), now), false, String(age));
+    // The phone's clock was put back since: nobody knows how old it is.
+    assert.equal(chatAskOnReturn(chat(-60_000), now), true);
+    // Closed is the end, and so is a refusal; without an answer the first question is on its way.
+    assert.equal(chatAskOnReturn(chat(90_000, { data: { chatOpen: false } }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { data: undefined }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { error: { status: 403, data: null } }), now), false);
+    assert.equal(chatAskOnReturn(chat(90_000, { error: new Error("Network request failed") }), now), true);
+    // Only when the page comes to the front or the ride ends, never because an answer came.
+    const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(page, /const inFrontAfterRide = tripScreenVisible && trip\?\.status === "completed";/);
+    assert.match(
+      page,
+      /useEffect\(\(\) => \{\s*if \(inFrontAfterRide && chatAskOnReturn\(chatQuery, Date\.now\(\)\)\) void chatQuery\.refetch\(\{ cancelRefetch: false \}\);\s*(\/\/[^\n]*\s*)*\}, \[inFrontAfterRide\]\);/,
+    );
+  });
+
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
     const s = composerState({ ...base, offline: true });
     assert.equal(s.canSend, true);
-    assert.match(s.notice ?? "", /offline/i);
+    assert.equal(s.notice, "No signal. Messages will send when you have signal.");
   });
 
   it("closed: read-only with the reason", () => {
@@ -560,6 +754,56 @@ describe("composerState", () => {
     const s = composerState({ ...base, tripItems });
     assert.equal(s.canSend || s.canQuickReply || s.canShareLocation, false);
     assert.equal(s.canType, true);
+  });
+
+  describe("photos follow the same rule as quick replies", () => {
+    const waiting = (n: number, over: Partial<OutboxItem> = {}) =>
+      item(n, { kind: "photo", body: null, fileUri: `file:///${n}.jpg`, ...over });
+    const photos = (over: Partial<Parameters<typeof composerState>[0]>) => {
+      const s = composerState({ ...base, ...over });
+      return [s.canSendPhoto, s.photoNotice];
+    };
+
+    it("on while the chat is open, also with no signal and with nothing typed", () => {
+      assert.deepEqual(photos({}), [true, null]);
+      assert.deepEqual(photos({ offline: true, text: "" }), [true, null]);
+    });
+
+    it("off when the chat is closed, only saved, or not ours any more; the chat's own notice says why", () => {
+      assert.deepEqual(photos({ chatOpen: false, closedReason: "expired" }), [false, null]);
+      assert.deepEqual(photos({ latched: false, offline: true }), [false, null]);
+      assert.deepEqual(photos({ forbidden: true }), [false, null]);
+      assert.deepEqual(photos({ tripItems: [item(1, { status: "failed", failure: "trip_limit" })] }), [false, null]);
+    });
+
+    it("three waiting photos: the next one waits, text goes on, and failed ones do not count", () => {
+      const three = [1, 2, 3].map((n) => waiting(n));
+      assert.deepEqual(photos({ tripItems: three }), [false, PHOTOS_WAITING_TEXT]);
+      assert.equal(composerState({ ...base, tripItems: three }).canSend, true);
+      const failed = waiting(4, { status: "failed", failure: "gave_up" });
+      assert.deepEqual(photos({ tripItems: [...three.slice(1), failed] }), [true, null]);
+    });
+
+    it("a photo already on the screen says why it cannot go now", () => {
+      const why = (over: Partial<Parameters<typeof composerState>[0]>, allowed = true) =>
+        photoBlockedText(composerState({ ...base, ...over }), allowed);
+      assert.equal(why({}), null);
+      assert.equal(why({ offline: true }), null, "it waits on the phone");
+      assert.match(why({ chatOpen: false, closedReason: "expired" }) ?? "", /30 minutes/);
+      assert.equal(why({ tripItems: [1, 2, 3].map((n) => waiting(n)) }), PHOTOS_WAITING_TEXT);
+      assert.equal(why({}, false), PHOTO_NOT_YET_TEXT);
+      assert.equal(why({ offline: true }, false), PHOTO_NOT_YET_TEXT);
+      // A photo that came back after Android closed the app, and nothing of the chat was saved.
+      for (const over of [{ offline: true }, { loadFailed: true }]) {
+        assert.equal(why({ latched: false, saved: false, ...over }), PHOTO_NOT_YET_TEXT);
+      }
+    });
+
+    it("after the server's photo limit only photos stop", () => {
+      const tripItems = [waiting(1, { status: "failed", failure: "photo_limit" })];
+      assert.deepEqual(photos({ tripItems }), [false, PHOTO_LIMIT_TEXT]);
+      assert.equal(composerState({ ...base, tripItems }).canSend, true);
+    });
   });
 
   it("reports the rate-limit seconds (0 when not limited or offline)", () => {
@@ -608,6 +852,7 @@ describe("counterAnnouncement (m3: thresholds only)", () => {
 
   it("speaks when crossing 50 and 20 left", () => {
     assert.equal(counterAnnouncement(51, 50), "50 characters left");
+    assert.equal(counterAnnouncement(21, 1), "1 character left");
     assert.equal(counterAnnouncement(21, 20), "20 characters left");
     assert.equal(counterAnnouncement(60, 15), "15 characters left", "a paste across both thresholds speaks once");
   });
@@ -671,9 +916,56 @@ describe("push routing", () => {
     }
   });
 
+  it("a cancelled e-jeep trip opens the ticket, or the list when the server does not say which one", () => {
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: 4, reservationId: 31 }), "/reservation/31");
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: "4", reservationId: "31" }), "/reservation/31");
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: 4 }), "/reservations");
+    for (const reservationId of ["31/../x", "", -1, 0, 1.5, {}]) {
+      assert.equal(notificationRoute({ type: "fixed_loop_cancelled", reservationId }), null, JSON.stringify(reservationId));
+    }
+  });
+
+  it("an e-trike wait that ended opens its route", () => {
+    for (const status of ["served", "expired"]) {
+      assert.equal(notificationRoute({ type: "etrike_wait", routeId: 3, waitId: 88, status }), "/etrike/3", status);
+    }
+    assert.equal(notificationRoute({ type: "etrike_wait", routeId: "3", waitId: "88", status: "served" }), "/etrike/3");
+    for (const routeId of [undefined, null, "3/../x", -1, 1.5]) {
+      assert.equal(notificationRoute({ type: "etrike_wait", routeId, waitId: 88 }), null, JSON.stringify(routeId));
+    }
+  });
+
+  it("says what is old after a push about a wait or an e-jeep ticket", () => {
+    assert.equal(notificationRefreshes({ type: "etrike_wait", routeId: 3, waitId: 88, status: "served" }), "wait");
+    assert.equal(notificationRefreshes({ type: "fixed_loop_cancelled", runId: 4 }), "reservations");
+    for (const data of [null, undefined, "x", {}, { type: "trip_status", tripId: 7 }, { type: "trip_chat", tripId: 7 }]) {
+      assert.equal(notificationRefreshes(data), null, JSON.stringify(data));
+    }
+  });
+
   it("chatPushTripId only for chat pushes", () => {
     assert.equal(chatPushTripId({ type: "trip_chat", tripId: 3 }), 3);
     assert.equal(chatPushTripId({ tripId: 3 }), null);
+  });
+
+  it("notificationTripId reads any trip push", () => {
+    assert.equal(notificationTripId({ type: "trip_status", tripId: "7" }), 7);
+    assert.equal(notificationTripId({ type: "trip_chat", tripId: 3 }), 3);
+    assert.equal(notificationTripId({ tripId: -2 }), null);
+    assert.equal(notificationTripId(null), null);
+  });
+
+  // Tapping a push for the trip already on screen must not stack a copy.
+  it("isRouteOnScreen compares paths only", () => {
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7/"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7?x=1"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/70"), false);
+    assert.equal(isRouteOnScreen("/trip/7/chat", "/trip/7"), false);
+    assert.equal(isRouteOnScreen("/trip/7", "/ctrike"), false);
+    assert.equal(isRouteOnScreen("/trip/7", null), false);
+    assert.equal(isRouteOnScreen("/etrike/3", "/etrike/3"), true);
+    assert.equal(isRouteOnScreen("/reservations", "/reservation/31"), false);
   });
 });
 

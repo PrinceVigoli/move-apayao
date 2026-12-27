@@ -165,27 +165,24 @@ export function needsLocationRestart(state: {
 }
 
 /**
- * Backstop while precise: if no fix was sent for this long (the OS delayed
- * or dropped updates), the app sends a one-off fix so the arrival and
- * no-show checks (2 min freshness) still see a fresh position.
+ * Backstop while online: if no fix was sent for this long (the OS delayed or
+ * dropped updates, or the phone has no "Allow all the time" and the vehicle
+ * stands), the app sends a one-off fix. The arrival and no-show checks want
+ * one of the last 2 minutes, and ride requests go only to drivers whose
+ * position is not older than 3 minutes.
  */
 export const KEEPALIVE_AFTER_MS = 45_000;
 
-export function stationaryKeepaliveDue(state: {
-  precise: boolean;
-  lastFixAtMs: number | null;
-  nowMs: number;
-}): boolean {
-  if (!state.precise) return false;
-  if (state.lastFixAtMs === null) return true;
-  return state.nowMs - state.lastFixAtMs > KEEPALIVE_AFTER_MS;
+export function stationaryKeepaliveDue(state: { sentAtMs: (number | null)[]; nowMs: number }): boolean {
+  // A time after now does not count: the phone's clock was put back since then.
+  return !state.sentAtMs.some((t) => t !== null && t <= state.nowMs && state.nowMs - t <= KEEPALIVE_AFTER_MS);
 }
 
 /**
  * Whether a keepalive fix that just arrived may still be sent: the effect
- * that asked for it is still live (precise mode on, not cleaned up) and the
- * driver is still signed in and online. A fix landing after going offline,
- * signing out or the work ending is dropped (fix round 1, M1).
+ * that asked for it is still live (not cleaned up) and the driver is still
+ * signed in and online. A fix landing after going offline or signing out is
+ * dropped (fix round 1, M1).
  */
 export function keepaliveFixMaySend(state: {
   cancelled: boolean;
@@ -193,4 +190,27 @@ export function keepaliveFixMaySend(state: {
   online: boolean;
 }): boolean {
   return !state.cancelled && state.signedIn && state.online;
+}
+
+export const LATE_POSITION_MS = 30_000;
+
+/**
+ * Whether a position waited on the phone and comes after newer ones (without
+ * the notification of the shift Android hands them over only when it has
+ * time). The live address takes each for the newest: the vehicle would jump
+ * back. Never two in a row: then it is a clock. The time comes from the phone
+ * or from the satellites, and the phone's can be wrong or be put right.
+ */
+export function positionIsLate(state: {
+  takenAtMs: number;
+  newestAtMs: number | null;
+  nowMs: number;
+  lastWasLate: boolean;
+}): boolean {
+  return (
+    !state.lastWasLate &&
+    state.newestAtMs !== null &&
+    state.takenAtMs < state.newestAtMs &&
+    state.nowMs - state.takenAtMs > LATE_POSITION_MS
+  );
 }

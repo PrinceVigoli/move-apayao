@@ -1,7 +1,25 @@
 const {
   withGradleProperties,
   withAndroidManifest,
+  withMainApplication,
 } = require("expo/config-plugins");
+
+const NIGHT_MODE = { light: "MODE_NIGHT_NO", dark: "MODE_NIGHT_YES" };
+
+/**
+ * The app's own look (userInterfaceStyle) from before its first window.
+ * expo-system-ui sets it only after React Native has coloured the strip behind
+ * the phone's three keys. The strip and the message boxes then followed the
+ * phone: black under the light passenger app when the phone is in dark mode.
+ */
+function setOwnLook(source, style) {
+  const mode = NIGHT_MODE[style];
+  if (!mode || source.includes("setDefaultNightMode")) return source;
+  const start = /override fun onCreate\(\) \{\s*super\.onCreate\(\)/;
+  if (!start.test(source)) throw new Error("MainApplication.onCreate missing.");
+  const delegate = "androidx.appcompat.app.AppCompatDelegate";
+  return source.replace(start, `$&\n    ${delegate}.setDefaultNightMode(${delegate}.${mode})`);
+}
 
 // Generated android/ files are excluded from source control; apply on every prebuild.
 module.exports = function withAndroidRelease(config) {
@@ -21,6 +39,10 @@ module.exports = function withAndroidRelease(config) {
     }
     return mod;
   });
+  config = withMainApplication(config, (mod) => {
+    mod.modResults.contents = setOwnLook(mod.modResults.contents, config.userInterfaceStyle);
+    return mod;
+  });
   return withAndroidManifest(config, (mod) => {
     const application = mod.modResults.manifest.application?.[0];
     if (!application) throw new Error("Android application missing.");
@@ -36,3 +58,4 @@ module.exports = function withAndroidRelease(config) {
     return mod;
   });
 };
+module.exports.setOwnLook = setOwnLook;

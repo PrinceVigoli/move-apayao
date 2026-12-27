@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Pressable,
   StyleSheet,
   View,
   type StyleProp,
@@ -8,6 +7,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { radius, shadow, spacing } from "@/constants/theme";
 
 interface CardProps extends ViewProps {
@@ -60,7 +60,7 @@ export function Card({
 
   if (onPress) {
     return (
-      <Pressable
+      <TapOnce
         accessibilityRole="button"
         {...props}
         onPress={onPress}
@@ -77,7 +77,7 @@ export function Card({
         ]}
       >
         {children}
-      </Pressable>
+      </TapOnce>
     );
   }
 

@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { signInText } from "./app-variant";
 import { logger } from "./logger";
 
 /**
@@ -121,6 +122,7 @@ export async function sendTripReceiptEmail(
 export async function sendDriverApplicationDecisionEmail(
   to: string,
   status: "approved" | "rejected" | "revoked",
+  serviceClass: string,
   reason?: string,
 ): Promise<void> {
   const transport = getTransport();
@@ -141,7 +143,7 @@ export async function sendDriverApplicationDecisionEmail(
     subject,
     text: [
       approved
-        ? "Your application was approved. You can now sign in to the MOVE Driver app."
+        ? `Your application was approved. ${signInText(serviceClass)}`
         : "An administrator updated your driver application or access.",
       detail,
       "If you need help, contact the MOVE Apayao operations team.",

@@ -77,6 +77,7 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
     label: "Administration",
     items: [
       { href: "/users", label: "Users" },
+      { href: "/office-phone", label: "Office phone" },
       { href: "/audit-logs", label: "Audit logs" },
       { href: "/gis-intelligence", label: "GIS intelligence" },
     ],

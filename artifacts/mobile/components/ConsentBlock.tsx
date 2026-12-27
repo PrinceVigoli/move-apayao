@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type LayoutRectangle } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { useRouter } from "expo-router";
@@ -11,6 +11,9 @@ export interface ConsentChoices {
   age: boolean;
 }
 
+/** The whole block, or one box with its text. */
+export type ConsentPart = "block" | keyof ConsentChoices;
+
 export const NO_CONSENT: ConsentChoices = { terms: false, privacy: false, age: false };
 
 /** Every shown box is ticked. The age box counts only when it is shown. */
@@ -20,10 +23,16 @@ export function consentComplete(choices: ConsentChoices, showAge: boolean): bool
 
 export const CONSENT_INCOMPLETE_MESSAGE = "Please tick every box to continue.";
 
+/** The error to show after a tick: the one about the boxes goes when all are ticked. */
+export function errorAfterTicks(error: string | null, choices: ConsentChoices, showAge: boolean): string | null {
+  return error === CONSENT_INCOMPLETE_MESSAGE && consentComplete(choices, showAge) ? null : error;
+}
+
 const SUMMARY = [
-  "We collect your name, contact details, profile photo, bookings and your location while you book or ride.",
-  "Your driver sees your name, photo and pickup point. The LGU and DOST project team see trip records for operations and safety.",
-  "You can download or delete your data anytime in Account & security.",
+  "We collect your name, contact details, profile photo, bookings, chat messages and photos, and your location while you book or ride.",
+  "The driver of your e-jeep or c-trike sees your name and where you get on and off. A c-trike driver also gets your photo, phone number and chat. An e-jeep driver sees your photo and live location only while you share your location. E-trike drivers see where people wait, not who.",
+  "The LGU and DOST project team see trip records for operations and safety. Provincial administrators and superadmins can read chats for safety, support and disputes.",
+  "You can ask us to delete your data. Open Profile, then Privacy & security.",
 ];
 
 /**
@@ -36,20 +45,25 @@ export function ConsentBlock({
   onChange,
   showAge,
   onOpenDocument,
+  onPlace,
 }: {
   value: ConsentChoices;
   onChange: (next: ConsentChoices) => void;
   showAge: boolean;
   /** Opens a document. Default: the in-app legal screen. The re-consent gate passes its own, because a pushed route would sit under the gate. */
   onOpenDocument?: (doc: LegalDocumentKey) => void;
+  /** Where each part stands: the block in what holds it, a box in the block. */
+  onPlace?: (part: ConsentPart, layout: LayoutRectangle) => void;
 }) {
   const colors = useColors();
   const router = useRouter();
   const openDocument = (doc: LegalDocumentKey) =>
     onOpenDocument ? onOpenDocument(doc) : router.push({ pathname: "/legal/[doc]", params: { doc } });
   const link = { color: colors.primaryStrong, fontFamily: "Inter_600SemiBold" } as const;
+  const place = (part: ConsentPart) =>
+    onPlace && ((e: LayoutChangeEvent) => onPlace(part, e.nativeEvent.layout));
   return (
-    <View style={styles.wrap}>
+    <View style={styles.wrap} onLayout={place("block")}>
       <View style={[styles.summary, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.summaryTitle, { color: colors.foreground }]}>How we use your data</Text>
         {SUMMARY.map((line) => (
@@ -61,6 +75,7 @@ export function ConsentBlock({
       </View>
       <ConsentCheck
         checked={value.terms}
+        onLayout={place("terms")}
         onToggle={() => onChange({ ...value, terms: !value.terms })}
         label="I agree to the Terms of Service"
       >
@@ -71,6 +86,7 @@ export function ConsentBlock({
       </ConsentCheck>
       <ConsentCheck
         checked={value.privacy}
+        onLayout={place("privacy")}
         onToggle={() => onChange({ ...value, privacy: !value.privacy })}
         label="I have read the Privacy Notice and I consent to MOVE Apayao processing my personal data"
       >
@@ -84,6 +100,7 @@ export function ConsentBlock({
       {showAge && (
         <ConsentCheck
           checked={value.age}
+          onLayout={place("age")}
           onToggle={() => onChange({ ...value, age: !value.age })}
           label="I am 18 or older, or I have my parent's or guardian's permission to use this app."
         >
@@ -96,18 +113,20 @@ export function ConsentBlock({
 
 function ConsentCheck({
   checked,
+  onLayout,
   onToggle,
   label,
   children,
 }: {
   checked: boolean;
+  onLayout?: (e: LayoutChangeEvent) => void;
   onToggle: () => void;
   label: string;
   children: React.ReactNode;
 }) {
   const colors = useColors();
   return (
-    <View style={styles.row}>
+    <View style={styles.row} onLayout={onLayout}>
       <Pressable
         onPress={onToggle}
         accessibilityRole="checkbox"

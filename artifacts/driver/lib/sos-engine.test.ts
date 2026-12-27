@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SOS_STATE_KEY, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
-import { SOS_TOMBSTONE_KEY, createSosEngine, type SosRefresh } from "./sos-engine";
+import { SOS_STATE_KEY, closedByOffice, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
+import { SOS_TOMBSTONE_KEY, createSosEngine, sosRequest, type SosRefresh } from "./sos-engine";
 
 const T0 = 1_800_000_000_000;
 const OWNER = "driver-1";
@@ -83,6 +83,29 @@ test("engine: a trigger is stored before sending, then raised with its id", asyn
   assert.equal(h.calls[0]?.body?.sosRequestId, "req-1");
   assert.equal(h.stored()?.phase, "open");
   assert.equal(h.stored()?.sosId, 41);
+});
+
+test("engine: who gives the place is told what waits for it", async () => {
+  const h = harness();
+  const asked: string[] = [];
+  await h.engine.storeNewSos({ ownerId: OWNER, fix: null, mintId: h.mint });
+  h.replies.push(ok(OPEN));
+  await h.engine.drain(async (step) => {
+    asked.push(step);
+    return null;
+  });
+  assert.deepEqual(asked, ["raise"], "asked once; the alert goes without a place");
+  assert.equal(h.stored()?.phase, "open");
+  assert.equal(h.calls[0]?.body?.lat, undefined);
+  h.env.now += 15_000;
+  h.replies.push(ok(OPEN));
+  await h.engine.drain(async (step) => {
+    asked.push(step);
+    return { ...FIX, capturedAt: h.env.now };
+  });
+  assert.deepEqual(asked, ["raise", "location"]);
+  assert.equal(h.calls[1]?.path, "/drivers/me/sos/41/location");
+  assert.equal(h.calls[1]?.body?.lat, FIX.lat);
 });
 
 test("engine: no signal keeps the record and retries with the same id", async () => {
@@ -244,6 +267,45 @@ test("engine: cancel wins over a location in flight; cleared on a matching id", 
   assert.ok(h.data.get(SOS_TOMBSTONE_KEY));
 });
 
+test("engine: when an SOS closes, the app has already heard whether the driver asked for it", async () => {
+  const RESOLVED = { id: 41, status: "resolved" };
+  /** An open SOS, and a listener that keeps the last state as SosProvider does. */
+  const start = async () => {
+    const h = harness();
+    const office: boolean[] = [];
+    let last: SosLocalState | null = null;
+    h.engine.subscribe((state, event) => {
+      if (event === "closed") office.push(closedByOffice(last));
+      last = state;
+    });
+    await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
+    h.replies.push(ok(OPEN));
+    await h.engine.drain();
+    h.env.now += 30_000;
+    return { h, office };
+  };
+  // The office closed it: the poll says so, or the answer to a location. Once, also when both do.
+  const polled = await start();
+  await polled.h.engine.applyPoll(OWNER, { sos: null, requestedAt: polled.h.env.now });
+  await polled.h.engine.applyPoll(OWNER, { sos: null, requestedAt: polled.h.env.now });
+  assert.deepEqual(polled.office, [true]);
+  const sent = await start();
+  sent.h.replies.push(http(409, "SOS_CLOSED", { sos: RESOLVED }));
+  await sent.h.engine.drain(async () => ({ ...FIX, capturedAt: sent.h.env.now }));
+  await sent.h.engine.applyPoll(OWNER, { sos: null, requestedAt: sent.h.env.now });
+  assert.deepEqual(sent.office, [true]);
+  // "I'm safe": sent by this phone, or learned from the poll before the answer came.
+  const own = await start();
+  await own.h.engine.requestCancel(OWNER);
+  own.h.replies.push(ok(RESOLVED, 200));
+  await own.h.engine.drain();
+  assert.deepEqual(own.office, [false]);
+  const late = await start();
+  await late.h.engine.requestCancel(OWNER);
+  await late.h.engine.applyPoll(OWNER, { sos: null, requestedAt: late.h.env.now });
+  assert.deepEqual(late.office, [false]);
+});
+
 test("engine: a cancel answer for another id never clears this SOS", async () => {
   const h = harness();
   await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
@@ -271,6 +333,42 @@ test("engine M1: a late poll after the cancel does not reopen the SOS", async ()
   const applied = await h.engine.applyPoll(OWNER, { sos: OPEN, requestedAt: askedAt });
   assert.equal(applied.state, null);
   assert.equal(h.stored(), null);
+});
+
+test("sosRequest: asks the server and never rejects", async () => {
+  const asked: unknown[] = [];
+  const answers: (() => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>)[] = [
+    async () => ({ ok: true, status: 201, json: async () => OPEN }),
+    async () => ({ ok: false, status: 409, json: async () => ({ code: "SOS_CLOSED" }) }),
+    async () => ({ ok: false, status: 502, json: async () => JSON.parse("<html>") }),
+    async () => {
+      throw new TypeError("Network request failed");
+    },
+  ];
+  const request = sosRequest(
+    (url, init) => {
+      asked.push([url, init]);
+      return answers.shift()!();
+    },
+    "https://api/",
+    () => ({ "X-App": "trike" }),
+  );
+  assert.deepEqual(await request("/drivers/me/sos", { requestId: "r" }, "tok"), { kind: "ok", status: 201, body: OPEN });
+  assert.deepEqual(asked[0], [
+    "https://api/api/drivers/me/sos",
+    {
+      method: "POST",
+      headers: { "X-App": "trike", "Content-Type": "application/json", Authorization: "Bearer tok" },
+      body: '{"requestId":"r"}',
+      timeoutMs: 20_000,
+    },
+  ]);
+  const closed = { kind: "http", status: 409, code: "SOS_CLOSED", body: { code: "SOS_CLOSED" } };
+  assert.deepEqual(await request("/drivers/me/sos/active", null, "tok"), closed);
+  assert.equal((asked[1] as [string, { method: string }])[1].method, "GET");
+  assert.deepEqual(await request("/x", {}, "tok"), { kind: "http", status: 502, code: null, body: null });
+  assert.deepEqual(await request("/x", {}, "tok"), { kind: "network" });
+  assert.deepEqual(await sosRequest(async () => assert.fail("no address"), "", () => ({}))("/x", {}, "tok"), { kind: "network" });
 });
 
 test("engine M2: 'I'm safe' survives a write computed before it (another runtime)", async () => {

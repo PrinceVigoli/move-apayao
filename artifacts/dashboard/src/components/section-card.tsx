@@ -62,7 +62,7 @@ export function SectionCard({
         >
           {(title != null || description != null || actions != null) && (
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-              <div className="min-w-0 flex-[1_1_16rem] space-y-1">
+              <div className="min-w-0 sm:flex-[1_1_16rem] space-y-1">
                 {title != null && (
                   <Heading id={headingId} className="text-base font-semibold leading-tight tracking-tight">
                     {title}

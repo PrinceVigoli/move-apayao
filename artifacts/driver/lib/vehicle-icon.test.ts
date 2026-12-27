@@ -5,28 +5,28 @@ import { vehicleIconName, vehicleKind, vehicleKindLabel } from "./vehicle-icon";
 describe("vehicleIconName", () => {
   it("gives each service class its own icon", () => {
     assert.equal(vehicleIconName({ serviceClass: "ejeep" }), "jeepney");
-    assert.equal(vehicleIconName({ serviceClass: "etrike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ serviceClass: "etrike" }), "lightning-bolt");
     assert.equal(vehicleIconName({ serviceClass: "ctrike" }), "rickshaw");
   });
 
   it("maps vehicle type codes", () => {
     assert.equal(vehicleIconName({ vehicleType: "e-jeepney" }), "jeepney");
     assert.equal(vehicleIconName({ vehicleType: "jeepney" }), "jeepney");
-    assert.equal(vehicleIconName({ vehicleType: "e-trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "e-trike" }), "lightning-bolt");
     assert.equal(vehicleIconName({ vehicleType: "c-trike" }), "rickshaw");
     assert.equal(vehicleIconName({ vehicleType: "tricycle" }), "rickshaw");
   });
 
   it("ignores case, whitespace, hyphens and underscores", () => {
-    assert.equal(vehicleIconName({ vehicleType: "  E-TRIKE " }), "rickshaw-electric");
-    assert.equal(vehicleIconName({ vehicleType: "e trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "  E-TRIKE " }), "lightning-bolt");
+    assert.equal(vehicleIconName({ vehicleType: "e trike" }), "lightning-bolt");
     assert.equal(vehicleIconName({ vehicleType: "E_Jeepney" }), "jeepney");
     assert.equal(vehicleIconName({ vehicleType: "\tC-Trike\n" }), "rickshaw");
-    assert.equal(vehicleIconName({ serviceClass: " ETRIKE " }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ serviceClass: " ETRIKE " }), "lightning-bolt");
   });
 
   it("prefers the service class over the vehicle type", () => {
-    assert.equal(vehicleIconName({ serviceClass: "etrike", vehicleType: "c-trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ serviceClass: "etrike", vehicleType: "c-trike" }), "lightning-bolt");
     assert.equal(vehicleIconName({ serviceClass: "bogus", vehicleType: "c-trike" }), "rickshaw");
   });
 

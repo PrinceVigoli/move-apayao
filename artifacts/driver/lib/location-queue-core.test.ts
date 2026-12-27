@@ -60,6 +60,15 @@ test("appendCapped drops the oldest past the cap", () => {
   assert.deepEqual(out.map((p) => p.devicePointId), [pt(1), pt(2), pt(3), pt(4)].map((p) => p.devicePointId));
 });
 
+test("appendCapped: points that Android hands over again are kept once, and push nothing out", () => {
+  // An hour without signal, then ten minutes on a silent line: each task run gets the points of all runs before it.
+  const at = (from: number, count: number) => Array.from({ length: count }, (_, i) => pt(from + i));
+  let queue = at(0, 720);
+  for (let run = 1; run <= 120; run++) queue = appendCapped(queue, at(720, run));
+  assert.deepEqual(queue, at(0, 840));
+  assert.deepEqual(appendCapped([], [pt(1), pt(1), pt(2)]), [pt(1), pt(2)], "also twice in one run");
+});
+
 test("appendCapped defaults to 6000", () => {
   const big = Array.from({ length: 6000 }, (_, i) => pt(i));
   const out = appendCapped(big, [pt(6000)]);

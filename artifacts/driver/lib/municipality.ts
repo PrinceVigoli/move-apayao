@@ -10,7 +10,7 @@
 export const MUNICIPALITY_LABEL = "Municipality where you operate";
 export const MUNICIPALITY_GATE_TITLE = "Choose your municipality";
 export const MUNICIPALITY_GATE_BODY =
-  "Pick the town where you drive. You can't go online until you choose. Only the MOVE Apayao office can change it later.";
+  "Pick the town where you drive. You can't start work until you choose. Only the MOVE Apayao office can change it later.";
 /** Same text as the server's 400 for a driver-app sign-up without one. */
 export const MUNICIPALITY_REQUIRED_MESSAGE = "Choose the municipality where you operate.";
 export const MUNICIPALITY_SAVE_FAILED = "Could not save your municipality. Please try again.";
