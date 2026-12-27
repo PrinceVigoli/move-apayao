@@ -11,12 +11,10 @@ const router: IRouter = Router();
 //
 // Nothing is kept for the next search: Google's terms don't allow storing the
 // names and addresses it gives.
+//
+// The `sessiontoken` of both questions ties the searches for one place and the
+// choice together: Google then charges them as one.
 const apiKey = () => process.env.GOOGLE_PLACES_API_KEY?.trim();
-
-/**
- * One text from the address. The session token ties the searches for one place
- * and the choice together: Google then charges them as one.
- */
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 /** The app then says "Tap the map instead". Never an empty list, which would read as "No place found". */
@@ -29,8 +27,9 @@ function sendFailure(res: Response, err: unknown, error: string): void {
  * GET /api/places/search?q=<text>[&sessiontoken=<token>]
  *
  * Places in the service area whose name fits the typed text:
- * `{ predictions: [{ placeId, primary, secondary }] }`. Without a key the list
- * is empty and marked `unavailable`.
+ * `{ predictions: [{ placeId, primary, secondary }] }`. The `placeId` is only
+ * good for /places/details. Without a key the list is empty and marked
+ * `unavailable`.
  */
 router.get("/places/search", requireAuth, placeSearchLimiter, async (req, res): Promise<void> => {
   const text = textOf(req.query.q);

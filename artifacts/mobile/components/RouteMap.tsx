@@ -28,7 +28,7 @@ interface RouteMapProps {
   /** Another number: the page asks whether that pickup is right, so the map shows it. */
   pickupAsked?: number;
   dropoff?: LatLng;
-  /** Road geometry returned by the server-side Google Routes calculation. */
+  /** The trip's road as the server gives it, from Google or our own road service. */
   routePolyline?: string | null;
   /** So many metres of it are driven: that part is grey. */
   drivenMetres?: number | null;

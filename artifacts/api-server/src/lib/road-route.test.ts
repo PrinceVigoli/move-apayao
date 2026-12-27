@@ -6,7 +6,7 @@ import { findRoadRoute } from "./road-route";
 const REAL_FETCH = globalThis.fetch;
 const KEYS = ["GOOGLE_MAPS_SERVER_API_KEY", "GOOGLE_PLACES_API_KEY"] as const;
 let saved: (string | undefined)[] = [];
-/** Google's roads are kept for ten minutes, so every test asks for another pair of places. */
+/** A road is kept for ten minutes, so every test asks for another pair of places. */
 let next = 0;
 const places = () => {
   const lat = 18.2 + ++next / 100;
@@ -26,9 +26,17 @@ afterEach(() => {
   });
 });
 
+/** Google gives this answer, or throws it. The list has one entry for each time it is asked. */
 const google = (status: number, body: unknown) => {
-  globalThis.fetch = (async () => Response.json(body, { status })) as typeof fetch;
+  const asked: number[] = [];
+  globalThis.fetch = (async () => {
+    asked.push(status);
+    if (body instanceof Error) throw body;
+    return Response.json(body, { status });
+  }) as typeof fetch;
+  return asked;
 };
+const ROAD = { routes: [{ distanceMeters: 2600, duration: "372s", polyline: { encodedPolyline: "abc" } }] };
 const LINE: [number, number][] = [[18.21, 121.37], [18.2123456, 121.38], [18.21, 121.39]];
 /** Our own road service with one road of `meters`; null = it gives an error. */
 const own = (meters: number | null, seconds = 420.4) => {
@@ -44,7 +52,7 @@ const own = (meters: number | null, seconds = 420.4) => {
 const LIMIT = { error: { code: 429, message: "Quota exceeded", status: "RESOURCE_EXHAUSTED" } };
 
 test("Google knows the road: our own road service is not asked", async () => {
-  google(200, { routes: [{ distanceMeters: 2600, duration: "372s", polyline: { encodedPolyline: "abc" } }] });
+  google(200, ROAD);
   const { from, to } = places();
   const { urls, options } = own(2500);
   assert.deepEqual(await findRoadRoute(from, to, options), {
@@ -70,30 +78,69 @@ test("Google's daily limit is reached: the fare is made from our own road", asyn
   });
 });
 
-test("no key, no billing or no answer from Google: also our own road", async () => {
-  for (const stop of [
-    () => { delete process.env.GOOGLE_MAPS_SERVER_API_KEY; },
-    () => google(403, { error: { status: "PERMISSION_DENIED" } }),
-    () => google(200, {}),
-    () => { globalThis.fetch = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch; },
-  ]) {
-    stop();
+test("no billing, no road or no answer from Google: also our own road", async () => {
+  for (const [status, body] of [
+    [403, { error: { status: "PERMISSION_DENIED" } }],
+    [200, {}],
+    [0, new TypeError("fetch failed")],
+  ] as const) {
+    const asked = google(status, body);
     const { from, to } = places();
-    assert.equal((await findRoadRoute(from, to, own(2500).options))?.source, "osrm");
+    assert.equal((await findRoadRoute(from, to, own(2500).options))?.source, "osrm", String(status));
+    assert.equal(asked.length, 1, String(status));
   }
 });
 
-test("neither knows the road: null, never a straight line", async () => {
-  google(429, LIMIT);
+test("no Google key: our own road, without asking Google", async () => {
+  delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  const asked = google(200, ROAD);
   const { from, to } = places();
-  assert.equal(await findRoadRoute(from, to, own(null).options), null);
-  assert.equal(await findRoadRoute(from, to, { osrmUrl: "" }), null, "no road service of our own");
+  assert.equal((await findRoadRoute(from, to, own(2500).options))?.source, "osrm");
+  assert.deepEqual(asked, []);
 });
 
-test("our own road is far shorter than the straight line: a road is missing on the map, so no fare", async () => {
+test("the fare on the button and the booking use the same road, whoever answers next", async () => {
+  google(429, LIMIT);
+  const first = places();
+  const shown = await findRoadRoute(first.from, first.to, own(2000).options);
+  const asked = google(200, ROAD);
+  assert.deepEqual(await findRoadRoute(first.from, first.to, own(9000).options), shown);
+  assert.deepEqual(asked, []);
+
+  const second = places();
+  assert.equal((await findRoadRoute(second.from, second.to, own(2000).options))?.distanceKm, 2.6);
+  google(429, LIMIT);
+  assert.equal((await findRoadRoute(second.from, second.to, own(2000).options))?.distanceKm, 2.6);
+  assert.equal((await findRoadRoute(second.to, second.from, own(2000).options))?.distanceKm, 2, "the way back is another road");
+});
+
+test("a road is kept for ten minutes after its last use", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   google(429, LIMIT);
   const { from, to } = places();
-  // The places are 2.1 km apart.
-  assert.equal(await findRoadRoute(from, to, own(1800).options), null);
-  assert.equal((await findRoadRoute(from, to, own(2000).options))?.distanceKm, 2, "a little shorter is normal");
+  const km = async (meters: number) => (await findRoadRoute(from, to, own(meters).options))?.distanceKm;
+  assert.equal(await km(2000), 2);
+  t.mock.timers.tick(9 * 60_000);
+  assert.equal(await km(3000), 2);
+  t.mock.timers.tick(9 * 60_000);
+  assert.equal(await km(3000), 2);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(await km(3000), 3);
+});
+
+test("neither knows the road: null, never a straight line, and asked again next time", async () => {
+  google(429, LIMIT);
+  const { from, to } = places();
+  assert.equal(await findRoadRoute(from, to, { osrmUrl: "" }), null, "no road service of our own");
+  assert.equal(await findRoadRoute(from, to, own(null).options), null);
+  assert.equal((await findRoadRoute(from, to, own(2500).options))?.distanceKm, 2.5);
+});
+
+test("a place more than 500 m from any road we know has no fare: the missing part would not be paid", async () => {
+  google(429, LIMIT);
+  const { from, to } = places();
+  const { urls, options } = own(2500);
+  await findRoadRoute(from, to, options);
+  // OSRM itself then answers NoSegment.
+  assert.equal(new URL(urls[0]!).searchParams.get("radiuses"), "500;500");
 });

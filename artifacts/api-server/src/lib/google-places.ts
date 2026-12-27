@@ -13,8 +13,14 @@ const MAX_RADIUS_M = 50_000;
 const APAYAO = { latitude: 18.0187, longitude: 121.1699 };
 /** What Google takes as a session token. The apps make their own, see newPlacesSessionToken. */
 const SESSION_TOKEN = /^[\w-]{1,36}$/;
-/** Address and position only: with the name, which the app has from the list, each answer costs more. */
+/** Address and position only: Google charges more for an answer with the name. */
 const SPOT_FIELDS = "location,formattedAddress";
+/**
+ * So the id we give out carries the name, after this sign, which Google's ids
+ * don't have. The passenger app before 1.1.0 shows, and books, nothing but the
+ * `address` of a chosen place, and a driver can't find "69MF+W2J, Pudtol".
+ */
+const NAME_MARK = "~";
 /** English names, and addresses without "Philippines" at the end. */
 const LANGUAGE = { languageCode: "en", regionCode: "ph" };
 
@@ -55,7 +61,9 @@ async function ask<T>(apiKey: string, path: string, init: { headers?: Record<str
   });
   const answer = (await response.json().catch(() => null)) as (T & { error?: { status?: string; message?: string } }) | null;
   if (!response.ok) {
-    throw new PlacesError(answer?.error?.status ?? `HTTP_${response.status}`, answer?.error?.message?.trim().slice(0, 300));
+    // Google's text can have the key in it, and it gets logged.
+    const detail = answer?.error?.message?.replaceAll(apiKey, "[key]").trim().slice(0, 300);
+    throw new PlacesError(answer?.error?.status ?? `HTTP_${response.status}`, detail);
   }
   if (!answer) throw new PlacesError("BAD_ANSWER");
   return answer;
@@ -96,20 +104,22 @@ export async function searchPlaces(apiKey: string, text: string, token: string |
     .flatMap(({ placePrediction: place }) => {
       const primary = place?.structuredFormat?.mainText?.text ?? place?.text?.text;
       if (!place?.placeId || !primary) return [];
-      return [{ placeId: place.placeId, primary, secondary: place.structuredFormat?.secondaryText?.text ?? "" }];
+      const placeId = `${place.placeId}${NAME_MARK}${primary}`;
+      return [{ placeId, primary, secondary: place.structuredFormat?.secondaryText?.text ?? "" }];
     })
     .slice(0, MAX_FOUND);
 }
 
-/** Where a place from the list is. */
+/** Where a place from the list is. `placeId` as searchPlaces gave it. */
 export async function findPlace(apiKey: string, placeId: string, token: string | undefined): Promise<PlaceSpot> {
+  const [googleId = "", name] = placeId.split(NAME_MARK);
   const query = new URLSearchParams({ ...LANGUAGE, ...sessionOf(token) });
   const place = await ask<{ location?: { latitude?: number; longitude?: number }; formattedAddress?: string }>(
     apiKey,
-    `places/${encodeURIComponent(placeId)}?${query}`,
+    `places/${encodeURIComponent(googleId)}?${query}`,
     { headers: { "X-Goog-FieldMask": SPOT_FIELDS } },
   );
   const { latitude, longitude } = place.location ?? {};
   if (latitude === undefined || longitude === undefined) throw new PlacesError("NO_LOCATION");
-  return { lat: latitude, lon: longitude, address: place.formattedAddress ?? "" };
+  return { lat: latitude, lon: longitude, address: [name, place.formattedAddress].filter(Boolean).join(", ") };
 }

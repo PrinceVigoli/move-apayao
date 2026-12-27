@@ -40,7 +40,7 @@ test("a search asks Google's new service, in the service area only", async () =>
   const asked = google({ suggestions: [suggestion("p1", "Pudtol Municipal Hall", "Pudtol, Apayao, Philippines")] });
   const found = await searchPlaces("KEY", "municipal hall", TOKEN);
 
-  assert.deepEqual(found, [{ placeId: "p1", primary: "Pudtol Municipal Hall", secondary: "Pudtol, Apayao, Philippines" }]);
+  assert.deepEqual(found, [{ placeId: "p1~Pudtol Municipal Hall", primary: "Pudtol Municipal Hall", secondary: "Pudtol, Apayao, Philippines" }]);
   assert.equal(asked.length, 1);
   assert.equal(asked[0]!.url, "https://places.googleapis.com/v1/places:autocomplete");
   assert.equal(asked[0]!.method, "POST");
@@ -88,9 +88,9 @@ test("at most six places; one without a second line stays, one without a name or
     ...["c", "d", "e", "f", "g"].map((id) => suggestion(id, id.toUpperCase(), "Luna")),
   ] });
   const found = await searchPlaces("KEY", "p", TOKEN);
-  assert.deepEqual(found.map((p) => p.placeId), ["a", "b", "c", "d", "e", "f"]);
-  assert.deepEqual(found[0], { placeId: "a", primary: "Pudtol", secondary: "" });
-  assert.deepEqual(found[1], { placeId: "b", primary: "Luna, Apayao", secondary: "" });
+  assert.deepEqual(found.map((p) => p.primary), ["Pudtol", "Luna, Apayao", "C", "D", "E", "F"]);
+  assert.deepEqual(found[0], { placeId: "a~Pudtol", primary: "Pudtol", secondary: "" });
+  assert.deepEqual(found[1], { placeId: "b~Luna, Apayao", primary: "Luna, Apayao", secondary: "" });
 });
 
 test("a session token Google would refuse is left out, the search still works", async () => {
@@ -101,11 +101,11 @@ test("a session token Google would refuse is left out, the search still works", 
   }
 });
 
-test("a chosen place: position and address, in the cheapest price group", async () => {
+test("a chosen place: position, name and address, in the cheapest price group", async () => {
   const asked = google({ location: { latitude: 18.2354, longitude: 121.3733 }, formattedAddress: "69MF+W2J, Pudtol, Apayao" });
-  const spot = await findPlace("KEY", "ChIJ/odd?id", TOKEN);
+  const spot = await findPlace("KEY", "ChIJ/odd?id~Pudtol Municipal Hall", TOKEN);
 
-  assert.deepEqual(spot, { lat: 18.2354, lon: 121.3733, address: "69MF+W2J, Pudtol, Apayao" });
+  assert.deepEqual(spot, { lat: 18.2354, lon: 121.3733, address: "Pudtol Municipal Hall, 69MF+W2J, Pudtol, Apayao" });
   const url = new URL(asked[0]!.url);
   assert.equal(url.origin + url.pathname, "https://places.googleapis.com/v1/places/ChIJ%2Fodd%3Fid");
   assert.deepEqual(Object.fromEntries(url.searchParams), { languageCode: "en", regionCode: "ph", sessionToken: TOKEN }, "no key: addresses end up in logs");
@@ -115,9 +115,12 @@ test("a chosen place: position and address, in the cheapest price group", async 
   assert.equal(asked[0]!.headers.get("x-goog-fieldmask"), "location,formattedAddress");
 });
 
-test("a chosen place without an address still has its position", async () => {
+test("a chosen place without an address, or without a name", async () => {
   google({ location: { latitude: 0, longitude: 0 } });
+  assert.deepEqual(await findPlace("KEY", "p~Luna", undefined), { lat: 0, lon: 0, address: "Luna" });
   assert.deepEqual(await findPlace("KEY", "p", undefined), { lat: 0, lon: 0, address: "" });
+  google({ location: { latitude: 1, longitude: 2 }, formattedAddress: "Luna, Apayao" });
+  assert.equal((await findPlace("KEY", "p", undefined)).address, "Luna, Apayao");
 });
 
 test("a chosen place without a position is an error", async () => {
@@ -133,6 +136,12 @@ test("Google says no: its word is kept, for both questions", async () => {
     google("<html>Bad gateway</html>", 502);
     await assert.rejects(ask(), (err: unknown) => err instanceof PlacesError && err.status === "HTTP_502");
   }
+});
+
+test("the key never gets into the error, which is logged", async () => {
+  google({ error: { status: "PERMISSION_DENIED", message: "Permission denied: Consumer 'api_key:AIzaSecret' has been suspended." } }, 403);
+  await assert.rejects(searchPlaces("AIzaSecret", "market", TOKEN), (err: unknown) =>
+    err instanceof PlacesError && err.message.endsWith("'api_key:[key]' has been suspended.") && !err.stack!.includes("AIzaSecret"));
 });
 
 test("an answer that is not JSON is an error, not an empty list", async () => {

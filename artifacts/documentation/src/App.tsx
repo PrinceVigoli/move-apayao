@@ -295,7 +295,7 @@ const pages: Page[] = [
         title: "Route intelligence and caching",
         paragraphs: [
           "PostGIS retains timestamped driver traces. Quality rules remove impossible speeds, low-accuracy points, stale samples, and fragmented runs. Repeated corridors from multiple drivers may become review candidates.",
-          "Redis caches server-side route and place results where provider terms permit. It does not eliminate client map loads or bypass Google billing.",
+          "Redis keeps server-side route results for ten minutes. Place search results are not kept, because Google's terms don't permit it. This does not eliminate client map loads or bypass Google billing.",
         ],
       },
       {

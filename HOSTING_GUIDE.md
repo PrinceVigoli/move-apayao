@@ -53,7 +53,9 @@ of their passwords.
 Road-snapped travelled distance uses the self-hosted OSRM in `infra/osrm/` (its
 own compose project on the private network). Once it is running, add
 `OSRM_URL=http://osrm:5000` to `deploy/.env.production`; compose passes it to the
-API. Leave it unset and the API measures travelled km from GPS points only.
+API. Leave it unset and the API measures travelled km from GPS points only, and
+nobody can book a c-trike while Google gives no road (its daily limit, its
+billing, an outage).
 
 ## 5. Build and start private dependencies
 

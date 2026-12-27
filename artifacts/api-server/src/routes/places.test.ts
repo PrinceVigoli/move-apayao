@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, test } from "node:test";
-import type { Request, Response as Answer } from "express";
+import express, { type Request, type Response as Answer } from "express";
 import { placeSearchLimiter } from "../lib/rate-limit";
 import { requireAuth } from "../middlewares/auth";
 import router from "./places";
@@ -30,16 +31,17 @@ const get = async (path: string, query: Record<string, unknown>) => {
   await (handlesOf(path).at(-1) as Handler)({ query } as unknown as Request, res as unknown as Answer);
   return got;
 };
-/** Google gives this answer, or throws it. */
+/** Google gives this answer, or throws it. The list has what Google was asked. */
 const google = (answer: unknown, status = 200) => {
-  const urls: string[] = [];
-  globalThis.fetch = (async (url: string) => {
-    urls.push(String(url));
+  const asked: { url: URL; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    asked.push({ url: new URL(url), body: JSON.parse(String(init?.body ?? "{}")) });
     if (answer instanceof Error) throw answer;
     return Response.json(answer, { status });
   }) as unknown as typeof fetch;
-  return urls;
+  return asked;
 };
+const TOKEN = "1798361530610-k3j9x0q2m7d";
 const NO = { error: { code: 429, message: "Quota exceeded", status: "RESOURCE_EXHAUSTED" } };
 
 test("both need a sign-in, then count in the limit for paid searches", () => {
@@ -48,29 +50,53 @@ test("both need a sign-in, then count in the limit for paid searches", () => {
   }
 });
 
-test("search: the list, trimmed text", async () => {
-  google({ suggestions: [{ placePrediction: { placeId: "p1", structuredFormat: { mainText: { text: "Pudtol Public Market" }, secondaryText: { text: "Pudtol, Apayao" } } } }] });
-  assert.deepEqual(await get("/places/search", { q: "  public market ", sessiontoken: "1798361530610-k3j9x0q2m7d" }), {
-    status: 200, body: { predictions: [{ placeId: "p1", primary: "Pudtol Public Market", secondary: "Pudtol, Apayao" }] },
+test("the limit: 60 paid questions a minute for each person, both kinds together", async () => {
+  const app = express();
+  app.use((req, _res, next) => {
+    (req as unknown as { user: { id: string } }).user = { id: String(req.headers["x-user"]) };
+    next();
   });
+  app.get(["/search", "/details"], placeSearchLimiter, (_req, res) => { res.json({}); });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const ask = (user: string, path: string) =>
+    fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, { headers: { "x-user": user } });
+  try {
+    for (let i = 0; i < 60; i++) assert.equal((await ask("a", i % 2 ? "/search" : "/details")).status, 200);
+    const refused = await ask("a", "/search");
+    assert.equal(refused.status, 429);
+    assert.equal(((await refused.json()) as { code: string }).code, "PLACES_RATE_LIMITED");
+    assert.equal((await ask("b", "/search")).status, 200, "same network, another person");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("search: the list, trimmed text", async () => {
+  const asked = google({ suggestions: [{ placePrediction: { placeId: "p1", structuredFormat: { mainText: { text: "Pudtol Public Market" }, secondaryText: { text: "Pudtol, Apayao" } } } }] });
+  assert.deepEqual(await get("/places/search", { q: "  public market ", sessiontoken: TOKEN }), {
+    status: 200, body: { predictions: [{ placeId: "p1~Pudtol Public Market", primary: "Pudtol Public Market", secondary: "Pudtol, Apayao" }] },
+  });
+  assert.equal(asked[0]!.body.input, "public market");
+  assert.equal(asked[0]!.body.sessionToken, TOKEN);
 });
 
 test("search: one letter, or no text, asks nobody", async () => {
-  const urls = google({});
+  const asked = google({});
   for (const q of ["p", "  p ", "", undefined, ["market", "hall"]]) {
     assert.deepEqual(await get("/places/search", { q }), { status: 200, body: { predictions: [] } });
   }
-  assert.deepEqual(urls, []);
+  assert.deepEqual(asked, []);
 });
 
 test("search: no key is marked unavailable, and the key is read each time", async () => {
-  const urls = google({});
+  const asked = google({});
   for (const key of [undefined, "", "  "]) {
     if (key === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
     else process.env.GOOGLE_PLACES_API_KEY = key;
     assert.deepEqual(await get("/places/search", { q: "market" }), { status: 200, body: { predictions: [], unavailable: true } });
   }
-  assert.deepEqual(urls, []);
+  assert.deepEqual(asked, []);
 });
 
 test("search: a failure is never an empty list", async () => {
@@ -83,18 +109,20 @@ test("search: a failure is never an empty list", async () => {
 });
 
 test("details: where the place is", async () => {
-  google({ location: { latitude: 18.2348, longitude: 121.3725 }, formattedAddress: "69MF+W2J, Pudtol, Apayao" });
-  assert.deepEqual(await get("/places/details", { placeId: "p1" }), {
-    status: 200, body: { lat: 18.2348, lon: 121.3725, address: "69MF+W2J, Pudtol, Apayao" },
+  const asked = google({ location: { latitude: 18.2348, longitude: 121.3725 }, formattedAddress: "69MF+W2J, Pudtol, Apayao" });
+  assert.deepEqual(await get("/places/details", { placeId: "p1~Pudtol Public Market", sessiontoken: TOKEN }), {
+    status: 200, body: { lat: 18.2348, lon: 121.3725, address: "Pudtol Public Market, 69MF+W2J, Pudtol, Apayao" },
   });
+  assert.equal(asked[0]!.url.pathname, "/v1/places/p1");
+  assert.equal(asked[0]!.url.searchParams.get("sessionToken"), TOKEN);
 });
 
 test("details: no id, no key, no position, no answer", async () => {
-  const urls = google({});
+  const asked = google({});
   assert.deepEqual(await get("/places/details", { placeId: " " }), { status: 400, body: { error: "Missing placeId" } });
   delete process.env.GOOGLE_PLACES_API_KEY;
   assert.deepEqual(await get("/places/details", { placeId: "p1" }), { status: 503, body: { error: "Place lookup unavailable" } });
-  assert.deepEqual(urls, []);
+  assert.deepEqual(asked, []);
   process.env.GOOGLE_PLACES_API_KEY = "KEY";
   assert.deepEqual(await get("/places/details", { placeId: "p1" }), {
     status: 502, body: { error: "Place lookup unavailable", googleStatus: "NO_LOCATION" },

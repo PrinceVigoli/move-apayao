@@ -139,7 +139,7 @@ export async function computeDrivingRoute(points: RoutePoint[]): Promise<Driving
     if (!response.ok) {
       const detail = await response.text();
       logger.warn(
-        { status: response.status, detail: detail.slice(0, 300) },
+        { status: response.status, detail: detail.replaceAll(apiKey, "[key]").slice(0, 300) },
         "Google Routes request failed; using fallback",
       );
       return fallback;

@@ -1,5 +1,6 @@
-# Self-hosted OSRM for MOVE Apayao: road-snapped trip distance (/match) and
-# in-app navigation routes (/route). Runs as its own compose project and joins
+# Self-hosted OSRM for MOVE Apayao: road-snapped trip distance (/match),
+# in-app navigation routes and the road for a c-trike fare when Google gives
+# none (/route). Runs as its own compose project and joins
 # the production stack's internal network, so it is reachable only by the API
 # (http://osrm:5000) and never from the internet.
 name: move-osrm
@@ -16,8 +17,8 @@ services:
     restart: unless-stopped
     mem_limit: 1g
     # The OSRM image ships no curl, wget or bash, so there is no HTTP
-    # healthcheck. Docker restarts it if it exits, and the API falls back to
-    # GPS-only distance when OSRM is unreachable.
+    # healthcheck. Docker restarts it if it exits. While it is unreachable the
+    # API measures distance from GPS only, and c-trike fares need Google.
 
 networks:
   private:

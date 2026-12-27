@@ -4,7 +4,8 @@ Self-hosted [OSRM](https://project-osrm.org/) on OpenStreetMap roads, clipped to
 Apayao plus about 15 km around it. Used by the API for:
 
 - `/match`: snapping a trip's GPS trail to roads to measure travelled km (Part 24);
-- `/route`: turn-by-turn navigation routes for the Trike Driver app (Part 25).
+- `/route`: turn-by-turn navigation routes for the Trike Driver app (Part 25), and
+  the trip's road for a c-trike fare when Google gives none.
 
 It is free per request and runs on the production VPS as its own compose project
 (`move-osrm`), attached to the internal `move-apayao_private` network. Only the API
@@ -30,6 +31,8 @@ docker compose --env-file deploy/.env.production -f compose.production.yml up -d
 With `OSRM_URL` unset or empty, or OSRM down or slower than 5 s, the API silently
 falls back to measuring travelled km from the GPS points alone (source `gps` /
 `gps_partial`). Trip completion never waits for OSRM: matching runs after commit.
+A c-trike fare then depends on Google alone: when Google gives no road either (its
+daily limit, its billing, an outage), nobody can book.
 
 ## Check it
 

@@ -150,7 +150,7 @@ test("estimate: no road route is still 503, whoever is online", { skip }, async 
 test("estimate: Google gives no road, so the fare is made from our own road", { skip }, async () => {
   await online();
   ownRoad = { meters: 2600, seconds: 400 };
-  const res = await estimate({ dropoffLat: SPOT.lat - 0.02 });
+  const res = await estimate({ dropoffLat: SPOT.lat - 0.021 });
   assert.equal(res.status, 200, res.text);
   assert.equal(res.json.route.source, "osrm");
   assert.equal(res.json.route.durationSeconds, 400);
@@ -160,7 +160,7 @@ test("estimate: Google gives no road, so the fare is made from our own road", { 
 });
 
 test("booking: no road from anyone books nothing; our own road is kept with the trip", { skip }, async () => {
-  const dropoffLat = SPOT.lat - 0.02;
+  const dropoffLat = SPOT.lat - 0.022;
   const refused = await book({ dropoffLat });
   assert.equal(refused.res.status, 503);
   assert.equal(refused.row, undefined);

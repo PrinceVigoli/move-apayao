@@ -8,7 +8,7 @@
  * - 400 `TRIP_TOO_SHORT`: the road route is under PILOT_MIN_TRIP_DISTANCE_KM
  *   (default 0.2 km); the message says "at least N km apart".
  * - 400 `OUTSIDE_PILOT_SERVICE_AREA` with `field` pickup or dropoff.
- * - 503 with no code: road-distance pricing (Google Routes) is down.
+ * - 503 with no code: neither Google nor our own road service gives a road.
  * - 409 `activeTripId`: the passenger already has a ride (Book only).
  * - 409 `ETRIKE_HOP_ON`: an e-trike booking from an old app (Book only).
  * - 400 with no code: the request body failed validation.
