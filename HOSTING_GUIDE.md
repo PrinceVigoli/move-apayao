@@ -145,6 +145,12 @@ can only choose an e-jeep stop, not a spot on the road. An e-trike route without
 a road line needs its stops saved once: move one pin a little and click "Save
 changes" (the button stays grey without a change). That makes its road line.
 
+Since `0034_places` and `0035_first_places` passengers search our own list of
+places first. Open Places in the dashboard and search for "hidden": four places
+wait there. Ask somebody who knows them, then switch on the ones that are right.
+Pudtol Public Market, Dagupan Gym and Apayao State College are not in the list
+yet: add them by tapping the map, and copy nothing from Google.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
@@ -152,9 +158,11 @@ build guards intentionally reject localhost and ngrok URLs.
 ### Go back from release 2 to the version before it
 
 Release 2 is the version with the migrations `0032_release2` and
-`0033_office_phones`. Leave the database as it is: they only add to it, and the
-old version does not use the new tables and columns. Two things must be put right
-for the rides that are open at that moment. Keep this order.
+`0033_office_phones`; `0034_places` and `0035_first_places` came after it. Leave
+the database as it is: they only add to it, and the old version does not use the
+new tables and columns. Two things must be put right for the rides that are open
+at that moment. Keep this order. (To go back only to release 2 itself, none of
+this is needed: start its version again.)
 
 First copy this guide. Step 1 also puts back the old guide, and that one does not
 have these steps. From step 1 on, read the copy, `~/release2-guide.md`:

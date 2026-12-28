@@ -83,6 +83,10 @@ export const links = {
   documentation: value(import.meta.env.VITE_DOCUMENTATION_URL),
   facebook: value(import.meta.env.VITE_FACEBOOK_URL),
   officialWebsite: "https://www.dost.gov.ph/",
+  // Our list of places is made from OpenStreetMap. Its license asks for these three.
+  osmCopyright: "https://www.openstreetmap.org/copyright",
+  openDatabaseLicense: "https://opendatacommons.org/licenses/odbl/1-0/",
+  placesFile: `${value(import.meta.env.VITE_API_URL).replace(/\/+$/, "")}/api/places/open-data`,
   email: emailLink(publicContact.supportEmail),
   privacyEmail: emailLink(
     publicContact.privacyEmail,

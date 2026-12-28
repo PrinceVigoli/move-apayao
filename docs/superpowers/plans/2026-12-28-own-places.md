@@ -163,7 +163,7 @@ export function createPlacesRouter(own?: OwnList): IRouter // default export: wi
 
 **Files:** `artifacts/landing/src/content/site.ts`, `artifacts/landing/src/components/Body.tsx`, `artifacts/landing/src/content/site-copy.test.ts`, `HOSTING_GUIDE.md`, `README.md`
 
-- [ ] **Step 1:** Test, then the line at the bottom of every page: "The places you can search in our app come from OpenStreetMap, © OpenStreetMap contributors, changed and extended by us. Our list is free for everyone under the Open Database License." with links to `https://www.openstreetmap.org/copyright`, `<API>/api/places/open-data` and `https://opendatacommons.org/licenses/odbl/1-0/`.
+- [ ] **Step 1:** Test, then the line at the bottom of the home page: "The places you can search in our app come from OpenStreetMap, © OpenStreetMap contributors, changed and extended by us. Our list is free for everyone under the Open Database License." with links to `https://www.openstreetmap.org/copyright`, `<API>/api/places/open-data` and `https://opendatacommons.org/licenses/odbl/1-0/`.
 - [ ] **Step 2:** Guide: what 0034 and 0035 do, and that going back needs nothing. README: our own list is asked first; Google's trial key is not allowed for a live service.
 
 ### Task 6: Check and review

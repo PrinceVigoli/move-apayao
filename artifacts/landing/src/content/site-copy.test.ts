@@ -67,6 +67,25 @@ describe("site copy", () => {
       assert.doesNotMatch(site, stale);
   });
 
+  it("says our places come from OpenStreetMap, and links its rights page, our list and the license", () => {
+    const line = body.slice(body.indexOf("The places you can search")).split("</p>")[0]!;
+    assert.equal(
+      line.replace(/\{" "\}|<[^>]+>/g, "").replace(/\s+/g, " ").trim(),
+      "The places you can search in our app come from OpenStreetMap, © OpenStreetMap contributors, changed and extended by us. Our list is free for everyone under the Open Database License.",
+    );
+    assert.deepEqual(
+      [...line.matchAll(/<a href=\{links\.(\w+)\}[^>]*>\s*([^<]+?)\s*<\/a>/g)].map((link) => [link[1], link[2]]),
+      [
+        ["osmCopyright", "© OpenStreetMap contributors"],
+        ["placesFile", "Our list"],
+        ["openDatabaseLicense", "Open Database License"],
+      ],
+    );
+    assert.match(site, /osmCopyright: "https:\/\/www\.openstreetmap\.org\/copyright"/);
+    assert.match(site, /openDatabaseLicense: "https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/"/);
+    assert.match(site, /placesFile: `\$\{value\(import\.meta\.env\.VITE_API_URL\)\.replace\(\/\\\/\+\$\/, ""\)\}\/api\/places\/open-data`/);
+  });
+
   it("keeps the #download anchor the driver apps' wrong-app screen opens (Plan C ruling C1, contract §5)", () => {
     assert.match(body, /<section id="download"/);
   });
