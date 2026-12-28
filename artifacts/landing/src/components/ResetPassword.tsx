@@ -27,7 +27,7 @@ export function ResetPassword() {
     setError("");
     if (!token)
       return setError(
-        "This reset link is incomplete. Request a new link from the app.",
+        "This link is not complete. Open it again from the email, or ask for a new one where you sign in.",
       );
     if (password.length < 8)
       return setError("Use at least 8 characters for your new password.");

@@ -135,7 +135,7 @@ The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.
 
-After the update to release 2, open Administration, Office phone in the dashboard
+After the update to release 2, open Administration, Phone numbers in the dashboard
 and type the MOVE office number. All numbers start empty, and without one the new
 driver apps show no "Call the office" button.
 
@@ -151,9 +151,41 @@ wait there. Ask somebody who knows them, then switch on the ones that are right.
 Pudtol Public Market, Dagupan Gym and Apayao State College are not in the list
 yet: add them by tapping the map, and copy nothing from Google.
 
+After the update with `0036_sos_upgrade` do four things, so that an SOS is heard:
+
+- Set `SMTP_DAILY_LIMIT` in `deploy/.env.production` to the number of emails the
+  mail account may send in a day (300 when it is not set). The last 100 are kept
+  for an SOS.
+- Open SOS alerts in the dashboard and press "Send me a test". The email must arrive.
+- Open Phone numbers and type the police, the rescue team and the hospital of each
+  town. Call each number first.
+- Ask every office to load the page once again (F5) and to press "Test": the
+  computer must ring. A page that was open before the update still has the old alarm.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
+
+### Go back from the SOS update to our own list of places
+
+Leave the database as it is: `0036_sos_upgrade` only adds the table
+`emergency_phones` and two empty columns, and the older version does not use them.
+What the offices wrote is kept. `OLD_COMMIT` is the version you wrote down before
+this update.
+
+```bash
+git checkout OLD_COMMIT
+docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard
+docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard
+```
+
+Once an app with the newer Privacy Notice is out, do one more thing between the
+first and the second line: open `lib/legal-content/src/versions.ts` and set both
+dates to those of the version you leave. With older dates the server refuses the
+agreement of everybody who has that app, and they cannot get past the page about
+the new texts. The website stays as it is: it shows the texts that people agreed to.
+
+Before the next update run `git checkout main`; `git pull` needs it.
 
 ### Go back from our own list of places to release 2
 
@@ -191,10 +223,10 @@ cp HOSTING_GUIDE.md ~/release2-guide.md
    git checkout OLD_COMMIT
    ```
 
-   Now open `lib/legal-content/src/versions.ts` and set both dates to
-   `2026-12-24`, as in release 2. With the older dates the server refuses the
-   agreement of everybody who has the new apps, and they cannot get past the page
-   about the new terms. Then build the server and the dashboard. The website stays
+   Now open `lib/legal-content/src/versions.ts` and set both dates to those of the
+   newest app that is out (`2026-12-24` for release 2). With older dates the server
+   refuses the agreement of everybody who has the new apps, and they cannot get past
+   the page about the new terms. Then build the server and the dashboard. The website stays
    as it is: it shows the texts that people agreed to. Only its link "Our list"
    leads nowhere until the new server runs again.
 

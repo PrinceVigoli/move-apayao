@@ -28,7 +28,7 @@ Found after the page was sent and part of this work, because the first town admi
 - Words on the pages: short sentences for people who are not technical. "SOS" is one SOS and many SOS. The two actions are called **"I take it"** and **"Close the SOS"** everywhere; "acknowledge" and "resolve" are not shown any more for an SOS.
 - Dates and times on the pages come from `artifacts/dashboard/src/lib/dates.ts` only: "28 Dec 2026, 6:05 PM", always Manila time, always with a normal space before PM.
 - No OpenStreetMap map pictures on any SOS page (their rules forbid emergency use). Where a name of our own list is shown, the line "© OpenStreetMap" with a link to https://www.openstreetmap.org/copyright stands near it.
-- `TERMS_VERSION` and `PRIVACY_VERSION` stay "2026-12-24" on this branch: they are raised once, with the update about the typed words, so that people are asked to agree only once.
+- `TERMS_VERSION` stays "2026-12-24" on this branch, `PRIVACY_VERSION` becomes the day of the release (decided in the review: the notice says something new, so it needs a date of its own). The update about the typed words then needs a later date for both and for `SEARCH_WORDS_SINCE`.
 - Migration trap: this branch and `feat/typed-words` both carry a migration 0036. The one that goes live second must be made again with a later time, or it is skipped without a word.
 - Old admin pages stay open in browsers during an update: `PATCH /incidents/:id` with only `{status:"resolved"}` still closes an SOS.
 - Many files have CRLF line ends in the working copy. Change them with an editor that keeps them.

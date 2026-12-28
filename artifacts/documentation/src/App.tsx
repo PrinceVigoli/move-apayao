@@ -326,6 +326,7 @@ const pages: Page[] = [
           "SMTP_USER=YOUR_BREVO_SMTP_LOGIN",
           "SMTP_PASS=YOUR_BREVO_SMTP_KEY",
           "SMTP_FROM=\"MOVE Apayao <YOUR_VERIFIED_SENDER_EMAIL>\"",
+          "SMTP_DAILY_LIMIT=300",
           "PASSWORD_RESET_URL_BASE=https://YOUR-PUBLIC-DOMAIN/reset-password",
         ].join("\n"),
       },
