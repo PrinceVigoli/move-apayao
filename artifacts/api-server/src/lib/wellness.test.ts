@@ -406,6 +406,11 @@ test("set-staff-role clears a wellness grant, audited, whenever the new role is 
   assert.match(audit, /canViewWellness: false,\s*previous: true,\s*reason: "role_changed"/);
 });
 
+test("set-staff-role takes the phones of the account away: the Privacy Notice says that an SOS goes to the office by email", () => {
+  const src = read("../../../../scripts/src/set-staff-role.ts");
+  assert.match(src, /await trx\s*\.delete\(devicePushTokensTable\)\s*\.where\(eq\(devicePushTokensTable\.userId, existing\.id\)\)/);
+});
+
 test("driver wellness routes are e-jeep app routes; admin reads need wellness access", () => {
   const src = read("../routes/wellness.ts");
   for (const path of ["/drivers/me/wellness", "/drivers/me/wellness/consent", "/drivers/me/wellness/link"]) {

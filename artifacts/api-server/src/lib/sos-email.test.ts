@@ -9,12 +9,13 @@ const SOS_URL = "https://admin.example.com/sos/12";
 const words = (email: OfficeEmail) => email.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const links = (email: OfficeEmail) => [...email.html.matchAll(/<a\s[^>]*href="([^"]*)"[^>]*>\s*([^<]*?)\s*<\/a>/g)].map(([, href, label]) => [label, href]);
 
-test("the e-mail says when the driver pressed SOS and leads to it", () => {
+test("the email says when the SOS came in and leads to it", () => {
   const email = sosEmail({ raisedAt: PRESSED, url: SOS_URL });
   const [heading, first, small] = [
     "SOS from a driver",
-    "A driver pressed SOS at 6:05 PM on 28 Dec 2026. On the admin page you see who it is and where, and you can call.",
-    "Other admins may have this e-mail too. On the admin page you see whether somebody has already taken the SOS.",
+    // Not "pressed at": without signal a phone sends it later.
+    "An SOS from a driver came in at 6:05 PM on 28 Dec 2026. On the admin page you see who it is and where, and you can call.",
+    "Other admins may have this email too. On the admin page you see whether somebody has already taken the SOS.",
   ];
   assert.equal(email.subject, "SOS from a driver, 6:05 PM");
   assert.equal(email.text, [heading, first, `Open the SOS:\n${SOS_URL}`, small].join("\n\n"));
@@ -22,7 +23,7 @@ test("the e-mail says when the driver pressed SOS and leads to it", () => {
   assert.deepEqual(links(email), [["Open the SOS", SOS_URL]]);
 });
 
-test("without the address of the admin page the e-mail says where to look", () => {
+test("without the address of the admin page the email says where to look", () => {
   const email = sosEmail({ raisedAt: PRESSED, url: null });
   assert.match(email.text, /\n\nOpen the admin page and look at SOS alerts\.\n\n/);
   assert.match(words(email), / Open the admin page and look at SOS alerts\. /);
@@ -30,15 +31,15 @@ test("without the address of the admin page the e-mail says where to look", () =
   assert.doesNotMatch(email.text + email.html, /https?:|null|undefined/);
 });
 
-test("the test e-mail can't be taken for a real one, and says what to do when it was in Spam", () => {
+test("the test email can't be taken for a real one, and says what to do when it was in Spam", () => {
   const url = "https://admin.example.com/sos";
   const email = sosTestEmail({ sentAt: PRESSED, url });
   const told = [
     "This is only a test",
-    "No driver needs help. When a driver presses SOS, an e-mail like this comes to this address.",
+    "No driver needs help. When a driver presses SOS, an email like this comes to this address.",
     'Did you find it in Spam? Mark it as "Not spam", so that a real one comes to your inbox.',
   ];
-  assert.equal(email.subject, "Test of the SOS e-mail");
+  assert.equal(email.subject, "Test of the SOS email");
   assert.equal(email.text, [...told, `Open the admin page:\n${url}`, "Sent at 6:05 PM on 28 Dec 2026."].join("\n\n"));
   assert.equal(words(email), [...told, "Open the admin page", "Sent at 6:05 PM on 28 Dec 2026."].join(" "));
   assert.deepEqual(links(email), [["Open the admin page", url]]);
@@ -56,12 +57,12 @@ test("the time is the one of Manila, with a normal blank before AM and PM", () =
   ] as const) {
     const email = sosEmail({ raisedAt: new Date(at), url: SOS_URL });
     assert.equal(email.subject, `SOS from a driver, ${clock}`);
-    assert.ok(email.text.includes(`A driver pressed SOS at ${clock} on ${day}.`), email.text);
+    assert.ok(email.text.includes(`An SOS from a driver came in at ${clock} on ${day}.`), email.text);
     assert.doesNotMatch(email.subject + email.text + email.html, /[\u00a0\u202f]/);
   }
 });
 
-test("neither e-mail can hold a name, a plate or a place: whatever is known about the driver, the e-mail is the same", () => {
+test("neither email can hold a name, a plate or a place: whatever is known about the driver, the email is the same", () => {
   const secret = {
     driverName: "Wilma Accad", name: "Wilma Accad", plate: "ABC 123", municipality: "Luna", place: "Luna Public Market",
     lat: 18.3098, lon: 121.366, phone: "+639171234567", note: "The passenger is hurt",

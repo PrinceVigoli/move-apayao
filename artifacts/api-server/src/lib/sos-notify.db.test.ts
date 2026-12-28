@@ -37,7 +37,7 @@ async function withOffice(fn: (t: Awaited<ReturnType<typeof setup>>) => Promise<
 async function setup() {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
-  // The mailer reads these once, before its first e-mail.
+  // The mailer reads these once, before its first email.
   Object.assign(process.env, { SMTP_HOST: "smtp.test", SMTP_USER: "office", SMTP_PASS: "made-up", DASHBOARD_DOMAIN: "admin.example.com" });
   nodemailer.createTransport = (() => ({ sendMail: (mail: Mail) => { mails.push(mail); return mailServer(mail); } })) as never;
   mails.length = 0;
@@ -83,9 +83,13 @@ async function setup() {
       return ((await res.json()) as { sos: { id: number } }).sos.id;
     },
     cancel: async (id: number) => assert.equal((await post(`/${id}/cancel`)).status, 200),
-    /** Who of this office got an e-mail. The database may hold more admins. */
+    /** As if the server had stopped before the office was told. */
+    forget: () => db.execute(sql`delete from audit_logs where action = 'sos.emailed' and target_user_id = ${driver.id}`),
+    /** As if the SOS had come this many minutes ago. */
+    older: (id: number, minutes: number) => db.execute(sql`update incident_reports set created_at = now() - make_interval(mins => ${minutes}) where id = ${id}`),
+    /** Who of this office got an email. The database may hold more admins. */
     mailed: () => mails.map(({ to }) => to).filter((to) => [admin, lunaAdmin, ...others].some(({ email }) => email === to)).sort(),
-    /** The audit rows about the e-mails, oldest first. */
+    /** The audit rows about the emails, oldest first. */
     emailed: async () => (await db.execute<{ actor: string; metadata: { incidentId: number; sent: number; failed: number } }>(sql`
       select actor_user_id as actor, metadata from audit_logs where action = 'sos.emailed' and target_user_id = ${driver.id} order by id`)).rows,
     cleanup: async () => {
@@ -99,7 +103,7 @@ async function setup() {
   };
 }
 
-test("the phone has its answer while the e-mails are still on their way; push and e-mail go to the same people", { skip }, async () => {
+test("the phone has its answer while the emails are still on their way; push and email go to the same people", { skip }, async () => {
   await withOffice(async (t) => {
     const pushes = await watchPushes();
     try {
@@ -109,7 +113,7 @@ test("the phone has its answer while the e-mails are still on their way; push an
       mailServer = () => delivered;
 
       const id = await t.raise();
-      await until("the e-mails", () => t.mailed().length >= 2);
+      await until("the emails", () => t.mailed().length >= 2);
       assert.deepEqual(t.mailed(), [t.admin.email, t.lunaAdmin.email].sort());
       const phones = [t.admin, t.lunaAdmin, ...t.others].map((user) => `ExponentPushToken[${user.id}]`);
       const rang = (await pushes.next(2)).map(({ to }) => to).filter((to) => phones.includes(to));
@@ -132,13 +136,37 @@ test("the phone has its answer while the e-mails are still on their way; push an
   });
 });
 
-test("a driver who presses again and again: every SOS is there, the fourth in ten minutes sends no e-mail", { skip }, async () => {
+test("a driver who presses again and again: every SOS is there, the fourth in ten minutes sends no email", { skip }, async () => {
   await withOffice(async (t) => {
     for (let i = 0; i < 4; i++) await t.cancel(await t.raise());
-    await until("three e-mails to each", async () => (await t.emailed()).length >= 3);
+    await until("three emails to each", async () => (await t.emailed()).length >= 3);
     await pause(200);
     assert.equal((await t.emailed()).length, 3);
     assert.equal(t.mailed().length, 3 * 2);
+  });
+});
+
+test("after a restart the office is told about the SOS it has not heard of, once, and not about an old or closed one", { skip }, async () => {
+  await withOffice(async (t) => {
+    const { notifyStaffOfMissedSos } = await import("./sos-db");
+    const everybody = [t.admin.email, t.lunaAdmin.email].sort();
+    const afterRestart = async () => {
+      mails.length = 0;
+      await notifyStaffOfMissedSos();
+      return t.mailed();
+    };
+    const id = await t.raise();
+    await until("the first emails", async () => (await t.emailed()).length === 1);
+    assert.deepEqual(await afterRestart(), [], "they have heard of it");
+    await t.forget();
+    assert.deepEqual(await afterRestart(), everybody);
+    assert.deepEqual(await afterRestart(), [], "once");
+    await t.forget();
+    await t.older(id, 16);
+    assert.deepEqual(await afterRestart(), [], "too old");
+    await t.older(id, 14);
+    await t.cancel(id);
+    assert.deepEqual(await afterRestart(), [], "closed");
   });
 });
 
@@ -146,7 +174,7 @@ test("a refused address gets a second try while the SOS is open, and none when i
   await withOffice(async (t) => {
     const { notifyStaffOfSos } = await import("./sos-db");
     const id = await t.raise();
-    await until("the first e-mails", async () => (await t.emailed()).length === 1);
+    await until("the first emails", async () => (await t.emailed()).length === 1);
     mailServer = async ({ to }) => {
       if (to === t.lunaAdmin.email) throw Object.assign(new Error("refused"), { code: "EENVELOPE" });
     };

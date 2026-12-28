@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import nodemailer from "nodemailer";
 import { db } from "@workspace/db";
 import { logger } from "./logger";
-import { notifyStaffOfSos } from "./sos-db";
+import { notifyStaffOfMissedSos, notifyStaffOfSos } from "./sos-db";
 
 /** Telling the office about an SOS, without a database and without a mail server: both are played here. */
 
@@ -27,13 +27,18 @@ Object.assign(process.env, { SMTP_HOST: "smtp.test", SMTP_USER: "office", SMTP_P
 nodemailer.createTransport = (() => ({ sendMail: (mail: Mail) => { mails.push(mail); return mailServer(mail); } })) as never;
 
 /** The office of one test: who was looked up for a push, what was written down, what was logged. */
-function office(t: TestContext, play: { status?: string; pushes?: () => Promise<unknown>; broken?: RegExp } = {}) {
+function office(
+  t: TestContext,
+  play: { status?: string; pushes?: () => Promise<unknown>; broken?: RegExp; brokenTimes?: number; missed?: unknown[][] } = {},
+) {
   const got = { pushed: [] as unknown[], audits: [] as unknown[][], logs: [] as unknown[][], waits: [] as number[] };
   mails.length = 0;
   mailServer = async () => {};
-  t.mock.method(logger, "warn", (...line: unknown[]) => { got.logs.push(line); });
+  for (const level of ["warn", "error"] as const) t.mock.method(logger, level, (...line: unknown[]) => { got.logs.push([level, ...line]); });
+  let brokenTimes = play.brokenTimes ?? Infinity;
   t.mock.method((db as unknown as { $client: { query: () => unknown } }).$client, "query", async ({ text }: { text: string }, params: unknown[]) => {
-    if (play.broken?.test(text)) throw new Error("the database is away");
+    if (play.broken?.test(text) && brokenTimes-- > 0) throw new Error("the database is away");
+    if (/not exists/.test(text)) return { rows: play.missed ?? [] };
     if (/^insert into "audit_logs"/.test(text)) got.audits.push(params);
     if (/from "users"/.test(text)) return { rows: STAFF.map(({ id, role, municipality, email }) => [id, role, municipality, email]) };
     if (/from "incident_reports"/.test(text)) return { rows: [[play.status ?? "open"]] };
@@ -43,7 +48,8 @@ function office(t: TestContext, play: { status?: string; pushes?: () => Promise<
     }
     return { rows: [] };
   });
-  return { ...got, tell: () => notifyStaffOfSos(12, NOTICE, async (ms) => { got.waits.push(ms); }) };
+  const wait = async (ms: number) => { got.waits.push(ms); };
+  return { ...got, tell: () => notifyStaffOfSos(12, NOTICE, wait), afterRestart: () => notifyStaffOfMissedSos(new Date(), wait) };
 }
 
 /** The row of the audit log as the reader sees it. */
@@ -52,7 +58,7 @@ function audit(params: unknown[]) {
   return { people: params.filter((value) => value === DRIVER).length, action: params.find((value) => String(value).startsWith("sos.")), ...JSON.parse(metadata) };
 }
 
-test("the province and the driver's town get the push and the e-mail, another town gets neither", async (t) => {
+test("the province and the driver's town get the push and the email, another town gets neither", async (t) => {
   const o = office(t);
   await o.tell();
   assert.deepEqual(o.pushed, TOLD);
@@ -61,7 +67,7 @@ test("the province and the driver's town get the push and the e-mail, another to
   assert.deepEqual([o.logs, o.waits], [[], []]);
 });
 
-test("the e-mail leads to this SOS and names neither the driver nor the plate nor the town", async (t) => {
+test("the email leads to this SOS and names neither the driver nor the plate nor the town", async (t) => {
   await office(t).tell();
   for (const { subject, text, html } of mails) {
     assert.equal(subject, "SOS from a driver, 6:05 PM");
@@ -70,7 +76,7 @@ test("the e-mail leads to this SOS and names neither the driver nor the plate no
   }
 });
 
-test("one refused address: the others have their e-mail, it gets one more try, and no log names it", async (t) => {
+test("one refused address: the others have their email, it gets one more try, and no log names it", async (t) => {
   const o = office(t);
   mailServer = async ({ to }) => {
     if (to.startsWith("ben")) throw Object.assign(new Error("550 <ben@example.test> unknown"), { code: "EENVELOPE", rejected: [to] });
@@ -80,8 +86,8 @@ test("one refused address: the others have their e-mail, it gets one more try, a
   assert.deepEqual(o.waits, [30_000]);
   assert.deepEqual(o.audits.map(audit), [{ people: 2, action: "sos.emailed", incidentId: 12, sent: 2, failed: 1 }]);
   assert.equal(o.logs.length, 1);
-  const { message, ...line } = { message: o.logs[0]![1], ...(o.logs[0]![0] as object) };
-  assert.deepEqual(line, { sosId: 12, sent: 2, failed: 1, codes: ["EENVELOPE", "EENVELOPE"] });
+  const [level, facts, message] = o.logs[0]!;
+  assert.deepEqual([level, facts], ["warn", { sosId: 12, sent: 2, failed: 1, codes: ["EENVELOPE", "EENVELOPE"] }]);
   assert.doesNotMatch(String(message), /@/);
 });
 
@@ -96,7 +102,7 @@ test("an SOS that is closed by then is not sent again; one that somebody has tak
   }
 });
 
-test("push and e-mail do not wait for each other", async (t) => {
+test("push and email do not wait for each other", async (t) => {
   const slowPush = office(t, { pushes: never });
   void slowPush.tell();
   await soon();
@@ -110,11 +116,40 @@ test("push and e-mail do not wait for each other", async (t) => {
   assert.deepEqual([mails.length, slowMail.pushed], [3, TOLD]);
 });
 
-test("nothing throws when the database is away, before or after the e-mails", async (t) => {
-  for (const [broken, sent] of [[/from "users"/, 0], [/device_push_tokens/, 3], [/audit_logs/, 3]] as const) {
+test("nothing throws when the database is away, before or after the emails", async (t) => {
+  for (const [broken, sent, waits] of [[/from "users"/, 0, [3_000, 3_000]], [/device_push_tokens/, 3, []], [/insert into "audit_logs"/, 3, []]] as const) {
     const o = office(t, { broken });
     await o.tell();
-    assert.equal(mails.length, sent, String(broken));
+    assert.deepEqual([mails.length, o.waits], [sent, waits], String(broken));
+    t.mock.restoreAll();
+  }
+});
+
+test("a short trouble of the database does not leave the office without the SOS", async (t) => {
+  const o = office(t, { broken: /from "users"/, brokenTimes: 2 });
+  await o.tell();
+  assert.deepEqual([mails.map((mail) => mail.to), o.pushed, o.waits, o.logs], [MAILED, TOLD, [3_000, 3_000], []]);
+});
+
+test("nobody can be told: that stands in the log as an error, with the number of the SOS", async (t) => {
+  const o = office(t, { broken: /from "users"/ });
+  await o.tell();
+  assert.deepEqual(o.logs.map(([level, facts]) => [level, (facts as { sosId: number }).sosId]), [["error", 12]]);
+});
+
+test("after a restart in the middle the office is told about the SOS it has not heard of", async (t) => {
+  const o = office(t, { missed: [[31, DRIVER, "Wilma Accad", "ABC 123", "Luna", "2026-12-28 10:05:00+00"]] });
+  await o.afterRestart();
+  assert.deepEqual([mails.map((mail) => mail.to), o.pushed], [MAILED, TOLD]);
+  assert.ok(mails.every(({ subject, text }) => subject === "SOS from a driver, 6:05 PM" && text.includes("https://admin.example.com/sos/31\n")));
+  assert.deepEqual(o.audits.map(audit), [{ people: 2, action: "sos.emailed", incidentId: 31, sent: 3, failed: 0 }]);
+});
+
+test("after a restart without such an SOS nobody is told anything, and a database that is away stops nothing", async (t) => {
+  for (const play of [{}, { broken: /not exists/ }]) {
+    const o = office(t, play);
+    await o.afterRestart();
+    assert.deepEqual([mails.length, o.pushed, o.audits], [0, [], []]);
     t.mock.restoreAll();
   }
 });

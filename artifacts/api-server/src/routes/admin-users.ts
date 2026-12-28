@@ -7,6 +7,7 @@ import {
   db,
   devicePushTokensTable,
   hashPassword,
+  incidentReportsTable,
   passwordResetTokensTable,
   usersTable,
 } from "@workspace/db";
@@ -80,7 +81,8 @@ export const OfficeAccountAccessBody = z.object({ active: z.boolean() }).strict(
 /**
  * PATCH /api/admin/users/:id/access — `{ active }`, superadmin only. Off: the
  * person is signed out everywhere, can't sign in and gets no link for a new
- * password. On: they sign in with their old password again.
+ * password. An SOS they had taken is open again, so it rings for the others.
+ * On: they sign in with their old password again.
  */
 router.patch(
   "/admin/users/:id/access",
@@ -96,8 +98,8 @@ router.patch(
     }
     const { active } = body.data;
     const outcome = await db.transaction(async (trx) => {
-      // Not "for update": a session that is being renewed has its token locked
-      // and still needs the account, while this waits for the token.
+      // The account is locked before its sessions and links, as when a session
+      // is renewed (lib/tokens.ts): in different orders the two could deadlock.
       const [account] = await trx
         .select({
           id: usersTable.id,
@@ -123,11 +125,29 @@ router.patch(
         .set({ usedAt: new Date() })
         .where(and(eq(passwordResetTokensTable.userId, account.id), isNull(passwordResetTokensTable.usedAt)));
       await trx.delete(devicePushTokensTable).where(eq(devicePushTokensTable.userId, account.id));
+      const openAgain = active
+        ? []
+        : await trx
+            .update(incidentReportsTable)
+            .set({ status: "open", acknowledgedBy: null, acknowledgedAt: null })
+            .where(
+              and(
+                eq(incidentReportsTable.type, "sos"),
+                eq(incidentReportsTable.status, "reviewing"),
+                eq(incidentReportsTable.acknowledgedBy, account.id),
+              ),
+            )
+            .returning({ id: incidentReportsTable.id });
       await trx.insert(auditLogsTable).values({
         actorUserId: (req as AuthenticatedRequest).user.id,
         targetUserId: account.id,
         action: "user.access_changed",
-        metadata: { active, role: account.role, municipality: account.municipality },
+        metadata: {
+          active,
+          role: account.role,
+          municipality: account.municipality,
+          ...(openAgain.length > 0 && { sosOpenAgain: openAgain.map(({ id }) => id) }),
+        },
       });
       return "ok";
     });

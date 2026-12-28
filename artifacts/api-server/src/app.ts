@@ -5,7 +5,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { errorLogSerializer, redactErrorForLog } from "./lib/log-redact";
-import { generalLimiter } from "./lib/rate-limit";
+import { generalLimiter, officeSosLimiter } from "./lib/rate-limit";
 import { isPublicTripSharePath, parsePublicSiteOrigin, redactLogPath } from "./lib/trip-share";
 import type { AuthenticatedRequest } from "./middlewares/auth";
 
@@ -85,7 +85,7 @@ app.use((req, res, next) => (isPublicTripSharePath(req.path) ? publicCors : appC
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "64kb" }));
 
-app.use("/api", generalLimiter, router);
+app.use("/api", generalLimiter, officeSosLimiter, router);
 
 // Centralized error handler — must be registered last. Express 5 forwards
 // rejected promises from async route handlers here automatically, so this

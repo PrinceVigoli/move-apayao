@@ -1257,7 +1257,7 @@ export const ListActiveSosResponse = zod.object({
   "people": zod.object({
   "count": zod.number().min(listActiveSosResponseItemsItemPeopleOneCountMin),
   "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
-}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded.').nullable().describe('Null when the system does not know who is on board.'),
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
   "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
@@ -1291,8 +1291,8 @@ export const ListActiveSosResponse = zod.object({
 
 
 /**
- * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the e-mail.
- * @summary Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+ * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the email.
+ * @summary Send the SOS email as a test to the caller's own address (admin or municipal admin)
  */
 export const SendSosTestEmailResponse = zod.object({
   "to": zod.string().describe('The caller\'s own address, where the test went.')
@@ -1342,7 +1342,7 @@ export const GetAdminSosResponse = zod.object({
   "people": zod.object({
   "count": zod.number().min(getAdminSosResponseSosPeopleOneCountMin),
   "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
-}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded.').nullable().describe('Null when the system does not know who is on board.'),
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
   "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
@@ -1437,7 +1437,7 @@ export const AcknowledgeSosResponse = zod.object({
   "people": zod.object({
   "count": zod.number().min(acknowledgeSosResponseSosPeopleOneCountMin),
   "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
-}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded.').nullable().describe('Null when the system does not know who is on board.'),
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
   "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
@@ -5187,7 +5187,7 @@ export const SetWellnessSettingResponse = zod.object({
 
 
 /**
- * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
+ * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password, and an SOS that they had taken and not closed is open again, so it rings for the others. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
  * @summary Switch an office account off or on again (superadmin)
  */
 export const SetOfficeAccountAccessParams = zod.object({
@@ -7460,6 +7460,7 @@ export const GetAnalyticsSummaryResponse = zod.object({
   "incidents": zod.object({
   "total": zod.number(),
   "open": zod.number(),
+  "openWithoutSos": zod.number().describe('The open ones that are no SOS. The admin page shows an SOS on a line of its own.'),
   "accidents": zod.number(),
   "floods": zod.number()
 })

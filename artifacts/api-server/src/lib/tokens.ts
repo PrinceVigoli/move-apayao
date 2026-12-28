@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import { db, refreshTokensTable } from "@workspace/db";
+import { db, refreshTokensTable, usersTable } from "@workspace/db";
 import { logger } from "./logger";
 
 /**
@@ -200,8 +200,14 @@ export async function issueSession(
  * replay and ends every session.
  */
 export const REFRESH_GRACE_MS = 3_600_000;
-/** For office accounts. They can do much more, and a computer has a steady line. */
-export const STAFF_REFRESH_GRACE_MS = 60_000;
+/**
+ * For office accounts. They can do much more, so it is shorter. But the line
+ * of an office breaks for minutes too, and an office that is signed out does
+ * not ring for an SOS. A thief does not stay here either, as said above.
+ */
+export const STAFF_REFRESH_GRACE_MS = 600_000;
+/** The admin page keeps its refresh token in this cookie; the apps send theirs in the body. */
+export const STAFF_REFRESH_COOKIE = "moveapayao_staff_refresh";
 
 const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
 
@@ -253,6 +259,16 @@ export async function rotateRefreshToken(
   const tokenHash = hashToken(rawToken);
 
   const result = await db.transaction(async (trx) => {
+    // The account is locked before its session, as where all sessions of an
+    // account are ended. The new token needs the account too (the database
+    // looks whether it was deleted), so in the other order the two could deadlock.
+    await trx
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .innerJoin(refreshTokensTable, eq(refreshTokensTable.userId, usersTable.id))
+      .where(eq(refreshTokensTable.tokenHash, tokenHash))
+      .for("share", { of: usersTable });
+
     // Only one concurrent redeemer can observe the token as active. Later
     // requests wait for this lock and then see the committed revocation.
     const [row] = await trx

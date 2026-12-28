@@ -59,7 +59,7 @@ const NOT_FOUND_BODY = { error: "SOS not found.", code: SOS_NOT_FOUND };
 
 /**
  * POST /api/drivers/me/sos — `{ sosRequestId?, lat?, lon?, accuracyM?, capturedAt?, sentAt?, note? }`.
- * 201 a new SOS (staff get a push and an e-mail after commit, at most 3 times
+ * 201 a new SOS (staff get a push and an email after commit, at most 3 times
  * per driver per 10 min; the answer waits for neither); 200 an open SOS
  * reused, or a replay of the same sosRequestId (A8). Without a key and with no
  * open SOS it always creates (I1). Not behind the API-wide per-IP limiter (I4).
@@ -182,14 +182,14 @@ router.get("/admin/sos/active", requireAuth, requireAdminScope(), async (req, re
   res.json({ items, serverTime: new Date().toISOString() });
 });
 
-/** What the test e-mail does besides HTTP; tests swap it. */
+/** What the test email does besides HTTP; tests swap it. */
 export interface TestEmailDeps {
   configured(): boolean;
   send(to: string, email: OfficeEmail): Promise<void>;
 }
 
 /**
- * POST /api/admin/sos/test-email — the SOS e-mail as a test, so that an admin
+ * POST /api/admin/sos/test-email — the SOS email as a test, so that an admin
  * sees whether a real one would arrive. Only to the address of the signed-in
  * account, never to one from the request. 200 once the mail server took it;
  * 503 SOS_EMAIL_NOT_SET_UP without a mail account; 502 SOS_EMAIL_FAILED.
@@ -199,14 +199,14 @@ export function sosTestEmailHandler(deps: TestEmailDeps = { configured: isMailCo
     noStore(res);
     const to = (req as AuthenticatedRequest).user.email;
     if (!deps.configured()) {
-      res.status(503).json({ error: "The server can't send e-mails yet.", code: SOS_EMAIL_NOT_SET_UP });
+      res.status(503).json({ error: "The server can't send emails yet.", code: SOS_EMAIL_NOT_SET_UP });
       return;
     }
     try {
       await deps.send(to, sosTestEmail({ sentAt: new Date(), url: adminSiteUrl("/sos") }));
     } catch (err) {
-      req.log.warn({ code: mailErrorCode(err) }, "The test of the SOS e-mail was not sent");
-      res.status(502).json({ error: "The e-mail could not be sent. Try again in a minute.", code: SOS_EMAIL_FAILED });
+      req.log.warn({ code: mailErrorCode(err) }, "The test of the SOS email was not sent");
+      res.status(502).json({ error: "The email could not be sent. Try again in a minute.", code: SOS_EMAIL_FAILED });
       return;
     }
     res.json({ to });

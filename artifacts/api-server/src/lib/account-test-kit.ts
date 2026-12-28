@@ -57,7 +57,7 @@ export async function createAccountKit() {
   /** Another device of this person that is signed in; returns what it renews its session with. */
   const startSession = async (user: Account) => (await tokens.issueSession(user)).refreshToken;
   const renewSession = (refreshToken: string) => call("POST", "/auth/refresh", null, { refreshToken });
-  /** A link for a new password as it stands in the e-mail; returns its token. */
+  /** A link for a new password as it stands in the email; returns its token. */
   const createLink = async (user: Account, minutesLeft = 60) => {
     const token = randomUUID();
     await db.execute(sql`

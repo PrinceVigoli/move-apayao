@@ -70,7 +70,8 @@ router.get("/account-deletion/requests",requireAuth,requireRole("admin"),safe(as
 const Review = z.object({action:z.enum(["review","complete"]),confirmDeletion:z.boolean().optional(),retentionReason:z.string().trim().min(20).max(1000).optional(),retentionUntil:z.string().datetime().optional()});
 router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),safe(async (req,res) => {
   const id = z.string().uuid().safeParse(req.params.id), body = Review.safeParse(req.body);
-  if (!id.success || !body.success) throw new DeletionError(400,"Choose a valid request and action. Retention explanations must contain at least 20 characters.");
+  if (body.error?.issues.some(issue => issue.path[0] === "retentionReason")) throw new DeletionError(400,"Write the legal reason in at least 20 letters, and in 1000 at most.");
+  if (!id.success || !body.success) throw new DeletionError(400,"Choose a valid request and action.");
   const actor = (req as AuthenticatedRequest).user;
   let shiftEnded: EndShiftResult | null = null;
   const result = await db.transaction(async tx => {

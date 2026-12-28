@@ -93,6 +93,21 @@ test("a phone that was long without signal stays signed in; an office account wi
   }
 });
 
+test("an office whose line was away for nine minutes stays signed in, or it would not ring for an SOS", { skip }, async () => {
+  const t = await setup("admin");
+  try {
+    const first = await t.tokens.issueSession(t.user);
+    await t.tokens.issueSession(t.user); // another computer
+    await t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser);
+    // The page was loaded again, the answer was lost, and the page still has the old token.
+    await t.backdateRevocation(first.refreshToken, 9 * 60_000);
+    assert.ok((await t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser)).refreshToken);
+    assert.equal(await t.liveCount(), 2, "the other computer too");
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("a thief with an old token is thrown out when the phone renews its own", { skip }, async () => {
   const t = await setup();
   try {

@@ -108,7 +108,7 @@ test("a closed SOS says who closed it and how it ended", () => {
   assert.equal(view(sos()).resolvedBy, null);
 });
 
-test("without a mail account the office still gets the push, and the log says that no e-mail went out", async (t) => {
+test("without a mail account the office still gets the push, and the log says that no email went out", async (t) => {
   delete process.env.SMTP_HOST;
   assert.equal(isMailConfigured(), false);
   const asked: string[] = [];
@@ -119,7 +119,7 @@ test("without a mail account the office still gets the push, and the log says th
     return { rows: /from "users"/.test(text) ? [[ADMIN, "admin", null, "ana@example.test"]] : [] };
   });
   await notifyStaffOfSos(12, { driverId: DRIVER, driverName: "Wilma Accad", plate: "ABC 123", municipality: "Luna", raisedAt: NOW });
-  assert.deepEqual(asked, ["users", "device_push_tokens"], "nothing is written down: no e-mail was tried");
+  assert.deepEqual(asked, ["users", "device_push_tokens"], "nothing is written down: no email was tried");
   assert.deepEqual(logs, [{ sosId: 12 }]);
 });
 

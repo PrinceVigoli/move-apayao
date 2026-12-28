@@ -3890,7 +3890,7 @@ export const AdminSosPeopleState = {
 } as const;
 
 /**
- * The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded.
+ * The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.
  */
 export interface AdminSosPeople {
   /** @minimum 0 */
@@ -4705,6 +4705,8 @@ export type AnalyticsSummaryResponseUsers = {
 export type AnalyticsSummaryResponseIncidents = {
   total: number;
   open: number;
+  /** The open ones that are no SOS. The admin page shows an SOS on a line of its own. */
+  openWithoutSos: number;
   accidents: number;
   floods: number;
 };

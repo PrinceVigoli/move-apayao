@@ -42,7 +42,9 @@ test("switched off: the person is signed out everywhere at once and has no way b
 
   assert.equal((await kit.call("GET", "/auth/profile", person)).status, 401, "a page that is open");
   for (const session of sessions) assert.equal((await kit.renewSession(session)).status, 401);
-  assert.equal((await kit.logIn(person)).status, 403, "the right password");
+  const refused = await kit.logIn(person);
+  assert.deepEqual([refused.status, refused.json], [403, { error: "This account is switched off. Only a superadmin can switch it on again." }], "the right password");
+  assert.equal((await kit.logIn(person, "a wrong password")).status, 401, "nobody else learns that it is switched off");
   assert.equal((await kit.setPassword(link, "a new long password")).status, 400, "a link from before");
   assert.equal((await kit.call("POST", "/auth/forgot-password", null, { email: person.email })).status, 200, "the same answer as for everybody");
   assert.equal((await kit.standing(person)).links, 0, "and no new link");
@@ -50,6 +52,39 @@ test("switched off: the person is signed out everywhere at once and has no way b
   assert.deepEqual(await kit.auditsAbout(person), [
     { actor: superadmin.id, action: "user.access_changed", metadata: { active: false, role: "municipal_admin", municipality: "Luna" } },
   ]);
+});
+
+test("an SOS that this person had taken is open again; one that is closed or taken by somebody else stays", { skip }, async () => {
+  const superadmin = await kit.createAccount("superadmin");
+  const [person, colleague] = [await kit.createAccount("admin"), await kit.createAccount("admin")];
+  const sos: { id: number; by: Account; status: string }[] = [];
+  for (const [by, status] of [[person, "reviewing"], [person, "resolved"], [colleague, "reviewing"]] as const) {
+    // One driver can have only one open SOS.
+    const driver = await kit.createAccount("driver");
+    const { rows: [row] } = await kit.db.execute<{ id: number }>(kit.sql`
+      insert into incident_reports (reporter_id, type, severity, status, acknowledged_by, acknowledged_at)
+      values (${driver.id}, 'sos', 'critical', ${status}, ${by.id}, now()) returning id`);
+    sos.push({ id: row!.id, by, status });
+  }
+  const ids = kit.sql.join(sos.map(({ id }) => kit.sql`${id}`), kit.sql`, `);
+  const now = async () => (await kit.db.execute<{ status: string; by: string | null; known: boolean }>(kit.sql`
+    select status, acknowledged_by as by, acknowledged_at is not null as known from incident_reports where id in (${ids}) order by id`)).rows;
+  try {
+    assert.equal((await switchTo(superadmin, person.id, false)).status, 200);
+    const after = [
+      { status: "open", by: null, known: false },
+      { status: "resolved", by: person.id, known: true },
+      { status: "reviewing", by: colleague.id, known: true },
+    ];
+    assert.deepEqual(await now(), after);
+    assert.deepEqual((await kit.auditsAbout(person)).map((line) => line.metadata), [
+      { active: false, role: "admin", municipality: null, sosOpenAgain: [sos[0]!.id] },
+    ]);
+    await switchTo(superadmin, person.id, true);
+    assert.deepEqual(await now(), after, "switching on takes nothing back");
+  } finally {
+    await kit.db.execute(kit.sql`delete from incident_reports where id in (${ids})`);
+  }
 });
 
 test("switched on again: the person signs in with the old password, and nothing from before works", { skip }, async () => {

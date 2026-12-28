@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { REFRESH_GRACE_MS, STAFF_REFRESH_GRACE_MS, classifyRefresh, refreshGraceMs } from "./tokens";
+import { db } from "@workspace/db";
+import { REFRESH_GRACE_MS, RefreshTokenError, STAFF_REFRESH_GRACE_MS, classifyRefresh, refreshGraceMs, rotateRefreshToken } from "./tokens";
 
 // Final review D-I1 (the DB behaviour is in tokens.db.test.ts): logout
 // follows the rotation chain so a token rotated mid-sign-out is revoked too,
@@ -14,14 +15,30 @@ test("revokeRefreshToken revokes the token's rotation family", () => {
   assert.match(fn, /t\.revoked_at is null/);
 });
 
+// Without a database; that nothing gets stuck is in routes/admin-users.db.test.ts.
+test("a renewal locks the account before its session, as whoever ends all sessions of an account does", async (t) => {
+  const locks: string[] = [];
+  const connection = {
+    query: async ({ text }: { text: string }) => {
+      const [, table, lock] = /from "(\w+)".* (for .+)$/.exec(text) ?? [];
+      if (lock) locks.push(`${table} ${lock}`);
+      return { rows: [] };
+    },
+    release() {},
+  };
+  t.mock.method((db as unknown as { $client: { connect: () => unknown } }).$client, "connect", async () => connection);
+  await assert.rejects(rotateRefreshToken("a token that nobody has", async () => undefined), RefreshTokenError);
+  assert.deepEqual(locks, ['users for share of "users"', "refresh_tokens for update"]);
+});
+
 const now = new Date("2026-12-15T08:00:00.000Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);
 const DAY = 24 * 60 * 60_000;
 
-test("a phone may ask again for an hour, an office account for a minute", () => {
-  // A road without signal can take long; office accounts can do much more.
+test("a phone may ask again for an hour, an office account for ten minutes", () => {
+  // A road without signal can take long, and the line of an office breaks for minutes; office accounts can do much more.
   assert.equal(REFRESH_GRACE_MS, 60 * 60_000);
-  assert.equal(STAFF_REFRESH_GRACE_MS, 60_000);
+  assert.equal(STAFF_REFRESH_GRACE_MS, 10 * 60_000);
   for (const role of ["passenger", "driver_applicant", "driver"]) assert.equal(refreshGraceMs(role), REFRESH_GRACE_MS, role);
   for (const role of ["admin", "superadmin", "municipal_admin", "developer", "someone new", undefined]) {
     assert.equal(refreshGraceMs(role), STAFF_REFRESH_GRACE_MS, role);

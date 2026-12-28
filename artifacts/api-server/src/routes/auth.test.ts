@@ -12,7 +12,7 @@ import {
   vehicleDriverAssignmentsTable,
   vehicleLocationPointsTable,
 } from "@workspace/db";
-import { RegisterBody, officePasswordProblem } from "./auth";
+import { RegisterBody, officePasswordProblem, signInSearch } from "./auth";
 import { canAccessAnyRole, hasProvincialAdminAccess } from "../middlewares/auth";
 
 const baseRegistration = {
@@ -64,6 +64,39 @@ test("a new password needs 12 characters for every office account and the usual 
   for (const role of ["passenger", "driver_applicant", "driver"]) {
     assert.equal(officePasswordProblem(role, "k".repeat(8)), null, role);
   }
+});
+
+test("a sign-in searches by one thing only: the digits in an email address never find somebody else's phone", () => {
+  for (const [typed, email] of [
+    ["rosa@example.com", "rosa@example.com"],
+    [" Rosa2024@Example.com ", "rosa2024@example.com"],
+    ["09171234567@example.com", "09171234567@example.com"],
+  ] as const) {
+    assert.deepEqual(signInSearch(typed), { by: "email", value: email }, typed);
+  }
+  for (const [typed, phone] of [
+    ["0917 123 4567", "09171234567"],
+    [" +63 (917) 123-4567 ", "+639171234567"],
+    ["078-8501", "0788501"],
+  ] as const) {
+    assert.deepEqual(signInSearch(typed), { by: "phone", value: phone }, typed);
+  }
+});
+
+test("what is neither an email address nor a whole phone number finds nobody", () => {
+  for (const typed of ["rosa", "-------", "+++++++", "   ", "2024---", "123 456", "+123456"]) {
+    assert.equal(signInSearch(typed), null, typed);
+  }
+});
+
+test("a phone number without at least 7 digits is refused, whatever else is typed", () => {
+  const problem = (phone: string) =>
+    RegisterBody.safeParse({ ...baseRegistration, role: "passenger", phone }).error?.issues[0]?.message ?? null;
+  for (const phone of ["-------", "2024---", "+63 (0) - 12", "123456", "+123456", ""]) {
+    assert.equal(problem(phone), "Type the whole phone number.", phone);
+  }
+  for (const phone of ["0788501", "0917 123 4567", "+63 (917) 123-4567"]) assert.equal(problem(phone), null, phone);
+  assert.equal(problem("0917x1234567"), "Phone number contains invalid characters");
 });
 
 test("registration requires explicit acceptance of terms", () => {

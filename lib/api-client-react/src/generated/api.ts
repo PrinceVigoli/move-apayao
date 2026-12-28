@@ -3489,8 +3489,8 @@ export const getSendSosTestEmailUrl = () => {
 }
 
 /**
- * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the e-mail.
- * @summary Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+ * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the email.
+ * @summary Send the SOS email as a test to the caller's own address (admin or municipal admin)
  */
 export const sendSosTestEmail = async ( options?: RequestInit): Promise<SosTestEmailResponse> => {
 
@@ -3538,7 +3538,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendSosTestEmailMutationError = ErrorType<UnauthorizedResponse | void | ErrorResponse>
 
     /**
- * @summary Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+ * @summary Send the SOS email as a test to the caller's own address (admin or municipal admin)
  */
 export const useSendSosTestEmail = <TError = ErrorType<UnauthorizedResponse | void | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSosTestEmail>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -9969,7 +9969,7 @@ export const getSetOfficeAccountAccessUrl = (id: string,) => {
 }
 
 /**
- * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
+ * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password, and an SOS that they had taken and not closed is open again, so it rings for the others. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
  * @summary Switch an office account off or on again (superadmin)
  */
 export const setOfficeAccountAccess = async (id: string,
@@ -13736,7 +13736,7 @@ export const updateIncident = async (id: number,
 
 
 
-export const getUpdateIncidentMutationOptions = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
+export const getUpdateIncidentMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext> => {
 
@@ -13765,12 +13765,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateIncidentMutationResult = NonNullable<Awaited<ReturnType<typeof updateIncident>>>
     export type UpdateIncidentMutationBody = BodyType<UpdateIncidentBody>
-    export type UpdateIncidentMutationError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>
+    export type UpdateIncidentMutationError = ErrorType<BadRequestResponse | NotFoundResponse | IncidentSosConflictResponse>
 
     /**
  * @summary Update incident status (admin only)
  */
-export const useUpdateIncident = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
+export const useUpdateIncident = <TError = ErrorType<BadRequestResponse | NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateIncident>>,

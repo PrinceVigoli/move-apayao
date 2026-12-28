@@ -20,7 +20,7 @@ function office(refusals: Record<string, number> = {}) {
 const never = () => new Promise<never>(() => {});
 const soon = () => new Promise((resolve) => setImmediate(resolve));
 
-test("the e-mail goes to everybody at once, also while the first address is slow", async () => {
+test("the email goes to everybody at once, also while the first address is slow", async () => {
   const mail = office();
   void emailEach(["slow@example.test", "ana@example.test", "ben@example.test"], {
     ...mail,
@@ -29,7 +29,7 @@ test("the e-mail goes to everybody at once, also while the first address is slow
   assert.deepEqual(mail.tries, ["slow@example.test", "ana@example.test", "ben@example.test"]);
 });
 
-test("an address that fails gets one more try after 30 seconds; the others get one e-mail", async () => {
+test("an address that fails gets one more try after 30 seconds; the others get one email", async () => {
   assert.equal(SOS_EMAIL_RETRY_MS, 30_000);
 
   const back = office({ "ben@example.test": 1 });
@@ -61,7 +61,7 @@ test("no second try when the SOS is closed by then, or when that can't be read",
   }
 });
 
-test("an address that is there twice gets one e-mail", async () => {
+test("an address that is there twice gets one email", async () => {
   const mail = office();
   assert.deepEqual(await emailEach(["ana@example.test", "Ana@Example.test", " ana@example.test "], mail), { sent: 1, failed: 0 });
   assert.deepEqual(mail.tries, ["ana@example.test"]);

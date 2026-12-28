@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { tripsTable, driverProfilesTable, fleetVehiclesTable } from "@workspace/db";
 import { signTrackingTicket, verifyTrackingTicket } from "../lib/tokens";
@@ -379,6 +379,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
           acceptedAt: tripsTable.acceptedAt,
           driverId: tripsTable.driverId,
           vehicleId: tripsTable.vehicleId,
+          viewerActive: sql<boolean>`exists (select 1 from users where id = ${userId} and is_active)`,
         })
         .from(tripsTable)
         .where(eq(tripsTable.id, tripId));
@@ -394,6 +395,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       // next driver's channel: checked again each time, as the trip chat does.
       if (!canWatchTripStream({ id: userId, role }, row)) {
         send("end", { reason: "reassigned" });
+        cleanup();
+        res.end();
+        return;
+      }
+      // The ticket was checked when the stream was opened, and an office account
+      // can be switched off after that. The people of the ride keep their stream.
+      if (!row.viewerActive && !isPassenger && row.driverId !== userId) {
+        send("end", { reason: "signed_out" });
         cleanup();
         res.end();
         return;

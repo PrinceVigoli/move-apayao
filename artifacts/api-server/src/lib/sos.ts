@@ -22,7 +22,7 @@ export function isSosOpen(status: string): boolean {
 /**
  * I3 (controller ruling): at most this many created-SOS push waves per
  * driver in SOS_PUSH_WINDOW_MS. The SOS itself is always created and shows
- * on the dashboard; only the push and the e-mail are skipped (and audited).
+ * on the dashboard; only the push and the email are skipped (and audited).
  * The first SOS is never suppressed.
  */
 export const SOS_PUSH_MAX_PER_WINDOW = 3;
@@ -118,11 +118,44 @@ export function sosPointAcceptance(
   return "accept";
 }
 
+/**
+ * How an SOS ended is written once. The same admin can send it again when the
+ * first answer got lost: the same words, or none, get a yes; other words were
+ * not saved, and the admin must learn that.
+ */
+export function closingIsSaved(
+  sent: { result: string; note: string | null } | null,
+  saved: { closingResult: string | null; closingNote: string | null },
+): boolean {
+  return sent === null || (sent.result === saved.closingResult && sent.note === saved.closingNote);
+}
+
+/** "/admin/sos/12" from "/api/admin/sos/12/?x=1". */
+function routePath(url: string): string {
+  return url.split("?")[0]!.replace(/\/+$/, "").replace(/^\/api(?=\/)/, "");
+}
+
 /** I4: the SOS driver routes that skip the API-wide per-IP limiter. */
 export function isSosLimiterExempt(method: string, url: string): boolean {
-  if (method !== "POST") return false;
-  const path = url.split("?")[0]!.replace(/\/+$/, "");
-  return /^(\/api)?\/drivers\/me\/sos(\/\d+\/(location|cancel))?$/.test(path);
+  return method === "POST" && /^\/drivers\/me\/sos(\/\d+\/(location|cancel))?$/.test(routePath(url));
+}
+
+const OFFICE_SOS_ROUTES: Record<string, RegExp | undefined> = {
+  GET: /^\/admin\/(sos\/(active|\d+(\/trail)?)|(emergency|office)-phones)$/,
+  POST: /^\/admin\/sos\/\d+\/acknowledge$/,
+  PATCH: /^\/incidents\/\d+$/,
+};
+
+/**
+ * What an office needs to hear the alarm and to answer it. An office and many
+ * phones can share one internet address, so these are counted apart from
+ * everything else (officeSosLimiter). `staff`: the request carries the
+ * sign-in cookie of the admin page; without a renewed sign-in the page can't
+ * ask for SOS at all.
+ */
+export function isOfficeSosRequest(method: string, url: string, staff: boolean): boolean {
+  const path = routePath(url);
+  return OFFICE_SOS_ROUTES[method]?.test(path) === true || (staff && method === "POST" && path === "/auth/refresh");
 }
 
 /**
@@ -135,7 +168,7 @@ export function canRaiseSos(user: { role: string }, profile: { approvalStatus: s
 }
 
 /**
- * Part 17 recipients of the push and the e-mail: every admin and superadmin,
+ * Part 17 recipients of the push and the email: every admin and superadmin,
  * plus the municipal admins of the driver's town (Part 14). A driver with no
  * town reaches only the provincial admins. Users without a device are skipped
  * by the push layer.

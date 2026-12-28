@@ -2,7 +2,7 @@
 export const SOS_EMAIL_RETRY_MS = 30_000;
 
 /**
- * One e-mail to each address, all at once, so a slow or refused address holds
+ * One email to each address, all at once, so a slow or refused address holds
  * nobody up. One that fails gets one more try, but not when the SOS is closed
  * by then: an alarm about something that is over only frightens. Never throws.
  */

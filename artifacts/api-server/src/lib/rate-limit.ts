@@ -4,7 +4,8 @@ import { getRedis } from "./redis";
 import { logger } from "./logger";
 import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
-import { isSosLimiterExempt } from "./sos";
+import { isOfficeSosRequest, isSosLimiterExempt } from "./sos";
+import { STAFF_REFRESH_COOKIE } from "./tokens";
 import { publicShareRateKey } from "./trip-share";
 import { readWellnessDeviceAuthorization, wellnessIngestRateKey } from "./wellness";
 
@@ -65,15 +66,23 @@ function makeLimiter(
   });
 }
 
+const isOfficeSos = (req: Request): boolean =>
+  isOfficeSosRequest(req.method, req.originalUrl, req.cookies?.[STAFF_REFRESH_COOKIE] !== undefined);
+
 // General ceiling applied to the whole API.
 // High enough for several drivers sharing carrier NAT while endpoint-specific
 // limiters still protect expensive/sensitive operations.
 // Driver SOS raise, cancel and location skip it (Part 17 / C16, review I4):
 // an SOS must never get a 429 because other phones share the carrier NAT IP.
 // The per-driver push throttle (lib/sos.ts) and sosLocationLimiter guard them.
+// What an office asks about an SOS has a counter of its own, below.
 export const generalLimiter = makeLimiter("general", 60_000, 600, false, undefined, (req) =>
-  isSosLimiterExempt(req.method, req.originalUrl),
+  isSosLimiterExempt(req.method, req.originalUrl) || isOfficeSos(req),
 );
+
+// The alarm of the offices, per internet address too: an open page asks about
+// 6 times a minute, the page of an SOS about 20 times.
+export const officeSosLimiter = makeLimiter("office-sos", 60_000, 600, false, undefined, (req) => !isOfficeSos(req));
 
 // Authenticated map/search reads are limited per account, not only per shared
 // mobile IP, which avoids both location scraping and carrier-NAT false blocks.

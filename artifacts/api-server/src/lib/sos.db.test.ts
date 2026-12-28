@@ -7,7 +7,7 @@ import { callerAddress } from "./ejeep-test-kit";
 /**
  * Part 17 driver SOS against a real Postgres with PostGIS and the migrated
  * schema (0036). Skipped unless TEST_DATABASE_URL points at a disposable
- * database. Every test removes the rows it created. The e-mail to the office
+ * database. Every test removes the rows it created. The email to the office
  * has its own file (sos-notify.db.test.ts).
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -15,7 +15,7 @@ const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
 
 async function setup() {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
-  // An SOS sends e-mails: never from this file.
+  // An SOS sends emails: never from this file.
   delete process.env.SMTP_HOST;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { sql } = await import("drizzle-orm");
@@ -606,6 +606,23 @@ test("an SOS during an active trip or e-jeep run is linked and leaves the work u
   }
 });
 
+test("an SOS while a trip is only offered belongs to no trip", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const passenger = await t.createUser("passenger");
+    await t.db.execute(t.sql`
+      insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, matched_at, offer_expires_at)
+      values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 'matched', now(), now() + interval '30 seconds')`);
+    await withApi(async (call) => {
+      const { status, json } = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      assert.deepEqual([status, json.sos.tripId], [201, null]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 /** The SOS as this admin reads it: the same in the list, where it stands once, and on its own page. */
 async function readSos(call: Call, admin: { token: string }, id: number) {
   const { items } = (await call("GET", "/admin/sos/active", admin.token)).json;
@@ -753,10 +770,13 @@ test("closing an SOS: how it ended is written once, for the office only", { skip
 
       const words = (answer: { status: number; json: any }) => [answer.status, answer.json.report.closingResult, answer.json.report.closingNote];
       assert.deepEqual(words(await close(admin, help)), [200, "help_came", "The police took him home."]);
-      // Pressed again, and pressed by somebody else: the first words stay.
-      assert.deepEqual(words(await close(admin, { ...help, closingResult: "other", closingNote: "Again." })), [200, "help_came", "The police took him home."]);
-      const late = await close(second, { status: "resolved", closingResult: "false_alarm" });
-      assert.deepEqual([...words(late), late.json.code], [409, "help_came", "The police took him home.", "SOS_CLOSED"]);
+      // Sent again because the answer got lost; also by a page from before the update, which sends no words.
+      for (const again of [help, { status: "resolved" }]) assert.deepEqual(words(await close(admin, again)), [200, "help_came", "The police took him home."]);
+      // Other words, and somebody else: the first words stay, and nobody hears that theirs are saved.
+      for (const [who, body] of [[admin, { ...help, closingNote: "Again." }], [admin, { ...help, closingResult: "other" }], [second, { status: "resolved", closingResult: "false_alarm" }]] as const) {
+        const late = await close(who, body);
+        assert.deepEqual([...words(late), late.json.code], [409, "help_came", "The police took him home.", "SOS_CLOSED"]);
+      }
 
       const { sos } = (await call("GET", `/admin/sos/${id}`, lunaAdmin.token)).json;
       assert.deepEqual([sos.resolvedBy, sos.closingResult, sos.closingNote], [{ id: admin.id, name: "Ana Reyes" }, "help_came", "The police took him home."]);
@@ -818,7 +838,7 @@ test("a report that is no SOS does not say how it ended; without that it is reso
   }
 });
 
-test("the test of the SOS e-mail is for the office; without a mail account it says so", { skip }, async () => {
+test("the test of the SOS email is for the office; without a mail account it says so", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();

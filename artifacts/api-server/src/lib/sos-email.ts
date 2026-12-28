@@ -1,7 +1,7 @@
 import { MANILA_TIME_ZONE } from "./manila-time";
 
 /**
- * The e-mails to the office about an SOS. They go through another company, so
+ * The emails to the office about an SOS. They go through another company, so
  * they carry only the time and a link: who the driver is, the vehicle, the
  * place and the phone number stand on the admin page, behind the sign-in.
  */
@@ -27,7 +27,7 @@ function manilaWords(at: Date): { clock: string; day: string } {
   return { clock: `${part.hour}:${part.minute} ${part.dayPeriod}`, day: `${part.day} ${part.month} ${part.year}` };
 }
 
-/** The same words as plain text and as HTML, in the style of the e-mail for a new password (lib/mailer.ts). */
+/** The same words as plain text and as HTML, in the style of the email for a new password (lib/mailer.ts). */
 function officeEmail(mail: {
   subject: string;
   heading: string;
@@ -63,11 +63,11 @@ export function sosEmail({ raisedAt, url }: { raisedAt: Date; url: string | null
     subject: `SOS from a driver, ${clock}`,
     heading: "SOS from a driver",
     paragraphs: [
-      `A driver pressed SOS at ${clock} on ${day}. On the admin page you see who it is and where, and you can call.`,
+      `An SOS from a driver came in at ${clock} on ${day}. On the admin page you see who it is and where, and you can call.`,
       ...(url ? [] : ["Open the admin page and look at SOS alerts."]),
     ],
     button: url ? { label: "Open the SOS", url } : null,
-    small: "Other admins may have this e-mail too. On the admin page you see whether somebody has already taken the SOS.",
+    small: "Other admins may have this email too. On the admin page you see whether somebody has already taken the SOS.",
   });
 }
 
@@ -75,10 +75,10 @@ export function sosEmail({ raisedAt, url }: { raisedAt: Date; url: string | null
 export function sosTestEmail({ sentAt, url }: { sentAt: Date; url: string | null }): OfficeEmail {
   const { clock, day } = manilaWords(sentAt);
   return officeEmail({
-    subject: "Test of the SOS e-mail",
+    subject: "Test of the SOS email",
     heading: "This is only a test",
     paragraphs: [
-      "No driver needs help. When a driver presses SOS, an e-mail like this comes to this address.",
+      "No driver needs help. When a driver presses SOS, an email like this comes to this address.",
       'Did you find it in Spam? Mark it as "Not spam", so that a real one comes to your inbox.',
     ],
     button: url ? { label: "Open the admin page", url } : null,

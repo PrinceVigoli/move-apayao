@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   auditLogsTable,
@@ -24,13 +24,14 @@ import { isMailConfigured, mailErrorCode, sendOfficeEmail } from "./mailer";
 import { shownPlaces } from "./places-db";
 import type { StoredPlace } from "./places";
 import { sendPushToUser } from "./push";
-import { DRIVER_ACTIVE } from "./trip-status";
+import { SOS_RIDE } from "./trip-status";
 import { RUN_ACTIVE } from "./run-status";
 import {
   SOS_OPEN,
   applySosLocation,
   canRaiseSos,
   clampCapture,
+  closingIsSaved,
   isSosOpen,
   SOS_PUSH_WINDOW_MS,
   shouldWriteLocationAudit,
@@ -50,7 +51,7 @@ import { nearestPlace } from "./sos-place";
 /**
  * Part 17 driver SOS: database work (rules in lib/sos.ts, routes in
  * routes/sos.ts). Every state change is one conditional UPDATE under a row
- * lock (rule 1); pushes and e-mails go out after commit, only from the request
+ * lock (rule 1); pushes and emails go out after commit, only from the request
  * that inserted the SOS (rule 22). Nothing here touches a trip, run or walk-up
  * (rule 13): an SOS during work leaves that work exactly as it was.
  */
@@ -147,7 +148,7 @@ async function appendSosPoint(trx: Transaction, sos: SosRow, point: Point, actor
 
 type DriverContext = { id: string; role: string };
 
-/** What the staff are told of a new SOS. The e-mail takes only the time from it. */
+/** What the staff are told of a new SOS. The email takes only the time from it. */
 export interface SosNotice {
   driverId: string;
   driverName: string | null;
@@ -162,7 +163,7 @@ export type RaiseResult =
   | {
       kind: "created";
       sos: SosRow;
-      /** I3: null when the per-driver push throttle skipped the push and the e-mail. */
+      /** I3: null when the per-driver push throttle skipped the push and the email. */
       notify: SosNotice | null;
     }
   | { kind: "reused" | "replay"; sos: SosRow; currentOpen: SosRow | null };
@@ -242,7 +243,7 @@ export async function raiseSos(
     const [trip] = await trx
       .select({ id: tripsTable.id })
       .from(tripsTable)
-      .where(and(eq(tripsTable.driverId, driver.id), inArray(tripsTable.status, [...DRIVER_ACTIVE])))
+      .where(and(eq(tripsTable.driverId, driver.id), inArray(tripsTable.status, [...SOS_RIDE])))
       .limit(1);
     const [run] = await trx
       .select({ id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel })
@@ -345,18 +346,33 @@ export async function raiseSos(
 /** Does not keep the process alive: when the server stops, a second try that still waits is given up. */
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref(); });
 
+/** Without this list nobody at all is told, so a short trouble of the database gets two more tries. */
+const STAFF_RETRY_MS = 3_000;
+
+async function officeStaff(wait: (ms: number) => Promise<void>) {
+  for (let triesLeft = 2; ; triesLeft--) {
+    try {
+      return await db
+        .select({ id: usersTable.id, role: usersTable.role, municipality: usersTable.municipality, email: usersTable.email })
+        .from(usersTable)
+        .where(and(inArray(usersTable.role, ["admin", "superadmin", "municipal_admin"]), eq(usersTable.isActive, true)));
+    } catch (err) {
+      if (triesLeft === 0) throw err;
+      await wait(STAFF_RETRY_MS);
+    }
+  }
+}
+
 /**
- * Part 17 push and e-mail to staff, after the SOS committed (rule 22), only
- * from the request that created it. Every admin and superadmin plus the
- * municipal admins of the driver's town. The push and the e-mail do not wait
+ * Part 17 push and email to staff, after the SOS committed (rule 22), only
+ * from the request that created it, or once more after a restart that came in
+ * between (notifyStaffOfMissedSos). Every admin and superadmin plus the
+ * municipal admins of the driver's town. The push and the email do not wait
  * for each other. Never throws: a failure here never fails the SOS.
  */
 export async function notifyStaffOfSos(sosId: number, notify: SosNotice, wait: (ms: number) => Promise<void> = pause): Promise<void> {
   try {
-    const staff = await db
-      .select({ id: usersTable.id, role: usersTable.role, municipality: usersTable.municipality, email: usersTable.email })
-      .from(usersTable)
-      .where(and(inArray(usersTable.role, ["admin", "superadmin", "municipal_admin"]), eq(usersTable.isActive, true)));
+    const staff = await officeStaff(wait);
     const recipients = sosPushRecipients(staff, notify.municipality);
     const message = sosPushMessage({ driverName: notify.driverName, plate: notify.plate, incidentId: sosId });
     await Promise.all([
@@ -364,15 +380,69 @@ export async function notifyStaffOfSos(sosId: number, notify: SosNotice, wait: (
       emailStaffOfSos(sosId, notify, staff.filter(({ id }) => recipients.includes(id)).map(({ email }) => email), wait),
     ]);
   } catch (err) {
-    logger.warn({ err, sosId }, "Telling the staff about an SOS failed (non-fatal)");
+    logger.error({ err, sosId }, "Telling the staff about an SOS failed (non-fatal)");
   }
 }
 
-/** The e-mail says only when it was and where to look: it goes through another company (lib/sos-email.ts). */
+/** An SOS that is older than this is not news: the admin page has been ringing for it all the time. */
+const MISSED_SOS_MS = 15 * 60_000;
+
+/**
+ * Once, when the server has started. An update or a crash can hit after an SOS
+ * was saved and before the office was told, and the driver's app does not send
+ * it again: the server has it. Such an SOS has no line in the audit log about
+ * its emails. One that came after `startedAt` is told by its own request.
+ * Never throws.
+ */
+export async function notifyStaffOfMissedSos(startedAt = new Date(), wait: (ms: number) => Promise<void> = pause): Promise<void> {
+  try {
+    const told = db
+      .select({ id: auditLogsTable.id })
+      .from(auditLogsTable)
+      .where(
+        and(
+          eq(auditLogsTable.actorUserId, incidentReportsTable.reporterId),
+          inArray(auditLogsTable.action, ["sos.emailed", "sos.push_throttled"]),
+          sql`${auditLogsTable.metadata}->>'incidentId' = ${incidentReportsTable.id}::text`,
+        ),
+      );
+    const missed = await db
+      .select({
+        id: incidentReportsTable.id,
+        driverId: incidentReportsTable.reporterId,
+        driverName: usersTable.fullName,
+        plate: incidentReportsTable.vehiclePlate,
+        municipality: driverProfilesTable.municipality,
+        raisedAt: incidentReportsTable.createdAt,
+      })
+      .from(incidentReportsTable)
+      .innerJoin(usersTable, eq(usersTable.id, incidentReportsTable.reporterId))
+      .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, incidentReportsTable.reporterId))
+      .where(
+        and(
+          isSos,
+          eq(incidentReportsTable.status, "open"),
+          gte(incidentReportsTable.createdAt, new Date(startedAt.getTime() - MISSED_SOS_MS)),
+          lte(incidentReportsTable.createdAt, startedAt),
+          notExists(told),
+        ),
+      );
+    await Promise.all(
+      missed.map(({ id, ...notice }) => {
+        logger.warn({ sosId: id }, "The office was not told about this SOS before the restart: telling it now");
+        return notifyStaffOfSos(id, notice, wait);
+      }),
+    );
+  } catch (err) {
+    logger.error({ err }, "Looking for an SOS that the office was not told about failed (non-fatal)");
+  }
+}
+
+/** The email says only when it was and where to look: it goes through another company (lib/sos-email.ts). */
 async function emailStaffOfSos(sosId: number, notify: SosNotice, addresses: string[], wait: (ms: number) => Promise<void>): Promise<void> {
   if (!addresses.length) return;
   if (!isMailConfigured()) {
-    logger.warn({ sosId }, "SMTP not configured - no e-mail about this SOS");
+    logger.warn({ sosId }, "SMTP not configured - no email about this SOS");
     return;
   }
   const email = sosEmail({ raisedAt: notify.raisedAt, url: adminSiteUrl(`/sos/${sosId}`) });
@@ -389,7 +459,7 @@ async function emailStaffOfSos(sosId: number, notify: SosNotice, addresses: stri
     },
     wait,
   });
-  if (codes.length) logger.warn({ sosId, ...result, codes }, "An e-mail about an SOS failed");
+  if (codes.length) logger.warn({ sosId, ...result, codes }, "An email about an SOS failed");
   await db.insert(auditLogsTable).values({
     actorUserId: notify.driverId,
     targetUserId: notify.driverId,
@@ -679,7 +749,8 @@ export type SosClosing = { result: SosClosingResult; note: string | null };
  * by an admin. The incident row is locked and the scope checked inside the
  * transaction (rule 21); out of scope is 404. One conditional UPDATE each
  * (A9). `via` names the route for the audit row; `closing` goes with a
- * resolve, and the text of its note stays out of the audit row.
+ * resolve, and the text of its note stays out of the audit row. The same
+ * admin closing it again with other words gets "closed": the first words stay.
  */
 export async function adminSosAction(
   trx: Transaction,
@@ -707,8 +778,10 @@ export async function adminSosAction(
   const transition = sosTransition(row.sos, input.action, {
     sameActor: (input.action === "resolve" ? row.sos.resolvedBy : row.sos.acknowledgedBy) === input.actorId,
   });
+  if (transition === "closed" || (transition === "replay" && input.action === "resolve" && !closingIsSaved(input.closing, row.sos))) {
+    return { kind: "closed", sos: row.sos };
+  }
   if (transition === "replay") return { kind: "ok", sos: row.sos, replay: true };
-  if (transition === "closed") return { kind: "closed", sos: row.sos };
   if (transition === "conflict") return { kind: "conflict", sos: row.sos };
 
   const [updated] =

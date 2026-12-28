@@ -1344,10 +1344,10 @@ paths:
     post:
       operationId: sendSosTestEmail
       tags: [incidents]
-      summary: Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+      summary: Send the SOS email as a test to the caller's own address (admin or municipal admin)
       description: >-
         Says in its first words that it is a test. Goes only to the signed-in
-        admin. Waits for the mail server, so 200 means that it took the e-mail.
+        admin. Waits for the mail server, so 200 means that it took the email.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
@@ -4429,8 +4429,10 @@ paths:
       description: >-
         Superadmin only, and only for `admin` and `municipal_admin` accounts.
         Off: every session ends at once and the person can't sign in or ask
-        for a new password. On: they can sign in again with their old
-        password. Audited `user.access_changed` when the value changes.
+        for a new password, and an SOS that they had taken and not closed is
+        open again, so it rings for the others. On: they can sign in again
+        with their old password. Audited `user.access_changed` when the value
+        changes.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -6030,10 +6032,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IncidentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: SOS only — SOS_CLOSED or SOS_ALREADY_ACKNOWLEDGED, with the current `report`
+          description: >-
+            SOS only — SOS_CLOSED or SOS_ALREADY_ACKNOWLEDGED, with the current
+            `report`. SOS_CLOSED also when the same admin closes it once more
+            with other words: the first ones stay.
           content:
             application/json:
               schema:
@@ -12492,6 +12499,8 @@ components:
       description: >-
         The passengers of the ride the driver had when the SOS came. For the
         e-jeep these are the seats the driver marked as boarded.
+        `not_picked_up` says only that the driver has not started the trip in
+        the app: its people can be on board already.
       properties:
         count: { type: integer, minimum: 0 }
         state:
@@ -13552,11 +13561,14 @@ components:
               type: integer
             open:
               type: integer
+            openWithoutSos:
+              type: integer
+              description: The open ones that are no SOS. The admin page shows an SOS on a line of its own.
             accidents:
               type: integer
             floods:
               type: integer
-          required: [total, open, accidents, floods]
+          required: [total, open, openWithoutSos, accidents, floods]
       required: [trips, users, incidents]
 
     EarningDay:

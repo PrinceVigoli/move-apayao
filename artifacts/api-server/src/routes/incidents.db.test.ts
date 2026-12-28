@@ -14,8 +14,8 @@ after(async () => {
 
 async function reportFrom(reporter: Account): Promise<number> {
   const { rows } = await kit.db.execute<{ id: number }>(kit.sql`
-    insert into incident_reports (reporter_id, type, severity, description, status)
-    values (${reporter.id}, 'safety_report', 'high', 'Test', 'open') returning id`);
+    insert into incident_reports (reporter_id, type, severity, description, status, lat, lon)
+    values (${reporter.id}, 'safety_report', 'high', 'Test', 'open', 18.2, 121.1) returning id`);
   return rows[0]!.id;
 }
 

@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { startTripSweeper } from "./lib/trip-sweeper";
 import { startTrackerSweeper } from "./lib/tracker-sweeper";
 import { startQueueSweeper } from "./lib/terminal-queue-db";
+import { notifyStaffOfMissedSos } from "./lib/sos-db";
 import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
@@ -41,6 +42,9 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  // An SOS that was saved right before this start: the office is told now.
+  void notifyStaffOfMissedSos();
 
   // Background rescue loop for trips that couldn't be matched at booking
   // time (retries matching, expires stale requests). See lib/trip-sweeper.ts.

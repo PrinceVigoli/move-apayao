@@ -184,7 +184,7 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/sos/:id",
   "GET /admin/sos/:id/trail",
   "POST /admin/sos/:id/acknowledge",
-  // The test of the SOS e-mail goes only to the signed-in admin's own address.
+  // The test of the SOS email goes only to the signed-in admin's own address.
   "POST /admin/sos/test-email",
   // Part 18: viewing their own town's driver's earnings / work summary.
   "GET /admin/drivers/:id/earnings",

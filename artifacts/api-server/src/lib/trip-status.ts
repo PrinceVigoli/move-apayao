@@ -69,6 +69,9 @@ export const CHAT_OPEN = ["accepted", "arrived", "in_progress"] as const satisfi
 /** Location points captured while the driver works the trip (the GPS km window). */
 export const CAPTURE = ["accepted", "arrived", "in_progress", "completed"] as const satisfies readonly TripStatus[];
 
+/** The ride that an SOS belongs to. An offer the driver has not answered is not their ride. */
+export const SOS_RIDE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
 /** Finished: nothing changes a trip in one of these. */
 export const TERMINAL = ["completed", "cancelled"] as const satisfies readonly TripStatus[];
 

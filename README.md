@@ -219,7 +219,8 @@ See §5 of [`SETUP_GUIDE.md`](./SETUP_GUIDE.md) for the full reference. The esse
 | --- | --- | --- |
 | `DATABASE_URL` | api-server | Postgres connection string |
 | `JWT_SECRET` | api-server | Signs access tokens — **server will not boot without it** |
-| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` | api-server | E-mail: links for a new password, trip receipts and SOS e-mails to the admins (optional on your own computer) |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` | api-server | Email: links for a new password, trip receipts and SOS emails to the admins (optional on your own computer) |
+| `SMTP_DAILY_LIMIT` | api-server | How many emails the mail account may send in a day; the last 100 are kept for an SOS. `300` when it is not set |
 | `REDIS_URL` | api-server | Driver geo-index and live tracking |
 | `GOOGLE_PLACES_API_KEY` | api-server | Server-side proxy for place search; asked only when our own list of places has no answer |
 | `GOOGLE_MAPS_SERVER_API_KEY` | api-server | Google Routes road distance and route geometry |

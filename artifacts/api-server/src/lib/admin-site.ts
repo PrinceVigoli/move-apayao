@@ -3,7 +3,7 @@ const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const PLAIN_HOST = new RegExp(`^(?:${LABEL}\\.)+(?!\\d+$)${LABEL}$`, "i");
 
 /**
- * The full address of a page of the admin page, for a link in an e-mail or in
+ * The full address of a page of the admin page, for a link in an email or in
  * the app. DASHBOARD_DOMAIN is set on the live server. Null without a plain
  * host name there: the caller then says the way in words.
  */
