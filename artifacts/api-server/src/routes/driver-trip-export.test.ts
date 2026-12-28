@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Request, Response } from "express";
 import type { AdminScope } from "../lib/admin-scope";
-import { buildTrikeExport } from "../lib/trip-export";
+import { LEGACY_DEFAULT_FARE_POLICY } from "../lib/fare";
+import { buildTrikeExport, type TripExportDocument } from "../lib/trip-export";
 import { DriverNotFound } from "../lib/trip-export-db";
 import router, { adminTripExportHandler, ownTripExportHandler, type TripExportAudit, type TripExportDeps } from "./driver-trip-export";
 
@@ -19,6 +20,7 @@ interface Captured {
   loads: { driverId: string; scope?: AdminScope; from: string; to: string }[];
   audits: TripExportAudit[];
   rendered: string[];
+  docs: TripExportDocument[];
   generatedBy: (string | undefined)[];
 }
 
@@ -27,7 +29,7 @@ async function run(
   req: Record<string, unknown>,
   load?: TripExportDeps["load"],
 ): Promise<Captured> {
-  const got: Captured = { status: 0, body: null, headers: {}, loads: [], audits: [], rendered: [], generatedBy: [] };
+  const got: Captured = { status: 0, body: null, headers: {}, loads: [], audits: [], rendered: [], docs: [], generatedBy: [] };
   const deps: TripExportDeps = {
     load:
       load ??
@@ -44,8 +46,9 @@ async function run(
     audit: async (values) => {
       got.audits.push(values);
     },
-    render: async (format, _doc, _out, generatedBy) => {
+    render: async (format, doc, _out, generatedBy) => {
       got.rendered.push(format);
+      got.docs.push(doc);
       got.generatedBy.push(generatedBy);
     },
   };
@@ -142,6 +145,34 @@ test("the admin export passes the account's scope and audits the driver and the 
       metadata: { from: today, to: today, format: "xlsx", scope: "municipality:Luna" },
     },
   ]);
+});
+
+test("the file for the admin of a town does not say where a passenger got off; the province's and the driver's own do", async () => {
+  const load: TripExportDeps["load"] = async (_driverId, range, now, scope) =>
+    buildTrikeExport({
+      driver: { name: "Juan", plate: "ABC 123" },
+      range: { from: range.startDate, to: range.endDate },
+      trips: [{
+        id: 1, completedAt: now, terminalName: "Luna Terminal", pickupLat: 18.3, pickupLon: 121.37, dropoffLat: 18.2456789, dropoffLon: 121.4123456,
+        distanceKm: 3, pickupLegKm: null, travelledKm: 3.2, travelledKmSource: "gps", passengerCount: 1, fareAmount: 64, rating: 5,
+        policy: LEGACY_DEFAULT_FARE_POLICY,
+      }],
+      walkUps: [],
+      generatedAt: now,
+      forOffice: scope != null,
+    });
+  const file = ({ docs }: Captured) => ({ headers: docs[0]!.columns.map((c) => c.header), rows: JSON.stringify(docs[0]!.rows) });
+  const luna = file(await admin({ role: "municipal_admin" }, { id: DRIVER_ID }, LUNA, load));
+  const province = file(await admin({ role: "admin" }, { id: DRIVER_ID }, { kind: "province" }, load));
+  const mine = file(await run(ownTripExportHandler, { user: { id: "driver-1", role: "driver" }, query: { from: today, to: today, format: "xlsx" }, params: {} }, load));
+
+  assert.deepEqual(luna.headers, province.headers.filter((h) => h !== "Drop-off"));
+  assert.ok(!luna.rows.includes("18.25, 121.41"), "nor in the rows");
+  assert.ok(luna.rows.includes("Luna Terminal"), "where they got on stays");
+  for (const full of [province, mine]) {
+    assert.ok(full.headers.includes("Drop-off"));
+    assert.ok(full.rows.includes("18.25, 121.41"));
+  }
 });
 
 test("a driver outside the admin's town is 404, with no file and no audit", async () => {

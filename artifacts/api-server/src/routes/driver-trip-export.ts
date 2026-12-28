@@ -10,6 +10,7 @@ import { REPORT_CONTENT_TYPES, type ReportFormat } from "../lib/reports/range";
 import {
   resolveTripExportRequest,
   tripExportFilename,
+  withoutDropoff,
   type TripExportDocument,
 } from "../lib/trip-export";
 import { DriverNotFound, loadTripExport } from "../lib/trip-export-db";
@@ -26,8 +27,8 @@ import { writeTripExport } from "../lib/trip-export-render";
  * - GET /admin/drivers/:id/trips/export: the same file for the dashboard's
  *   driver Earnings tab, with the passengers' ratings (a driver's own file
  *   has none). requireAdminScope(): a municipal admin gets only their own
- *   town's drivers (any other is 404). Audited as
- *   `admin.driver_trips_exported`.
+ *   town's drivers (any other is 404), and the file without the column
+ *   "Drop-off". Audited as `admin.driver_trips_exported`.
  *
  * Dates are Manila days, at most 366, `from` not in the future (a later `to`
  * is cut back to today). The file never has a passenger name, phone or id.
@@ -143,6 +144,7 @@ export function adminTripExportHandler(deps: TripExportDeps = appDeps) {
     let doc: TripExportDocument;
     try {
       doc = await deps.load(driverId, request.range, new Date(), scope);
+      if (scope.kind === "municipality") doc = withoutDropoff(doc);
     } catch (err) {
       if (!(err instanceof DriverNotFound)) throw err;
       res.status(404).json({ error: "Driver not found" });

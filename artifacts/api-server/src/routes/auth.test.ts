@@ -12,7 +12,7 @@ import {
   vehicleDriverAssignmentsTable,
   vehicleLocationPointsTable,
 } from "@workspace/db";
-import { RegisterBody } from "./auth";
+import { RegisterBody, officePasswordProblem } from "./auth";
 import { canAccessAnyRole, hasProvincialAdminAccess } from "../middlewares/auth";
 
 const baseRegistration = {
@@ -54,6 +54,16 @@ test("IoT management roles exclude provincial admins", () => {
 
 test("passengers can register without driver credentials", () => {
   assert.equal(RegisterBody.safeParse({ ...baseRegistration, role: "passenger" }).success, true);
+});
+
+test("a new password needs 12 characters for every office account and the usual 8 for the apps", () => {
+  for (const role of ["admin", "superadmin", "municipal_admin", "developer"]) {
+    assert.equal(officePasswordProblem(role, "k".repeat(11)), "Use at least 12 characters for an office account.", role);
+    assert.equal(officePasswordProblem(role, "k".repeat(12)), null, role);
+  }
+  for (const role of ["passenger", "driver_applicant", "driver"]) {
+    assert.equal(officePasswordProblem(role, "k".repeat(8)), null, role);
+  }
 });
 
 test("registration requires explicit acceptance of terms", () => {

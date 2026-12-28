@@ -8,6 +8,7 @@ import {
   buildTrikeExport,
   resolveTripExportRequest,
   tripExportFilename,
+  withoutDropoff,
   type EjeepExportRun,
   type TrikeExportTrip,
   type WalkUpExportTrip,
@@ -294,6 +295,27 @@ test("an e-jeep period with no runs is empty", () => {
   const doc = buildEjeepExport({ driver, range, runs: [], generatedAt: now });
   assert.equal(doc.empty, true);
   assert.deepEqual(doc.totals, { count: 0, km: 0, passengers: 0, fare: null });
+});
+
+// ---------------------------------------------------------------------------
+// The file for the admin of a town
+
+test("without the drop-off: the column and every place are gone, the rest of the file is the same", () => {
+  const doc = buildTrikeExport({ driver, range, trips: [trip()], walkUps: [walkUp({ endLat: 18.11, endLon: 121.22 })], generatedAt: now, forOffice: true });
+  const forTown = withoutDropoff(doc);
+  assert.deepEqual(forTown.columns, doc.columns.filter((c) => c.header !== "Drop-off"));
+  assert.equal(forTown.columns.length, doc.columns.length - 1);
+  for (const place of ["18.25, 121.41", "18.11, 121.22"]) {
+    assert.ok(JSON.stringify(doc).includes(place), place);
+    assert.ok(!JSON.stringify(forTown).includes(place), place);
+  }
+  assert.deepEqual(forTown.rows.map((r) => [r.pickup, r.fare, r.rating]), [["18.3, 121.37", 74, 5], ["Luna Terminal", 50, null]]);
+  assert.deepEqual({ ...forTown, columns: doc.columns, rows: doc.rows }, doc);
+});
+
+test("without the drop-off: an e-jeep file never had one and stays as it is", () => {
+  const doc = buildEjeepExport({ driver, range, runs: [run()], generatedAt: now });
+  assert.deepEqual(withoutDropoff(doc), doc);
 });
 
 test("the PDF footer wording is the Part 19 text", () => {

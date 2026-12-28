@@ -446,8 +446,8 @@ export async function revokeRefreshToken(rawToken: string, on: Pick<typeof db, "
   return rows[0]?.user_id ?? null;
 }
 
-export async function revokeAllUserSessions(userId: string): Promise<void> {
-  await db
+export async function revokeAllUserSessions(userId: string, on: Pick<typeof db, "update"> = db): Promise<void> {
+  await on
     .update(refreshTokensTable)
     .set({ revokedAt: new Date() })
     .where(and(eq(refreshTokensTable.userId, userId), isNull(refreshTokensTable.revokedAt)));

@@ -27,6 +27,7 @@ import {
   RefreshTokenError,
   hashToken,
 } from "../lib/tokens";
+import { adminSiteUrl } from "../lib/admin-site";
 import { sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
@@ -78,6 +79,16 @@ async function takeAccountOutOfDriverPool(userId: string): Promise<void> {
 
 /** Length beats character-class rules; keep the floor simple and honest. */
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters").max(200);
+
+/** An office account reads and changes what belongs to everybody, so it needs more than the 8 of the apps. */
+const OFFICE_PASSWORD_MIN = 12;
+
+/** Why an account of this role can't take this new password; null when it can. */
+export function officePasswordProblem(role: string, password: string): string | null {
+  return DASHBOARD_ROLES.has(role) && password.length < OFFICE_PASSWORD_MIN
+    ? `Use at least ${OFFICE_PASSWORD_MIN} characters for an office account.`
+    : null;
+}
 
 const phoneSchema = z
   .string()
@@ -577,9 +588,19 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
     return;
   }
 
+  const tokenHash = hashToken(parsed.data.token);
   const passwordHash = await hashPassword(parsed.data.password);
 
-  const consumed = await db.transaction(async (trx) => {
+  const outcome = await db.transaction(async (trx) => {
+    // The account is locked before its link, as when an account is switched
+    // off (admin-users.ts): in different orders the two could deadlock.
+    const [account] = await trx
+      .select({ role: usersTable.role, isActive: usersTable.isActive })
+      .from(usersTable)
+      .innerJoin(passwordResetTokensTable, eq(passwordResetTokensTable.userId, usersTable.id))
+      .where(eq(passwordResetTokensTable.tokenHash, tokenHash))
+      .for("no key update", { of: usersTable });
+
     // Serialise consumers of this token. Without the row lock, two requests
     // can both pass the unused check and race to set different passwords.
     const [row] = await trx
@@ -587,13 +608,18 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
       .from(passwordResetTokensTable)
       .where(
         and(
-          eq(passwordResetTokensTable.tokenHash, hashToken(parsed.data.token)),
+          eq(passwordResetTokensTable.tokenHash, tokenHash),
           isNull(passwordResetTokensTable.usedAt),
         ),
       )
       .for("update");
 
-    if (!row || row.expiresAt.getTime() < Date.now()) return null;
+    if (!row || row.expiresAt.getTime() < Date.now() || !account?.isActive) return null;
+
+    // Only here, where the link is known to be good: nobody else may learn that
+    // it is an office account. Nothing is written yet, so the link still works.
+    const problem = officePasswordProblem(account.role, parsed.data.password);
+    if (problem) return { problem };
 
     const [claimed] = await trx
       .update(passwordResetTokensTable)
@@ -621,21 +647,30 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
           isNull(passwordResetTokensTable.usedAt),
         ),
       );
-    return { userId: row.userId };
+    return { userId: row.userId, office: DASHBOARD_ROLES.has(account.role) };
   });
 
-  if (!consumed) {
+  if (!outcome) {
     res.status(400).json({ error: "This reset link is invalid or has expired" });
+    return;
+  }
+  if ("problem" in outcome) {
+    res.status(400).json({ error: outcome.problem });
     return;
   }
 
   // A password change must end existing sessions, or whoever already had
   // access keeps it — which defeats the point of resetting.
-  await revokeAllUserSessions(consumed.userId);
-  await takeAccountOutOfDriverPool(consumed.userId);
+  await revokeAllUserSessions(outcome.userId);
+  await takeAccountOutOfDriverPool(outcome.userId);
 
-  req.log.info({ userId: consumed.userId }, "Password reset completed");
-  res.json({ message: "Password updated. Please sign in with your new password." });
+  req.log.info({ userId: outcome.userId }, "Password reset completed");
+  // The website shows this sentence: only here it is known whose link it was.
+  res.json(
+    outcome.office
+      ? { message: "Your password has been changed. You can now sign in on the admin page.", officeSignInUrl: adminSiteUrl("/login") }
+      : { message: "Your password has been changed. You can now return to the passenger or driver app and sign in.", officeSignInUrl: null },
+  );
 });
 
 const ChangePasswordBody = z.object({
@@ -652,6 +687,12 @@ router.post(
     const parsed = ChangePasswordBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request" });
+      return;
+    }
+
+    const problem = officePasswordProblem(authReq.user.role, parsed.data.newPassword);
+    if (problem) {
+      res.status(400).json({ error: problem });
       return;
     }
 
