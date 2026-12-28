@@ -11,8 +11,6 @@ import {
   canResolveSos,
   canSeeSos,
   detectNewSos,
-  formatAccuracy,
-  formatLocationAge,
   formatSosPosition,
   latestPointAccuracy,
   minutesAgo,
@@ -25,7 +23,6 @@ import {
   sosDetailId,
   sosDetailPath,
   sosSoundDecision,
-  sosTime,
   sosTitle,
   trailPath,
   type SosLike,
@@ -152,7 +149,7 @@ test("minutes ago never goes negative and survives bad input", () => {
   assert.equal(minutesAgo("nonsense", SERVER), 0)
 })
 
-test("banner state: open SOS persist; acknowledged and resolved leave the alert", () => {
+test("banner state: an SOS stays until somebody takes it or it is closed", () => {
   const none = sosBannerState([], SERVER)
   assert.equal(none.open.length, 0)
   assert.equal(none.headline, null)
@@ -162,17 +159,45 @@ test("banner state: open SOS persist; acknowledged and resolved leave the alert"
   assert.equal(one.open.length, 1)
 
   const many = sosBannerState([sos(3), sos(2, { status: "reviewing" }), sos(1)], SERVER)
-  assert.equal(many.headline, "2 open SOS alerts")
-  assert.deepEqual(many.open.map((item) => item.id), [3, 1], "newest first, acknowledged ones left out")
-  assert.equal(many.handlingCount, 1)
+  assert.equal(many.headline, "2 SOS are waiting")
+  assert.deepEqual(many.open.map((item) => item.id), [3, 1], "newest first, those that somebody has taken left out")
 
   const handled = sosBannerState([sos(2, { status: "reviewing" })], SERVER)
   assert.equal(handled.open.length, 0)
   assert.equal(handled.headline, null)
-  assert.equal(handled.handlingCount, 1)
+  assert.ok(handled.handling)
 
   // A resolved SOS (any stray in the list) never shows.
-  assert.equal(sosBannerState([sos(4, { status: "resolved" })], SERVER).handlingCount, 0)
+  assert.equal(sosBannerState([sos(4, { status: "resolved" })], SERVER).handling, null)
+})
+
+test("the banner says who takes care of which SOS and leads to it", () => {
+  const taken = (id: number, admin: string | null, driver: string | null) =>
+    sos(id, { status: "reviewing", acknowledgedBy: { name: admin }, driver: { name: driver } })
+  const handling = (...items: SosLike[]) => sosBannerState(items, SERVER).handling
+
+  assert.deepEqual(handling(taken(7, "Rosa Tamayo", "Wilma Accad")), {
+    text: "Rosa Tamayo takes care of the SOS from Wilma Accad.",
+    path: "/sos/7",
+  })
+  assert.equal(handling(taken(7, null, null))!.text, "An admin takes care of the SOS from a driver.")
+  assert.equal(handling(taken(7, "  ", " "))!.text, "An admin takes care of the SOS from a driver.")
+  assert.equal(handling(sos(7, { status: "reviewing", acknowledgedBy: null }))!.text, "An admin takes care of the SOS from Driver 7.")
+  assert.deepEqual(handling(taken(7, "Rosa Tamayo", "Wilma Accad"), taken(8, null, null)), {
+    text: "2 SOS are being taken care of.",
+    path: "/sos",
+  })
+  assert.equal(handling(), null)
+})
+
+test("the banner says in words where the driver is, once that is known", () => {
+  const near = { name: "Tumog", municipality: "Luna", distanceM: 1_840, direction: "southwest" } as const
+  const [item] = sosBannerState([sos(1, { latestLocation: { near } })], SERVER).open
+  assert.equal(item!.place, "About 1.8 km southwest of Tumog, Luna")
+  // No position yet, no known place near it, and a server that does not send it yet.
+  for (const latestLocation of [null, { near: null }, {}, undefined]) {
+    assert.equal(sosBannerState([sos(1, { latestLocation })], SERVER).open[0]!.place, null)
+  }
 })
 
 test("screen-reader announcement names each new SOS once", () => {
@@ -180,8 +205,13 @@ test("screen-reader announcement names each new SOS once", () => {
   assert.equal(sosAnnouncement([sos(1)]), "New SOS from Driver 1, ABC 1.")
   assert.equal(
     sosAnnouncement([sos(1), sos(2, { driver: { name: null }, plate: null })]),
-    "2 new SOS alerts: Driver 1, ABC 1; Unknown driver, No plate.",
+    "2 new SOS: Driver 1, ABC 1; Unknown driver, No plate.",
   )
+})
+
+test("somebody who hears the page is told the place too", () => {
+  const near = { name: "Tumog", municipality: "Luna", distanceM: 100, direction: "north" } as const
+  assert.equal(sosAnnouncement([sos(1, { latestLocation: { near } })]), "New SOS from Driver 1, ABC 1. Near Tumog, Luna.")
 })
 
 test("tab title flashes while an SOS is open and restores after", () => {
@@ -194,51 +224,71 @@ test("tab title flashes while an SOS is open and restores after", () => {
 
 // --- 409 and other error copy ------------------------------------------------------
 
-test("409 SOS_ALREADY_ACKNOWLEDGED names the admin who got there first", () => {
-  const copy = sosActionErrorCopy(
-    { status: 409, data: { code: "SOS_ALREADY_ACKNOWLEDGED", error: "x", sos: { acknowledgedBy: { id: "a2", name: "Maria Admin" } } } },
-    "acknowledge",
+test("a second admin reads who has taken the SOS", () => {
+  const taken = (sos: unknown) => sosActionErrorCopy({ status: 409, data: { code: "SOS_ALREADY_ACKNOWLEDGED", error: "x", sos } }, "acknowledge")
+  assert.deepEqual(taken({ acknowledgedBy: { id: "a2", name: "Rosa Tamayo" } }), {
+    title: "Already taken",
+    description: "Rosa Tamayo has already taken this SOS.",
+  })
+  for (const nameless of [{ acknowledgedBy: { id: "a2", name: null } }, { acknowledgedBy: "a2" }, undefined]) {
+    assert.equal(taken(nameless).description, "Another admin has already taken this SOS.")
+  }
+})
+
+test("who comes too late reads who closed the SOS: an admin or the driver", () => {
+  const closed = (data: object, action: "acknowledge" | "resolve" = "resolve") =>
+    sosActionErrorCopy({ status: 409, data: { code: "SOS_CLOSED", error: "x", ...data } }, action)
+  assert.deepEqual(closed({ sos: { cancelledByReporter: false, resolvedBy: { id: "a2", name: "Rosa Tamayo" } } }, "acknowledge"), {
+    title: "Already closed",
+    description: "Rosa Tamayo has already closed this SOS.",
+  })
+  // The answer to closing names nobody, only an id.
+  assert.equal(closed({ report: { cancelledByReporter: false, resolvedBy: "a2" } }).description, "This SOS is already closed.")
+  assert.equal(
+    closed({ report: { cancelledByReporter: true, resolvedBy: "driver-1" } }).description,
+    "The driver ended it: \"I'm safe\".",
   )
-  assert.equal(copy.title, "Already acknowledged")
-  assert.match(copy.description, /Maria Admin acknowledged this SOS first/)
-
-  // The incident PATCH carries `report`, whose acknowledgedBy is an id only.
-  const patch = sosActionErrorCopy(
-    { status: 409, data: { code: "SOS_ALREADY_ACKNOWLEDGED", report: { acknowledgedBy: "a2" } } },
-    "resolve",
+  // The driver's name is not that of an admin who closed it.
+  assert.equal(
+    closed({ sos: { cancelledByReporter: true, resolvedBy: { id: "driver-1", name: "Wilma Accad" } } }, "acknowledge").description,
+    "The driver ended it: \"I'm safe\".",
   )
-  assert.match(patch.description, /Another admin acknowledged this SOS first/)
 })
 
-test("409 SOS_CLOSED says who closed it: the driver or the office", () => {
-  const resolved = sosActionErrorCopy({ status: 409, data: { code: "SOS_CLOSED", sos: { cancelledByReporter: false } } }, "acknowledge")
-  assert.equal(resolved.title, "SOS already closed")
-  assert.match(resolved.description, /already resolved/)
+test("a failed press says what failed and what to do, without words from the machine", () => {
+  const offline = sosActionErrorCopy(new TypeError("Failed to fetch"), "acknowledge")
+  assert.equal(offline.title, "Could not take the SOS")
+  assert.equal(offline.description, "The server did not answer. Check your connection and try again.")
+  assert.equal(sosActionErrorCopy(null, "resolve").title, "Could not close the SOS")
 
-  const cancelled = sosActionErrorCopy({ status: 409, data: { code: "SOS_CLOSED", report: { cancelledByReporter: true } } }, "resolve")
-  assert.match(cancelled.description, /driver cancelled this SOS/)
+  const broken = sosActionErrorCopy({ status: 500, data: { error: "relation does not exist" }, message: "HTTP 500" }, "resolve")
+  assert.equal(broken.title, "Could not close the SOS")
+  assert.equal(broken.description, "The server has a problem. Try again in a moment.")
+
+  assert.equal(
+    sosActionErrorCopy({ status: 409, data: { error: "Something changed" } }, "acknowledge").description,
+    "This SOS has just changed. Look at it again, then try once more.",
+  )
+  assert.deepEqual(sosActionErrorCopy({ status: 404, data: { code: "SOS_NOT_FOUND" } }, "acknowledge"), {
+    title: "SOS not found",
+    description: "This SOS does not exist any more, or it is not in your town.",
+  })
+  assert.equal(sosActionErrorCopy({ status: 403 }, "resolve").description, "Only the provincial office can close an SOS.")
+  assert.equal(sosActionErrorCopy({ status: 403 }, "acknowledge").description, "Your account can't take an SOS.")
 })
 
-test("other 409s, 404, 403 and network errors", () => {
-  const other = sosActionErrorCopy({ status: 409, data: { error: "Something changed" } }, "acknowledge")
-  assert.equal(other.description, "Something changed")
-  assert.match(sosActionErrorCopy({ status: 409, data: null }, "resolve").description, /Refresh/)
-
-  const missing = sosActionErrorCopy({ status: 404, data: { code: "SOS_NOT_FOUND" } }, "acknowledge")
-  assert.equal(missing.title, "SOS not found")
-  assert.match(missing.description, /outside your area/)
-
-  assert.match(sosActionErrorCopy({ status: 403 }, "resolve").description, /provincial admins/)
-  assert.equal(sosActionErrorCopy(new TypeError("Failed to fetch"), "acknowledge").title, "Could not acknowledge SOS")
-  assert.equal(sosActionErrorCopy(new TypeError("Failed to fetch"), "resolve").description, "Failed to fetch")
-  assert.equal(sosActionErrorCopy(null, "resolve").title, "Could not resolve SOS")
-})
-
-test("success copy, including the same admin's replay", () => {
-  assert.equal(sosActionSuccessCopy("acknowledge", false).title, "SOS acknowledged")
-  assert.equal(sosActionSuccessCopy("acknowledge", true).title, "Already acknowledged by you")
-  assert.equal(sosActionSuccessCopy("resolve", false).title, "SOS resolved")
-  assert.equal(sosActionSuccessCopy("resolve", true).title, "SOS resolved")
+test("a press that worked says what happens on the driver's phone", () => {
+  assert.deepEqual(sosActionSuccessCopy("acknowledge", false), {
+    title: "You take care of this SOS",
+    description: "The driver's phone shows that the office is responding. Call the driver now.",
+  })
+  // Pressed twice, or sent again after the connection broke.
+  assert.equal(sosActionSuccessCopy("acknowledge", true).title, "You have already taken this SOS")
+  assert.deepEqual(sosActionSuccessCopy("resolve", false), {
+    title: "The SOS is closed",
+    description: "The driver's phone goes back to its normal screen.",
+  })
+  assert.deepEqual(sosActionSuccessCopy("resolve", true), sosActionSuccessCopy("resolve", false))
 })
 
 // --- position and trail formatting --------------------------------------------------
@@ -250,21 +300,6 @@ test("position formatting, with null for an SOS without a fix", () => {
   assert.equal(formatSosPosition(undefined, 121), LOCATION_UNKNOWN)
   assert.equal(formatSosPosition(Number.NaN, 121), LOCATION_UNKNOWN)
   assert.equal(LOCATION_UNKNOWN, "Location unknown")
-})
-
-test("accuracy and age labels", () => {
-  assert.equal(formatAccuracy(12.4), "±12 m")
-  assert.equal(formatAccuracy(0), "±0 m")
-  assert.equal(formatAccuracy(1500), "±1.5 km")
-  assert.equal(formatAccuracy(null), null)
-  assert.equal(formatAccuracy(-1), null)
-
-  assert.equal(formatLocationAge(5), "just now")
-  assert.equal(formatLocationAge(45), "45 s ago")
-  assert.equal(formatLocationAge(180), "3 min ago")
-  assert.equal(formatLocationAge(2 * 3600 + 5 * 60), "2 h 5 min ago")
-  assert.equal(formatLocationAge(null), "age unknown")
-  assert.equal(formatLocationAge(-4), "just now")
 })
 
 test("trail path keeps valid points in order", () => {
@@ -290,12 +325,6 @@ test("the latest position's accuracy comes from its trail point", () => {
   assert.equal(latestPointAccuracy({ capturedAt: "2026-12-17T03:00:00Z" }, points), null, "a point not stored in the trail")
   assert.equal(latestPointAccuracy(null, points), null)
   assert.equal(latestPointAccuracy({ capturedAt: null }, points), null)
-})
-
-test("times are on the Manila clock", () => {
-  // 17:30 UTC on the 16th is 01:30 on the 17th in Manila.
-  assert.match(sosTime("2026-12-16T17:30:00Z"), /Dec 17, 2026.*1:30:00\s?am \(Manila\)/i)
-  assert.equal(sosTime(null), "—")
 })
 
 // --- feed health, polling, map framing (fix round 1) ------------------------------

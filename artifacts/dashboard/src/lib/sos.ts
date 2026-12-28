@@ -1,14 +1,16 @@
 /**
  * Driver SOS in the dashboard (Part 17, Task 45): the pure rules behind the
- * global banner, its sound and tab-title flash, the SOS detail view and its
- * Acknowledge / Resolve actions. Pure, so they are tested without a browser.
+ * global banner, its sound and tab-title flash, the page of one SOS and what
+ * "I take it" and "Close the SOS" answer. Pure, so they are tested without a
+ * browser.
  *
  * Polling `GET /admin/sos/active` every 10 s is the source of truth. Staff
  * push is throttled after 3 SOS per driver in 10 minutes, so nothing here
  * depends on push.
  */
 
-import { formatChatTime } from "./trip-chat"
+import type { AdminSosNear } from "@workspace/api-client-react"
+import { placeWords } from "./sos-words"
 
 export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"
@@ -112,6 +114,8 @@ export interface SosLike {
   plate: string | null
   acknowledgedBy: { name: string | null } | null
   cancelledByReporter: boolean
+  /** Without `near` from a server that is some seconds older than this page. */
+  latestLocation?: { near?: AdminSosNear | null } | null
 }
 
 export interface TrailPointLike {
@@ -191,12 +195,12 @@ export function sosSoundDecision(input: {
 export const SOS_REPEAT_MS = 20_000
 
 /**
- * Whether the tone should play again now. It repeats every minute while at
- * least one SOS is unacknowledged, counted from the last time the tone
+ * Whether the tone should play again now. It repeats every `SOS_REPEAT_MS`
+ * while nobody has taken an SOS, counted from the last time the tone
  * played (a new SOS's own beep included, so there is never a double beep).
  * Never when muted, when nothing is open or while audio is locked. With no
- * play yet (`lastPlayedAt` null, e.g. just unmuted) it is not due: the caller
- * starts the clock, so turning sound on waits a minute instead of bursting.
+ * play yet (`lastPlayedAt` null) it is not due: the caller starts the clock,
+ * so the tone never comes in a burst.
  */
 export function sosRepeatDue(input: {
   openCount: number
@@ -235,36 +239,59 @@ export function sosBannerLine(item: SosLike, serverTime: string): string {
   return `SOS: ${driverName(item)} · ${plateLabel(item)} · ${agoLabel(minutesAgo(item.createdAt, serverTime))}`
 }
 
+/** The driver inside a sentence. */
+function theDriver(item: Pick<SosLike, "driver">): string {
+  return item.driver.name?.trim() || "a driver"
+}
+
 export interface SosBannerItem {
   id: number
   line: string
+  /** "Wilma Accad", or "a driver": for "the SOS from …". */
+  driver: string
+  /** Where the driver is, in words; null while that is not known. */
+  place: string | null
 }
 
 export interface SosBannerState {
-  /** Unacknowledged SOS, newest first (the server's order). The banner shows these. */
+  /** SOS that nobody has taken yet, newest first (the server's order). The banner shows these. */
   open: SosBannerItem[]
-  /** Acknowledged SOS still being handled. */
-  handlingCount: number
+  /** Who takes care of which SOS and where to read about it; null while nobody does. */
+  handling: { text: string; path: string } | null
   /** The banner's main line, or null when nothing is waiting for an admin. */
   headline: string | null
 }
 
-/** The banner stays up until every SOS is acknowledged or resolved. */
+/** The banner stays up until every SOS is taken or closed. */
 export function sosBannerState(items: readonly SosLike[], serverTime: string): SosBannerState {
   const open = items
     .filter((item) => item.status === "open")
-    .map((item) => ({ id: item.id, line: sosBannerLine(item, serverTime) }))
-  const handlingCount = items.filter((item) => item.status === "reviewing").length
-  const headline = open.length === 0 ? null : open.length === 1 ? open[0]!.line : `${open.length} open SOS alerts`
-  return { open, handlingCount, headline }
+    .map((item) => ({
+      id: item.id,
+      line: sosBannerLine(item, serverTime),
+      driver: theDriver(item),
+      place: placeWords(item.latestLocation?.near),
+    }))
+  const headline = open.length === 0 ? null : open.length === 1 ? open[0]!.line : `${open.length} SOS are waiting`
+  return { open, handling: handlingLine(items.filter((item) => item.status === "reviewing")), headline }
+}
+
+function handlingLine(taken: readonly SosLike[]): SosBannerState["handling"] {
+  const [first] = taken
+  if (!first) return null
+  if (taken.length > 1) return { text: `${taken.length} SOS are being taken care of.`, path: SOS_LIST_PATH }
+  const admin = first.acknowledgedBy?.name?.trim() || "An admin"
+  return { text: `${admin} takes care of the SOS from ${theDriver(first)}.`, path: sosDetailPath(first.id) }
 }
 
 /** The text of the screen-reader alert for newly arrived SOS ("" when none). */
 export function sosAnnouncement(newItems: readonly SosLike[]): string {
   if (newItems.length === 0) return ""
   const describe = (item: SosLike) => `${driverName(item)}, ${plateLabel(item)}`
-  if (newItems.length === 1) return `New SOS from ${describe(newItems[0]!)}.`
-  return `${newItems.length} new SOS alerts: ${newItems.map(describe).join("; ")}.`
+  if (newItems.length > 1) return `${newItems.length} new SOS: ${newItems.map(describe).join("; ")}.`
+  const [item] = newItems as [SosLike]
+  const place = placeWords(item.latestLocation?.near)
+  return `New SOS from ${describe(item)}.${place ? ` ${place}.` : ""}`
 }
 
 /** The tab title on each flash tick: alternates while any SOS is unacknowledged. */
@@ -285,73 +312,80 @@ export interface SosCopy {
 interface ErrorLike {
   status?: unknown
   data?: unknown
-  message?: unknown
 }
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
 }
 
+/** The name inside `{ id, name }`; "" for a bare id, which some answers carry instead. */
+function nameOf(person: unknown): string {
+  const { name } = record(person)
+  return typeof name === "string" ? name.trim() : ""
+}
+
 /**
- * Copy for a failed Acknowledge (`POST /admin/sos/:id/acknowledge`, 409s
- * carry `sos`) or Resolve (`PATCH /incidents/:id`, 409s carry `report`).
- * Every failure is followed by a refetch, so the view catches up.
+ * What a failed "I take it" (`POST /admin/sos/:id/acknowledge`, 409s carry
+ * `sos`) or "Close the SOS" (`PATCH /incidents/:id`, 409s carry `report`)
+ * says. Without a status the answer never came: it can have worked all the
+ * same, and trying again is safe, because the server answers the same admin
+ * twice with yes.
  */
 export function sosActionErrorCopy(error: unknown, action: SosAction): SosCopy {
   const e = record(error) as ErrorLike
-  const status = typeof e.status === "number" ? e.status : null
   const data = record(e.data)
-  const code = typeof data.code === "string" ? data.code : null
   const subject = record(data.sos ?? data.report)
-  const serverMessage = typeof data.error === "string" && data.error.trim() ? data.error.trim() : null
 
-  if (status === 409 && code === "SOS_ALREADY_ACKNOWLEDGED") {
-    const by = record(subject.acknowledgedBy)
-    const name = typeof by.name === "string" && by.name.trim() ? by.name.trim() : "Another admin"
+  if (e.status === 409 && data.code === "SOS_ALREADY_ACKNOWLEDGED") {
     return {
-      title: "Already acknowledged",
-      description: `${name} acknowledged this SOS first. It is being handled.`,
+      title: "Already taken",
+      description: `${nameOf(subject.acknowledgedBy) || "Another admin"} has already taken this SOS.`,
     }
   }
-  if (status === 409 && code === "SOS_CLOSED") {
+  if (e.status === 409 && data.code === "SOS_CLOSED") {
+    const by = nameOf(subject.resolvedBy)
     return {
-      title: "SOS already closed",
+      title: "Already closed",
       description:
         subject.cancelledByReporter === true
-          ? "The driver cancelled this SOS (\"I'm safe\"). Nothing more to do."
-          : "This SOS was already resolved. Nothing more to do.",
+          ? "The driver ended it: \"I'm safe\"."
+          : by
+            ? `${by} has already closed this SOS.`
+            : "This SOS is already closed.",
     }
   }
-  if (status === 409) {
-    return { title: "SOS changed", description: serverMessage ?? "This SOS changed. Refresh and try again." }
-  }
-  if (status === 404) {
+  if (e.status === 404) {
     return {
       title: "SOS not found",
-      description: "This SOS is outside your area or no longer exists.",
+      description: "This SOS does not exist any more, or it is not in your town.",
     }
   }
-  if (status === 403) {
+  if (e.status === 403) {
     return {
       title: "Not allowed",
       description:
-        action === "resolve" ? "Only provincial admins can resolve an SOS." : "Your role can't act on this SOS.",
+        action === "resolve" ? "Only the provincial office can close an SOS." : "Your account can't take an SOS.",
     }
   }
   return {
-    title: action === "acknowledge" ? "Could not acknowledge SOS" : "Could not resolve SOS",
+    title: action === "acknowledge" ? "Could not take the SOS" : "Could not close the SOS",
     description:
-      serverMessage ?? (typeof e.message === "string" && e.message ? e.message : "Check your connection and try again."),
+      e.status === 409
+        ? "This SOS has just changed. Look at it again, then try once more."
+        : typeof e.status === "number"
+          ? "The server has a problem. Try again in a moment."
+          : "The server did not answer. Check your connection and try again.",
   }
 }
 
 export function sosActionSuccessCopy(action: SosAction, replay: boolean): SosCopy {
-  if (action === "acknowledge") {
-    return replay
-      ? { title: "Already acknowledged by you", description: "This SOS is marked as being handled." }
-      : { title: "SOS acknowledged", description: "The driver's app now shows that the office is responding." }
+  if (action === "resolve") {
+    return { title: "The SOS is closed", description: "The driver's phone goes back to its normal screen." }
   }
-  return { title: "SOS resolved", description: "The SOS is closed and the driver's app leaves the SOS screen." }
+  return {
+    title: replay ? "You have already taken this SOS" : "You take care of this SOS",
+    description: "The driver's phone shows that the office is responding. Call the driver now.",
+  }
 }
 
 // --- position and trail ------------------------------------------------------------------
@@ -364,24 +398,6 @@ function finite(value: unknown): value is number {
 export function formatSosPosition(lat: number | null | undefined, lon: number | null | undefined): string {
   if (!finite(lat) || !finite(lon)) return LOCATION_UNKNOWN
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`
-}
-
-export function formatAccuracy(meters: number | null | undefined): string | null {
-  if (!finite(meters) || meters < 0) return null
-  if (meters >= 1000) return `±${(meters / 1000).toFixed(1)} km`
-  return `±${Math.round(meters)} m`
-}
-
-export function formatLocationAge(seconds: number | null | undefined): string {
-  if (!finite(seconds)) return "age unknown"
-  const s = Math.max(0, Math.floor(seconds))
-  if (s < 10) return "just now"
-  if (s < 60) return `${s} s ago`
-  const minutes = Math.floor(s / 60)
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest ? `${hours} h ${rest} min ago` : `${hours} h ago`
 }
 
 /** The trail as map points, oldest first, skipping any malformed point. */
@@ -402,9 +418,4 @@ export function latestPointAccuracy(
   if (!Number.isFinite(at)) return null
   const match = (points ?? []).find((p) => Date.parse(p.capturedAt) === at)
   return match && finite(match.accuracyM) ? match.accuracyM : null
-}
-
-/** A time on the Manila clock, or an em dash. */
-export function sosTime(iso: string | null | undefined): string {
-  return iso ? formatChatTime(iso) : "—"
 }

@@ -1,0 +1,111 @@
+import { elementsIn, textOf } from "../test-support/render"
+import assert from "node:assert/strict"
+import test from "node:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { SOUND_REFUSED, alarmLine } from "./sos-alarm"
+
+const ringing = { loaded: true, feedOk: true, muted: false, running: true, phone: false }
+
+test("a computer says whether it can ring, and what a click does about it", () => {
+  assert.deepEqual(alarmLine(ringing), {
+    tone: "good",
+    text: "This computer rings when an SOS comes. Keep this page open and the computer awake.",
+    button: "Test",
+  })
+  assert.deepEqual(alarmLine({ ...ringing, running: false }), {
+    tone: "warning",
+    text: "This computer can't ring for an SOS yet.",
+    button: "Turn the sound on",
+  })
+  assert.deepEqual(alarmLine({ ...ringing, muted: true }), {
+    tone: "warning",
+    text: "The SOS sound is switched off on this computer.",
+    button: "Turn the sound on",
+  })
+})
+
+test("a phone promises less: it rings only with the page on its screen", () => {
+  const phone = { ...ringing, phone: true }
+  assert.deepEqual(alarmLine(phone), {
+    tone: "good",
+    text: "This phone rings only while this page is open on the screen.",
+    button: "Test",
+  })
+  assert.equal(alarmLine({ ...phone, running: false })?.text, "This phone can't ring for an SOS yet.")
+  assert.equal(alarmLine({ ...phone, muted: true })?.text, "The SOS sound is switched off on this phone.")
+})
+
+test("a sound that somebody switched off is called so, also when the browser would not play it", () => {
+  assert.match(alarmLine({ ...ringing, muted: true, running: false })!.text, /switched off/)
+})
+
+test("no word about the sound before the first answer, or while the server can't be asked", () => {
+  for (const muted of [true, false]) for (const running of [true, false]) {
+    assert.equal(alarmLine({ ...ringing, muted, running, loaded: false }), null)
+    assert.equal(alarmLine({ ...ringing, muted, running, feedOk: false }), null, "a green line would promise an alarm that can't come")
+  }
+})
+
+// --- how it looks ------------------------------------------------------------------
+
+type LineProps = { line: ReturnType<typeof alarmLine>; refused?: boolean; phone?: boolean }
+
+async function drawn({ line, refused = false, phone = false }: LineProps) {
+  const { SosSoundLine } = await import("../components/sos-sound-line")
+  let presses = 0
+  const props = { line, refused, phone, onPress: () => presses++ }
+  const html = renderToStaticMarkup(createElement(SosSoundLine, props)).replaceAll("&#x27;", "'")
+  const button = elementsIn(SosSoundLine(props)).find((e) => typeof e.props.onClick === "function")!
+  return {
+    html,
+    button,
+    press: () => (button.props.onClick as () => void)(),
+    presses: () => presses,
+    /** What a screen reader reads by itself when it changes. */
+    spoken: /role="status"[^>]*>([^<]*)</.exec(html)![1],
+    /** The room the line keeps: everything that is laid out but not seen. */
+    room: [...html.matchAll(/<span aria-hidden="true" class="[^"]*\binvisible\b[^"]*">([^<]+)<\/span>/g)].map((m) => m[1]),
+  }
+}
+
+test("the line shows its words once, with a crossed loudspeaker while it can't ring", async () => {
+  const off = await drawn({ line: alarmLine({ ...ringing, running: false }) })
+  assert.equal(off.spoken, "This computer can't ring for an SOS yet.")
+  assert.match(off.html, /lucide-volume-x/)
+  assert.match(textOf(off.button), /Turn the sound on$/)
+
+  const on = await drawn({ line: alarmLine(ringing) })
+  assert.match(on.spoken!, /^This computer rings/)
+  assert.match(on.html, /lucide-volume-2/)
+  assert.match(textOf(on.button), /Test the SOS sound$/, "\"Test\" alone says nothing to somebody who only hears the page")
+  on.press()
+  assert.equal(on.presses(), 1)
+})
+
+test("the line keeps its size when the first click on a page starts the sound, so that click does not miss", async () => {
+  const states = [null, alarmLine(ringing), alarmLine({ ...ringing, running: false }), alarmLine({ ...ringing, muted: true })]
+  for (const phone of [false, true]) {
+    const rooms = await Promise.all(states.map((line) => drawn({ line, phone })))
+    for (const { room } of rooms) assert.deepEqual(room, rooms[0]!.room)
+    // The room is that of everything it can say here.
+    for (const running of [true, false]) for (const muted of [true, false]) {
+      assert.ok(rooms[0]!.room.includes(alarmLine({ ...ringing, phone, running, muted })!.text))
+    }
+    assert.ok(rooms[0]!.room.includes(SOUND_REFUSED))
+    assert.ok(rooms[0]!.room.includes("Turn the sound on"))
+  }
+})
+
+test("until the page knows, the line keeps its place and says nothing", async () => {
+  const { html, spoken, button } = await drawn({ line: null })
+  assert.equal(spoken, "")
+  assert.match(String(button.props.className), /(^| )invisible( |$)/, "no button that could be reached with the keyboard")
+  assert.match(html, /^<section[^>]*border-transparent/, "an empty place, no coloured bar without words")
+})
+
+test("when the browser says no, the line says so and what to do", async () => {
+  const warning = alarmLine({ ...ringing, running: false })
+  assert.equal(SOUND_REFUSED, "The browser did not allow the sound. Click the button once more.")
+  assert.equal((await drawn({ line: warning, refused: true })).spoken, SOUND_REFUSED)
+})
