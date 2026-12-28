@@ -19,6 +19,7 @@ import { ToneBadge } from "@/components/status-badge"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { manilaDate } from "@/lib/cancellation"
+import { day } from "@/lib/dates"
 import {
   CLASS_LABEL,
   ESTIMATED_LABEL,
@@ -54,7 +55,7 @@ function CurrentSet({ set }: { set: EnvironmentalFactorSet }) {
       title="Current factor set"
       description={
         <>
-          In effect since {set.effectiveFrom}. Source: {set.sourceNote}
+          In effect since {day(set.effectiveFrom)}. Source: {set.sourceNote}
         </>
       }
       actions={<ToneBadge tone="success" dot>In effect</ToneBadge>}
@@ -146,15 +147,15 @@ function History({ sets, currentId }: { sets: EnvironmentalFactorSet[]; currentI
               <TableRow key={s.id}>
                 <TableCell className="whitespace-nowrap align-top font-medium">
                   <span className="inline-flex items-center gap-2">
-                    {s.effectiveFrom}
+                    {day(s.effectiveFrom)}
                     {s.id === currentId && <ToneBadge tone="success">Current</ToneBadge>}
                   </span>
                 </TableCell>
                 <TableCell className="max-w-md whitespace-pre-wrap break-words align-top">{s.sourceNote}</TableCell>
                 <TableCell className="align-top">
-                  {s.createdByName ?? <span className="text-muted-foreground">System (seed)</span>}
+                  {s.createdByName ?? <span className="text-muted-foreground">Came with the system</span>}
                 </TableCell>
-                <TableCell className="whitespace-nowrap align-top tabular-nums">{manilaDate(new Date(s.createdAt))}</TableCell>
+                <TableCell className="whitespace-nowrap align-top tabular-nums">{day(s.createdAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -268,7 +269,7 @@ function AddFactorSet({
           setForm(initialForm(today, res.set.factors))
           toast({
             title: result.isCorrection ? "Correction saved" : "Factor set added",
-            description: `Effective from ${res.set.effectiveFrom}.`,
+            description: `In effect from ${day(res.set.effectiveFrom)}.`,
           })
         },
         onError: (error) =>
@@ -316,7 +317,7 @@ function AddFactorSet({
           {past && (
             <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/10 p-3">
               <p className="text-sm text-foreground">
-                {form.effectiveFrom} is before today ({today}). Saving it changes the estimates for days that have
+                {day(form.effectiveFrom)} is before today ({day(today)}). Saving it changes the estimates for days that have
                 already passed. The correction is written to the audit log.
               </p>
               <div className="flex items-start gap-2">
@@ -328,7 +329,7 @@ function AddFactorSet({
                   onCheckedChange={(v) => setForm((f) => ({ ...f, correctionConfirmed: v === true }))}
                 />
                 <Label htmlFor={corrId} className="text-sm leading-snug">
-                  This is a correction. Apply these factors from {form.effectiveFrom}.
+                  This is a correction. Apply these factors from {day(form.effectiveFrom)}.
                 </Label>
               </div>
               <FieldError id={corrId} message={errors.correction} />
@@ -469,7 +470,7 @@ export default function EnvironmentPage() {
       <PageHeader
         title="Environmental factors"
         icon={Leaf}
-        description={<>The conversion factors behind the estimated energy, fuel and CO₂ figures. {ESTIMATED_LABEL}.</>}
+        description={<>The numbers used to work out the estimated energy, fuel and CO₂. {ESTIMATED_LABEL}.</>}
         meta="Dates are Manila days"
         actions={
           data && !isError ? (

@@ -76,6 +76,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
 
 const formatPin = (stop: { lat: number | null; lon: number | null }) =>
@@ -269,8 +270,7 @@ export function EtrikeStopsEditor({
           // sees the pre-save list and flags or reloads the old stops.
           queryClient.setQueryData<AdminListEtrikeRoutesResponse>(listKey, (old) => upsertRouteInList(old, result))
           loadRoute(result)
-          const time = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
-          setNotice({ kind: "saved", title: `Stops saved at ${time}`, text: "The saved stops are shown below." })
+          setNotice({ kind: "saved", title: `Stops saved at ${clock(new Date())}`, text: "The saved stops are shown below." })
           afterSaveFocus.current = "notice"
           setConfirmOpen(false)
           toast({ title: "E-trike stops saved" })
@@ -398,7 +398,7 @@ export function EtrikeStopsEditor({
 
       {serverError && (
         <div ref={serverErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ErrorState compact title="The server did not accept these stops" message={serverError} />
+          <ErrorState compact title="The stops were not saved" message={serverError} />
         </div>
       )}
 
@@ -604,7 +604,7 @@ export function EtrikeStopsEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Save the e-trike stops?</AlertDialogTitle>
             <AlertDialogDescription>
-              The passenger and driver apps read the stops from the server, so no app update is needed.
+              The apps show the new stops by themselves. Nobody needs to update an app.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-4 text-sm">
@@ -1058,7 +1058,7 @@ function AddStopDialog({
                 className="flex flex-col gap-2 rounded-md border bg-surface-sunken p-2 text-xs sm:flex-row sm:items-center sm:justify-between"
               >
                 <p className="text-foreground/80">
-                  "{wasRemoved.name}" was removed from this route. Restore it to keep its saved identity and map pin.
+                  "{wasRemoved.name}" was removed from this route. Restore it, so that it stays the same stop with its map pin.
                 </p>
                 <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" onClick={() => onRestore(wasRemoved.id)}>
                   <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />

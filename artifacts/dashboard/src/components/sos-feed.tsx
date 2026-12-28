@@ -59,8 +59,8 @@ export function SosFeedWarning({ message, className = "" }: { message: string | 
     >
       <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
       <span>
-        {message}. Alerts may be missing; retrying every 10 seconds. If this stays, check the connection or sign in
-        again.
+        {message}. An SOS may be missing here. This page tries again every 10 seconds. If this stays, check your
+        connection or sign in again.
       </span>
     </div>
   )

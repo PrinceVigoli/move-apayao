@@ -10,6 +10,8 @@
  * admin can't probe other towns.
  */
 
+import { requestErrorText } from "./request-error"
+
 export type ApprovalStatus = "approved" | "rejected" | "revoked"
 
 export interface ApprovalErrorCopy {
@@ -20,7 +22,6 @@ export interface ApprovalErrorCopy {
 interface ErrorLike {
   status?: unknown
   data?: unknown
-  message?: unknown
 }
 
 function readId(data: Record<string, unknown>, key: string): string | null {
@@ -33,8 +34,8 @@ function readId(data: Record<string, unknown>, key: string): string | null {
 /**
  * The toast copy for a failed approval request. `provincial` is true for
  * provincial admins. The dashboard has no force-close control, so nobody is
- * pointed at one: a provincial admin is told to ask a developer to close a
- * stuck trip, and a municipal admin to ask the provincial office.
+ * pointed at one: a provincial admin is told to ask the technical team to close
+ * a stuck trip, and a municipal admin to ask the provincial office.
  */
 export function approvalErrorCopy(error: unknown, options: { provincial: boolean }): ApprovalErrorCopy {
   const e = (error && typeof error === "object" ? error : {}) as ErrorLike
@@ -55,7 +56,7 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
       return {
         title: "Driver is on an active trip",
         description: options.provincial
-          ? `This driver is on trip #${tripId}. Wait for it to end, then try again. If it is stuck, ask a developer to close it.`
+          ? `This driver is on trip #${tripId}. Wait for it to end, then try again. If it is stuck, ask the technical team to close it.`
           : `This driver is on trip #${tripId}. Wait for it to end, then try again. Ask the provincial office if the trip is stuck.`,
       }
     }
@@ -64,7 +65,7 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
       return {
         title: "Walk-up trip still open",
         description: options.provincial
-          ? `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. If it is stuck, ask a developer to close it.`
+          ? `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. If it is stuck, ask the technical team to close it.`
           : `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. Ask the provincial office if it is stuck.`,
       }
     }
@@ -87,7 +88,7 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
   }
   return {
     title: "Could not update driver access",
-    description: serverMessage ?? (typeof e.message === "string" && e.message ? e.message : "Please try again."),
+    description: requestErrorText(error),
   }
 }
 

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
-import { cn, formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import {
   Table,
@@ -63,8 +64,7 @@ export default function Subscriptions() {
   const users = usersData?.users ?? []
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
-  // Names come from the first 100 users only; others show a short id instead
-  // of a confident "Unknown User".
+  // Names come from the first 100 users only; the others show a short code.
   const enrichedSubs = subs.map(s => {
     const user = users.find(u => u.id === s.userId)
     return { ...s, userName: user?.fullName ?? null }
@@ -155,7 +155,7 @@ export default function Subscriptions() {
                   >
                     <span className="truncate">
                       {selectedUser
-                        ? `${selectedUser.fullName ?? selectedUser.email} (${selectedUser.id.substring(0, 8)})`
+                        ? [selectedUser.fullName, selectedUser.email].filter(Boolean).join(" · ")
                         : isUsersLoading
                           ? "Loading users…"
                           : "Search and select a user…"}
@@ -165,7 +165,7 @@ export default function Subscriptions() {
                 </PopoverTrigger>
                 <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
                   <Command>
-                    <CommandInput placeholder="Name, email or ID…" />
+                    <CommandInput placeholder="Name or email…" />
                     <CommandList>
                       <CommandEmpty>No user matches.</CommandEmpty>
                       <CommandGroup>
@@ -185,7 +185,7 @@ export default function Subscriptions() {
                             />
                             <span className="min-w-0 flex-1 truncate">
                               {u.fullName ?? u.email}
-                              <span className="ml-1 font-mono text-xs text-muted-foreground">({u.id.substring(0, 8)})</span>
+                              {u.fullName && <span className="ml-1.5 text-xs text-muted-foreground">{u.email}</span>}
                             </span>
                           </CommandItem>
                         ))}
@@ -229,7 +229,7 @@ export default function Subscriptions() {
         <ErrorState
           compact
           title="User names could not be loaded"
-          message="Subscriptions still show below, identified by a short user ID."
+          message="The subscriptions below show a short code until the names are here."
           onRetry={() => refetchUsers()}
           retrying={isUsersFetching}
         />
@@ -271,7 +271,7 @@ export default function Subscriptions() {
                 <ErrorState
                   className="m-4"
                   title="Subscriptions could not be loaded"
-                  message="The list is empty until it loads. Nothing here is placeholder data."
+                  message="An empty list here does not mean that there are no subscriptions. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -299,9 +299,9 @@ export default function Subscriptions() {
                     {sub.userName ? (
                       <div className="font-semibold">{sub.userName}</div>
                     ) : (
-                      <div className="text-muted-foreground">User {sub.userId.substring(0, 8)}</div>
+                      <div className="text-muted-foreground">Name not loaded</div>
                     )}
-                    <div className="font-mono text-xs text-muted-foreground">{sub.userId.substring(0, 8)}</div>
+                    <div className="text-xs text-muted-foreground">Code <span className="font-mono">{sub.userId.substring(0, 8)}</span></div>
                   </TableCell>
                   <TableCell>
                     <div className="text-sm font-medium">{formatPlanName(sub.plan)}</div>
@@ -310,10 +310,10 @@ export default function Subscriptions() {
                     <StatusBadge domain="subscription" status={sub.status} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                    {formatDate(sub.startsAt)}
+                    {dateTime(sub.startsAt)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                    {formatDate(sub.expiresAt)}
+                    {dateTime(sub.expiresAt)}
                   </TableCell>
                 </TableRow>
               ))

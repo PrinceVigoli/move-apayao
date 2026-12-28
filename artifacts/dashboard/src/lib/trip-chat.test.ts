@@ -10,7 +10,6 @@ import {
   buildTranscriptItems,
   chatErrorKind,
   describeMessage,
-  formatChatTime,
   mapLink,
   transcriptQueryOptions,
   quickReplyLabel,
@@ -34,15 +33,6 @@ function msg(over: Partial<ChatMessageLike>): ChatMessageLike {
     ...over,
   }
 }
-
-test("times are shown on the Manila clock", () => {
-  // 17:30 UTC on the 14th is 01:30 on the 15th in Manila.
-  const text = formatChatTime("2026-12-14T17:30:00Z")
-  assert.match(text, /15/)
-  assert.match(text, /1:30:00/)
-  assert.match(text, /\(Manila\)/)
-  assert.equal(formatChatTime("not a date"), "—")
-})
 
 test("quick replies are labelled by sender role, with fallbacks", () => {
   assert.equal(quickReplyLabel("driver", "on_my_way", null), "I'm on my way")
@@ -101,7 +91,7 @@ test("a quick reply shows the stored body first, with the label only when it dif
   const noBody = describeMessage(msg({ kind: "quick_reply", senderRole: "passenger", quickReplyCode: "coming_out", body: null }))
   assert.deepEqual(noBody, { type: "quick_reply", text: "I'm coming out now", label: null })
   assert.equal(mapLink(1, 2), "https://www.google.com/maps?q=1,2")
-  assert.match(ERASE_PENDING_NOTE, /retained as evidence until the report is closed/)
+  assert.equal(ERASE_PENDING_NOTE, "Account deleted. This message is kept as proof until the report is closed.")
 })
 
 test("transcript query options keep one open to one audit row", () => {
@@ -181,7 +171,7 @@ test("a failed photo says why and is asked for again only by another click", asy
   assert.deepEqual(states.at(-1), { type: "error", text: "This photo was removed." })
   status = 403
   await opener.open()
-  assert.deepEqual(states.at(-1), { type: "error", text: "You are not permitted to see this photo." })
+  assert.deepEqual(states.at(-1), { type: "error", text: "Your account can't see this photo." })
   status = 500
   await opener.open()
   assert.deepEqual(states.at(-1), { type: "error", text: "The photo could not be loaded. Try again." })

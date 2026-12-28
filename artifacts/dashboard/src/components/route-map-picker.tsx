@@ -199,7 +199,7 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
             </GoogleMap>
           </APIProvider>
         ) : (
-          <MapUnavailable className="rounded-none border-0" title="Route designer unavailable">
+          <MapUnavailable className="rounded-none border-0" title="Route map unavailable">
             <p className="text-xs text-muted-foreground">Stops are added by clicking the map, so a new route cannot be drawn here yet.</p>
           </MapUnavailable>
         )}
@@ -207,11 +207,11 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {isPreviewing ? (
-            <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Calculating road route…</span>
+            <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Working out the distance by road…</span>
           ) : googleMapsBrowserKey && preview ? (
-            `${preview.distanceKm.toFixed(1)} km ${preview.source === "google_routes" ? "by road" : "straight-line fallback"}`
+            `${preview.distanceKm.toFixed(1)} km ${preview.source === "google_routes" ? "by road" : "in a straight line"}`
           ) : !googleMapsBrowserKey ? (
-            "Add a Google Maps browser key to preview road distance; stop order is shown for now."
+            "The distance by road shows here once the map is set up."
           ) : stops.length === 0 ? (
             "Click the map to add your first stop, in riding order."
           ) : (

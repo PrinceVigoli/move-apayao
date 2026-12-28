@@ -7,6 +7,8 @@
  * zone. Nothing here (or on the page) exports or prints wellness data.
  */
 
+import { clock, dateTime, day } from "./dates"
+
 /** The fields of a watch summary the dashboard reads (matches `WellnessSummary`). */
 export interface SummaryLike {
   windowStart: string
@@ -60,45 +62,10 @@ export const WELLNESS_QUERY_OPTIONS = {
   meta: { persist: false },
 } as const
 
-// ---- Manila time ---------------------------------------------------------
-
-const MANILA = "Asia/Manila"
-
-const PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: MANILA,
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-})
-
-function parts(date: Date): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const p of PARTS.formatToParts(date)) out[p.type] = p.value
-  return out
-}
-
 function parseTime(iso: string | null | undefined): Date | null {
   if (!iso) return null
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? null : d
-}
-
-/** "Dec 17, 3:05 PM" in Manila time, or "—" for a missing or invalid time. */
-export function formatManilaDateTime(iso: string | null | undefined): string {
-  const d = parseTime(iso)
-  if (!d) return "—"
-  const p = parts(d)
-  return `${p.month} ${p.day}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()}`
-}
-
-/** "3:05 PM" in Manila time (chart axis and history table). */
-export function formatManilaClock(iso: string | number | null | undefined): string {
-  const d = typeof iso === "number" ? new Date(iso) : parseTime(iso)
-  if (!d || Number.isNaN(d.getTime())) return "—"
-  const p = parts(d)
-  return `${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()}`
 }
 
 // ---- Number and label formatting -----------------------------------------
@@ -116,16 +83,10 @@ export function formatDuration(minutes: number | null | undefined): string {
 /** A shift longer than this is flagged with its start (likely left online). */
 export const LONG_SHIFT_MINUTES = 16 * 60
 
-const MANILA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: MANILA, year: "numeric", month: "2-digit", day: "2-digit" })
-
-function manilaDay(d: Date): string {
-  return MANILA_DAY.format(d)
-}
-
 /**
  * "On shift" column: null `shiftStartedAt` means the driver is not online.
  * With `now`, a shift that began on an earlier Manila day or has run over 16 h
- * is shown as "<duration> (since Dec 16, 10:00 PM)" instead of a bare number.
+ * is shown as "<duration> (since 16 Dec 2026, 10:00 PM)" instead of a bare number.
  */
 export function onShiftLabel(
   shiftStartedAt: string | null | undefined,
@@ -138,7 +99,7 @@ export function onShiftLabel(
   const at = now == null ? null : now instanceof Date ? now : parseTime(now)
   if (!start || !at || Number.isNaN(at.getTime())) return base
   const long = onShiftMinutes != null && onShiftMinutes > LONG_SHIFT_MINUTES
-  if (long || manilaDay(start) !== manilaDay(at)) return `${base} (since ${formatManilaDateTime(shiftStartedAt)})`
+  if (long || day(start) !== day(at)) return `${base} (since ${dateTime(start)})`
   return base
 }
 
@@ -218,7 +179,7 @@ export function chartSummaryText(summaries: ReadonlyArray<SummaryLike> | null | 
   const avgs = points.map((p) => p.avg)
   return (
     `Heart rate, ${points.length} summar${points.length === 1 ? "y" : "ies"} ` +
-    `from ${formatManilaClock(first.t)} to ${formatManilaClock(last.t)}. ` +
+    `from ${clock(first.t)} to ${clock(last.t)}. ` +
     `Average ${bpm(avgs[0]!)} bpm at first and ${bpm(avgs[avgs.length - 1]!)} bpm at last. ` +
     `Lowest ${bpm(low)} bpm, highest ${bpm(high)} bpm.`
   )
@@ -239,7 +200,7 @@ export function historyRows(summaries: ReadonlyArray<SummaryLike> | null | undef
     .sort((a, b) => new Date(b.windowEnd).getTime() - new Date(a.windowEnd).getTime())
     .map((s) => ({
       key: `${s.windowStart}|${s.windowEnd}`,
-      time: `${formatManilaClock(s.windowStart)}–${formatManilaClock(s.windowEnd)}`,
+      time: `${clock(s.windowStart) || "—"}–${clock(s.windowEnd)}`,
       avg: formatAvgBpm(s),
       range: formatBpmRange(s),
       samples: Number.isFinite(s.sampleCount) ? String(s.sampleCount) : "—",
@@ -269,7 +230,7 @@ function codeOf(error: unknown): string | null {
 
 export const FORBIDDEN_MESSAGE =
   "You don't have access to driver wellness. Ask a superadmin to grant it to your account."
-export const NOT_FOUND_MESSAGE = "Driver wellness isn't available on this server yet."
+export const NOT_FOUND_MESSAGE = "Driver wellness is not ready yet. Try again later."
 export const ERROR_MESSAGE = "Driver wellness could not be loaded. Check the connection and try Refresh."
 
 /** A short message for a failed request, by status and the server's code. */
@@ -278,7 +239,7 @@ export function errorMessage(error: unknown): string {
   if (status === 403) return FORBIDDEN_MESSAGE
   if (status === 404) return NOT_FOUND_MESSAGE
   if (status === 401) return "Your session has ended. Sign in again."
-  if (status === 429) return "Too many requests. Wait a minute and try Refresh."
+  if (status === 429) return "Too many attempts. Wait a minute and try Refresh."
   return ERROR_MESSAGE
 }
 
@@ -338,7 +299,7 @@ export function mutationErrorMessage(error: unknown): string {
   if (status === 409 && code === "WELLNESS_ACCESS_ADMINS_ONLY") {
     return "Wellness access applies to admin accounts only."
   }
-  if (status === 429) return "Too many requests. Wait a minute and try again."
+  if (status === 429) return "Too many attempts. Wait a minute and try again."
   return "The change could not be saved. Nothing was changed. Try again."
 }
 
@@ -381,7 +342,7 @@ export function accessConfirmCopy(next: boolean, name: string): ConfirmCopy {
       }
     : {
         title: `Remove wellness access for ${who}?`,
-        description: "They will no longer see Driver wellness. This takes effect on their next request.",
+        description: "They can't open Driver wellness any more. A page they have open now stays until they refresh or leave it.",
         confirm: "Remove access",
       }
 }

@@ -50,7 +50,7 @@ import { StatCard, StatGrid } from "@/components/stat-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
-import { ratingText } from "@/lib/fleet-display"
+import { positionSourceText, ratingText } from "@/lib/fleet-display"
 import { countTone } from "@/lib/status-display"
 import { SERVICE_CLASS_LABEL, classChangeWarnings, serviceClassLabel } from "@/lib/service-class"
 import { vehicleKind } from "@/lib/vehicle-icon"
@@ -59,7 +59,8 @@ import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
-import { formatChatTime as formatManilaTime } from "@/lib/trip-chat"
+import { dateTime } from "@/lib/dates"
+import { requestErrorText } from "@/lib/request-error"
 import { useAuth } from "@/lib/auth-context"
 import {
   canOpenPath,
@@ -94,12 +95,6 @@ const SERVICE_CLASS_OPTIONS: DriverServiceClass[] = ["ejeep", "ctrike", "etrike"
 
 type ApplicationStatus = "pending" | "approved" | "rejected" | "revoked"
 type ApplicationFilter = "all" | ApplicationStatus
-
-function locationSourceLabel(source: FleetDriver["locationSource"]): string {
-  if (source === "iot_gps") return "Vehicle IoT GPS"
-  if (source === "smartphone_gps") return "Driver phone GPS"
-  return "No GPS data"
-}
 
 function initials(name: string | null | undefined) {
   return (name ?? "Driver")
@@ -284,7 +279,7 @@ export default function Drivers() {
       onError: (error) => {
         toast({
           title: "Could not change service class",
-          description: error instanceof Error ? error.message : "Please try again.",
+          description: requestErrorText(error),
           variant: "destructive",
         })
       },
@@ -515,7 +510,7 @@ export default function Drivers() {
                     <ErrorState
                       className="m-4"
                       title="The approved drivers could not be loaded"
-                      message="The list is empty until it loads. Nothing here is placeholder data."
+                      message="An empty list here does not mean that there are no drivers. Check your connection and try again."
                       onRetry={() => refetchFleet()}
                       retrying={isFleetFetching}
                     />
@@ -610,7 +605,7 @@ export default function Drivers() {
                             {formatLastSeen(driver.lastSeenSecondsAgo)}
                           </span>
                           <div className="mt-1 text-[11px] text-muted-foreground">
-                            {locationSourceLabel(driver.locationSource)}
+                            {positionSourceText(driver.locationSource)}
                           </div>
                         </TableCell>
                         <TableCell>
@@ -794,7 +789,7 @@ export default function Drivers() {
                         </div>
                         <div>
                           <dt className="text-xs text-muted-foreground">Applied</dt>
-                          <dd>{formatManilaTime(application.createdAt)}</dd>
+                          <dd>{dateTime(application.createdAt)}</dd>
                         </div>
                       </dl>
                       {!application.isActive && (
@@ -807,7 +802,7 @@ export default function Drivers() {
                           <p className="text-xs font-medium text-muted-foreground">Decision reason</p>
                           <p className="mt-1">{application.reviewReason}</p>
                           {application.reviewedAt && (
-                            <p className="mt-1 text-xs text-muted-foreground">Reviewed {formatManilaTime(application.reviewedAt)}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">Reviewed {dateTime(application.reviewedAt)}</p>
                           )}
                         </div>
                       )}
@@ -891,7 +886,7 @@ export default function Drivers() {
                               </TableCell>
                             )}
                             <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                              {formatManilaTime(application.createdAt)}
+                              {dateTime(application.createdAt)}
                             </TableCell>
                             <TableCell>
                               <StatusBadge domain="application" status={application.approvalStatus} />

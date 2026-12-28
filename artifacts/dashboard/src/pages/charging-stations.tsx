@@ -9,7 +9,8 @@ import {
   type DriverServiceClass,
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
-import { formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
@@ -162,8 +163,7 @@ export default function ChargingStations() {
         setDialogOpen(false)
         toast({ title: editing ? "Station updated" : "Station added" })
       },
-      onError: (error: any) =>
-        setFormError(error?.data?.error ?? error?.message ?? "Could not save this station."),
+      onError: (error: unknown) => setFormError(requestErrorText(error)),
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
     else createMutation.mutate({ data: body }, callbacks)
@@ -254,7 +254,7 @@ export default function ChargingStations() {
                   <TableCell>
                     <StatusBadge domain="facility" status={station.isActive ? "active" : "inactive"} />
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">{formatDate(station.updatedAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">{dateTime(station.updatedAt)}</TableCell>
                   <TableCell className="text-right">
                     <Button
                       variant="outline"

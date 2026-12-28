@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
+import { dateTime } from "@/lib/dates"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { cn } from "@/lib/utils"
 import { PageHeader } from "@/components/page-header"
@@ -89,10 +90,10 @@ interface GisCandidateList {
 const TRACK_COLORS = ["#22c55e", "#38bdf8", "#fb923c", "#a78bfa", "#fb7185", "#2dd4bf"]
 const CANDIDATE_COLOR = "#e879f9"
 const TIME_RANGES = [
-  { hours: 6, label: "6h" },
-  { hours: 24, label: "24h" },
-  { hours: 72, label: "3d" },
-  { hours: 168, label: "7d" },
+  { hours: 6, label: "6 hours" },
+  { hours: 24, label: "24 hours" },
+  { hours: 72, label: "3 days" },
+  { hours: 168, label: "7 days" },
 ]
 const TIME_RANGE_OPTIONS = TIME_RANGES.map((range) => ({ value: String(range.hours), label: range.label }))
 const REASON_MIN = 5
@@ -115,17 +116,6 @@ function FitMapGeometry({ paths }: { paths: number[][][] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, revision])
   return null
-}
-
-function formatMoment(value: string | null) {
-  if (!value) return "No GPS received"
-  return new Intl.DateTimeFormat("en-PH", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "Asia/Manila",
-  }).format(new Date(value))
 }
 
 export default function GisIntelligence() {
@@ -175,9 +165,9 @@ export default function GisIntelligence() {
     ),
     onSuccess: async (result) => {
       await refreshAll()
-      toast({ title: "Route analysis complete", description: `${result.created} new and ${result.updated} updated candidates.` })
+      toast({ title: "Finished looking for routes", description: `New routes: ${result.created}. Changed routes: ${result.updated}.` })
     },
-    onError: () => toast({ title: "Analysis failed", description: "Check the GIS service and GPS history.", variant: "destructive" }),
+    onError: () => toast({ title: "Could not look for routes", description: "Try again in a moment. If it keeps failing, ask the technical team.", variant: "destructive" }),
   })
 
   const reviewCandidate = useMutation({
@@ -189,9 +179,9 @@ export default function GisIntelligence() {
     onSuccess: async () => {
       setReviewReason("")
       await refreshAll()
-      toast({ title: "Review documented", description: "The decision was recorded in the private GIS audit stream." })
+      toast({ title: "Decision saved", description: "It is kept together with your reason." })
     },
-    onError: () => toast({ title: "Review not saved", description: "Use a reason of at least five characters and retry.", variant: "destructive" }),
+    onError: () => toast({ title: "Decision not saved", description: "Press Refresh and look at the route again. Then try once more.", variant: "destructive" }),
   })
 
   const selectedCandidate = candidates.data?.candidates.find((candidate) => candidate.id === selectedCandidateId) ?? null
@@ -203,20 +193,20 @@ export default function GisIntelligence() {
   const unavailable = overview.isError || tracks.isError || candidates.isError
   const serviceState = overview.isLoading ? "checking" : unavailable ? "offline" : "online"
   const readinessChecks = [
-    { label: "PostGIS service reachable", ready: !unavailable && overview.isSuccess },
-    { label: "Driver GPS is being collected", ready: (overview.data?.totalPoints ?? 0) > 0 },
-    { label: "At least two contributing drivers", ready: (overview.data?.activeDrivers24h ?? 0) >= 2 },
-    { label: "Review candidate available", ready: (overview.data?.totalCandidates ?? 0) > 0 },
+    { label: "The route service answers", ready: !unavailable && overview.isSuccess },
+    { label: "Drivers' phones send positions", ready: (overview.data?.totalPoints ?? 0) > 0 },
+    { label: "At least two drivers sent positions in the last 24 hours", ready: (overview.data?.activeDrivers24h ?? 0) >= 2 },
+    { label: "There is a suggested route to check", ready: (overview.data?.totalCandidates ?? 0) > 0 },
   ]
   const readiness = readinessChecks.filter((check) => check.ready).length * 25
   // A failed overview shows a dash, never a 0 that looks like real data.
   const overviewValue = (value: number | string) =>
     overview.isError ? "—" : typeof value === "number" ? value.toLocaleString() : value
   const stats = [
-    { label: "GPS observations", value: overview.data?.totalPoints ?? 0, detail: `${overview.data?.validPoints ?? 0} quality-approved`, icon: Database },
-    { label: "Active contributors", value: overview.data?.activeDrivers24h ?? 0, detail: `Latest: ${formatMoment(overview.data?.latestPointAt ?? null)}`, icon: RadioTower },
-    { label: "Route candidates", value: overview.data?.totalCandidates ?? 0, detail: `${overview.data?.approvedCandidates ?? 0} GIS-approved`, icon: Route },
-    { label: "Data quality", value: `${overview.data?.qualityScore ?? 0}%`, detail: overview.data?.averageAccuracyM == null ? "Awaiting accuracy data" : `${overview.data.averageAccuracyM.toFixed(1)} m average accuracy`, icon: Activity },
+    { label: "Positions saved", value: overview.data?.totalPoints ?? 0, detail: `${(overview.data?.validPoints ?? 0).toLocaleString()} good enough to use`, icon: Database },
+    { label: "Drivers in the last 24 hours", value: overview.data?.activeDrivers24h ?? 0, detail: `Latest position: ${dateTime(overview.data?.latestPointAt) || "none yet"}`, icon: RadioTower },
+    { label: "Suggested routes", value: overview.data?.totalCandidates ?? 0, detail: `${overview.data?.approvedCandidates ?? 0} approved`, icon: Route },
+    { label: "Good positions", value: `${overview.data?.qualityScore ?? 0}%`, detail: overview.data?.averageAccuracyM == null ? "Not measured yet" : `Exact to about ${Math.round(overview.data.averageAccuracyM)} m`, icon: Activity },
   ]
   const retrying = overview.isFetching || tracks.isFetching || candidates.isFetching
   const reasonLength = reviewReason.trim().length
@@ -229,18 +219,18 @@ export default function GisIntelligence() {
         title="GIS intelligence"
         icon={Network}
         iconTone="info"
-        description="Private route evidence, spatial quality control, and documented GIS decisions."
+        description="Roads that drivers often take, found from the positions of their phones. You decide which ones are right."
         meta={[
           <ToneBadge key="restricted" tone="info" icon={ShieldCheck}>
-            Restricted system
+            Restricted
           </ToneBadge>,
-          "Developer / Superadmin",
+          "Only superadmins and developers see this page",
           <ToneBadge
             key="service"
             dot
             tone={serviceState === "online" ? "success" : serviceState === "offline" ? "danger" : "neutral"}
           >
-            {serviceState === "online" ? "PostGIS online" : serviceState === "offline" ? "Service offline" : "Checking service"}
+            {serviceState === "online" ? "Route service works" : serviceState === "offline" ? "Route service does not answer" : "Checking the route service"}
           </ToneBadge>,
           "Times are Manila time",
         ]}
@@ -256,7 +246,7 @@ export default function GisIntelligence() {
               ) : (
                 <Route className="h-4 w-4" aria-hidden="true" />
               )}
-              {generateCandidates.isPending ? "Analyzing…" : "Analyze 30-day routes"}
+              {generateCandidates.isPending ? "Looking for routes…" : "Look for routes (last 30 days)"}
             </Button>
           </>
         }
@@ -264,16 +254,10 @@ export default function GisIntelligence() {
 
       {unavailable && (
         <ErrorState
-          title="The GIS service is not reachable"
-          message="Figures, traces and candidates from the GIS service cannot be shown right now, and route analysis is paused. The rest of the dashboard still works."
+          title="The route service does not answer"
+          message="The numbers, driver trails and suggested routes can't be shown now, and you can't look for new routes. All other pages still work. If this stays, ask the technical team to start the service again."
           onRetry={refreshAll}
           retrying={retrying}
-          details={
-            <span>
-              The private GIS service is not running. Start it locally; the API and GIS service share the existing JWT
-              secret only in development: <code>pnpm --filter @workspace/gis-service run dev</code>
-            </span>
-          }
         />
       )}
 
@@ -296,13 +280,13 @@ export default function GisIntelligence() {
           title={
             <span className="flex items-center gap-2">
               <Satellite className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Spatial evidence map
+              Map of the driver trails
             </span>
           }
-          description="Satellite streets, cleaned driver traces, and the selected candidate."
+          description="The ways the drivers went and the chosen route, on a satellite picture."
           actions={
             <FilterChips
-              label="Trace time window"
+              label="How far back"
               size="sm"
               value={String(hours)}
               onValueChange={(value) => setHours(Number(value))}
@@ -346,10 +330,10 @@ export default function GisIntelligence() {
                 {tracks.isLoading ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    Loading driver traces…
+                    Loading the driver trails…
                   </>
                 ) : (
-                  "No driver traces in this time window"
+                  "No driver trails in this time"
                 )}
               </div>
             )}
@@ -361,21 +345,21 @@ export default function GisIntelligence() {
                     <span key={color} className="h-1 w-1.5" style={{ backgroundColor: color }} />
                   ))}
                 </span>
-                Driver traces (one colour each)
+                Driver trails (one colour each)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-5 rounded" style={{ backgroundColor: CANDIDATE_COLOR }} aria-hidden="true" />
-                Selected candidate
+                Chosen route
               </span>
             </div>
           </div>
         </SectionCard>
 
-        <SectionCard title="Operational readiness" description="What the route-learning pipeline has available now.">
+        <SectionCard title="What is ready" description="What is needed before a route can be suggested.">
           <div className="space-y-4">
             <div>
               <div className="mb-2 flex justify-between text-sm font-medium">
-                <span id="gis-readiness-label">Pipeline readiness</span>
+                <span id="gis-readiness-label">Ready</span>
                 <span className="tabular-nums">{readiness}%</span>
               </div>
               <div
@@ -404,18 +388,18 @@ export default function GisIntelligence() {
             </ul>
             {(overview.data?.totalPoints ?? 0) === 0 && !unavailable && !overview.isLoading && (
               <div className="rounded-lg border border-dashed bg-surface-sunken p-4 text-sm">
-                <p className="font-medium">Waiting for real driver GPS</p>
+                <p className="font-medium">Waiting for positions of drivers</p>
                 <p className="mt-1 text-muted-foreground">
-                  Open the driver app, allow precise/background location, and go online. Points are recorded
-                  automatically while location updates reach the API.
+                  Open the driver app, allow the exact location also in the background, and go online. The positions
+                  are then saved by themselves.
                 </p>
               </div>
             )}
             <div className="flex gap-2 rounded-lg border border-info/25 bg-info/10 p-3 text-xs text-foreground">
               <ShieldCheck className="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
               <p>
-                <strong>Safety boundary:</strong> GIS approval records evidence only. It cannot publish or replace the
-                passenger-facing loop.
+                <strong>Good to know:</strong> An approval here only writes down your decision. It does not change a
+                route that passengers see.
               </p>
             </div>
           </div>
@@ -423,28 +407,28 @@ export default function GisIntelligence() {
       </div>
 
       <SectionCard
-        title="Candidate review desk"
-        description="Every approval or rejection requires a written reason and is written to the private GIS audit stream."
+        title="Check the suggested routes"
+        description="Every decision needs a written reason. We keep who decided, when and why."
       >
         {candidates.isLoading ? (
-          <LoadingState label="Loading route candidates" rows={3} />
+          <LoadingState label="Loading the suggested routes" rows={3} />
         ) : candidates.isError ? (
           <ErrorState
             compact
-            title="Route candidates could not be loaded"
-            message="No candidate can be reviewed until the list loads."
+            title="The suggested routes could not be loaded"
+            message="You can't check a route until the list is here."
             onRetry={() => candidates.refetch()}
             retrying={candidates.isFetching}
           />
         ) : (candidates.data?.candidates.length ?? 0) === 0 ? (
           <EmptyState
             icon={Route}
-            title="No corridor has reached the evidence threshold"
-            description="A candidate needs at least three valid runs from two drivers."
+            title="No route to suggest yet"
+            description="A route is suggested after at least three good drives by two drivers."
           />
         ) : (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.75fr)]">
-            <div className="grid content-start gap-3 sm:grid-cols-2" role="group" aria-label="Route candidates">
+            <div className="grid content-start gap-3 sm:grid-cols-2" role="group" aria-label="Suggested routes">
               {candidates.data!.candidates.map((candidate) => {
                 const selected = selectedCandidateId === candidate.id
                 const confidence = Math.round(candidate.confidence * 100)
@@ -467,12 +451,12 @@ export default function GisIntelligence() {
                       <StatusBadge domain="gisCandidate" status={candidate.status} />
                     </div>
                     <p className="mt-3 text-xs tabular-nums text-muted-foreground">
-                      {candidate.supportingRuns} runs · {candidate.supportingDrivers} drivers · {candidate.distanceKm?.toFixed(1) ?? "—"} km
+                      {candidate.supportingRuns} drives · {candidate.supportingDrivers} drivers · {candidate.distanceKm?.toFixed(1) ?? "—"} km
                     </p>
                     <div className="mt-2 h-1.5 overflow-hidden rounded bg-muted" aria-hidden="true">
                       <div className="h-full bg-info" style={{ width: `${confidence}%` }} />
                     </div>
-                    <p className="mt-1 text-xs font-medium tabular-nums text-info">{confidence}% evidence confidence</p>
+                    <p className="mt-1 text-xs font-medium tabular-nums text-info">{confidence}% sure</p>
                   </button>
                 )
               })}
@@ -483,13 +467,13 @@ export default function GisIntelligence() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-semibold">{selectedCandidate.name}</h3>
-                      <p className="text-xs text-muted-foreground">Candidate #{selectedCandidate.id}</p>
+                      <p className="text-xs text-muted-foreground">Route #{selectedCandidate.id}</p>
                     </div>
                     <StatusBadge domain="gisCandidate" status={selectedCandidate.status} />
                   </div>
                   {selectedCandidate.reviewReason && (
                     <div className="mt-4 rounded-lg border bg-card p-3 text-sm">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Documented reason</p>
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Reason that was given</p>
                       <p className="mt-1">{selectedCandidate.reviewReason}</p>
                     </div>
                   )}
@@ -501,7 +485,7 @@ export default function GisIntelligence() {
                           id="gis-review-reason"
                           value={reviewReason}
                           onChange={(event) => setReviewReason(event.target.value)}
-                          placeholder="Document the evidence and reason for this decision…"
+                          placeholder="Write what you saw and why you decide this…"
                           className="min-h-28 bg-card"
                           maxLength={REASON_MAX}
                           aria-describedby="gis-review-reason-help"
@@ -509,8 +493,8 @@ export default function GisIntelligence() {
                         <p id="gis-review-reason-help" className="flex justify-between gap-2 text-xs text-muted-foreground">
                           <span>
                             {reasonLength < REASON_MIN
-                              ? `At least ${REASON_MIN} characters to enable the decision buttons.`
-                              : "Saved with the decision in the GIS audit stream."}
+                              ? `Write at least ${REASON_MIN} characters. Then you can decide.`
+                              : "It is kept together with your decision."}
                           </span>
                           <span className="tabular-nums">
                             {reviewReason.length}/{REASON_MAX}
@@ -545,12 +529,12 @@ export default function GisIntelligence() {
                     </>
                   ) : (
                     <p className="mt-4 text-sm text-muted-foreground">
-                      This candidate has a final GIS decision. It remains separate from operational route publishing.
+                      The decision about this route is final. It does not change a route that passengers see.
                     </p>
                   )}
                 </>
               ) : (
-                <p className="text-sm text-muted-foreground">Select a candidate to inspect and review it.</p>
+                <p className="text-sm text-muted-foreground">Choose a route to look at it and decide.</p>
               )}
             </div>
           </div>

@@ -92,7 +92,7 @@ test("reportErrorMessage shows the server's 400 text and fixed text otherwise", 
   assert.match(reportErrorMessage(403, { error: "Forbidden" }), /can't download/)
   assert.equal(reportErrorMessage(403, { error: "WELLNESS_ACCESS_REQUIRED" }), "Your account no longer has wellness access.")
   assert.match(reportErrorMessage(401, {}), /Sign in/)
-  assert.match(reportErrorMessage(500, {}), /error 500/)
+  assert.equal(reportErrorMessage(500, {}), "The report could not be made. Try again in a moment.")
   assert.match(reportErrorMessage(null, null), /Could not reach/)
 })
 

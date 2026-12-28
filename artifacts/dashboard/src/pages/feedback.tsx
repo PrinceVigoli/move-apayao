@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListFeedbackQueryKey, useListFeedback, useUpdateFeedback } from "@workspace/api-client-react";
 import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
-import { formatDate } from "@/lib/utils";
+import { dateTime } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,6 +19,7 @@ const COLUMN_COUNT = 5;
 type StatusFilter = "all" | "open" | "reviewing" | "resolved";
 
 const categoryLabels: Record<string, string> = { bug: "App bug", suggestion: "Suggestion", other: "Other feedback" };
+const platformLabels: Record<string, string> = { android: "Android", ios: "iPhone", web: "Website" };
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -141,7 +142,7 @@ export default function Feedback() {
                 <ErrorState
                   className="m-4"
                   title="Could not load feedback"
-                  message="The inbox stays empty until it loads. Nothing here is placeholder data."
+                  message="An empty list here does not mean that there is no feedback. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -173,13 +174,13 @@ export default function Feedback() {
                   </TableCell>
                   <TableCell className="align-top">
                     <p>{item.reporterName || "Passenger"}</p>
-                    <p className="break-all text-xs text-muted-foreground">{item.reporterEmail || item.reporterId}</p>
+                    <p className="break-all text-xs text-muted-foreground">{item.reporterEmail || "No email address"}</p>
                   </TableCell>
                   <TableCell className="align-top">
-                    {item.platform || "Unknown platform"}
-                    <p className="text-xs text-muted-foreground">{item.appVersion || "Version not supplied"}</p>
+                    {platformLabels[item.platform ?? ""] ?? "App not known"}
+                    <p className="text-xs text-muted-foreground">{item.appVersion ? `Version ${item.appVersion}` : "Version not known"}</p>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap align-top tabular-nums">{formatDate(item.createdAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap align-top tabular-nums">{dateTime(item.createdAt)}</TableCell>
                   <TableCell className="align-top">
                     <Select value={item.status} onValueChange={(value) => changeStatus(item.id, value)} disabled={update.isPending}>
                       <SelectTrigger className="w-40" aria-label={`Status for feedback ${item.id}`}>

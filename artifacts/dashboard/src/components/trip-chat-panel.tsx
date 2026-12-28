@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/query-state"
 import { AlertTriangle, Image, Loader2, MapPin, MessageSquare, RefreshCw } from "lucide-react"
+import { dateTime } from "@/lib/dates"
 import {
   CHAT_ERROR_TEXT,
   ERASE_PENDING_NOTE,
@@ -15,7 +16,6 @@ import {
   chatErrorKind,
   createPhotoOpener,
   describeMessage,
-  formatChatTime,
   transcriptQueryOptions,
   type PhotoState,
 } from "@/lib/trip-chat"
@@ -201,7 +201,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
               >
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span className="font-semibold text-foreground">{ROLE_LABEL[m.senderRole]}</span>
-                  <time dateTime={m.createdAt}>{formatChatTime(m.createdAt)}</time>
+                  <time dateTime={m.createdAt}>{dateTime(m.createdAt)}</time>
                   {reported ? (
                     <Badge variant="danger" className="gap-1">
                       <AlertTriangle className="h-3 w-3" aria-hidden="true" />

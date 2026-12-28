@@ -286,8 +286,8 @@ test("formatFigure rounds unrounded server values to 2 decimals", () => {
 
 test("analytics names the date e-trike km became GPS km on duty", () => {
   assert.deepEqual(etrikeCutoverNotes("2026-12-23"), {
-    distance: "E-trike km before Dec 23, 2026 comes from trip GPS; from Dec 23, 2026 it is all GPS km while the driver is on duty on an assigned route.",
-    trips: "C-trike rides; days before Dec 23, 2026 also include e-trike rides.",
+    distance: "E-trike km before 23 Dec 2026 comes from trip GPS; from 23 Dec 2026 it is all GPS km while the driver is on duty on an assigned route.",
+    trips: "C-trike rides; days before 23 Dec 2026 also include e-trike rides.",
   })
   assert.deepEqual(etrikeCutoverNotes(null), { distance: "E-trike km comes from trip GPS.", trips: "C-trike and e-trike rides." })
 })

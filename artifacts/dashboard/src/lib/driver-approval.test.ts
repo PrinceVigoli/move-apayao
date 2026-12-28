@@ -17,7 +17,7 @@ test("409 with activeTripId names the trip and never points at a force-close con
   assert.equal(p.title, "Driver is on an active trip")
   assert.match(p.description, /trip #7/)
   assert.doesNotMatch(p.description, /force-close/i)
-  assert.match(p.description, /ask a developer/)
+  assert.match(p.description, /ask the technical team/)
   const m = approvalErrorCopy({ status: 409, data: { activeTripId: 7 } }, town)
   assert.doesNotMatch(m.description, /force-close/i)
   assert.match(m.description, /provincial office/)
@@ -30,7 +30,7 @@ test("409 with activeWalkUpId names the walk-up trip, for both roles", () => {
     assert.match(copy.description, /walk-up trip #9/)
     assert.doesNotMatch(copy.description, /force-close/i)
   }
-  assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, province).description, /ask a developer/)
+  assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, province).description, /ask the technical team/)
   assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, town).description, /provincial office/)
 })
 
@@ -46,11 +46,16 @@ test("other 409s fall back to the server message", () => {
   assert.match(bare.description, /Refresh/)
 })
 
-test("404 and 403 have their own copy; anything else uses the message", () => {
+test("404 and 403 have their own copy; anything else uses the server's sentence or plain words", () => {
   assert.equal(approvalErrorCopy({ status: 404, data: { error: "Driver application not found" } }, town).title, "Driver not found")
   assert.equal(approvalErrorCopy({ status: 403, data: {} }, town).title, "Not allowed")
-  assert.equal(approvalErrorCopy(new Error("Network down"), town).description, "Network down")
-  assert.equal(approvalErrorCopy(null, town).description, "Please try again.")
+  const away = "The server did not answer. Check your connection and try again."
+  assert.equal(approvalErrorCopy(new TypeError("Failed to fetch"), town).description, away)
+  assert.equal(approvalErrorCopy(null, town).description, away)
+  assert.equal(
+    approvalErrorCopy(Object.assign(new Error("HTTP 502 Bad Gateway: <html>"), { status: 502, data: "<html>" }), town).description,
+    "The server has a problem. Try again in a moment.",
+  )
   assert.equal(approvalErrorCopy({ status: 500, data: { error: "Boom" } }, town).description, "Boom")
 })
 

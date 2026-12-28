@@ -118,7 +118,7 @@ export function DriverApprovalDialog({
           description:
             status === "approved"
               ? "The applicant can now sign in as a driver."
-              : "The reason and administrator were recorded in Audit Logs.",
+              : "The audit logs show who did this and why.",
         })
         onClose()
       }),
@@ -160,21 +160,21 @@ export function DriverApprovalDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {status === "approved"
-              ? `${name ?? "This applicant"} will receive driver access. Existing sessions will be signed out.`
+              ? `${name ?? "This applicant"} can then work as a driver. They must sign in again.`
               : status === "revoked"
-                ? `${name ?? "This driver"} will immediately lose driver access and be signed out. This is refused while the driver is on a trip, a walk-up trip or an E-jeep run.`
-                : `${name ?? "This applicant"} will not receive driver access.`}
+                ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
+                : `${name ?? "This applicant"} will not become a driver.`}
           </AlertDialogDescription>
           {status && status !== "approved" && (
             <div className="space-y-2 pt-2">
               <Label htmlFor="review-reason">
-                {status === "revoked" ? "Revocation reason" : "Rejection reason"}
+                {status === "revoked" ? "Why do you revoke the access?" : "Why do you reject the application?"}
               </Label>
               <Textarea
                 id="review-reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value.slice(0, 500))}
-                placeholder="Provide a clear reason for the security record..."
+                placeholder="Write a clear reason. It is kept in the audit logs."
                 className="min-h-24 resize-none"
                 aria-describedby="review-reason-help"
                 disabled={pending}

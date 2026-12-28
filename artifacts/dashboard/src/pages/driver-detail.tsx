@@ -30,7 +30,7 @@ import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
-import { formatChatTime } from "@/lib/trip-chat"
+import { dateTime } from "@/lib/dates"
 import { formatPHP } from "@/lib/utils"
 import type { ApprovalStatus } from "@/lib/driver-approval"
 import { AUDITED_READ_QUERY_OPTIONS } from "@/lib/driver-earnings"
@@ -249,14 +249,14 @@ export default function DriverDetail() {
                 <Field label="Plate number" value={driver.plateNumber ?? "Not provided"} />
                 <Field label="Licence number" value={driver.licenseNumber ?? "Not provided"} />
                 <Field label="On shift" value={driver.isOnShift ? (driver.isAvailable ? "Yes, available" : "Yes") : "No"} />
-                <Field label="Registered" value={formatChatTime(driver.createdAt)} />
+                <Field label="Registered" value={dateTime(driver.createdAt)} />
               </dl>
               {driver.reviewReason && (
                 <div className="mt-4 rounded-lg bg-surface-sunken p-3 text-sm">
                   <p className="text-xs font-medium text-muted-foreground">Decision reason</p>
                   <p className="mt-1">{driver.reviewReason}</p>
                   {driver.reviewedAt && (
-                    <p className="mt-1 text-xs text-muted-foreground">Reviewed {formatChatTime(driver.reviewedAt)}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Reviewed {dateTime(driver.reviewedAt)}</p>
                   )}
                 </div>
               )}
@@ -307,7 +307,7 @@ export default function DriverDetail() {
                           <p className="mt-1 text-xs text-muted-foreground">Cancelled by {cancelActorLabel(trip.cancelledByRole).toLowerCase()}</p>
                         )}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatChatTime(trip.createdAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{dateTime(trip.createdAt)}</TableCell>
                       <TableCell className="text-right tabular-nums">{trip.fareAmount != null ? formatPHP(trip.fareAmount) : "—"}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {trip.travelledKm != null

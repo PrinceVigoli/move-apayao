@@ -11,11 +11,10 @@ export default function NotFound() {
       >
         <Compass className="h-8 w-8" />
       </span>
-      <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Error 404</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground md:text-3xl">Page not found</h1>
+      <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">Page not found</h1>
       <p className="mt-3 max-w-md text-muted-foreground">
-        This page does not exist in the admin dashboard. It may have moved, or the link may be mistyped. Use the
-        menu or go back to the overview.
+        There is no page at this address. Maybe it has moved, or there is a mistake in the link. Use the menu or go
+        back to the overview.
       </p>
       <Button asChild className="mt-8 gap-2">
         <Link href="/">

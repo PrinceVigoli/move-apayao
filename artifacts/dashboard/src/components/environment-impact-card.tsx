@@ -4,6 +4,7 @@ import { Info, Leaf } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionCard } from "@/components/section-card"
 import { ErrorState } from "@/components/query-state"
+import { day } from "@/lib/dates"
 import { ESTIMATED_LABEL, etrikeCutoverNotes, factorLabel, impactRows, needsFactorPrompt, noClassNote, unmeasuredNote } from "@/lib/environment"
 
 /**
@@ -33,7 +34,7 @@ export function EnvironmentImpactCard({ startDate, endDate }: { startDate: strin
       }
       description={
         <>
-          {startDate} to {endDate}, Manila time. {ESTIMATED_LABEL}. {etrikeCutoverNotes(summary?.etrikeGpsKmFrom ?? null).distance}
+          {day(startDate)} to {day(endDate)}, Manila time. {ESTIMATED_LABEL}. {etrikeCutoverNotes(summary?.etrikeGpsKmFrom ?? null).distance}
         </>
       }
     >

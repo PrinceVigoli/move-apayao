@@ -15,6 +15,8 @@ import { FilterChips } from "@/components/filter-chips"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
+import { dateTime, day } from "@/lib/dates"
+import { requestErrorText } from "@/lib/request-error"
 
 type RequestStatus = "pending" | "reviewing" | "completed"
 
@@ -25,6 +27,12 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "reviewing", label: "Reviewing" },
   { value: "completed", label: "Completed" },
 ]
+
+const ROLE_LABEL: Record<string, string> = {
+  passenger: "Passenger",
+  driver: "Driver",
+  driver_applicant: "Driver, not approved yet",
+}
 
 const EMPTY_TEXT: Record<RequestStatus, string> = {
   pending: "No pending requests. New requests from the apps and the website appear here.",
@@ -68,7 +76,7 @@ export default function AccountDeletion() {
           setConfirmed(false)
           query.refetch()
         },
-        onError: (e) => setError(e.message),
+        onError: (e) => setError(requestErrorText(e)),
       },
     )
   }
@@ -87,7 +95,7 @@ export default function AccountDeletion() {
       <PageHeader
         title="Account deletion"
         icon={navIcon("/account-deletion")}
-        description="Identity-verified requests from the apps and public website. Review promptly; the published completion target is 30 days."
+        description="Requests from the apps and the website to delete an account. Each person confirmed it with their password. Finish a request within 30 days: that is what we promise."
         meta={[`${PAGE_SIZE} requests per page`]}
         actions={
           <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
@@ -102,7 +110,7 @@ export default function AccountDeletion() {
 
       <SectionCard
         title="Requests"
-        description="Mark a request as reviewing while you check it, then complete the permanent deletion."
+        description="Mark a request as reviewing while you check it. Then delete the account for good."
         toolbar={
           <FilterChips<RequestStatus>
             label="Request status"
@@ -151,7 +159,7 @@ export default function AccountDeletion() {
           ) : query.isError ? (
             <ErrorState
               title="Account deletion requests could not be loaded"
-              message="The list is empty until it loads. Nothing here is a real empty view."
+              message="An empty list here does not mean that there are no requests. Check your connection and try again."
               onRetry={() => query.refetch()}
               retrying={query.isFetching}
             />
@@ -174,14 +182,14 @@ export default function AccountDeletion() {
                         <div className="min-w-0 space-y-0.5">
                           <h3 id={headingId} className="font-semibold leading-tight">
                             {item.name ?? "Deleted account"}
-                            <span className="font-normal text-muted-foreground"> · {item.role}</span>
+                            <span className="font-normal text-muted-foreground"> · {ROLE_LABEL[item.role] ?? item.role}</span>
                           </h3>
                           {item.email && <p className="break-all text-sm text-muted-foreground">{item.email}</p>}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {overdue && (
                             <ToneBadge tone="danger" icon={AlertTriangle}>
-                              Review overdue
+                              Overdue
                             </ToneBadge>
                           )}
                           <StatusBadge domain="accountDeletion" status={item.status} />
@@ -195,35 +203,35 @@ export default function AccountDeletion() {
                         </div>
                         <div>
                           <dt className="text-xs font-medium text-muted-foreground">Received</dt>
-                          <dd className="tabular-nums">{new Date(item.requestedAt).toLocaleString()}</dd>
+                          <dd className="tabular-nums">{dateTime(item.requestedAt)}</dd>
                         </div>
                         <div>
-                          <dt className="text-xs font-medium text-muted-foreground">Target</dt>
+                          <dt className="text-xs font-medium text-muted-foreground">Finish by</dt>
                           <dd className={overdue ? "font-semibold tabular-nums text-destructive-strong" : "tabular-nums"}>
-                            {due.toLocaleDateString()}
+                            {day(due)}
                           </dd>
                         </div>
                       </dl>
 
                       {overdue && (
                         <p className="text-sm font-semibold text-destructive-strong">
-                          Review overdue. Contact the requester and resolve the hold.
+                          This request is overdue. Contact the person and solve what is holding it up.
                         </p>
                       )}
 
                       {item.retentionReason && (
                         <div className="space-y-1 rounded-lg border p-3 text-sm">
                           <p>
-                            <span className="font-medium">Retained records:</span> {item.retentionReason}
+                            <span className="font-medium">Records we keep:</span> {item.retentionReason}
                           </p>
                           <p>
-                            <span className="font-medium">Retention end:</span>{" "}
-                            <span className="tabular-nums">{new Date(item.retentionUntil!).toLocaleDateString()}</span>
+                            <span className="font-medium">Keep until:</span>{" "}
+                            <span className="tabular-nums">{day(item.retentionUntil)}</span>
                           </p>
                           {Date.parse(item.retentionUntil!) < Date.now() && (
                             <p className="font-semibold text-destructive-strong">
-                              Retention has ended. Complete the documented purge/redaction and review any continuing legal
-                              hold.
+                              This date has passed. Delete these records, or take the personal details out of them, the way
+                              it was written down. Check first if there is still a legal reason to keep them.
                             </p>
                           )}
                         </div>
@@ -232,7 +240,7 @@ export default function AccountDeletion() {
                       {item.status !== "completed" && (
                         <div className="flex flex-wrap gap-2">
                           <Button disabled={mutation.isPending} variant="outline" onClick={() => act(item, "review")}>
-                            Mark reviewing
+                            Mark as reviewing
                           </Button>
                           <Button
                             disabled={mutation.isPending}
@@ -254,29 +262,30 @@ export default function AccountDeletion() {
                       {isOpen && (
                         <div className="space-y-4 border-t pt-4 text-sm">
                           <p>
-                            Resolve active journeys/reservations, pending top-ups and wallet balances first. For
-                            drivers, reassign or disable an enabled fixed-loop service. The server enforces these holds.
+                            First finish the open rides and seat bookings, the waiting top-ups and any money left in the
+                            wallet. If the person drives an e-jeep, give that e-jeep service to another driver or switch it
+                            off. The account can't be deleted before that.
                           </p>
                           <p>
-                            Completion permanently removes account credentials/profile/contact data, push tokens,
-                            sessions, resets, app feedback, driver-phone GPS and rating comments. Retained operational
-                            records use a non-identifying account placeholder.
+                            This removes for good: the sign-in, the name, photo and contact details, the app feedback, the
+                            places a driver's phone sent, and the comments on ratings. The person is signed out on every
+                            phone and gets no more notifications. The records that we keep no longer say who the person was.
                           </p>
                           <div className="space-y-1.5">
                             <Label htmlFor={`${headingId}-reason`} className="leading-snug">
-                              Specific retention reason, record categories and lawful basis (required when history
-                              exists, or when backups must be retained)
+                              Which records we must keep, and the legal reason (needed when the person has rides or other
+                              records here, or when backups must be kept)
                             </Label>
                             <Textarea
                               id={`${headingId}-reason`}
                               value={reason}
                               onChange={(e) => setReason(e.target.value)}
                               maxLength={1000}
-                              placeholder="State only the necessary record categories and verified retention basis. Do not include names, email addresses or passwords."
+                              placeholder="Write only which kinds of records we keep and why. No names, email addresses or passwords."
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <Label htmlFor={`${headingId}-until`}>Retention end date</Label>
+                            <Label htmlFor={`${headingId}-until`}>Keep until</Label>
                             <Input
                               id={`${headingId}-until`}
                               type="date"
@@ -286,10 +295,10 @@ export default function AccountDeletion() {
                             />
                           </div>
                           <p className="text-muted-foreground">
-                            The reason and end date are visible through the private receipt. Confirm applicable backup
-                            retention and any service-provider deletion obligations. Do not invent a statutory retention
-                            period. Review and purge/redact retained records at the stated end date; this action does
-                            not automatically purge shared trip/financial records.
+                            The person can read this reason and this date on their private receipt. Check how long backups
+                            are kept, and if companies that work for us must delete data too. Do not say that the law sets
+                            a time when it does not. On that date, delete these records yourself, or take the personal
+                            details out of them: shared trip and money records are not deleted by themselves.
                           </p>
                           <label className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
                             <input
@@ -299,8 +308,8 @@ export default function AccountDeletion() {
                               onChange={(e) => setConfirmed(e.target.checked)}
                             />
                             <span>
-                              I verified this request, resolved service/balance holds and documented any necessary
-                              retention. I authorize permanent deletion of this account's erasable personal data.
+                              I checked this request. No ride, booking or money is open, and I wrote down what we must
+                              keep and why. I approve that the personal data of this account is deleted for good.
                             </span>
                           </label>
                           <div className="flex flex-wrap gap-2">
@@ -310,7 +319,7 @@ export default function AccountDeletion() {
                               onClick={() => act(item, "complete")}
                             >
                               {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                              {mutation.isPending ? "Processing…" : "Permanently delete account data"}
+                              {mutation.isPending ? "Deleting…" : "Delete the personal data for good"}
                             </Button>
                             <Button variant="outline" disabled={mutation.isPending} onClick={() => setSelected(null)}>
                               Close

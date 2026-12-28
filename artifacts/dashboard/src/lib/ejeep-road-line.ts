@@ -13,6 +13,7 @@ import {
   type FixedLoopRoadLineView,
   type FixedLoopStop,
 } from "@workspace/api-client-react"
+import { day } from "./dates"
 import { DIRECTION_ROUTE, type StopDirection } from "./ejeep-stops"
 
 export type RoadLines = AdminFixedLoopServiceRoadLines
@@ -50,18 +51,10 @@ export interface RoadLineState {
   notes: string[]
 }
 
-const MANILA_DAY = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Asia/Manila",
-})
-
 function confirmedText(line: FixedLoopRoadLineView): string {
-  const at = line.confirmedAt ? new Date(line.confirmedAt) : null
-  const date = at && !Number.isNaN(at.getTime()) ? ` ${MANILA_DAY.format(at)}` : ""
+  const date = day(line.confirmedAt)
   const km = line.lengthM === null ? "" : ` ${(line.lengthM / 1000).toFixed(1)} km.`
-  return `Confirmed${date}.${km} Passengers can be picked up anywhere on this line.`
+  return `Confirmed${date && ` ${date}`}.${km} Passengers can be picked up anywhere on this line.`
 }
 
 /** What the card says and offers for one direction. */

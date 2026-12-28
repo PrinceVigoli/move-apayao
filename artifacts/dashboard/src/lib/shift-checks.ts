@@ -118,17 +118,3 @@ export function failedItemLabels(
   const byId = new Map(items.map((item) => [item.id, item.label]))
   return ids.map((id) => byId.get(id) ?? id)
 }
-
-const MANILA_CHECK_TIME = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  hour: "numeric",
-  minute: "2-digit",
-})
-
-/** The time of a check on the Manila clock, or an em dash when there is none. */
-export function formatCheckTime(iso: string | null | undefined): string {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return `${MANILA_CHECK_TIME.format(d)} (Manila)`
-}

@@ -172,7 +172,7 @@ export default function EtrikeRoutes() {
       ) : isError && !data ? (
         <ErrorState
           title="E-trike routes could not be loaded"
-          message="The route list is empty until it loads. Nothing here is placeholder data."
+          message="An empty list here does not mean that there are no routes. Check your connection and try again."
           onRetry={() => refetch()}
           retrying={isFetching}
         />

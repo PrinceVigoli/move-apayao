@@ -27,18 +27,6 @@ export const ROUTE_NAME_MAX = 120
 export const ROUTE_DESCRIPTION_MAX = 1000
 export const ROUTE_FARE_MAX = 1000
 
-const manilaDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
-
-/** Today's Manila date as `YYYY-MM-DD`, whatever the browser's time zone. */
-export function manilaToday(now: Date): string {
-  return manilaDate.format(now)
-}
-
 /** Passengers waiting now at any stop of the route. */
 export function routeWaitingNow(route: Pick<AdminEtrikeRoute, "stops">): number {
   return route.stops.reduce((sum, stop) => sum + stop.waitingCount, 0)
@@ -249,7 +237,7 @@ interface ApiErrorLike {
 const CODE_TEXT = new Map<string, string>([
   ["STOPS_VERSION_CONFLICT", "Another admin changed these stops. Load the latest stops, then make your change again."],
   ["ALREADY_ASSIGNED", "This driver already serves an e-trike route. Remove them from that route first."],
-  ["EJEEP_VEHICLE", "This is the e-jeep's vehicle link and cannot be removed here."],
+  ["EJEEP_VEHICLE", "This vehicle runs the e-jeep and can't be removed here."],
 ])
 
 /** The text for a failed admin e-trike call: the contract code's text, else the server's own, else `fallback`. */

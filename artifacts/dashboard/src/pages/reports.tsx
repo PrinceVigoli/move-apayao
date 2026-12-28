@@ -3,6 +3,7 @@ import { CalendarRange, FileBarChart, FileDown, FileSpreadsheet, FileText, Loade
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth-context"
 import { getAccessToken } from "@/lib/session"
+import { day } from "@/lib/dates"
 import { downloadFile, saveBlob } from "@/lib/file-download"
 import { manilaToday } from "@/lib/shift-checks"
 import {
@@ -91,7 +92,7 @@ export default function Reports() {
 
   const awaitingCustomDates = preset === "custom" && !customFrom && !customTo
   const periodLine = range.check.ok
-    ? `${range.check.from} to ${range.check.to}`
+    ? `${day(range.check.from)} to ${day(range.check.to)}`
     : awaitingCustomDates
       ? "Pick a start and an end date."
       : range.check.message

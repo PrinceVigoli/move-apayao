@@ -76,18 +76,15 @@ export interface ErrorStateProps {
   onRetry?: () => unknown
   /** Show the retry button as busy (pass the query's isFetching). */
   retrying?: boolean
-  /** Technical detail (status code, server message) behind a disclosure. */
-  details?: React.ReactNode
   compact?: boolean
   className?: string
 }
 
 export function ErrorState({
   title = "Couldn't load this",
-  message = "The dashboard could not reach the server. Nothing shown here is placeholder data.",
+  message = "Check your connection and try again.",
   onRetry,
   retrying = false,
-  details,
   compact = false,
   className,
 }: ErrorStateProps) {
@@ -104,19 +101,13 @@ export function ErrorState({
       <div className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold text-destructive-strong">{title}</p>
         {message && <div className="text-foreground/80">{message}</div>}
-        {details && (
-          <details className="pt-1 text-xs text-muted-foreground">
-            <summary className="cursor-pointer select-none">Technical details</summary>
-            <div className="mt-1 break-words font-mono">{details}</div>
-          </details>
-        )}
       </div>
       {onRetry && (
         <Button
           type="button"
           size="sm"
           variant="outline"
-          className="shrink-0 self-start bg-card"
+          className="h-11 shrink-0 self-start bg-card sm:h-9"
           onClick={() => void onRetry()}
           disabled={retrying}
         >

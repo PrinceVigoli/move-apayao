@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorState } from "@/components/query-state"
 import { formatCancelRate, manilaRangeFromDays, reasonRows } from "@/lib/cancellation"
+import { day } from "@/lib/dates"
 
 const RANGE_OPTIONS = [
   { label: "Last 7 days", days: 7 },
@@ -57,8 +58,8 @@ export function CancellationsCard({ driverId, passengerId }: Subject) {
             <CardTitle className="text-base">Cancellations</CardTitle>
             <CardDescription>
               {data
-                ? `${data.startDate} to ${data.endDate} (${data.windowDays} days, Manila time)`
-                : "Counted by Manila calendar day"}
+                ? `${day(data.startDate)} to ${day(data.endDate)} (${data.windowDays} days, Manila time)`
+                : "Counted by day, Manila time"}
             </CardDescription>
           </div>
           <Select value={String(rangeDays)} onValueChange={(v) => setRangeDays(Number(v))}>

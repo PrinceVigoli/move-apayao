@@ -4,7 +4,6 @@ import {
   countShiftStatuses,
   failedItemLabels,
   filterShiftDrivers,
-  formatCheckTime,
   isFutureDate,
   isValidDateParam,
   manilaToday,
@@ -103,11 +102,4 @@ test("failed item ids become the server's labels, unknown ids stay visible", () 
     "mystery",
   ])
   assert.deepEqual(failedItemLabels([], items), [])
-})
-
-test("check time is shown on the Manila clock", () => {
-  assert.equal(formatCheckTime(null), "—")
-  assert.equal(formatCheckTime("not a date"), "—")
-  // 22:30 UTC is 6:30 am the next day in Manila.
-  assert.match(formatCheckTime("2026-12-14T22:30:00Z"), /^6:30\s?am \(Manila\)$/i)
 })

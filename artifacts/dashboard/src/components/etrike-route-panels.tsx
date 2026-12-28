@@ -13,6 +13,7 @@ import {
 } from "@workspace/api-client-react"
 import { Loader2, Trash2, UserPlus } from "lucide-react"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
+import { manilaToday } from "@/lib/shift-checks"
 import {
   ETRIKE_ROUTES_POLL_MS,
   NO_MUNICIPALITY_VALUE,
@@ -21,7 +22,6 @@ import {
   detailsFormFor,
   detailsSavedBaseline,
   etrikeAdminErrorText,
-  manilaToday,
   municipalityFormValue,
   municipalitySelectValue,
   updateRouteBody,
@@ -398,7 +398,7 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
 
 /** The Waiting tab: per-stop waiting counts for one Manila day. */
 export function EtrikeRouteWaits({ route }: { route: AdminEtrikeRoute }) {
-  const [date, setDate] = useState(() => manilaToday(new Date()))
+  const [date, setDate] = useState(() => manilaToday())
   const params = { date }
   const stats = useAdminGetEtrikeWaitStats(route.id, params, {
     query: {

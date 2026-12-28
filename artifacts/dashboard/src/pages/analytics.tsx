@@ -3,6 +3,7 @@ import { useGetAnalyticsSummary, useGetDailyAnalytics } from "@workspace/api-cli
 import { etrikeCutoverNotes } from "@/lib/environment"
 import { formatPHP } from "@/lib/utils"
 import { manilaRangeFromDays } from "@/lib/cancellation"
+import { day } from "@/lib/dates"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   AreaChart, Area, Legend, PieChart, Pie, Cell
@@ -47,11 +48,9 @@ const compactPHP = new Intl.NumberFormat("en-PH", {
   maximumFractionDigits: 1,
 })
 
-/** "2026-12-06" -> "Dec 6, 2026" (the date as written, no zone shift). */
-function formatDay(isoDate: string): string {
-  const date = new Date(`${isoDate}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return isoDate
-  return date.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+/** "28 Dec": there is no room for the year under a chart. */
+function axisDay(date: string): string {
+  return day(date).split(" ", 2).join(" ")
 }
 
 export default function Analytics() {
@@ -76,9 +75,7 @@ export default function Analytics() {
   const dailyData = useMemo(() => {
     const rows = dailyAnalytics?.dailyTrips ?? []
     return rows.map((r) => ({
-      // A Manila day held as UTC midnight: label it in Manila, never the
-      // browser's zone (final review D minor 1).
-      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
+      date: axisDay(r.date),
       rawDate: r.date,
       trips: r.tripCount,
       completed: r.completedCount,
@@ -94,9 +91,7 @@ export default function Analytics() {
   const distanceData = useMemo(() => {
     const rows = dailyAnalytics?.dailyDistance ?? []
     return rows.map((r) => ({
-      // A Manila day held as UTC midnight: label it in Manila, never the
-      // browser's zone (final review D minor 1).
-      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
+      date: axisDay(r.date),
       rawDate: r.date,
       ejeepKm: Math.round(r.ejeepKm * 10) / 10,
       etrikeKm: Math.round(r.etrikeKm * 10) / 10,
@@ -131,7 +126,7 @@ export default function Analytics() {
 
   const notes = etrikeCutoverNotes(dailyAnalytics?.etrikeGpsKmFrom ?? null)
   const rangeLabel = RANGE_OPTIONS.find((r) => r.days === rangeDays)?.label ?? `Last ${rangeDays} days`
-  const rangeText = `${formatDay(startDate)} – ${formatDay(endDate)}`
+  const rangeText = `${day(startDate)} to ${day(endDate)}`
 
   const handleExportCsv = () => {
     const header = [
@@ -160,7 +155,7 @@ export default function Analytics() {
     <ErrorState
       compact
       title="Daily figures could not be loaded"
-      message="This chart stays empty until the daily figures load. No zeros are shown in their place."
+      message="This chart stays empty until the numbers are here. That does not mean zero."
       onRetry={() => dailyQuery.refetch()}
       retrying={dailyQuery.isFetching}
     />
@@ -171,13 +166,13 @@ export default function Analytics() {
       <PageHeader
         title="Analytics"
         icon={BarChart3}
-        description="System performance and fleet efficiency metrics."
+        description="How many trips were made, the recorded fares and the kilometres, day by day."
         meta={[
           <>
             <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
             {rangeText}
           </>,
-          "Manila calendar days",
+          "Dates are Manila days",
         ]}
         actions={
           <>
@@ -195,7 +190,7 @@ export default function Analytics() {
             </Select>
             <Button className="gap-2" onClick={handleExportCsv} disabled={dailyData.length === 0}>
               <FileDown className="h-4 w-4" aria-hidden="true" />
-              Export CSV
+              Download table (CSV)
             </Button>
           </>
         }
@@ -239,7 +234,7 @@ export default function Analytics() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <SectionCard
           className="lg:col-span-2"
-          title="On-demand trips and recorded fare"
+          title="Booked trips and recorded fare"
           description={`${notes.trips} ${rangeLabel}`}
         >
           <div className="h-[350px] w-full">
@@ -369,7 +364,7 @@ export default function Analytics() {
         <SectionCard
           className="lg:col-span-3"
           title="Completed and cancelled trips"
-          description={`Daily reliability, ${rangeLabel.toLowerCase()}`}
+          description={`Day by day, ${rangeLabel.toLowerCase()}`}
         >
           <div className="h-[300px] w-full">
             {isLoadingDaily ? (
@@ -441,7 +436,7 @@ export default function Analytics() {
                     <TableBody>
                       {distanceData.map((d) => (
                         <TableRow key={d.rawDate}>
-                          <TableCell className="whitespace-nowrap font-medium">{d.date}</TableCell>
+                          <TableCell className="whitespace-nowrap font-medium">{day(d.rawDate)}</TableCell>
                           <TableCell className="text-right tabular-nums">{d.ejeepKm.toLocaleString()}</TableCell>
                           <TableCell className="text-right tabular-nums">{d.etrikeKm.toLocaleString()}</TableCell>
                           <TableCell className="text-right tabular-nums">{d.ctrikeKm.toLocaleString()}</TableCell>
@@ -456,7 +451,7 @@ export default function Analytics() {
                     <DistanceNote label="E-jeep runs partly tracked" value={distanceTotals.partialRuns} />
                     <DistanceNote label="E-jeep runs without GPS" value={distanceTotals.noGpsRuns} />
                     <DistanceNote label="E-jeep runs not yet measured" value={distanceTotals.unmeasuredRuns} />
-                    <DistanceNote label="C-trike and e-trike trips using the booked estimate" value={distanceTotals.estimatedTrips} />
+                    <DistanceNote label="C-trike and e-trike trips counted with the booked distance" value={distanceTotals.estimatedTrips} />
                     <DistanceNote label="C-trike and e-trike trips partly tracked" value={distanceTotals.partialTrips} />
                   </dl>
                 </div>

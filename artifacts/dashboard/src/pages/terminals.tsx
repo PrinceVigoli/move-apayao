@@ -10,6 +10,8 @@ import {
   type AdminTerminal,
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
+import { day } from "@/lib/dates"
+import { requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
@@ -130,7 +132,7 @@ export default function Terminals() {
         setDialogOpen(false)
         toast({ title: editing ? "Terminal updated" : "Terminal added" })
       },
-      onError: (error: any) => setFormError(error?.data?.error ?? error?.message ?? "Could not save this terminal."),
+      onError: (error: unknown) => setFormError(requestErrorText(error)),
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
     else createMutation.mutate({ data: body }, callbacks)
@@ -294,7 +296,7 @@ export default function Terminals() {
                         "bg-card", date === today && "font-medium",
                       )}
                     >
-                      {date}
+                      {day(date)}
                       {date === today ? <span className="ml-1 text-xs text-muted-foreground">(today)</span> : ""}
                     </th>
                     {terminals.map((terminal) => {
@@ -306,7 +308,7 @@ export default function Terminals() {
                             <span className="block text-xs text-muted-foreground">+{cell.walkUps} walk-up{cell.walkUps === 1 ? "" : "s"}</span>
                           )}
                           {cell && cell.terminalPickups > 0 && (
-                            <span className="block text-xs text-muted-foreground">{cell.terminalPickups} from terminal default</span>
+                            <span className="block text-xs text-muted-foreground">{cell.terminalPickups} with the terminal as pickup</span>
                           )}
                         </td>
                       )

@@ -93,6 +93,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
 
 /** Fallback until the server sends its own box (it always does). */
@@ -113,7 +114,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 interface ApiErrorLike {
   status?: number
   data?: { error?: unknown; code?: unknown } | null
-  message?: string
 }
 
 function errorStatus(error: unknown): number | undefined {
@@ -314,7 +314,6 @@ export function EjeepStopsEditor() {
             message="Nothing can be edited until they load. The departures and routes on this page still work."
             onRetry={() => query.refetch()}
             retrying={query.isFetching}
-            details={serverMessage(query.error) ?? (query.error as ApiErrorLike | null)?.message}
           />
         )}
       </EditorCard>
@@ -361,8 +360,7 @@ export function EjeepStopsEditor() {
           )
           loadService(result.service)
           const text = savedText(result)
-          const time = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
-          setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${time}` : "No changes saved", text })
+          setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${clock(new Date())}` : "No changes saved", text })
           afterSaveFocus.current = "notice"
           setConfirmOpen(false)
           toast({ title: result.changed ? "E-jeep stops saved" : "No changes saved", description: text })
@@ -463,7 +461,7 @@ export function EjeepStopsEditor() {
 
         {serverError && (
           <div ref={serverErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <ErrorState compact title="The server did not accept these stops" message={serverError} />
+            <ErrorState compact title="The stops were not saved" message={serverError} />
           </div>
         )}
 
@@ -677,7 +675,7 @@ export function EjeepStopsEditor() {
           <AlertDialogHeader>
             <AlertDialogTitle>Save the e-jeep stops?</AlertDialogTitle>
             <AlertDialogDescription>
-              The passenger and driver apps read the stops from the server, so no app update is needed.
+              The apps show the new stops by themselves. Nobody needs to update an app.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-4 text-sm">
@@ -1392,8 +1390,8 @@ function AddStopDialog({
                 {wasRemoved ? (
                   <div id="ejeep-add-name-restore" className="flex flex-col gap-2 rounded-md border bg-surface-sunken p-2 text-xs sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-foreground/80">
-                      "{wasRemoved.name}" was removed from this direction. Restore it to keep its saved identity
-                      {hasPin(wasRemoved) ? " and map pin" : ""}.
+                      "{wasRemoved.name}" was removed from this direction. Restore it, so that it stays the same stop
+                      {hasPin(wasRemoved) ? " with its map pin" : ""}.
                     </p>
                     <Button
                       type="button"

@@ -20,7 +20,8 @@ import {
   trackerStatusChip,
   vehiclePositionUrl,
 } from "@/lib/tracker-display"
-import { formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { requestErrorText } from "@/lib/request-error"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -47,11 +48,6 @@ import { BellOff, ExternalLink, Loader2, PlusCircle, Radio } from "lucide-react"
 
 const ALERT_COLUMNS = 5
 const TRACKER_COLUMNS = 7
-
-function errorMessage(error: unknown, fallback: string): string {
-  const e = error as { data?: { error?: string }; message?: string } | null
-  return e?.data?.error ?? e?.message ?? fallback
-}
 
 function StatusChip({ tracker, now }: { tracker: Tracker; now: number }) {
   const chip = trackerStatusChip(tracker.status, tracker.lastSeenAt, now)
@@ -154,7 +150,7 @@ export default function Trackers() {
         onError: (error) => {
           // 409: the vehicle already has an active tracker, or the IMEI exists.
           if ((error as { status?: number }).status === 409) refreshAll()
-          setFormError(errorMessage(error, "Could not register this tracker."))
+          setFormError(requestErrorText(error))
         },
       },
     )
@@ -172,9 +168,9 @@ export default function Trackers() {
           // 409: already closed, or another admin acknowledged it. Refetch to show the truth.
           if ((error as { status?: number }).status === 409) {
             refreshAll()
-            toast({ title: "Alert already handled", description: errorMessage(error, "This alert changed."), variant: "destructive" })
+            toast({ title: "Alert already handled", description: requestErrorText(error), variant: "destructive" })
           } else {
-            toast({ title: "Could not acknowledge", description: errorMessage(error, "Try again."), variant: "destructive" })
+            toast({ title: "Could not acknowledge", description: requestErrorText(error), variant: "destructive" })
           }
         },
       },
@@ -194,7 +190,7 @@ export default function Trackers() {
       <PageHeader
         title="Trackers"
         icon={Radio}
-        description="Hard-wired GPS trackers on E-trikes. Silent and power-cut alerts appear here."
+        description="GPS trackers built into the e-trikes. An alert appears here when one is silent or has no power."
         meta={["Refreshes every minute"]}
         actions={
           <Button onClick={openRegister}>
@@ -272,12 +268,12 @@ export default function Trackers() {
                     <TableCell>
                       <ToneBadge tone={tone}>{ALERT_KIND_LABEL[alert.kind]}</ToneBadge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{formatDate(alert.startedAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{dateTime(alert.startedAt)}</TableCell>
                     <TableCell className="text-sm">
                       {isOpen ? (
                         <span className="font-medium">{alert.acknowledgedAt ? "Open, being handled" : "Open"}</span>
                       ) : (
-                        <span className="text-muted-foreground">Closed {formatDate(alert.endedAt as string)}</span>
+                        <span className="text-muted-foreground">Closed {dateTime(alert.endedAt)}</span>
                       )}
                       {alert.acknowledgedAt && (
                         <div className="text-xs text-muted-foreground">Acknowledged by {alert.acknowledgedByName ?? "an admin"}</div>
@@ -305,7 +301,7 @@ export default function Trackers() {
 
       <SectionCard
         title="Registered trackers"
-        description="Status comes from the last time each tracker reported in."
+        description="The status comes from the last time each tracker sent something."
         flush
         footer={
           !trackersQuery.isLoading && !trackersQuery.isError && trackers.length > 0
