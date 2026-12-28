@@ -52,6 +52,15 @@ test("a quiet day: the numbers and 'All clear'", async () => {
   assert.doesNotMatch(text, /Could not be loaded/)
 })
 
+test("after an update was taken back the older server does not tell the SOS from the other reports: no word from the machine", async () => {
+  const { text } = await firstPage((client) => {
+    const { openWithoutSos: _, ...incidents } = summary.incidents
+    client.setQueryData(SUMMARY, { ...summary, incidents: { ...incidents, open: 3 } })
+  })
+  assert.match(text, /\|Open incidents\|3\|/)
+  assert.doesNotMatch(text, /undefined/)
+})
+
 test("an SOS that somebody takes care of is not 'All clear'", async () => {
   const { text } = await firstPage((client) => client.setQueryData(SOS, { items: [sos(1, "reviewing")], serverTime: new Date().toISOString() }))
   assert.doesNotMatch(text, /All clear/)

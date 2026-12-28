@@ -182,11 +182,11 @@ test("the page says when it is not sure that the phone is in the town of the num
   assert.equal(townDoubt(anSos(), "Luna", 0), null)
   assert.equal(
     townDoubt(anSos({ latestLocation: null }), "Luna", 0),
-    "It is not known in which town Wilma is. These are the numbers of Luna, the driver's own town.",
+    "It is not known in which town Wilma is. The numbers below are for Luna, the driver's own town.",
   )
   assert.match(townDoubt(anSos({ latestLocation: aPlace({ near: null }) }), "Luna", 0)!, /^It is not known in which town/)
   const old = anSos({ latestLocation: aPlace({ ageSeconds: 7_200, stale: true, near: { ...tumog, municipality: "Pudtol" } }) })
-  assert.equal(townDoubt(old, "Pudtol", 0), "The place is old. These are the numbers of Pudtol, where the phone was then.")
+  assert.equal(townDoubt(old, "Pudtol", 0), "The place is old. The numbers below are for Pudtol, where the phone was then.")
   assert.match(townDoubt(anSos(), "Luna", 200)!, /^The place is old\./, "the server is away")
   // Somebody has chosen the town, or there is none to doubt.
   assert.equal(townDoubt(old, "Luna", 0), null)

@@ -13,7 +13,7 @@ import {
   ETRIKE_ROUTES_POLL_MS,
   createRouteBody,
   discardNewRouteWarning,
-  etrikeAdminErrorText,
+  etrikeChangeErrorText,
   routeWaitingNow,
   upsertRouteInList,
   validateRouteDetails,
@@ -134,7 +134,8 @@ export default function EtrikeRoutes() {
           toast({ title: "Route created" })
         },
         onError: (error) => {
-          toast({ title: etrikeAdminErrorText(error, "Could not create the route."), variant: "destructive" })
+          void queryClient.invalidateQueries({ queryKey: listKey })
+          toast({ title: etrikeChangeErrorText(error, "Could not create the route."), variant: "destructive" })
         },
       },
     )

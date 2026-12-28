@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react"
+import { loadState, type LoadLike } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Skeleton } from "./ui/skeleton"
@@ -120,6 +121,35 @@ export function ErrorState({
         </Button>
       )}
     </div>
+  )
+}
+
+/**
+ * Stands above a list whose newest reading did not work. The old list stays:
+ * names and phone numbers are needed most when the internet is gone.
+ */
+export function NotUpToDate({
+  query,
+  title = "The list is not up to date",
+  message = "The last try to load it did not work. The page keeps trying.",
+  className,
+}: {
+  /** The result of the query hook. */
+  query: LoadLike & { isFetching: boolean; refetch: () => unknown }
+  title?: string
+  message?: string
+  className?: string
+}) {
+  if (loadState(query) !== "old") return null
+  return (
+    <ErrorState
+      compact
+      className={className}
+      title={title}
+      message={message}
+      onRetry={() => query.refetch()}
+      retrying={query.isFetching}
+    />
   )
 }
 

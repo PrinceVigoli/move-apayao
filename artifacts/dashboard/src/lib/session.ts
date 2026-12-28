@@ -22,19 +22,33 @@ import { limited } from "@workspace/api-client-react"
 import { isDashboardRole, type DashboardRole } from "./admin-access"
 
 const USER_KEY = "moveapayao.admin.user"
-const EXPIRY_SKEW_MS = 60_000
+/** So long before the end of a token a new one is asked for: there is time for a lost answer and a slow one. */
+const EXPIRY_SKEW_MS = 180_000
+/** While a new token is asked for, the old one is still used until this long before its end. */
+const LAST_USE_MS = 5_000
 /**
- * The longest a refresh may take: every request waits for it. An answer that
- * got lost is asked for again, and the server allows that for ten minutes
- * (STAFF_REFRESH_GRACE_MS), so there must be time for more than one try. Not
+ * A refresh that is the first try is given up after this time. After a sleep
+ * the first question often goes nowhere, and an SOS may be waiting behind it.
+ * Shorter than the limit of the list of SOS (lib/sos-list-query.ts): that one
+ * asks once more at once, and must not do so while this is still waiting. The
+ * server allows the same cookie again for ten minutes (STAFF_REFRESH_GRACE_MS).
+ */
+const FIRST_TRY_LIMIT_MS = 12_000
+/**
+ * The longest a refresh may take: the one after a try that failed. Not
  * shorter: on a very slow line no answer would come in time, and the old cookie
  * would be sent until the server takes it for stolen and ends every session.
  */
 const REFRESH_LIMIT_MS = 45_000
+/**
+ * The longest wait for the tabs before this one. Longer than two of them can
+ * take: two renewals at the same time are what the lock is there against.
+ */
+const LOCK_LIMIT_MS = 2 * REFRESH_LIMIT_MS + 5_000
 /** The same for the questions somebody waits for in front of a button. */
 const ANSWER_LIMIT_MS = 30_000
-/** A sign-out gives a renewal on its way this long. */
-const SIGN_OUT_WAIT_MS = 5_000
+/** A sign-in and a sign-out give a renewal on its way this long. */
+const RENEWAL_WAIT_MS = 5_000
 const REFRESH_LOCK = "move-apayao:refresh"
 
 const SERVER_AWAY_TEXT = "Could not reach the server. Check your connection and try again."
@@ -62,6 +76,8 @@ let accessToken: string | null = null
 let expiresAt = 0
 let refreshPromise: Promise<string | null> | null = null
 let stopRefresh = new AbortController()
+/** The last question here got no answer: the line may be very slow, so a refresh now gets more time. */
+let lastGotLost = false
 let signOutPromise: Promise<void> | null = null
 /** Whose session this tab works with: the owner of the access token. */
 let userId = getStoredUser()?.id ?? null
@@ -80,8 +96,10 @@ function apiUrl(path: string): string {
 }
 
 /** Asks the sign-in part of the server. Rejects when no answer comes; `data` is null when it is no JSON. */
-function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS, stopped?: AbortSignal) {
-  return limited(async (signal) => {
+async function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS, stopped?: AbortSignal) {
+  const askedAt = Date.now()
+  lastGotLost = true
+  const answer = await limited(async (signal) => {
     const resp = await fetch(apiUrl(`/api/auth/${path}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -90,13 +108,16 @@ function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS, stopped
       signal,
     })
     const data = (await resp.json().catch(() => null)) as (Partial<SessionPayload> & { error?: unknown }) | null
-    return { status: resp.status, data }
+    return { status: resp.status, data, askedAt }
   }, limitMs, stopped)
+  lastGotLost = false
+  return answer
 }
 
-function persist(s: SessionPayload) {
+/** The token lives from the moment the server made it. When that was is not known, only that it was not before `askedAt`. */
+function persist(s: SessionPayload, askedAt: number) {
   accessToken = s.accessToken
-  expiresAt = Date.now() + s.expiresIn * 1000
+  expiresAt = askedAt + s.expiresIn * 1000
   if (s.user) {
     userId = s.user.id
     localStorage.setItem(USER_KEY, JSON.stringify(s.user))
@@ -161,7 +182,7 @@ export function hasSession(): boolean {
  * one for stolen at the next renewal, and ends every session of the account.
  */
 async function renewAlone(stopped: AbortSignal) {
-  const renew = () => authPost("refresh", {}, REFRESH_LIMIT_MS, stopped)
+  const renew = () => authPost("refresh", {}, lastGotLost ? REFRESH_LIMIT_MS : FIRST_TRY_LIMIT_MS, stopped)
   const locks = navigator.locks as LockManager | undefined
   if (!locks) return renew()
   let asked = false
@@ -172,7 +193,7 @@ async function renewAlone(stopped: AbortSignal) {
           asked = true
           return renew()
         }),
-      REFRESH_LIMIT_MS,
+      LOCK_LIMIT_MS,
       stopped,
     )
   } catch (error) {
@@ -196,8 +217,8 @@ async function doRefresh(forUserId: string, stopped: AbortSignal): Promise<strin
     return null
   }
   const data = answer?.status === 200 ? (answer.data as SessionPayload | null) : null
-  if (!data?.accessToken) throw new Error(SERVER_AWAY_TEXT)
-  persist(data)
+  if (!answer || !data?.accessToken) throw new Error(SERVER_AWAY_TEXT)
+  persist(data, answer.askedAt)
   return data.accessToken
 }
 
@@ -217,7 +238,25 @@ export async function getAccessToken(): Promise<string | null> {
       refreshPromise = null
     })
   }
+  // The old token is still good: nobody has to wait for the new one, least of
+  // all the list of SOS and "I take it".
+  if (accessToken && Date.now() < expiresAt - LAST_USE_MS) {
+    refreshPromise.catch(() => {})
+    return accessToken
+  }
   return refreshPromise
+}
+
+/**
+ * Another tab has changed what is saved. When it is not the same person any
+ * more this tab follows at once, and stops its renewal: the answer would put
+ * the cookie of the person before in the place of the new one. A tab that has
+ * signed out itself stays on the sign-in page.
+ */
+export function followOtherTab() {
+  if (signingOut || (getStoredUser()?.id ?? null) === userId) return
+  stopRefresh.abort()
+  followSavedUser()
 }
 
 /**
@@ -236,9 +275,9 @@ export async function signIn(
   signingOut = false
   // The answers of a refresh and of a sign-out change the cookie too. One that
   // came after this sign-in would replace it.
-  await Promise.allSettled([refreshPromise, signOutPromise])
+  await Promise.allSettled([renewalEnds(), signOutPromise])
   try {
-    const { status, data } = await authPost("login", { identifier, password, client: "dashboard" })
+    const { status, data, askedAt } = await authPost("login", { identifier, password, client: "dashboard" })
     if (status === 429) return { user: null, error: TOO_MANY_TRIES_TEXT }
     if (status < 500 && typeof data?.error === "string") return { user: null, error: data.error }
     if (!data?.user || !data.accessToken) return { user: null, error: SERVER_AWAY_TEXT }
@@ -248,7 +287,7 @@ export async function signIn(
     if (!isDashboardRole(user.role)) {
       return { user: null, error: "This account does not have dashboard access" }
     }
-    persist(data as SessionPayload)
+    persist(data as SessionPayload, askedAt)
     return { user, error: null }
   } catch {
     return { user: null, error: SERVER_AWAY_TEXT }
@@ -281,11 +320,17 @@ export function blockRefreshForSignOut() {
   clearSession()
 }
 
+/** Waits for a refresh on its way, but not for long: somebody waits in front of the page. Then it is stopped. */
+async function renewalEnds(): Promise<void> {
+  const giveUp = setTimeout(() => stopRefresh.abort(), RENEWAL_WAIT_MS)
+  await refreshPromise?.catch(() => null)
+  clearTimeout(giveUp)
+}
+
 /**
  * Sign-out's last step. Waits for a refresh already in flight, so the
  * browser holds its rotated cookie and logout sends that one (the server
- * revokes the whole rotation family either way). Not for long: the next
- * sign-in waits for this.
+ * revokes the whole rotation family either way).
  */
 export function signOut(): Promise<void> {
   signOutPromise = endSessionOnServer()
@@ -294,8 +339,6 @@ export function signOut(): Promise<void> {
 
 async function endSessionOnServer(): Promise<void> {
   blockRefreshForSignOut()
-  const giveUp = setTimeout(() => stopRefresh.abort(), SIGN_OUT_WAIT_MS)
-  await refreshPromise?.catch(() => null)
-  clearTimeout(giveUp)
+  await renewalEnds()
   await authPost("logout", {}).catch(() => {})
 }

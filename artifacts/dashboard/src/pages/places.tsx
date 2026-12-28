@@ -148,7 +148,7 @@ export default function PlacesPage() {
           </Button>
         }
       />
-      {/* Without a connection the first reading waits: no data, no error, not loading. */}
+      {/* No data, no error and not loading: that would be a reading that waits for the connection. */}
       {(isError || (!data && !isLoading)) && (
         <ErrorState
           compact={Boolean(data)}

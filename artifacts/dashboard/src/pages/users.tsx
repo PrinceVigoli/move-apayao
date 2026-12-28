@@ -19,7 +19,7 @@ import {
 import { day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { canSwitchAccount, switchedOffLabel } from "@/lib/office-accounts"
-import { GIVE_UP_MS, requestErrorText } from "@/lib/request-error"
+import { GIVE_UP_MS, maybeSaved, requestErrorText } from "@/lib/request-error"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -43,7 +43,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
-import { EmptyState, ErrorState, TableSkeletonRows } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows } from "@/components/query-state"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 
@@ -172,7 +172,11 @@ export default function Users() {
             : "The new admin can sign in to the dashboard. GIS Intelligence is restricted.",
       })
     } catch (error) {
-      setCreateError(requestErrorText(error))
+      setCreateError(
+        maybeSaved(error)
+          ? "It is not sure that the account was made. Close this window and look for the email in the list before you press again."
+          : requestErrorText(error),
+      )
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -188,7 +192,8 @@ export default function Users() {
   const showWellnessAccess = canManageWellness(currentUser?.role)
   const columnCount = showWellnessAccess ? 7 : 6
   const users = data?.users ?? []
-  const words = search.trim().toLowerCase()
+  // Marked with the mouse, the dots behind a short ID come along.
+  const words = search.trim().toLowerCase().replace(/(…|\.{3})$/, "")
   // Of the ID only the start, and at least the 8 characters that other pages
   // show: fewer would bring other people into a search for "Fe".
   const filtered = users.filter(
@@ -396,16 +401,7 @@ export default function Users() {
           </div>
         }
       >
-        {state === "old" && (
-          <ErrorState
-            compact
-            className="m-4"
-            title="The list is not up to date"
-            message="The last try to load it did not work. The page keeps trying."
-            onRetry={() => refetch()}
-            retrying={isFetching}
-          />
-        )}
+        <NotUpToDate query={list} className="m-4" />
         {/* These two stand outside of the table: it is wider than a phone, so they would be cut off in it. */}
         {state === "failed" ? (
           <ErrorState

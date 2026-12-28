@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge } from "@/components/status-badge"
 import { EjeepStopsEditor } from "@/components/ejeep-stops-editor"
 
@@ -93,6 +93,7 @@ export default function Loops() {
           ) : undefined
         }
       >
+        <NotUpToDate query={operatorRuns} className="m-4" />
         <Table className="min-w-[640px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -106,7 +107,7 @@ export default function Loops() {
           <TableBody>
             {operatorRuns.isLoading ? (
               <TableSkeletonRows columns={RUN_COLUMNS} rows={3} label="Loading runs" />
-            ) : operatorRuns.isError ? (
+            ) : operatorRuns.isError && !operatorRuns.data ? (
               <TableStateRow colSpan={RUN_COLUMNS}>
                 <ErrorState
                   className="m-4"

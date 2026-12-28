@@ -125,29 +125,40 @@ for (const [name, answer] of away) {
   })
 }
 
-test("a server that takes the question and never answers is given up after 45 seconds", async () => {
+/** The server takes the question and says nothing, or not before this many seconds. */
+const answerAfter = (seconds: number, token = "") => (init: RequestInit) =>
+  new Promise<Response>((resolve, reject) => {
+    init.signal!.addEventListener("abort", () => reject(init.signal!.reason))
+    if (token) setTimeout(() => resolve(renewed(token)()), seconds * 1000)
+  })
+const noAnswer = answerAfter(Infinity)
+
+test("the first question after a sleep gets lost: it is given up after 12 seconds, for an SOS may be waiting behind it", async () => {
   const tab = await openTab()
-  answers.refresh = (init) =>
-    new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))
+  answers.refresh = noAnswer
   const waiting = assert.rejects(tab.getAccessToken(), /Could not reach the server\./)
-  mock.timers.tick(45_000)
+  mock.timers.tick(12_000)
   await waiting
   assert.deepEqual(tab.getStoredUser(), ana)
   answers.refresh = renewed("token-2")
   assert.equal(await tab.getAccessToken(), "token-2")
 })
 
-test("a very slow line: an answer that takes 44 seconds is waited for, and the old cookie is sent only once", async () => {
+test("a very slow line: the second question has 45 seconds, or no answer would ever come in time", async () => {
   const tab = await openTab()
-  answers.refresh = (init) =>
-    new Promise((resolve, reject) => {
-      init.signal!.addEventListener("abort", () => reject(init.signal!.reason))
-      setTimeout(() => resolve(renewed("token-2")()), 44_000)
-    })
-  const waiting = tab.getAccessToken()
-  mock.timers.tick(44_000)
-  assert.equal(await waiting, "token-2")
-  assert.deepEqual(asked, ["refresh"])
+  for (const token of ["token-2", "token-3"]) {
+    asked = []
+    answers.refresh = answerAfter(44, token)
+    const first = assert.rejects(tab.getAccessToken())
+    mock.timers.tick(12_000)
+    await first
+    const second = tab.getAccessToken()
+    mock.timers.tick(44_000)
+    assert.equal(await second, token)
+    assert.deepEqual(asked, ["refresh", "refresh"])
+    // After an answer the next one starts with 12 seconds again.
+    tab.dropAccessToken()
+  }
 })
 
 test("many requests at once share one renewal, also when it fails", async () => {
@@ -183,7 +194,30 @@ test("a renewal that fails lets the next tab try", async () => {
   await failed
 })
 
-test("a tab that stands still while it renews holds nobody up for longer than 45 seconds, and a browser may refuse locks", async () => {
+test("minutes without an answer: the tabs never send the same cookie at the same time", async () => {
+  useLocks(browserLocks())
+  const open = [await openTab(), await openTab(), await openTab()]
+  let onTheWay = 0
+  let most = 0
+  answers.refresh = (init) =>
+    new Promise((_, reject) => {
+      most = Math.max(most, ++onTheWay)
+      init.signal!.addEventListener("abort", () => {
+        onTheWay--
+        reject(init.signal!.reason)
+      })
+    })
+  for (let second = 0; second < 300; second += 5) {
+    for (const tab of open) tab.getAccessToken().catch(() => {})
+    await new Promise(setImmediate)
+    mock.timers.tick(5_000)
+    await new Promise(setImmediate)
+  }
+  assert.ok(asked.length > 3, String(asked.length))
+  assert.equal(most, 1)
+})
+
+test("a tab that stands still while it renews holds nobody up for ever, and a browser may refuse locks", async () => {
   const tab = await openTab()
   useLocks({
     request: (_name: string, { signal }: { signal: AbortSignal }) =>
@@ -191,8 +225,9 @@ test("a tab that stands still while it renews holds nobody up for longer than 45
   })
   const waiting = tab.getAccessToken()
   await new Promise(setImmediate)
+  mock.timers.tick(94_000)
   assert.deepEqual(asked, [])
-  mock.timers.tick(45_000)
+  mock.timers.tick(1_000)
   assert.equal(await waiting, "token-1")
 
   tab.dropAccessToken()
@@ -205,14 +240,47 @@ test("a tab that stands still while it renews holds nobody up for longer than 45
   assert.equal(await tab.getAccessToken(), "token-2")
 })
 
-test("a token is used until one minute before its end", async () => {
+test("three minutes before its end a new token is asked for, and nobody waits for it: the old one is still good", async () => {
   const tab = await tabOf(ana, "token-1")
   answers.refresh = renewed("token-2")
-  minutesPass(13.9)
+  minutesPass(11.9)
   assert.equal(await tab.getAccessToken(), "token-1")
+  assert.deepEqual(asked, [])
   minutesPass(0.2)
+  assert.equal(await tab.getAccessToken(), "token-1")
+  await new Promise(setImmediate)
   assert.equal(await tab.getAccessToken(), "token-2")
   assert.deepEqual(asked, ["refresh"])
+})
+
+test("a renewal without an answer does not hold up the list of SOS or a button while the old token is good", async () => {
+  const tab = await tabOf(ana, "token-1")
+  answers.refresh = noAnswer
+  minutesPass(12)
+  for (let second = 0; second < 170; second += 10) {
+    assert.equal(await tab.getAccessToken(), "token-1", `second ${second}`)
+    mock.timers.tick(10_000)
+    await new Promise(setImmediate)
+  }
+  // Time for more than one try, and that one gets through.
+  assert.ok(asked.length > 2, String(asked.length))
+  answers.refresh = renewed("token-2")
+  mock.timers.tick(45_000)
+  await new Promise(setImmediate)
+  assert.equal(await tab.getAccessToken(), "token-2")
+})
+
+test("a token lives from the moment it was asked for: after a slow answer it is not used when the server takes it no more", async () => {
+  const tab = await openTab()
+  answers.refresh = answerAfter(11, "token-1")
+  const waiting = tab.getAccessToken()
+  mock.timers.tick(11_000)
+  assert.equal(await waiting, "token-1")
+  answers.refresh = answerAfter(1, "token-2")
+  mock.timers.tick(14 * 60_000 + 43_000)
+  assert.equal(await tab.getAccessToken(), "token-1", "six seconds before its end")
+  mock.timers.tick(2_000)
+  assert.equal(await tab.getAccessToken(), "token-2")
 })
 
 test("signed out in another tab while the server was away: this tab ends too, though the cookie still works", async () => {
@@ -236,6 +304,28 @@ test("somebody else signed in in another tab: this tab uses that person's sign-i
   assert.deepEqual(first.changes, ["ben@x.ph"])
   assert.equal(await first.getAccessToken(), "token-ben-2")
   assert.deepEqual(first.changes, ["ben@x.ph"], "said once")
+})
+
+test("somebody else signed in in another tab while this one renews: the renewal is stopped, for its answer would bring back the cookie from before", async () => {
+  const tab = await tabOf(ana, "token-ana")
+  let stopped = false
+  answers.refresh = (init) =>
+    new Promise((_, reject) =>
+      init.signal!.addEventListener("abort", () => {
+        stopped = true
+        reject(init.signal!.reason)
+      }),
+    )
+  minutesPass(15)
+  const waiting = assert.rejects(tab.getAccessToken())
+  tab.followOtherTab()
+  assert.deepEqual([stopped, tab.changes], [false, []], "still the same person")
+  saved.set("moveapayao.admin.user", JSON.stringify(ben))
+  tab.followOtherTab()
+  assert.deepEqual([stopped, tab.changes], [true, ["ben@x.ph"]])
+  await waiting
+  answers.refresh = renewed("token-ben")
+  assert.equal(await tab.getAccessToken(), "token-ben")
 })
 
 test("a refusal that arrives after another tab signed in does not sign that person out", async () => {
@@ -289,6 +379,26 @@ test("the line hangs: a sign-out waits 5 seconds for a renewal, so the next pers
   assert.equal(await request, null)
   await leaving
   assert.deepEqual(asked, ["refresh", "logout"])
+})
+
+test("the line hangs: a sign-in waits 5 seconds for a renewal of the person before, then stops it and goes on", async () => {
+  const tab = await openTab()
+  answers.refresh = noAnswer
+  const request = assert.rejects(tab.getAccessToken())
+  answers.login = signedIn(ben, "token-ben")
+  const entering = tab.signIn(ben.email, "a long password")
+  await new Promise(setImmediate)
+  assert.deepEqual(asked, ["refresh"])
+  mock.timers.tick(5_000)
+  assert.deepEqual(await entering, { user: ben, error: null })
+  await request
+  assert.deepEqual(asked, ["refresh", "login"])
+  assert.equal(await tab.getAccessToken(), "token-ben")
+  // The line is good again, so the next renewal is a first try: 12 seconds.
+  minutesPass(15)
+  const lost = assert.rejects(tab.getAccessToken())
+  mock.timers.tick(12_000)
+  await lost
 })
 
 test("after a sign-out no request gets a token until the next sign-in", async () => {

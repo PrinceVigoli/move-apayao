@@ -321,4 +321,5 @@
   [class~="bg-accent/15"] { background-color: hsl(var(--accent) / 15%); }
   [class~="bg-accent/50"] { background-color: hsl(var(--accent) / 50%); }
   [class~="hover:bg-destructive/10"]:hover { background-color: hsl(var(--destructive) / 10%); }
+  [class~="has-[:checked]:bg-primary/5"]:has(:checked) { background-color: hsl(var(--primary) / 5%); }
 }

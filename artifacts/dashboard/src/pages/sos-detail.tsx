@@ -51,11 +51,6 @@ const UNTIL_THERE = {
   refetchInterval: (query: { state: { data: unknown } }) => (query.state.data === undefined ? SOS_POLL_MS : false),
 } as const
 
-/** A question that waits for the internet is still on its way: asking again would only start it anew. */
-function onItsWay<Q extends { isFetching: boolean; isPaused: boolean }>(query: Q): Q {
-  return { ...query, isFetching: query.isFetching || query.isPaused }
-}
-
 /**
  * One SOS: four steps that say what to do, and where the driver is in words
  * that can be read out on the phone. It asks the server every 10 seconds until
@@ -118,8 +113,8 @@ function SosDetail({ id }: { id: number }) {
       retry: false,
     },
   })
-  const now = usePollOnSosClock(onItsWay(sosQuery), live)
-  usePollOnSosClock(onItsWay(trailQuery), live && sos !== undefined)
+  const now = usePollOnSosClock(sosQuery, live)
+  usePollOnSosClock(trailQuery, live && sos !== undefined)
 
   const stepsShown = live && sos !== undefined
   const emergency = useListEmergencyPhones({
@@ -164,7 +159,7 @@ function SosDetail({ id }: { id: number }) {
     const at = onServerClock(now)
     const sinceRead = (now - sosQuery.dataUpdatedAt) / 1000
     const town = chosenTown ?? sosTown(sos) ?? "province"
-    const reached = closed || feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now, now, sosQuery.isPaused).ok
+    const reached = closed || feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now).ok
     const act = (next: SosAction) => setAction({ id, action: next, label: sosLine(sos) })
 
     page = (

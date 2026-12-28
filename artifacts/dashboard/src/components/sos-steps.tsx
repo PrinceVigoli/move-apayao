@@ -233,8 +233,10 @@ export function SosSteps({
           ) : (
             <>
               <p>{`Tell the provincial office. It closes the SOS. ${whyClose}`}</p>
-              {provincePhone && (
+              {provincePhone ? (
                 <CallRow whom="the provincial office" label="Provincial office" phone={provincePhone} />
+              ) : (
+                <p>The number of the provincial office is not here. Use the one that you know.</p>
               )}
             </>
           )}

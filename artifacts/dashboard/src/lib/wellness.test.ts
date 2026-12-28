@@ -190,7 +190,7 @@ test("error messages never echo server text", () => {
   assert.match(mutationErrorMessage({ status: 400, data: { error: "boom" } }), /Nothing was changed/)
   // The server may have saved it, and only the answer got lost.
   for (const error of [new TypeError("Failed to fetch"), { status: 500 }, { status: 502 }]) {
-    assert.equal(mutationErrorMessage(error), "It is not sure that the change was saved. Load the page again and look.")
+    assert.equal(mutationErrorMessage(error), "It is not sure that the change was saved. Close this window and look.")
   }
 })
 

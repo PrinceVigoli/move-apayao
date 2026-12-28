@@ -49,7 +49,7 @@ import { SearchInput } from "@/components/search-input"
 import { StatCard, StatGrid } from "@/components/stat-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
-import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { positionSourceText, ratingText } from "@/lib/fleet-display"
 import { countTone } from "@/lib/status-display"
 import { SERVICE_CLASS_LABEL, classChangeWarnings, serviceClassLabel } from "@/lib/service-class"
@@ -60,7 +60,8 @@ import { CancellationsDialog } from "@/components/cancellation-card"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { dateTime } from "@/lib/dates"
-import { requestErrorText } from "@/lib/request-error"
+import { NOT_LOADED, loadState } from "@/lib/load-state"
+import { failedTitle, requestErrorText } from "@/lib/request-error"
 import { useAuth } from "@/lib/auth-context"
 import {
   canOpenPath,
@@ -241,25 +242,15 @@ export default function Drivers() {
   const [classChoice, setClassChoice] = useState<DriverServiceClass>("etrike")
   const [cancelView, setCancelView] = useState<{ userId: string; name: string } | null>(null)
 
-  const {
-    data: fleetData,
-    isLoading: isFleetLoading,
-    isError: isFleetError,
-    isFetching: isFleetFetching,
-    refetch: refetchFleet,
-  } = useLiveDrivers({ pollMs: 15000 })
-  const {
-    data: applicationData,
-    isLoading: areApplicationsLoading,
-    isError: areApplicationsError,
-    isFetching: areApplicationsFetching,
-    refetch: refetchApplications,
-  } = useListDriverApplications({
+  const fleet = useLiveDrivers({ pollMs: 15000 })
+  const fleetState = loadState(fleet)
+  const applicationList = useListDriverApplications({
     query: {
       queryKey: getListDriverApplicationsQueryKey(),
       refetchInterval: 30000,
     },
   })
+  const applicationState = loadState(applicationList)
 
   const classMutation = useUpdateDriverServiceClass({
     mutation: {
@@ -278,7 +269,7 @@ export default function Drivers() {
       },
       onError: (error) => {
         toast({
-          title: "Could not change service class",
+          title: failedTitle(error, "Could not change service class", "the service class was changed"),
           description: requestErrorText(error),
           variant: "destructive",
         })
@@ -286,14 +277,15 @@ export default function Drivers() {
     },
   })
 
-  const drivers = fleetData?.drivers ?? []
-  const applications = applicationData?.applications ?? []
+  const drivers = fleet.data?.drivers ?? []
+  const applications = applicationList.data?.applications ?? []
   const q = search.trim().toLowerCase()
 
   const townFilter: MunicipalityFilter = provincial ? municipalityFilter : "all"
   // Counted on the client so the cards and badges follow the Municipality
   // filter (the server's `counts` are over the same unpaginated list).
   const counts = useMemo(() => countApplications(applications, townFilter), [applications, townFilter])
+  const countOf = (status: keyof typeof counts) => (applicationState === "failed" ? "—" : counts[status])
   const townDriverCount = useMemo(
     () => drivers.filter((driver) => matchesMunicipality(driver.municipality, townFilter)).length,
     [drivers, townFilter],
@@ -408,7 +400,7 @@ export default function Drivers() {
         }
       />
 
-      {activeTab === "fleet" && !areApplicationsLoading && !areApplicationsError && counts.pending > 0 && (
+      {activeTab === "fleet" && counts.pending > 0 && (
         <div className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning" aria-hidden="true">
@@ -436,7 +428,7 @@ export default function Drivers() {
             <TabsTrigger value="fleet" className="gap-2">
               <UserRoundCheck className="h-4 w-4" aria-hidden="true" />
               Approved drivers
-              {!isFleetLoading && !isFleetError && (
+              {fleet.data && (
                 <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
                   {townDriverCount}
                 </span>
@@ -480,13 +472,14 @@ export default function Drivers() {
             }
             flush
             footer={
-              !isFleetLoading && !isFleetError && drivers.length > 0
+              drivers.length > 0
                 ? q
                   ? `${filteredDrivers.length} of ${townDriverCount} drivers match the search.`
                   : `${townDriverCount} approved driver${townDriverCount === 1 ? "" : "s"}.`
                 : undefined
             }
           >
+            <NotUpToDate query={fleet} className="m-4" />
             <Table className={provincial ? "min-w-[980px]" : "min-w-[880px]"}>
               <TableHeader className="bg-surface-sunken">
                 <TableRow className="hover:bg-transparent">
@@ -503,16 +496,16 @@ export default function Drivers() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isFleetLoading ? (
+                {fleetState === "loading" ? (
                   <TableSkeletonRows columns={fleetColumns} rows={4} label="Loading approved drivers" />
-                ) : isFleetError ? (
+                ) : fleetState === "failed" ? (
                   <TableStateRow colSpan={fleetColumns}>
                     <ErrorState
                       className="m-4"
                       title="The approved drivers could not be loaded"
                       message="An empty list here does not mean that there are no drivers. Check your connection and try again."
-                      onRetry={() => refetchFleet()}
-                      retrying={isFleetFetching}
+                      onRetry={() => fleet.refetch()}
+                      retrying={fleet.isFetching}
                     />
                   </TableStateRow>
                 ) : filteredDrivers.length === 0 ? (
@@ -638,39 +631,39 @@ export default function Drivers() {
           <StatGrid columns={4}>
             <StatCard
               label="Pending review"
-              value={counts.pending}
+              value={countOf("pending")}
               icon={Clock3}
               tone={countTone(counts.pending, "warning")}
-              loading={areApplicationsLoading}
-              hint="Show pending"
+              loading={applicationState === "loading"}
+              hint={applicationState === "failed" ? NOT_LOADED : "Show pending"}
               onClick={() => setApplicationFilter("pending")}
               active={applicationFilter === "pending"}
             />
             <StatCard
               label="Approved"
-              value={counts.approved}
+              value={countOf("approved")}
               icon={ShieldCheck}
               tone={countTone(counts.approved, "success")}
-              loading={areApplicationsLoading}
-              hint="Show approved"
+              loading={applicationState === "loading"}
+              hint={applicationState === "failed" ? NOT_LOADED : "Show approved"}
               onClick={() => setApplicationFilter("approved")}
               active={applicationFilter === "approved"}
             />
             <StatCard
               label="Rejected"
-              value={counts.rejected}
+              value={countOf("rejected")}
               icon={X}
-              loading={areApplicationsLoading}
-              hint="Show rejected"
+              loading={applicationState === "loading"}
+              hint={applicationState === "failed" ? NOT_LOADED : "Show rejected"}
               onClick={() => setApplicationFilter("rejected")}
               active={applicationFilter === "rejected"}
             />
             <StatCard
               label="Access revoked"
-              value={counts.revoked}
+              value={countOf("revoked")}
               icon={Ban}
-              loading={areApplicationsLoading}
-              hint="Show revoked"
+              loading={applicationState === "loading"}
+              hint={applicationState === "failed" ? NOT_LOADED : "Show revoked"}
               onClick={() => setApplicationFilter("revoked")}
               active={applicationFilter === "revoked"}
             />
@@ -698,15 +691,16 @@ export default function Drivers() {
               </Select>
             }
           >
-            {areApplicationsLoading ? (
+            <NotUpToDate query={applicationList} className="m-4" />
+            {applicationState === "loading" ? (
               <LoadingState label="Loading driver applications" rows={3} className="p-4" />
-            ) : areApplicationsError ? (
+            ) : applicationState === "failed" ? (
               <ErrorState
                 className="m-4"
                 title="Driver applications could not be loaded"
                 message="The counts above and this list stay empty until they load."
-                onRetry={() => refetchApplications()}
-                retrying={areApplicationsFetching}
+                onRetry={() => applicationList.refetch()}
+                retrying={applicationList.isFetching}
               />
             ) : filteredApplications.length === 0 ? (
               <EmptyState

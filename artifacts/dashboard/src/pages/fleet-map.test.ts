@@ -4,7 +4,7 @@ import { registerHooks } from "node:module"
 import test, { type TestContext } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 // This page is about the map, so it gets a map key.
 registerHooks({
@@ -58,20 +58,11 @@ test("a server that can't be reached never reads as an office without drivers", 
   assert.match(failed, /The positions could not be loaded/)
   assert.match(failed, /Try again/)
   assert.doesNotMatch(failed, /No drivers to show|0 of 0/)
-
-  // Without internet the browser sends nothing: no answer and no error either.
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
-  const offline = await fleetPage(t, () => {})
-  assert.match(offline, /The positions could not be loaded/)
-  assert.doesNotMatch(offline, /No drivers to show|0 of 0/)
 })
 
 test("positions that are not updating any more are not called live", async (t) => {
   const live = await fleetPage(t, (client) => client.setQueryData(LIVE, answer([driver])))
   assert.match(live, /Live · updated/)
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
   const old = await fleetPage(t, (client) => {
     client.setQueryData(LIVE, answer([driver]), { updatedAt: Date.now() - 300_000 })
   })

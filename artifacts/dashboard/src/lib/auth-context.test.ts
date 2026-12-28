@@ -132,6 +132,8 @@ const click = async (onWindow: () => void) => {
 }
 const focus = () => click(() => void tab.dispatchEvent(new Event("focus")))
 const readAgain = () => click(() => void client.invalidateQueries())
+/** What the browser tells every other tab when one has changed what is saved. */
+const otherTabSaved = () => click(() => void tab.dispatchEvent(new Event("storage")))
 
 beforeEach(() => {
   mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: Date.parse("2026-12-28T02:00:00Z") })
@@ -157,6 +159,33 @@ for (const [what, method, limit] of [["a question", "GET", 30], ["a change", "PO
     assert.equal(end, "Network request failed")
   })
 }
+
+test("the sign-in can't be renewed on a silent line: a question ends after its own limit, and at once when the page needs it no more", async () => {
+  await openPage()
+  const { customFetch } = await import("@workspace/api-client-react")
+  await seconds(16 * 60)
+  away = never
+  const ask = (signal?: AbortSignal) => {
+    const question = { end: "waits" }
+    void customFetch("/api/trips", { signal }).catch((error: Error) => (question.end = error.name === "AbortError" ? "stopped" : error.message))
+    return question
+  }
+  const first = ask()
+  await seconds(12)
+  assert.match(first.end, /^Could not reach the server\./)
+  // The next try of the renewal may take 45 seconds. A page says after 30 that nothing came.
+  const page = new AbortController()
+  const [second, left] = [ask(), ask(page.signal)]
+  await seconds(29)
+  assert.deepEqual([second.end, left.end], ["waits", "waits"])
+  page.abort()
+  await seconds(0)
+  assert.deepEqual([second.end, left.end], ["waits", "stopped"])
+  await seconds(1)
+  assert.equal(second.end, "Network request failed")
+  // Nothing may be on its way when the next test begins.
+  await seconds(15)
+})
 
 afterEach(async () => {
   await close?.()
@@ -199,6 +228,20 @@ test("the page is loaded while the server is away: the SOS line says that it can
   assert.deepEqual(shown, { who: "Ana Cruz, admin", list: "checks for an SOS" })
 })
 
+test("the computer wakes up and its first question gets lost: the list of SOS is asked again at once, not in the next round", async () => {
+  await openPage("sos line")
+  // Asleep: the clock goes on and nothing runs.
+  mock.timers.setTime(Date.now() + 3 * 60 * 60_000)
+  asked = []
+  away = (init) => {
+    away = null
+    return never(init)
+  }
+  await seconds(13)
+  assert.deepEqual(asked, ["/auth/refresh", "/auth/refresh", "/admin/sos/active"])
+  assert.equal(shown.list, "checks for an SOS")
+})
+
 test("a server that takes the question and says nothing does not keep the page closed", async () => {
   away = never
   await openPage()
@@ -209,7 +252,7 @@ test("a server that takes the question and says nothing does not keep the page c
   await seconds(60)
   assert.equal(shown.who, "Ana Cruz, admin")
   away = null
-  // The question on its way is given up after 45 seconds, the next one is asked at most 10 seconds later.
+  // The question on its way is given up after 45 seconds at most, the next one is asked at most 10 seconds later.
   await seconds(56)
   assert.deepEqual(shown, { who: "Ana Cruz, admin", list: "list for u1" })
 })
@@ -301,12 +344,27 @@ test("somebody else signed in in another tab: this tab shows that person, with n
   assert.deepEqual(savedUser(), ben)
 })
 
+test("another tab signs out, and somebody else signs in there: this tab shows it at once, without a question of its own", async () => {
+  await openPage()
+  saved.delete(USER_KEY)
+  cookie = null
+  await otherTabSaved()
+  assert.equal(shown.who, "sign-in page")
+  saved.set(USER_KEY, JSON.stringify(ben))
+  cookie = ben
+  await otherTabSaved()
+  await seconds(1)
+  assert.deepEqual(shown, { who: "Ben Uy, admin", list: "list for u2" })
+})
+
 test("a tab that was signed out does not end the session of the person who signed in in another tab", async () => {
   await openPage()
   await act(async () => void (await auth.signOut()))
   assert.equal(shown.who, "sign-in page")
   saved.set(USER_KEY, JSON.stringify(ben))
   cookie = ben
+  await otherTabSaved()
+  assert.equal(shown.who, "sign-in page", "it has no part in that session until it is loaded again")
   await seconds(120)
   await focus()
   assert.deepEqual(savedUser(), ben)

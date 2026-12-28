@@ -1,5 +1,5 @@
 import { backgroundFetch } from "./background-fetch";
-import { limited } from "./limited";
+import { limited, untilStopped } from "./limited";
 
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
@@ -416,7 +416,7 @@ async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): P
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
   if (_authTokenGetter && !headers.has("authorization")) {
-    const token = await _authTokenGetter();
+    const token = await untilStopped(_authTokenGetter(), init.signal);
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
     }

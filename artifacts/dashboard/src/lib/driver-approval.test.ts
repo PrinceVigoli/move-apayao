@@ -57,6 +57,8 @@ test("404 and 403 have their own copy; anything else uses the server's sentence 
     "The server has a problem. Try again in a moment.",
   )
   assert.equal(approvalErrorCopy({ status: 500, data: { error: "Boom" } }, town).description, "Boom")
+  assert.equal(approvalErrorCopy(null, town).title, "It is not sure that the driver's access was changed")
+  assert.equal(approvalErrorCopy({ status: 429, data: null }, town).title, "Could not update driver access")
 })
 
 test("a reason of 10+ characters is needed to reject or revoke, not to approve", () => {

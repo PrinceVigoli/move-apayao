@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AdminEtrikeRoute, AdminFixedLoopServiceResponse } from "@workspace/api-client-react"
 
 const NOT_SURE =
-  "It is not sure that the stops were saved: The server did not answer. Load this page again to see the stops as they are now."
+  "It is not sure that the stops were saved: The server did not answer. What you typed is still here: check your connection and save again. If the page then says that the stops were changed, that was probably your first save."
 
 const counts = { willUpdate: 4, willKeep: 0, withReservations: 0 }
 const ejeep: AdminFixedLoopServiceResponse = {
@@ -32,12 +32,15 @@ const etrike = {
 let save: () => Response | Promise<Response>
 /** The server has newer stops than the ones that were opened. */
 let changed: boolean
+/** What the server says instead of the stops, when a test wants that. */
+let instead: (() => Response | Promise<Response>) | null
 let sent: string[]
 globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
   if (init.method === "PUT") {
     sent.push(url)
     return save()
   }
+  if (instead) return instead()
   const service = { ...ejeep.service, version: changed ? "v2" : "v1" }
   return Response.json(url === "/api/admin/fixed-loop/service" ? { ...ejeep, service } : { routes: [etrike] })
 }) as typeof fetch
@@ -46,9 +49,10 @@ let client: QueryClient
 let opened: Array<() => Promise<void>>
 beforeEach(() => {
   changed = false
+  instead = null
   sent = []
   opened = []
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
 })
 afterEach(async () => {
   for (const end of opened) await end()
@@ -133,6 +137,35 @@ for (const kind of ["e-jeep", "e-trike"] as const) {
     assert.equal(box, "The stops were not saved: Two stops have the same name.")
   })
 }
+
+test("e-jeep: the line breaks while an admin works on the stops: the work stays and can go on", async () => {
+  const { EjeepStopsEditor } = await import("./ejeep-stops-editor")
+  const { ErrorState, NotUpToDate } = await import("./query-state")
+  const view = await run(() => EjeepStopsEditor(), (node: ReactNode) => createElement(QueryClientProvider, { client }, node))
+  opened.push(view.end)
+  await settle()
+  const parts = () => elementsIn(view.tree())
+  const list = () => parts().find((part) => part.props.onRename !== undefined)?.props as { stops: { name: string }[]; onRename: (stop: unknown, name: string) => void } | undefined
+  const boxes = () =>
+    parts().flatMap((part) => (part.type === NotUpToDate ? elementsIn(NotUpToDate(part.props as never)) : [part])).filter((part) => part.type === ErrorState).map((part) => part.props.title)
+  const readAgain = async () => {
+    await act(async () => void client.refetchQueries())
+    await settle()
+  }
+  await act(async () => list()!.onRename(list()!.stops[0], "Pudtol Public Market"))
+  assert.deepEqual(boxes(), [])
+
+  instead = () => Promise.reject(new TypeError("Failed to fetch"))
+  await readAgain()
+  assert.equal(list()?.stops[0]!.name, "Pudtol Public Market")
+  assert.deepEqual(boxes(), ["The newest stops could not be loaded"])
+
+  // Who may not change the stops any more can't save what is typed here either.
+  instead = () => Response.json({ error: "Forbidden: insufficient permissions" }, { status: 403 })
+  await readAgain()
+  assert.equal(list(), undefined)
+  assert.deepEqual(boxes(), ["Only provincial admins can edit e-jeep stops"])
+})
 
 test("e-jeep: an admin who may not change the stops any more reads who can", async () => {
   save = () => Response.json({ error: "Forbidden: insufficient permissions" }, { status: 403 })

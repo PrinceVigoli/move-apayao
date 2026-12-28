@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -9,7 +9,13 @@ import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
+// These two are there from the start. The way from the alarm to the SOS must
+// need no new file: the line may be broken by then, or an update may have
+// taken the file away.
+import SosAlerts from '@/pages/sos-alerts';
+import SosDetail from '@/pages/sos-detail';
 
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
@@ -19,8 +25,6 @@ const Wellness = lazy(() => import('@/pages/wellness'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
 const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
-const SosAlerts = lazy(() => import('@/pages/sos-alerts'));
-const SosDetail = lazy(() => import('@/pages/sos-detail'));
 const Feedback = lazy(() => import('@/pages/feedback'));
 const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
@@ -42,16 +46,7 @@ const NotFound = lazy(() => import('@/pages/not-found'));
 const NotAvailable = lazy(() => import('@/pages/not-available'));
 const Login = lazy(() => import('@/pages/login'));
 
-// Everything is asked and sent also while the browser thinks that there is no
-// internet: a page then says that it can't be loaded and comes back by itself,
-// and a change fails at once. The other way a page shows nothing at all, and a
-// deletion could be carried out hours later, when nobody thinks of it any more.
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { networkMode: 'always', refetchOnReconnect: true },
-    mutations: { networkMode: 'always' },
-  },
-});
+const queryClient = newQueryClient();
 
 function ProtectedApp() {
   const { isAuthenticated, isLoading, user } = useAuth();

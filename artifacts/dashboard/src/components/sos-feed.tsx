@@ -34,7 +34,7 @@ export function useSosFeed({ drive }: { drive: boolean }) {
   const [mountedAt] = useState(() => Date.now())
   // Before the first answer each new try counts as "loading" again, and the warning would go away for a moment.
   const failing = query.isError || (query.data === undefined && query.errorUpdateCount > 0)
-  const health = feedHealth(failing, query.dataUpdatedAt, now, mountedAt, false, (at) =>
+  const health = feedHealth(failing, query.dataUpdatedAt, now, mountedAt, (at) =>
     serverNow(query.data, query.dataUpdatedAt, at),
   )
   return { ...query, now, health }
@@ -54,8 +54,8 @@ export function SosFeedWarning({ message }: { message: string | null }) {
         <div className="flex items-center gap-2 border-b border-warning/40 bg-warning/15 px-4 py-2 text-sm font-medium text-foreground md:px-8">
           <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span>
-            {message}. An SOS may be missing here. This page tries again every 10 seconds. If this stays, check your
-            connection or sign in again.
+            {message}. An SOS may be missing here. This page keeps trying by itself. If this stays, check your internet
+            connection. Do not sign out: without a connection you cannot sign in again.
           </span>
         </div>
       )}

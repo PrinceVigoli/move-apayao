@@ -13,6 +13,7 @@ import {
   tripListSource,
 } from "@/lib/cancellation"
 import { dateTime } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
 import { formatPHP } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -22,7 +23,7 @@ import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { TripChatDialog } from "@/components/trip-chat-panel"
 import { MapPin, MessageSquare, Route } from "lucide-react"
 
@@ -78,7 +79,9 @@ export default function Trips() {
   const filtered = useGetAllTrips(filterParams, {
     query: { queryKey: ["list-trips-filtered", ...tripFilterKey(filterParams)], enabled: serverFiltered },
   })
-  const { data, isLoading, isError, isFetching, refetch } = serverFiltered ? filtered : plain
+  const list = serverFiltered ? filtered : plain
+  const { data, isFetching, refetch } = list
+  const state = loadState(list)
 
   const loadedTrips: Trip[] = data?.trips ?? []
   const query = search.trim().toLowerCase()
@@ -116,7 +119,7 @@ export default function Trips() {
   const filtersActive = serverFiltered || statusFilter !== "all"
   const oneTrip = tripNumber(query)
 
-  const footer = isLoading || isError
+  const footer = !data
     ? null
     : query
       ? `${shownTrips.length} of the latest ${loadedTrips.length} trips match the search. The search looks only at the trips loaded here.`
@@ -187,6 +190,7 @@ export default function Trips() {
           </div>
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[960px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -202,9 +206,9 @@ export default function Trips() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} label="Loading trips" />
-            ) : isError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"

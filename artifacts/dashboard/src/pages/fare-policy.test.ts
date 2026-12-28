@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getGetActiveFarePolicyQueryKey, type FarePolicy } from "@workspace/api-client-react"
 
 const FARES = getGetActiveFarePolicyQueryKey()
@@ -36,19 +36,13 @@ test("fares that nobody has saved yet are loaded fares too", async () => {
   assert.equal(canSave, true)
 })
 
-test("without the fares of today there is no form that could overwrite them, and the page says why", async (t) => {
-  const failed = await farePage((client) => client.getQueryCache().build(client, { queryKey: FARES }).setState(failing))
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
-  // Without internet the browser sends nothing: no answer and no error either.
-  const offline = await farePage(() => {})
-  for (const { html, text, save } of [failed, offline]) {
-    assert.match(text, /\|The fares of today could not be loaded\|/)
-    assert.match(text, /Nothing can be saved before they are here/)
-    assert.match(text, /\|Try again\|/)
-    assert.equal(save, undefined)
-    assert.doesNotMatch(html, /<input|₱/, "no amounts that look like the fares of today")
-  }
+test("without the fares of today there is no form that could overwrite them, and the page says why", async () => {
+  const { html, text, save } = await farePage((client) => client.getQueryCache().build(client, { queryKey: FARES }).setState(failing))
+  assert.match(text, /\|The fares of today could not be loaded\|/)
+  assert.match(text, /Nothing can be saved before they are here/)
+  assert.match(text, /\|Try again\|/)
+  assert.equal(save, undefined)
+  assert.doesNotMatch(html, /<input|₱/, "no amounts that look like the fares of today")
 })
 
 test("while they load nothing can be saved either", async () => {

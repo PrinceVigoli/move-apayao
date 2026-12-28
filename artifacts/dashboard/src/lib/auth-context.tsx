@@ -14,6 +14,7 @@ import { runSignOut } from "./sign-out"
 import {
   blockRefreshForSignOut,
   dropAccessToken,
+  followOtherTab,
   getAccessToken,
   getStoredUser,
   hasSession,
@@ -157,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setReadTimeout(READ_LIMIT_MS, { background: false, changes: CHANGE_LIMIT_MS })
     setAuthTokenGetter(() => getAccessToken())
     const unfollow = onSavedUserChange(showSavedUser)
+    window.addEventListener("storage", followOtherTab)
     const watch = watchServer(queryClient, { readAccount, refused: dropAccessToken })
     server.current = watch
 
@@ -170,6 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       clearTimeout(openAnyway)
       watch.stop()
+      window.removeEventListener("storage", followOtherTab)
       unfollow()
       setAuthTokenGetter(null)
       setBaseUrl(null)

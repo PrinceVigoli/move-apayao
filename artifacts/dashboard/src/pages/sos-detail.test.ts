@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Route, Router } from "wouter"
 import {
   getGetAdminSosQueryKey,
@@ -117,19 +117,6 @@ test("the server is away while the page is open: what is known stays, with the t
     "|SOS from Wilma Accad|",
     "|I take it|",
   )
-})
-
-test("without internet nothing is sent and no error comes: the page says it all the same", async (t) => {
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
-  const known = await sosPage(t, read(anSos()))
-  assert.match(known.text, /This page can't reach the server\. What you see is from 6:07 PM\./)
-
-  const fromList = await sosPage(t, (client) => list(client, anSos()))
-  shows(fromList.text, "|I take it|", "|Emergency number|911|")
-  assert.match(fromList.text, /The numbers of the police, the rescue team and the hospital could not be loaded\./)
-
-  assert.match((await sosPage(t, () => {})).text, /\|This SOS could not be loaded\|/)
 })
 
 test("the first load failed: the page says so and tries again; it does not say that there is no SOS", async (t) => {

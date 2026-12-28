@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { manilaDate } from "@/lib/cancellation"
 import { day } from "@/lib/dates"
+import { failedTitle } from "@/lib/request-error"
 import {
   CLASS_LABEL,
   ESTIMATED_LABEL,
@@ -273,7 +274,11 @@ function AddFactorSet({
           })
         },
         onError: (error) =>
-          toast({ title: "Could not save", description: saveErrorMessage(error), variant: "destructive" }),
+          toast({
+            title: failedTitle(error, "Could not save", "the factor set was saved"),
+            description: saveErrorMessage(error),
+            variant: "destructive",
+          }),
         onSettled: () => {
           inFlight.current = false
         },
@@ -473,7 +478,7 @@ export default function EnvironmentPage() {
         description={<>The numbers used to work out the estimated energy, fuel and CO₂. {ESTIMATED_LABEL}.</>}
         meta="Dates are Manila days"
         actions={
-          data && !isError ? (
+          data ? (
             <Button
               type="button"
               className="gap-2"
@@ -488,9 +493,20 @@ export default function EnvironmentPage() {
         }
       />
 
+      {data && isError && (
+        <ErrorState
+          compact
+          title="The factor sets could not be read again"
+          message="You see them as they were before. What you typed is still here."
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      )}
+
+      {/* The form keeps what is typed only while it is on the page. */}
       {isLoading ? (
         <LoadingState label="Loading factor sets" rows={5} />
-      ) : isError || !data ? (
+      ) : !data ? (
         <ErrorState
           title="The factor sets could not be loaded"
           message="Nothing can be added until the current factors load, so a new set always starts from the real values."

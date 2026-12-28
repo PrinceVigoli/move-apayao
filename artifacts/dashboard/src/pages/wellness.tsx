@@ -396,7 +396,11 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
       onChanged()
     } catch (err) {
       setError(mutationErrorMessage(err))
-      if (maybeSaved(err)) void setting.refetch()
+      if (maybeSaved(err)) {
+        // The switch and what stands below it must not say different things.
+        void setting.refetch()
+        onChanged()
+      }
     } finally {
       savingRef.current = false
       setSaving(false)

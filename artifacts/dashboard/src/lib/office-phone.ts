@@ -6,6 +6,7 @@
  */
 import type { OfficePhone, OfficePhoneArea, OfficePhonesResponse } from "@workspace/api-client-react"
 import { clock, day } from "./dates"
+import { maybeSaved } from "./request-error"
 
 export const LEAVE_MESSAGE = "You have a phone number that is not saved. Leave this page and lose it?"
 export const SAVE_FAILED_TEXT = "The number could not be saved. Check your connection and try again."
@@ -137,11 +138,12 @@ export function withSavedRow(list: OfficePhonesResponse | undefined, row: Office
   return list && { ...list, items: list.items.map((item) => (item.area === row.area ? row : item)) }
 }
 
-/** The server's own sentence for a refused number or area; else that it did not work. */
+/** The server's own sentence for a refused number or area; else that it did not work, or that nobody knows. */
 export function saveErrorText(error: unknown): string {
   const data = (error as { data?: { error?: unknown; code?: unknown } | null } | null)?.data
   const known = typeof data?.code === "string" && /^(OFFICE|EMERGENCY)_PHONE_/.test(data.code)
-  return known && typeof data?.error === "string" ? data.error : SAVE_FAILED_TEXT
+  if (known && typeof data?.error === "string") return data.error
+  return maybeSaved(error) ? "It is not sure that the number was saved. Check your connection and save again." : SAVE_FAILED_TEXT
 }
 
 /** The line under the card's title, and for a town what its drivers get while its number is empty. */

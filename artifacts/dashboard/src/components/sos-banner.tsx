@@ -133,14 +133,14 @@ export function SosBanner() {
   const [announcement, setAnnouncement] = useState({ seq: 0, text: "" })
   // Those that waited in the last answer, and the line about one that then ended.
   const waited = useRef<AdminSos[]>([])
-  const [ended, setEnded] = useState<{ text: string; path: string; at: number } | null>(null)
+  const [ended, setEnded] = useState<{ text: string; path: string; at: number; drivers: string[] } | null>(null)
 
   useEffect(() => {
     if (!data) return
     const over = waited.current.filter((sos) => !data.items.some((item) => item.id === sos.id))
     waited.current = data.items.filter((item) => item.status === "open")
     if (over.length > 0) {
-      setEnded({ ...sosEndedLine(over), at: Date.now() })
+      setEnded({ ...sosEndedLine(over), at: Date.now(), drivers: over.map((sos) => sos.driver.id) })
       // "New SOS from …" is not true any more. The line says the rest.
       setAnnouncement((prev) => ({ ...prev, text: "" }))
     }
@@ -154,6 +154,14 @@ export function SosBanner() {
     if (decision === "play") playTone()
     if (decision === "wait-for-unlock") pendingSound.current = true
   }, [data, sound, playTone])
+
+  // Not beside a new SOS of the same driver: then nothing is over.
+  const endShown =
+    ended !== null &&
+    openCount === 0 &&
+    path !== ended.path &&
+    Math.abs(now - ended.at) < ENDED_SHOWN_MS &&
+    !data?.items.some((sos) => ended.drivers.includes(sos.driver.id))
 
   // Nothing waiting for an admin any more: stop the tone and drop a pending one.
   useEffect(() => {
@@ -353,10 +361,12 @@ export function SosBanner() {
       )}
 
       <div role="status" aria-live="polite">
-        {banner.handling && <SosLine Icon={BellRing} {...banner.handling} className={WARNING_LINE} />}
+        {banner.handling && (
+          <SosLine Icon={BellRing} {...banner.handling} here={path === banner.handling.path} className={WARNING_LINE} />
+        )}
       </div>
       <div role="status" aria-live="polite">
-        {ended && openCount === 0 && path !== ended.path && Math.abs(now - ended.at) < ENDED_SHOWN_MS && (
+        {ended && endShown && (
           <SosLine Icon={History} text={ended.text} path={ended.path} className="bg-surface-sunken" />
         )}
       </div>
@@ -376,7 +386,16 @@ export function SosBanner() {
 }
 
 /** One sentence about an SOS that does not ring, and the way to it. */
-function SosLine({ Icon, text, path, className }: { Icon: LucideIcon; text: string; path: string; className: string }) {
+interface SosLineProps {
+  Icon: LucideIcon
+  text: string
+  path: string
+  /** That page is open: a button would lead nowhere. */
+  here?: boolean
+  className: string
+}
+
+function SosLine({ Icon, text, path, here, className }: SosLineProps) {
   return (
     <div
       className={cn(
@@ -386,11 +405,13 @@ function SosLine({ Icon, text, path, className }: { Icon: LucideIcon; text: stri
     >
       <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 basis-44 break-words">{text}</p>
-      <Button asChild variant="outline" className="h-11 shrink-0 bg-card px-3 text-foreground md:h-8">
-        <Link href={path}>
-          Open<span className="sr-only"> the SOS</span>
-        </Link>
-      </Button>
+      {!here && (
+        <Button asChild variant="outline" className="h-11 shrink-0 bg-card px-3 text-foreground md:h-8">
+          <Link href={path}>
+            Open<span className="sr-only"> the SOS</span>
+          </Link>
+        </Button>
+      )}
     </div>
   )
 }

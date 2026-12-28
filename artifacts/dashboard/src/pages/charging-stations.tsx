@@ -10,7 +10,8 @@ import {
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
 import { dateTime } from "@/lib/dates"
-import { requestErrorText } from "@/lib/request-error"
+import { loadState } from "@/lib/load-state"
+import { maybeSaved, requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
@@ -21,7 +22,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import {
   Dialog,
@@ -95,7 +96,9 @@ const emptyToNull = (value: string) => (value.trim() === "" ? null : value.trim(
 export default function ChargingStations() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, isFetching, refetch } = useListAdminChargingStations()
+  const list = useListAdminChargingStations()
+  const { data, isFetching, refetch } = list
+  const state = loadState(list)
   const createMutation = useCreateChargingStation()
   const updateMutation = useUpdateChargingStation()
 
@@ -163,7 +166,12 @@ export default function ChargingStations() {
         setDialogOpen(false)
         toast({ title: editing ? "Station updated" : "Station added" })
       },
-      onError: (error: unknown) => setFormError(requestErrorText(error)),
+      onError: (error: unknown) => {
+        if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
+        // Pressed again, a new one that was saved after all would be made twice.
+        void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
+        setFormError("It is not sure that the station was saved. Close this window and look in the list before you press again.")
+      },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
     else createMutation.mutate({ data: body }, callbacks)
@@ -189,11 +197,12 @@ export default function ChargingStations() {
         description="Drivers see only active stations in their app. Use Edit to change a station or turn it off."
         flush
         footer={
-          !isLoading && !isError && stations.length > 0
+          stations.length > 0
             ? `${stations.length} station${stations.length === 1 ? "" : "s"}, ${activeCount} active`
             : undefined
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[860px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -209,9 +218,9 @@ export default function ChargingStations() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading charging stations" />
-            ) : isError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"

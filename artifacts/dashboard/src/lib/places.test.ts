@@ -186,8 +186,10 @@ test("a saved place takes the place of the old one, a new one comes in by name",
 test("the server's own sentence for a refused place; anything else asks to try again", () => {
   const taken = "Luna already has a place with this name. It is hidden: show it again instead."
   assert.equal(saveErrorText({ status: 409, data: { error: taken, code: "PLACE_NAME_TAKEN" } }), taken)
-  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), { status: 403, data: { error: "Forbidden" } }, null]) {
-    assert.equal(saveErrorText(error), SAVE_FAILED_TEXT)
+  assert.equal(saveErrorText({ status: 403, data: { error: "Forbidden" } }), SAVE_FAILED_TEXT)
+  // Saved a second time, the server says that the name is taken.
+  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), null]) {
+    assert.equal(saveErrorText(error), "It is not sure that the place was saved. Check your connection and save again.")
   }
   assert.equal(SAVE_FAILED_TEXT, "The place could not be saved. Check your connection and try again.")
 })

@@ -6,7 +6,7 @@ test("only the answer got lost: the stops may be saved, so nobody says that they
   for (const error of [new TypeError("Failed to fetch"), null, undefined]) {
     assert.deepEqual(stopsSaveError(error, "x"), {
       title: "It is not sure that the stops were saved",
-      text: "The server did not answer. Load this page again to see the stops as they are now.",
+      text: "The server did not answer. What you typed is still here: check your connection and save again. If the page then says that the stops were changed, that was probably your first save.",
     })
   }
 })

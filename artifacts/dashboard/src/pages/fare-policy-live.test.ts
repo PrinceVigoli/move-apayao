@@ -39,6 +39,11 @@ async function farePage(t: { after: (end: () => Promise<void>) => void }) {
     type: (id: string, value: string) =>
       act(async () => (find((element) => element.props.id === id).props.onChange as (event: unknown) => void)({ target: { value } })),
     save: () => act(async () => (find((element) => element.type === "form").props.onSubmit as (event: unknown) => void)({ preventDefault() {} })),
+    confirm: async () => {
+      const yes = elementsIn(view.tree()).filter((element) => element.props.onClick !== undefined).at(-1)!
+      await act(async () => void (yes.props.onClick as (event: unknown) => void)({ preventDefault() {} }))
+      await act(async () => { for (let turn = 0; turn < 12; turn++) await new Promise(setImmediate) })
+    },
   }
 }
 
@@ -55,4 +60,23 @@ test("₱1500 for a kilometre: the admin reads what the highest amounts are, bef
   await page.type("perKmFare", "1000")
   await page.save()
   assert.equal(page.question(), true, "₱1000 is allowed: now the page asks if these fares should be used")
+})
+
+test("the new fares are saved, but the answer gets lost: the page does not say that they are not", async (t) => {
+  const page = await farePage(t)
+  let answer = (): Response => { throw new TypeError("Failed to fetch") }
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) => (init.method === "PUT" || init.method === "POST" || init.method === "PATCH" ? answer() : Response.json({ policy })))
+  const says = async () => {
+    await page.type("baseFare", "70")
+    await page.save()
+    await page.confirm()
+    return page.message()
+  }
+  assert.equal(
+    await says(),
+    "It is not sure that the new fares are in use: The server did not say if they are saved. Look at the fares on this page when it answers again. If they are not the new ones, save again.",
+  )
+  assert.equal(page.messageStays(), 15)
+  answer = () => Response.json({ error: "Give the fares a name." }, { status: 400 })
+  assert.equal(await says(), "Could not save the fares: Give the fares a name.")
 })

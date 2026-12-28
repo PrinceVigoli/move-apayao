@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { useToast } from "@/hooks/use-toast"
-import { GIVE_UP_MS, requestErrorText } from "@/lib/request-error"
+import { GIVE_UP_MS, failedTitle, requestErrorText } from "@/lib/request-error"
 
 /** Takes away the access of an office account after a question, or gives it back at once. */
 export function OfficeAccountSwitch({
@@ -53,8 +53,17 @@ export function OfficeAccountSwitch({
     } catch (failure) {
       onTried(null)
       const reason = requestErrorText(failure)
-      if (active) toast({ title: `The account of ${name} could not be switched on`, description: reason, variant: "destructive" })
-      else setError(reason)
+      if (active) {
+        toast({
+          title: failedTitle(
+            failure,
+            `The account of ${name} could not be switched on`,
+            `the account of ${name} was switched on`,
+          ),
+          description: reason,
+          variant: "destructive",
+        })
+      } else setError(reason)
     } finally {
       savingRef.current = false
       setSaving(false)

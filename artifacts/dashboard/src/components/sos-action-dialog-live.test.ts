@@ -74,7 +74,7 @@ test("the connection breaks while closing: what was typed stays, and the next pr
   answers = [() => Promise.reject(new TypeError("Failed to fetch")), () => json(200, closed)]
   await send()
   assert.equal(isOpen(), true)
-  assert.equal(view().problem?.copy.title, "Could not close the SOS")
+  assert.equal(view().problem?.copy.title, "It is not sure that the SOS is closed")
   assert.deepEqual(view().draft, { result: "help_came", note: "The police came." })
 
   await send()
@@ -112,6 +112,7 @@ test("after \"I take it\" the window shows whom to call; a message in the corner
     { title: taken()!.title, driver: taken()!.driver, phone: taken()!.phone, path: taken()!.path },
     { title: "You take care of this SOS", driver: "Wilma Accad", phone: anSos().driver.phone, path: "/sos/7" },
   )
+  assert.equal(taken()!.anotherWaits, true, "Ben still waits")
   assert.equal(news, "Older. news")
   await act(async () => taken()!.onClose())
   assert.equal(isOpen(), false)
@@ -119,6 +120,27 @@ test("after \"I take it\" the window shows whom to call; a message in the corner
   await ask(about(8, "acknowledge"))
   assert.equal(taken(), undefined)
   assert.equal(view().driver, "Ben Agustin")
+})
+
+test("another driver sends an SOS while the window with the number is open: the window says so", async () => {
+  inList(anSos())
+  await ask(about(7, "acknowledge"))
+  answers = [() => json(200, { sos: takenSos(), idempotentReplay: false })]
+  await send()
+  assert.equal(taken()!.anotherWaits, false)
+  // The bar and the pages draw their window again every second.
+  await act(async () => void inList(takenSos(), anSos({ id: 9 })))
+  await ask(about(7, "resolve"))
+  assert.equal(view().anotherWaits, true)
+})
+
+test("a driver without a number: the question does not send anybody to a call", async () => {
+  inList(anSos({ driver: { ...anSos().driver, phone: null } }))
+  await ask(about(7, "acknowledge"))
+  assert.equal(view().noPhone, true)
+  inList(anSos())
+  await ask(about(7, "acknowledge"))
+  assert.equal(view().noPhone, false)
 })
 
 test("while another driver waits the question does not promise silence", async () => {
@@ -169,7 +191,7 @@ test("gone back and opened again: the words are still there, but never in anothe
   await type("driver_safe", "She answered the phone.")
   answers = [() => json(500, {})]
   await send()
-  assert.equal(view().problem?.copy.title, "Could not close the SOS")
+  assert.equal(view().problem?.copy.title, "It is not sure that the SOS is closed")
   await act(async () => view().onBack())
   assert.equal(isOpen(), false)
   await ask(about(7, "resolve"))

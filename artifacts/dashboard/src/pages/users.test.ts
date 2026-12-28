@@ -76,7 +76,8 @@ test("the ID that Incidents shows for the person who sent a report finds this pe
   const wilma = "1a2b3c4d-9f3e-4c1b-8a53-9c1e2f6d1f0c"
   const page = await openPage(t, [user(wilma, "Wilma Accad", "passenger"), user("5e6f7a8b-0c1b-4a53-9c1e-2f6d1f0c9a11", "Ben Agustin", "passenger")])
   assert.equal(page.lines().length, 2)
-  for (const pasted of [wilma, " 1A2B3C4D"]) {
+  // Marked with the mouse, the dots behind the short one come along.
+  for (const pasted of [wilma, " 1A2B3C4D", "1a2b3c4d…", "1a2b3c4d... "]) {
     await page.type(pasted)
     assert.deepEqual(page.lines().map((line) => line.includes("Wilma Accad")), [true], pasted)
   }

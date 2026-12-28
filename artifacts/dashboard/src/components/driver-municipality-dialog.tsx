@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { MUNICIPALITY_OPTIONS, isMunicipality } from "@/lib/create-admin"
-import { requestErrorText } from "@/lib/request-error"
+import { failedTitle, requestErrorText } from "@/lib/request-error"
 
 export interface MunicipalityTarget {
   userId: string
@@ -62,7 +62,7 @@ export function DriverMunicipalityDialog({
       },
       onError: (error) => {
         toast({
-          title: "Could not change municipality",
+          title: failedTitle(error, "Could not change municipality", "the municipality was changed"),
           description: requestErrorText(error),
           variant: "destructive",
         })

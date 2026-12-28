@@ -383,14 +383,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   /** Another account, or the same one with another role or town. */
   const person = `${user?.id} ${user?.role} ${user?.municipality ?? ""}`
 
-  // The way from the alarm to the SOS must need no new file: the line may be
-  // broken by then, or an update may have taken the file away.
-  React.useEffect(() => {
-    if (!showSos) return
-    import("@/pages/sos-detail").catch(() => {})
-    import("@/pages/sos-alerts").catch(() => {})
-  }, [showSos])
-
   const badges: Record<string, NavBadgeInfo | null> = {
     "/trackers": openAlerts?.unacknowledgedOpenCount
       ? {

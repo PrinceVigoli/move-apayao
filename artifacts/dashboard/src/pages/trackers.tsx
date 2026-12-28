@@ -21,7 +21,8 @@ import {
   vehiclePositionUrl,
 } from "@/lib/tracker-display"
 import { dateTime } from "@/lib/dates"
-import { requestErrorText } from "@/lib/request-error"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, requestErrorText } from "@/lib/request-error"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -31,7 +32,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -90,6 +91,8 @@ export default function Trackers() {
 
   const trackers = trackersQuery.data?.trackers ?? []
   const alerts = alertsQuery.data?.alerts ?? []
+  const trackersState = loadState(trackersQuery)
+  const alertsState = loadState(alertsQuery)
   const now = Date.now()
 
   const refreshAll = () => {
@@ -170,7 +173,11 @@ export default function Trackers() {
             refreshAll()
             toast({ title: "Alert already handled", description: requestErrorText(error), variant: "destructive" })
           } else {
-            toast({ title: "Could not acknowledge", description: requestErrorText(error), variant: "destructive" })
+            toast({
+              title: failedTitle(error, "Could not acknowledge", "the alert was acknowledged"),
+              description: requestErrorText(error),
+              variant: "destructive",
+            })
           }
         },
       },
@@ -203,7 +210,7 @@ export default function Trackers() {
         title={
           <span className="inline-flex items-center gap-2">
             {showHistory ? "Alerts (open and closed)" : "Open alerts"}
-            {!alertsQuery.isLoading && !alertsQuery.isError && openUnacknowledged > 0 && (
+            {openUnacknowledged > 0 && (
               <CountBadge
                 count={openUnacknowledged}
                 tone="danger"
@@ -221,6 +228,7 @@ export default function Trackers() {
           </label>
         }
       >
+        <NotUpToDate query={alertsQuery} className="m-4" />
         <Table className="min-w-[680px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -234,9 +242,9 @@ export default function Trackers() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {alertsQuery.isLoading ? (
+            {alertsState === "loading" ? (
               <TableSkeletonRows columns={ALERT_COLUMNS} rows={2} label="Loading tracker alerts" />
-            ) : alertsQuery.isError ? (
+            ) : alertsState === "failed" ? (
               <TableStateRow colSpan={ALERT_COLUMNS}>
                 <ErrorState
                   className="m-4"
@@ -304,11 +312,12 @@ export default function Trackers() {
         description="The status comes from the last time each tracker sent something."
         flush
         footer={
-          !trackersQuery.isLoading && !trackersQuery.isError && trackers.length > 0
+          trackers.length > 0
             ? `${trackers.length} tracker${trackers.length === 1 ? "" : "s"}`
             : undefined
         }
       >
+        <NotUpToDate query={trackersQuery} className="m-4" />
         <Table className="min-w-[820px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -322,9 +331,9 @@ export default function Trackers() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {trackersQuery.isLoading ? (
+            {trackersState === "loading" ? (
               <TableSkeletonRows columns={TRACKER_COLUMNS} rows={3} label="Loading trackers" />
-            ) : trackersQuery.isError ? (
+            ) : trackersState === "failed" ? (
               <TableStateRow colSpan={TRACKER_COLUMNS}>
                 <ErrorState
                   className="m-4"

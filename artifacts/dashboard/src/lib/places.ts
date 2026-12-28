@@ -4,6 +4,7 @@
  */
 import type { Municipality, Place, PlaceBody, PlaceKind, PlacesArea, PlacesResponse } from "@workspace/api-client-react"
 import { parsePinInput, type Pin } from "./ejeep-stops"
+import { maybeSaved } from "./request-error"
 import type { MapPin, PinTone } from "./places-map"
 
 export const LEAVE_MESSAGE = "You have a place that is not saved. Leave this page and lose it?"
@@ -165,9 +166,10 @@ export function withSavedPlace(list: PlacesResponse | undefined, place: Place): 
   }
 }
 
-/** The server's own sentence for a refused place; else that it did not work. */
+/** The server's own sentence for a refused place; else that it did not work, or that nobody knows. */
 export function saveErrorText(error: unknown): string {
   const data = (error as { data?: { error?: unknown; code?: unknown } | null } | null)?.data
   const known = typeof data?.code === "string" && data.code.startsWith("PLACE_")
-  return known && typeof data?.error === "string" ? data.error : SAVE_FAILED_TEXT
+  if (known && typeof data?.error === "string") return data.error
+  return maybeSaved(error) ? "It is not sure that the place was saved. Check your connection and save again." : SAVE_FAILED_TEXT
 }

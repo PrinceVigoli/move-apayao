@@ -5,20 +5,17 @@ export const NOT_LOADED = "Could not be loaded."
 export interface LoadLike {
   data: unknown
   isError: boolean
-  isPaused: boolean
   errorUpdateCount: number
 }
 
 /**
  * "loading" until the first answer, then "ready". "failed": there is no answer
- * to show. "old": there is one, but the newest try did not work.
- *
- * Without internet the browser sends nothing, so a query has no error either:
- * it is only paused. A page that looks at the error alone then says "nothing here".
+ * to show. "old": there is one, but the newest try did not work. No query waits
+ * in silence for the internet (lib/query-client.ts), so a try that did not work
+ * always shows as an error.
  */
 export function loadState(query: LoadLike): "loading" | "ready" | "failed" | "old" {
-  const trouble = query.isError || query.isPaused
-  if (query.data !== undefined) return trouble ? "old" : "ready"
+  if (query.data !== undefined) return query.isError ? "old" : "ready"
   // Each new try of a query without an answer counts as "pending" again.
-  return trouble || query.errorUpdateCount > 0 ? "failed" : "loading"
+  return query.isError || query.errorUpdateCount > 0 ? "failed" : "loading"
 }

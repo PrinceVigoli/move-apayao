@@ -13,16 +13,18 @@ import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { FilterChips } from "@/components/filter-chips"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
-import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
 import { dateTime, day } from "@/lib/dates"
-import { requestErrorText } from "@/lib/request-error"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, requestErrorText } from "@/lib/request-error"
 
 type RequestStatus = "pending" | "reviewing" | "completed"
 
 const PAGE_SIZE = 50
 /** The server takes no shorter one. */
 const REASON_MIN_LETTERS = 20
+const NOT_UPDATED = "The request could not be updated"
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "pending", label: "Pending" },
@@ -51,16 +53,16 @@ export default function AccountDeletion() {
   const [reason, setReason] = useState("")
   const [until, setUntil] = useState("")
   const [confirmed, setConfirmed] = useState(false)
-  const [error, setError] = useState("")
+  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null)
 
   function act(item: AccountDeletionAdminItem, action: "review" | "complete") {
     if (action === "complete" && !confirmed) return
     const why = reason.trim()
     if (action === "complete" && why && why.length < REASON_MIN_LETTERS) {
-      setError(`Write the legal reason in at least ${REASON_MIN_LETTERS} letters.`)
+      setProblem({ title: NOT_UPDATED, message: `Write the legal reason in at least ${REASON_MIN_LETTERS} letters.` })
       return
     }
-    setError("")
+    setProblem(null)
     mutation.mutate(
       {
         id: item.reference,
@@ -83,7 +85,11 @@ export default function AccountDeletion() {
           setConfirmed(false)
           query.refetch()
         },
-        onError: (e) => setError(requestErrorText(e)),
+        onError: (error) =>
+          setProblem({
+            title: failedTitle(error, NOT_UPDATED, "the request was updated"),
+            message: requestErrorText(error),
+          }),
       },
     )
   }
@@ -95,7 +101,11 @@ export default function AccountDeletion() {
   }
 
   const requests = query.data?.requests ?? []
+  const state = loadState(query)
   const page = Math.floor(offset / PAGE_SIZE) + 1
+  const problemBox = problem && <ErrorState compact {...problem} />
+  /** The open request is long: a message above the list would be out of sight for who presses its button. */
+  const openHere = requests.some((item) => item.reference === selected?.reference)
 
   return (
     <div className="space-y-6">
@@ -130,7 +140,7 @@ export default function AccountDeletion() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>
               Page {page}
-              {!query.isLoading && !query.isError
+              {query.data
                 ? ` · ${requests.length} ${requests.length === 1 ? "request" : "requests"} on this page`
                 : ""}
             </span>
@@ -138,7 +148,7 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={offset === 0 || query.isLoading}
+                disabled={offset === 0 || state === "loading"}
                 onClick={() => setOffset((n) => Math.max(0, n - PAGE_SIZE))}
               >
                 <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -147,7 +157,7 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={query.isLoading || query.isError || (query.data?.requests.length ?? 0) < PAGE_SIZE}
+                disabled={requests.length < PAGE_SIZE}
                 onClick={() => setOffset((n) => n + PAGE_SIZE)}
               >
                 Next
@@ -158,12 +168,11 @@ export default function AccountDeletion() {
         }
       >
         <div className="space-y-4">
-          {error && (
-            <ErrorState compact title="The request could not be updated" message={error} />
-          )}
-          {query.isLoading ? (
+          {!openHere && problemBox}
+          <NotUpToDate query={query} />
+          {state === "loading" ? (
             <LoadingState label="Loading account deletion requests" rows={3} />
-          ) : query.isError ? (
+          ) : state === "failed" ? (
             <ErrorState
               title="Account deletion requests could not be loaded"
               message="An empty list here does not mean that there are no requests. Check your connection and try again."
@@ -258,7 +267,7 @@ export default function AccountDeletion() {
                               setReason("")
                               setUntil("")
                               setConfirmed(false)
-                              setError("")
+                              setProblem(null)
                             }}
                           >
                             Review permanent deletion
@@ -292,7 +301,7 @@ export default function AccountDeletion() {
                               placeholder="Write only which kinds of records we keep and why. No names, email addresses or passwords."
                             />
                             <p id={`${headingId}-reason-hint`} className="text-xs text-muted-foreground">
-                              At least {REASON_MIN_LETTERS} letters.
+                              If you write a reason: at least {REASON_MIN_LETTERS} letters.
                             </p>
                           </div>
                           <div className="space-y-1.5">
@@ -323,6 +332,7 @@ export default function AccountDeletion() {
                               keep and why. I approve that the personal data of this account is deleted for good.
                             </span>
                           </label>
+                          {problemBox}
                           <div className="flex flex-wrap gap-2">
                             <Button
                               variant="destructive"

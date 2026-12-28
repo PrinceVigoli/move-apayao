@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast"
 import { sosDetailPath, type SosAction, type SosCopy } from "@/lib/sos"
 import { anotherWaits, cachedSos, sendSosAction } from "@/lib/sos-send"
 import { CLOSING_WORDS, callName } from "@/lib/sos-words"
+import { cn } from "@/lib/utils"
 
 export interface SosActionRequest {
   id: number
@@ -143,6 +144,7 @@ export function SosActionDialog({
             driver={shown.driver}
             phone={taken.phone}
             path={sosDetailPath(shown.request.id)}
+            anotherWaits={anotherWaits(queryClient, shown.request.id)}
             onClose={onClose}
           />
         )}
@@ -152,6 +154,7 @@ export function SosActionDialog({
             driver={shown.driver}
             label={shown.request.label}
             anotherWaits={anotherWaits(queryClient, shown.request.id)}
+            noPhone={cachedSos(queryClient, shown.request.id)?.driver.phone === null}
             draft={draft}
             onDraft={setDraft}
             sending={sending}
@@ -176,18 +179,26 @@ interface Problem {
   again: boolean
 }
 
+/** The red bar with the next driver in danger lies behind the window, dark and out of reach. */
+function AnotherSos({ way }: { way: string }) {
+  return <p className="text-sm font-medium text-warning">{`Another SOS is waiting. ${way} to see it.`}</p>
+}
+
 /** After "I take it": the call is the next thing to do, so its number stands here until the window is closed. */
 export function SosTakenView({
   title,
   driver,
   phone,
   path,
+  anotherWaits,
   onClose,
 }: {
   title: string
   driver: string | null
   phone: string | null
   path: string
+  /** The alarm goes on for another SOS. */
+  anotherWaits: boolean
   onClose: () => void
 }) {
   const name = callName(driver)
@@ -205,6 +216,7 @@ export function SosTakenView({
         </div>
       )}
       <p className="text-sm">The place and the other numbers are on the page of this SOS.</p>
+      {anotherWaits && <AnotherSos way="Close this window" />}
       <AlertDialogFooter data-next={phone ? undefined : ""}>
         <Button variant="outline" className="mt-2 h-11 sm:mt-0 sm:h-10" onClick={onClose}>
           Close
@@ -225,6 +237,7 @@ export function SosActionView({
   driver,
   label,
   anotherWaits,
+  noPhone,
   draft,
   onDraft,
   sending,
@@ -237,6 +250,8 @@ export function SosActionView({
   label: string
   /** The alarm goes on for another SOS. */
   anotherWaits: boolean
+  /** No number is saved for this driver. */
+  noPhone: boolean
   draft: Draft
   onDraft: (draft: Draft) => void
   sending: boolean
@@ -249,6 +264,7 @@ export function SosActionView({
   const known = driver?.trim()
   const sos = known ? `the SOS from ${known}` : "this SOS"
   const name = callName(driver)
+  const next = noPhone ? "" : ` Then call ${name}.`
 
   return (
     <>
@@ -259,8 +275,8 @@ export function SosActionView({
           {closing
             ? `Close it only when ${name} is safe or help has come. The SOS then ends on ${name}'s phone too.`
             : anotherWaits
-              ? `${sentence(name)}'s phone shows that the office is responding. The sound goes on for the other SOS. Then call ${name}.`
-              : `The sound stops on all computers, and ${name}'s phone shows that the office is responding. Then call ${name}.`}
+              ? `${sentence(name)}'s phone shows that the office is responding. The sound goes on for the other SOS.${next}`
+              : `The sound stops on all computers, and ${name}'s phone shows that the office is responding.${next}`}
         </AlertDialogDescription>
       </AlertDialogHeader>
 
@@ -309,14 +325,19 @@ export function SosActionView({
         </>
       )}
 
+      {closing && anotherWaits && <AnotherSos way="Press “Go back”" />}
+
       {problem && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-strong"
+          className={cn(
+            "rounded-md border p-3 text-sm",
+            problem.copy.own ? "bg-surface-sunken" : "border-destructive/30 bg-destructive/10 text-destructive-strong",
+          )}
         >
           <p className="font-medium">{problem.copy.title}</p>
           <p>{problem.copy.description}</p>
-          {over && draft.note.trim() && <p>What you wrote is not saved. Copy it if you need it.</p>}
+          {over && !problem.copy.own && draft.note.trim() && <p>What you wrote is not saved. Copy it if you need it.</p>}
         </div>
       )}
 

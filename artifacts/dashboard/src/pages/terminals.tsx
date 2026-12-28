@@ -11,7 +11,8 @@ import {
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
 import { day } from "@/lib/dates"
-import { requestErrorText } from "@/lib/request-error"
+import { loadState } from "@/lib/load-state"
+import { maybeSaved, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
@@ -21,7 +22,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge } from "@/components/status-badge"
 import {
   Dialog,
@@ -78,8 +79,11 @@ function lastDates(today: string, days: number): string[] {
 export default function Terminals() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, isFetching, refetch } = useListAdminTerminals({ query: { queryKey: getListAdminTerminalsQueryKey(), refetchInterval: 30_000 } })
+  const list = useListAdminTerminals({ query: { queryKey: getListAdminTerminalsQueryKey(), refetchInterval: 30_000 } })
+  const { data, isFetching, refetch } = list
+  const state = loadState(list)
   const stats = useGetTerminalStats({ days: STATS_DAYS })
+  const statsState = loadState(stats)
   const createMutation = useCreateTerminal()
   const updateMutation = useUpdateTerminal()
 
@@ -132,7 +136,12 @@ export default function Terminals() {
         setDialogOpen(false)
         toast({ title: editing ? "Terminal updated" : "Terminal added" })
       },
-      onError: (error: unknown) => setFormError(requestErrorText(error)),
+      onError: (error: unknown) => {
+        if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
+        // Pressed again, a new one that was saved after all would be made twice.
+        void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
+        setFormError("It is not sure that the terminal was saved. Close this window and look in the list before you press again.")
+      },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
     else createMutation.mutate({ data: body }, callbacks)
@@ -172,11 +181,12 @@ export default function Terminals() {
         description="Who is waiting at each terminal right now."
         flush
         footer={
-          !isLoading && !isError && terminals.length > 0
+          terminals.length > 0
             ? `${terminals.length} terminal${terminals.length === 1 ? "" : "s"}, ${openCount} open · ${waitingTotal} driver${waitingTotal === 1 ? "" : "s"} waiting`
             : undefined
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[640px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -190,9 +200,9 @@ export default function Terminals() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading terminals" />
-            ) : isError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"
@@ -248,13 +258,19 @@ export default function Terminals() {
         description={`Completed trips booked from each terminal over the last ${STATS_DAYS} days (Manila dates). Walk-ups are shown under the trips.`}
         flush
       >
-        {stats.isLoading || isLoading ? (
+        <NotUpToDate
+          query={stats}
+          title="The trip counts are not up to date"
+          message="The last try to load them did not work. The page keeps trying."
+          className="m-4"
+        />
+        {statsState === "loading" || state === "loading" ? (
           <Table>
             <TableBody>
               <TableSkeletonRows columns={4} rows={3} label="Loading trip counts" />
             </TableBody>
           </Table>
-        ) : stats.isError ? (
+        ) : statsState === "failed" ? (
           <ErrorState
             className="m-4"
             title="Trip counts could not be loaded"

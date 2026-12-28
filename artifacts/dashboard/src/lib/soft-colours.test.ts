@@ -11,7 +11,7 @@ function softFills(): string[] {
   const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !/\.test\./.test(file))
   const found = files.flatMap((file) => [
     ...readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8").matchAll(
-      /(?<=["'`\s])((?:hover:)?bg-(?:success|warning|info|destructive|primary|accent)\/[\d.]+)(?=["'`\s])/g,
+      /(?<=["'`\s])((?:hover:|has-\[:checked\]:)?bg-(?:success|warning|info|destructive|primary|accent)\/[\d.]+)(?=["'`\s])/g,
     ),
   ])
   return [...new Set(found.map((match) => match[1]!))]
@@ -22,10 +22,10 @@ test("a browser without color-mix() gets every soft colour too, else its words s
   assert.ok(at > 0)
   const block = css.slice(at)
   const fills = softFills()
-  assert.ok(fills.includes("bg-destructive/5") && fills.includes("bg-success/7") && fills.length > 8, fills.join())
+  assert.ok(fills.includes("bg-destructive/5") && fills.includes("bg-success/7") && fills.includes("has-[:checked]:bg-primary/5") && fills.length > 8, fills.join())
   for (const name of fills) {
-    const [, hover, colour, percent] = /^(hover:)?bg-([\w-]+)\/([\d.]+)$/.exec(name)!
-    const rule = `[class~="${name}"]${hover ? ":hover" : ""} { background-color: hsl(var(--${colour}) / ${percent}%); }`
+    const [, when, colour, percent] = /^(hover:|has-\[:checked\]:)?bg-([\w-]+)\/([\d.]+)$/.exec(name)!
+    const rule = `[class~="${name}"]${when === "hover:" ? ":hover" : when ? ":has(:checked)" : ""} { background-color: hsl(var(--${colour}) / ${percent}%); }`
     assert.ok(block.includes(rule), `index.css, at the end: ${rule}`)
   }
 })

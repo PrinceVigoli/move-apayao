@@ -299,7 +299,7 @@ test("on the page: no answer to a save keeps what was typed and says so", async 
   await page.save("Luna")
   await settle()
   const [police] = page.fields("Luna").fields
-  assert.deepEqual([police!.value, police!.error], ["118", "The number could not be saved. Check your connection and try again."])
+  assert.deepEqual([police!.value, police!.error], ["118", "It is not sure that the number was saved. Check your connection and save again."])
   assert.equal(page.fields("Luna").state, "idle")
 })
 

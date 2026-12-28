@@ -94,6 +94,7 @@ async function openPage(role = "superadmin") {
   const { default: Users } = await import("../pages/users")
   const { OfficeAccountSwitch } = await import("../components/office-account-switch")
   const { useToast } = await import("../hooks/use-toast")
+  const { NotUpToDate } = await import("../components/query-state")
   const around = (node: ReactNode) => createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, node))
   const view = await run(() => Users(), around)
   const messages = await run(() => {
@@ -104,7 +105,10 @@ async function openPage(role = "superadmin") {
   await settle()
 
   const row = (name: string) => elementsIn(view.tree()).find((element) => element.key !== null && textOf(element).includes(name))!
-  const trouble = () => elementsIn(view.tree()).find((element) => element.props.onRetry !== undefined)
+  const trouble = () =>
+    elementsIn(view.tree())
+      .flatMap((element) => (element.type === NotUpToDate ? elementsIn(NotUpToDate(element.props as never)) : [element]))
+      .find((element) => element.props.onRetry !== undefined)
   return {
     message: () => textOf(messages.tree()),
     trouble: () => String(trouble()?.props.title),
@@ -281,6 +285,19 @@ test("switching on again: a refusal is told in a message, in the server's words"
   assert.equal(nilo.button(), "Switch on again the account of Nilo Bariuan")
 })
 
+test("switching on again: when only the answer gets lost, the message does not say the opposite of the row", async () => {
+  const page = await openPage()
+  const nilo = (await page.account("Nilo Bariuan"))!
+  answer = (id, active) => {
+    works(id, active)
+    return Promise.reject(new TypeError("Failed to fetch"))
+  }
+  await nilo.press()
+  await settle()
+  assert.equal(page.message(), "It is not sure that the account of Nilo Bariuan was switched on / The server did not answer. Check your connection and try again.")
+  assert.match(page.row("Nilo Bariuan"), /Active/)
+})
+
 test("a new admin: a server that does not answer is given up, and what was typed stays", async () => {
   const page = await openPage()
   const typed = { "admin-name": "Carlo Bangayan", "admin-email": "carlo@x.ph", "admin-password": "a long password", "admin-confirm-password": "a long password" }
@@ -289,7 +306,8 @@ test("a new admin: a server that does not answer is given up, and what was typed
     await page.submit()
     assert.match(page.form(), /Creating…/)
   })
-  assert.match(page.form(), /The server did not answer\. Check your connection and try again\./)
+  // Made with another email because the first one "already exists", there would be two.
+  assert.match(page.form(), /It is not sure that the account was made\. Close this window and look for the email in the list before you press again\./)
   assert.match(page.form(), /Create admin/)
 })
 

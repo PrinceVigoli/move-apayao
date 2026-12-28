@@ -14,6 +14,15 @@ export function maybeSaved(error: unknown): boolean {
 }
 
 /**
+ * The headline over a change that did not work: `no` ("Could not change the
+ * town") is only true when the server said no. Else `done` ("the town was
+ * changed") is not sure, and the page behind may show it already.
+ */
+export function failedTitle(error: unknown, no: string, done: string): string {
+  return maybeSaved(error) ? `It is not sure that ${done}` : no
+}
+
+/**
  * Why a change did not work, for the person who pressed the button. The
  * server's own sentence wins. Without a status no answer came at all.
  */

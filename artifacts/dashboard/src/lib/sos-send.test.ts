@@ -146,7 +146,10 @@ test("a broken connection changes nothing, and the same press works later", asyn
   assert.deepEqual(await press(), {
     ok: false,
     again: true,
-    copy: { title: "Could not take the SOS", description: "The server did not answer. Check your connection and try again." },
+    copy: {
+      title: "It is not sure that you have taken it",
+      description: "The server did not answer. Check your connection and press again: that does no harm.",
+    },
   })
   assert.equal(page(client)?.status, "open")
   const second = await press()
@@ -168,7 +171,7 @@ test("a server that never answers is given up after 20 seconds", async (t) => {
   t.mock.timers.tick(20_000)
   const result = await press
   assert.equal(result.ok, false)
-  assert.equal(result.copy.description, "The server did not answer. Check your connection and try again.")
+  assert.equal(result.copy.description, "The server did not answer. Check your connection and press again: that does no harm.")
 })
 
 test("who comes second reads who was first, and the page shows it at once", async (t) => {

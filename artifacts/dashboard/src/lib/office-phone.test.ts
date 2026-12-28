@@ -152,8 +152,9 @@ test("the reason is the server's own sentence; anything else asks to try again",
   assert.equal(saveErrorText({ status: 400, data: { error: sentence, code: "OFFICE_PHONE_INVALID" } }), sentence)
   assert.equal(saveErrorText({ status: 403, data: { error: "You can only change your own town's office number.", code: "OFFICE_PHONE_NOT_YOURS" } }), "You can only change your own town's office number.")
   assert.equal(saveErrorText({ status: 400, data: { error: sentence, code: "EMERGENCY_PHONE_INVALID" } }), sentence)
-  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), { status: 403, data: { error: "Forbidden: insufficient permissions" } }, null]) {
-    assert.equal(saveErrorText(error), SAVE_FAILED_TEXT)
+  assert.equal(saveErrorText({ status: 403, data: { error: "Forbidden: insufficient permissions" } }), SAVE_FAILED_TEXT)
+  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), null]) {
+    assert.equal(saveErrorText(error), "It is not sure that the number was saved. Check your connection and save again.")
   }
 })
 

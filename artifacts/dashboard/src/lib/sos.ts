@@ -10,6 +10,7 @@
  */
 
 import type { AdminSosLocation } from "@workspace/api-client-react"
+import { maybeSaved } from "./request-error"
 import { callName, moment, placeLine, timeWords } from "./sos-words"
 
 export const SOS_POLL_MS = 10_000
@@ -34,21 +35,19 @@ export interface FeedHealth {
  * React Query, so an errored or old feed must never read as "no SOS".
  * `dataUpdatedAt` is 0 before the first success; the first load counts as
  * just loading for 30 s from `startedAt` (when the feed was mounted), then it
- * warns too. A `paused` query (React Query's `fetchStatus === "paused"`:
- * the browser is offline) always warns, since nothing is being fetched. The
- * time in the message is the server's, like every other time of an SOS.
+ * warns too. The time in the message is the server's, like every other time of
+ * an SOS.
  */
 export function feedHealth(
   isError: boolean,
   dataUpdatedAt: number,
   now: number,
   startedAt: number = now,
-  paused = false,
   onServerClock: (at: number) => number = (at) => at,
 ): FeedHealth {
   const never = !(dataUpdatedAt > 0)
   const fresh = never ? now - startedAt <= SOS_FEED_STALE_MS : now - dataUpdatedAt <= SOS_FEED_STALE_MS
-  if (!isError && !paused && fresh) return { ok: true, message: null }
+  if (!isError && fresh) return { ok: true, message: null }
   return {
     ok: false,
     message: never
@@ -158,8 +157,10 @@ export function sosDetailId(path: string): number | null {
 
 /**
  * Which SOS are new since the last poll. Only `open` SOS ring: one already
- * acknowledged is being handled. Every id seen is remembered (also ones that
- * later leave the list), so a poll never rings twice for the same SOS.
+ * acknowledged is being handled. An open one is remembered, also when it leaves
+ * the list, so a poll never rings twice for the same SOS. One that was taken is
+ * forgotten: when it is open again (the account of the one who took it was
+ * switched off), nobody takes care of it any more, and it rings like a new one.
  */
 export function detectNewSos(
   seen: ReadonlySet<number>,
@@ -168,7 +169,11 @@ export function detectNewSos(
   const next = new Set(seen)
   const newOpenIds: number[] = []
   for (const item of items) {
-    if (!next.has(item.id) && item.status === "open") newOpenIds.push(item.id)
+    if (item.status !== "open") {
+      next.delete(item.id)
+      continue
+    }
+    if (!next.has(item.id)) newOpenIds.push(item.id)
     next.add(item.id)
   }
   return { newOpenIds, seen: next }
@@ -345,6 +350,8 @@ export type SosAction = "acknowledge" | "resolve"
 export interface SosCopy {
   title: string
   description: string
+  /** Not a fault: the first press of the same person had already done it. */
+  own?: true
 }
 
 interface ErrorLike {
@@ -365,10 +372,11 @@ function nameOf(person: unknown): string {
 /**
  * What a failed "I take it" (`POST /admin/sos/:id/acknowledge`, 409s carry
  * `sos`) or "Close the SOS" (`PATCH /incidents/:id`, 409s carry `report`)
- * says. Without a status the answer never came: it can have worked all the
- * same, and trying again is safe: the same admin can take it twice, and close
- * it twice with the same words. Closing it again with other words is refused,
- * and `me` (the id of this admin) tells that from a colleague who was first.
+ * says. Without an answer it can have worked all the same, and then the page
+ * behind the window shows it: the words must not say the opposite. Pressing
+ * again is safe: the same admin can take it twice, and close it twice with the
+ * same words. Closing it again with other words is refused, and `me` (the id
+ * of this admin) tells that from a colleague who was first.
  */
 export function sosActionErrorCopy(error: unknown, action: SosAction, me?: string): SosCopy {
   const e = record(error) as ErrorLike
@@ -387,7 +395,8 @@ export function sosActionErrorCopy(error: unknown, action: SosAction, me?: strin
       return action === "resolve"
         ? {
             title: "The SOS is closed",
-            description: "Your first press had already closed it, with what you had written then.",
+            description: "Your first press had already closed it. What you chose and wrote then is saved, not what stands here now.",
+            own: true,
           }
         : { title: "Already closed", description: "You have already closed this SOS." }
     }
@@ -414,14 +423,21 @@ export function sosActionErrorCopy(error: unknown, action: SosAction, me?: strin
         action === "resolve" ? "Only the provincial office can close an SOS." : "Your account can't take an SOS.",
     }
   }
+  if (maybeSaved(error)) {
+    return {
+      title: action === "acknowledge" ? "It is not sure that you have taken it" : "It is not sure that the SOS is closed",
+      description:
+        typeof e.status === "number"
+          ? "The server has a problem. Press again in a moment: that does no harm."
+          : "The server did not answer. Check your connection and press again: that does no harm.",
+    }
+  }
   return {
     title: action === "acknowledge" ? "Could not take the SOS" : "Could not close the SOS",
     description:
       e.status === 409
         ? "This SOS has just changed. Look at it again, then try once more."
-        : typeof e.status === "number"
-          ? "The server has a problem. Try again in a moment."
-          : "The server did not answer. Check your connection and try again.",
+        : "The server has a problem. Try again in a moment.",
   }
 }
 

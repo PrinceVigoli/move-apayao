@@ -19,6 +19,7 @@ const view = (over: Partial<Props>): Props => ({
   driver: "Wilma Accad",
   label: "SOS: Wilma Accad · CT-122 · 2 min ago",
   anotherWaits: false,
+  noPhone: false,
   draft: { result: null, note: "" },
   onDraft: nothing,
   sending: false,
@@ -67,6 +68,8 @@ test("before somebody takes an SOS the dialog says what happens and what comes n
     text(view({ anotherWaits: true })),
     /\|Wilma's phone shows that the office is responding\. The sound goes on for the other SOS\. Then call Wilma\.\|/,
   )
+  // Nobody can call a driver whose number is not saved.
+  for (const anotherWaits of [false, true]) assert.doesNotMatch(text(view({ anotherWaits, noPhone: true })), /call/i)
   const pressed: string[] = []
   const props = view({ onSend: () => pressed.push("send"), onBack: () => pressed.push("back") })
   press(props, "I take it")
@@ -83,7 +86,7 @@ test("an SOS whose driver has no name is still told apart", () => {
 
 test("after \"I take it\" the window shows the number to call, and the way to the rest", () => {
   const closed: string[] = []
-  const props = { title: "You take care of this SOS", driver: "Wilma Accad", phone: "09170001109", path: "/sos/7", onClose: () => closed.push("closed") }
+  const props = { title: "You take care of this SOS", driver: "Wilma Accad", phone: "09170001109", path: "/sos/7", anotherWaits: false, onClose: () => closed.push("closed") }
   const parts = elementsIn(SosTakenView(props))
   const call = parts.find((el) => el.type === CallRow)!
   assert.deepEqual([call.props.whom, call.props.phone, call.props.main], ["Wilma", "09170001109", true])
@@ -95,6 +98,9 @@ test("after \"I take it\" the window shows the number to call, and the way to th
   const shown = html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|")
   assert.match(shown, /\|You take care of this SOS\|Call Wilma now\.\|0917 000 1109\|Call\|/)
   assert.match(shown, /\|The place and the other numbers are on the page of this SOS\.\|/)
+  // The red bar with the other driver lies dark behind the window.
+  assert.doesNotMatch(shown, /Another SOS/)
+  assert.match(drawn({ anotherWaits: true }), />Another SOS is waiting\. Close this window to see it\.</)
   // The number is the loud one; the page is the second way.
   const look = (page: string) => /<a[^>]*href="\/sos\/7"[^>]*>Open the SOS</.exec(page)![0]
   assert.match(look(html), /class="[^"]*\bbg-background\b|class="[^"]*\bborder\b/)
@@ -108,6 +114,11 @@ test("after \"I take it\" the window shows the number to call, and the way to th
   assert.match(without, />No phone number is saved for this driver\.</)
   assert.match(look(without), /\bbg-primary\b/)
   assert.doesNotMatch(without, /Call the driver now/)
+})
+
+test("while the closing question is open it says when another driver needs help, and which button leads there", () => {
+  assert.doesNotMatch(text(closing()), /Another SOS/)
+  assert.match(text(closing({ anotherWaits: true })), /\|Another SOS is waiting\. Press “Go back” to see it\.\|/)
 })
 
 test("closing asks how it ended, and works only after a choice", () => {
@@ -174,6 +185,15 @@ test("when somebody else has closed it, the typed note can still be read but no 
   assert.match(shown, /\|The police came\.\|/)
   assert.match(shown, /What you wrote is not saved\. Copy it if you need it\./)
   assert.doesNotMatch(text(closing({ problem })), /is not saved/, "nothing was written")
+})
+
+test("the own first press had closed it: one sentence about what is saved, and not in the box for faults", () => {
+  const copy = { title: "The SOS is closed", description: "Your first press had already closed it.", own: true }
+  const props = closing({ draft: { result: "help_came", note: "The police came." }, problem: { again: false, copy } })
+  assert.match(text(props), /\|The SOS is closed\|Your first press had already closed it\.\|/)
+  assert.doesNotMatch(text(props), /What you wrote is not saved/)
+  const markup = renderToStaticMarkup(createElement(AlertDialog, { open: true }, createElement(SosActionView, props)))
+  assert.doesNotMatch(/<div role="alert"[^>]*>/.exec(markup)![0], /destructive/)
 })
 
 test("while it is being sent nothing can be pressed twice, and the window stays", () => {

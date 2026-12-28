@@ -125,9 +125,9 @@ export default function Overview() {
             <StatCard
               label="Open incidents"
               icon={AlertTriangle}
-              tone={countTone(summary?.incidents.openWithoutSos, "danger")}
+              tone={countTone(summary && openIncidents(summary.incidents), "danger")}
               href="/incidents"
-              {...figure(({ incidents }) => String(incidents.openWithoutSos), ({ incidents }) => reportedSoFar(incidents))}
+              {...figure(({ incidents }) => String(openIncidents(incidents)), ({ incidents }) => reportedSoFar(incidents))}
             />
           </StatGrid>
         </div>
@@ -210,6 +210,11 @@ export default function Overview() {
   )
 }
 
+/** Without the SOS, which have a line of their own. After an update that was taken back the server counts only all of them. */
+function openIncidents({ openWithoutSos, open }: AnalyticsSummaryResponse["incidents"]): number {
+  return openWithoutSos ?? open
+}
+
 function reportedSoFar(incidents: AnalyticsSummaryResponse["incidents"]): string {
   return `${counted(incidents.accidents, "accident")} and ${counted(incidents.floods, "flood")} reported so far`
 }
@@ -258,7 +263,7 @@ function NeedsAttention({
       id: "incidents",
       icon: AlertTriangle,
       label: "Open incidents",
-      count: incidents?.openWithoutSos ?? null,
+      count: incidents ? openIncidents(incidents) : null,
       failed: incidentsFailed,
       detail: "Accidents, floods and other reports that wait.",
       clearText: "No open incidents.",

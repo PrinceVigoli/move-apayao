@@ -10,7 +10,7 @@
  * admin can't probe other towns.
  */
 
-import { requestErrorText } from "./request-error"
+import { failedTitle, requestErrorText } from "./request-error"
 
 export type ApprovalStatus = "approved" | "rejected" | "revoked"
 
@@ -87,7 +87,7 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
     }
   }
   return {
-    title: "Could not update driver access",
+    title: failedTitle(error, "Could not update driver access", "the driver's access was changed"),
     description: requestErrorText(error),
   }
 }

@@ -24,7 +24,7 @@ import { dateTime } from "@/lib/dates";
 import { singleFlight } from "@/lib/driver-approval";
 import { changedFares, faresToSave, formFromPolicy, quote, saveFares, typedFares, type FareForm, type FareKey } from "@/lib/fare-policy";
 import { loadState } from "@/lib/load-state";
-import { requestErrorText } from "@/lib/request-error";
+import { maybeSaved, requestErrorText } from "@/lib/request-error";
 import { cn, formatPHP } from "@/lib/utils";
 
 /** Another admin can change the fares at any time, and what is saved here replaces all of them. */
@@ -123,7 +123,17 @@ function FareEditor({ active, canSave }: { active: FarePolicy; canSave: boolean 
       setEdits({});
       toast({ title: "The new fares are in use", description: "New bookings will use these rates. Rides already booked keep theirs." });
     } catch (error) {
-      toast({ title: "Could not save the fares", description: requestErrorText(error), variant: "destructive" });
+      toast(
+        maybeSaved(error)
+          ? {
+              title: "It is not sure that the new fares are in use",
+              description:
+                "The server did not say if they are saved. Look at the fares on this page when it answers again. If they are not the new ones, save again.",
+              variant: "destructive",
+              duration: 15_000,
+            }
+          : { title: "Could not save the fares", description: requestErrorText(error), variant: "destructive" },
+      );
     }
     setConfirmOpen(false);
   };

@@ -127,6 +127,17 @@ test("an SOS that waits: who, which vehicle, since when, where, and the two butt
   assert.match(html, /href="https:\/\/www\.openstreetmap\.org\/copyright"/)
 })
 
+test("on the page of an SOS that is taken the yellow line has no button that leads to the same page", () => {
+  const link = /<a[^>]*href="\/sos\/7"[^>]*>Open</
+  assert.match(firstPaint([takenSos()]).html, link)
+  path = "/sos/7"
+  const { html } = firstPaint([takenSos()])
+  assert.match(html, /takes care of the SOS from Wilma Accad\./)
+  assert.doesNotMatch(html, /<a /)
+  path = "/sos/70"
+  assert.match(firstPaint([takenSos()]).html, link)
+})
+
 test("the loud button of the bar is the next thing to do, and on the page of that SOS there is nothing to open", () => {
   const loud = (html: string) => [...html.matchAll(/<(?:a|button)[^>]*class="[^"]*\bbg-secondary\b[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1])
   assert.deepEqual(loud(firstPaint([anSos()]).html), ["I take it"])
@@ -180,6 +191,8 @@ test("while the page can't ask for SOS, its warning stands there and no word abo
   const { html, soundLine } = firstPaint([], { secondsOld: 60 })
   assert.equal(soundLine, null)
   assert.match(html, /role="alert"[^>]*><div[^>]*><svg[^>]*lucide-wifi-off/)
+  // Somebody who signs out now can't sign in again, and then this computer stays silent when the line is back.
+  assert.ok(html.includes("An SOS may be missing here. This page keeps trying by itself. If this stays, check your internet connection. Do not sign out: without a connection you cannot sign in again."), html)
 })
 
 test("everything that is read out has its place from the start, so that an open question does not silence it", () => {
@@ -274,6 +287,22 @@ test("an SOS rings at once and every 20 seconds, until somebody takes it", async
   assert.equal(soundLine(), RINGS)
 })
 
+test("an SOS that is open again, because the account of the one who took it was switched off, rings and is said like a new one", async () => {
+  audio.allowed = true
+  items = [anSos()]
+  await openBar()
+  await seconds(1)
+  items = [takenSos()]
+  await seconds(10)
+  // The last ring was a while ago.
+  await seconds(60)
+  assert.deepEqual(rings(), [0])
+  items = [anSos()]
+  await seconds(10)
+  assert.equal(rings().length, 2, String(rings()))
+  assert.match(html(), /New SOS from Wilma Accad/)
+})
+
 test("while nobody looks at the page, a lost answer silences no SOS and keeps no tone going", async () => {
   audio.allowed = true
   await openBar()
@@ -358,8 +387,20 @@ test("an SOS that ends before anybody took it does not vanish without a word", a
   items = [takenSos({ id: 9 })]
   await seconds(10)
   assert.match(html(), /takes care of the SOS from Wilma Accad\./)
+  assert.doesNotMatch(html(), /has ended/)
   await seconds(600)
   assert.doesNotMatch(html(), /has ended/)
+})
+
+test("one SOS ended, and another driver sends one: the end of the first stays in sight when the second is taken", async () => {
+  audio.allowed = true
+  await openBar()
+  items = [anSos()]
+  await seconds(11)
+  items = [takenSos({ id: 9, driver: { ...anSos().driver, id: "driver-2", name: "Ben Agustin" } })]
+  await seconds(10)
+  assert.match(html(), /takes care of the SOS from Ben Agustin\./)
+  assert.match(html(), />The SOS from Wilma Accad, CT-122, has ended\.</)
 })
 
 test("a browser that thinks it has no internet asks all the same: some are wrong about it", async () => {

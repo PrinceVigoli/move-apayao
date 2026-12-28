@@ -70,7 +70,7 @@ import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { SectionCard } from "@/components/section-card"
 import { EjeepRoadLineCard } from "@/components/ejeep-road-line-card"
-import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
 import { PinFields, pinFieldsError } from "@/components/stop-pin-fields"
 import { Button } from "@/components/ui/button"
@@ -283,8 +283,9 @@ export function EjeepStopsEditor() {
     )
   }
 
-  if (query.isError || !query.data || !draft || !base || !issues) {
-    const status = errorStatus(query.error)
+  const status = errorStatus(query.error)
+  // When only the line is away, the stops that are open stay, with all that was typed.
+  if (status === 403 || status === 404 || !query.data || !draft || !base || !issues) {
     return (
       <EditorCard>
         {status === 404 ? (
@@ -420,6 +421,12 @@ export function EjeepStopsEditor() {
             </div>
           </div>
         )}
+
+        <NotUpToDate
+          query={query}
+          title="The newest stops could not be loaded"
+          message="You can go on with your changes. The page keeps trying."
+        />
 
         <DepartureCounts byDirection={byDirection} directions={changed} />
 

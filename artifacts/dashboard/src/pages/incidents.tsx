@@ -25,7 +25,7 @@ import {
   whoMayClose,
 } from "@/lib/incidents-view"
 import { loadState } from "@/lib/load-state"
-import { requestErrorText } from "@/lib/request-error"
+import { failedTitle, requestErrorText } from "@/lib/request-error"
 import { formatSosPosition } from "@/lib/sos"
 import { cn } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -36,7 +36,7 @@ import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
-import { EmptyState, ErrorState, TableSkeletonRows } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows } from "@/components/query-state"
 import {
   AlertTriangle,
   Check,
@@ -148,13 +148,14 @@ export default function Incidents() {
   const queryClient = useQueryClient()
   const review = useMutation(saveStatus(queryClient))
   const startReview = (report: IncidentReport) =>
-    review.mutateAsync({ id: report.id, status: "reviewing" }).catch((error: unknown) =>
+    review.mutateAsync({ id: report.id, status: "reviewing" }).catch((error: unknown) => {
+      const which = `${incidentTypeLabel(report.type)} #${report.id}`
       toast({
-        title: `${incidentTypeLabel(report.type)} #${report.id} was not changed`,
+        title: failedTitle(error, `${which} was not changed`, `${which} was changed`),
         description: requestErrorText(error),
         variant: "destructive",
-      }),
-    )
+      })
+    })
 
   const [question, setQuestion] = useState<ReportQuestion | null>(null)
   // The last question keeps its words while the dialog fades out.
@@ -222,16 +223,7 @@ export default function Incidents() {
           </div>
         }
       >
-        {state === "old" && (
-          <ErrorState
-            compact
-            className="m-4"
-            title="The list is not up to date"
-            message="The last try to load it did not work. The page keeps trying."
-            onRetry={() => list.refetch()}
-            retrying={list.isFetching}
-          />
-        )}
+        <NotUpToDate query={list} className="m-4" />
         {/* These two stand outside of the table: it is wider than a phone, so they would be cut off in it. */}
         {state === "failed" ? (
           <ErrorState

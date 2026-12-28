@@ -75,7 +75,6 @@ test("SOS detail paths round-trip; only positive integer ids", () => {
 test("new SOS: only open ids not seen before; reviewing ones never ring", () => {
   const first = detectNewSos(new Set(), [sos(1), sos(2, { status: "reviewing" })])
   assert.deepEqual(first.newOpenIds, [1])
-  assert.deepEqual([...first.seen].sort(), [1, 2])
 
   // The next poll with the same items: nothing new, so no second sound.
   const second = detectNewSos(first.seen, [sos(1), sos(2, { status: "reviewing" })])
@@ -89,6 +88,16 @@ test("new SOS: only open ids not seen before; reviewing ones never ring", () => 
   const fourth = detectNewSos(third.seen, [sos(3)])
   assert.deepEqual(fourth.newOpenIds, [])
   assert.ok(fourth.seen.has(1), "seen ids are kept so a flapping list doesn't ring twice")
+})
+
+test("new SOS: one that was taken and is open again rings again", () => {
+  const open = detectNewSos(new Set(), [sos(1)])
+  const taken = detectNewSos(open.seen, [sos(1, { status: "reviewing" })])
+  assert.deepEqual(taken.newOpenIds, [])
+  assert.deepEqual(detectNewSos(taken.seen, [sos(1)]).newOpenIds, [1])
+  // Also for a computer that has only ever seen it taken.
+  const late = detectNewSos(new Set(), [sos(1, { status: "reviewing" })])
+  assert.deepEqual(detectNewSos(late.seen, [sos(1)]).newOpenIds, [1])
 })
 
 test("detection does not mutate the previous set", () => {
@@ -311,22 +320,33 @@ test("whose own first press had closed it reads that, and not the own name like 
   const mine = { status: 409, data: { code: "SOS_CLOSED", error: "x", sos: { cancelledByReporter: false, resolvedBy: { id: "a1", name: "Rosa Tamayo" } } } }
   assert.deepEqual(sosActionErrorCopy(mine, "resolve", "a1"), {
     title: "The SOS is closed",
-    description: "Your first press had already closed it, with what you had written then.",
+    description: "Your first press had already closed it. What you chose and wrote then is saved, not what stands here now.",
+    own: true,
   })
   assert.deepEqual(sosActionErrorCopy(mine, "acknowledge", "a1"), { title: "Already closed", description: "You have already closed this SOS." })
   assert.equal(sosActionErrorCopy(mine, "resolve", "a2").description, "Rosa Tamayo has already closed this SOS.")
   assert.equal(sosActionErrorCopy(mine, "resolve").description, "Rosa Tamayo has already closed this SOS.")
 })
 
-test("a failed press says what failed and what to do, without words from the machine", () => {
-  const offline = sosActionErrorCopy(new TypeError("Failed to fetch"), "acknowledge")
-  assert.equal(offline.title, "Could not take the SOS")
-  assert.equal(offline.description, "The server did not answer. Check your connection and try again.")
-  assert.equal(sosActionErrorCopy(null, "resolve").title, "Could not close the SOS")
+test("no answer: the press can have worked, and the words do not say the opposite of the page behind them", () => {
+  assert.deepEqual(sosActionErrorCopy(new TypeError("Failed to fetch"), "acknowledge"), {
+    title: "It is not sure that you have taken it",
+    description: "The server did not answer. Check your connection and press again: that does no harm.",
+  })
+  assert.equal(sosActionErrorCopy(null, "resolve").title, "It is not sure that the SOS is closed")
 
   const broken = sosActionErrorCopy({ status: 500, data: { error: "relation does not exist" }, message: "HTTP 500" }, "resolve")
-  assert.equal(broken.title, "Could not close the SOS")
-  assert.equal(broken.description, "The server has a problem. Try again in a moment.")
+  assert.equal(broken.title, "It is not sure that the SOS is closed")
+  assert.equal(broken.description, "The server has a problem. Press again in a moment: that does no harm.")
+})
+
+test("a failed press says what failed and what to do, without words from the machine", () => {
+  const busy = { status: 429, data: { error: "Too many requests" } }
+  assert.deepEqual(sosActionErrorCopy(busy, "acknowledge"), {
+    title: "Could not take the SOS",
+    description: "The server has a problem. Try again in a moment.",
+  })
+  assert.equal(sosActionErrorCopy(busy, "resolve").title, "Could not close the SOS")
 
   assert.equal(
     sosActionErrorCopy({ status: 409, data: { error: "Something changed" } }, "acknowledge").description,
@@ -407,7 +427,7 @@ test("feed health: an errored or old feed never reads as 'no SOS'", () => {
   assert.equal(errored.ok, false, "an error with fresh data still warns")
   assert.equal(errored.message, "The SOS list is from 1:30 AM")
   // The computer's clock is 5 minutes slow: the time is the one of the server, as everywhere on the page.
-  assert.equal(feedHealth(true, checked, checked + 1_000, checked, false, (at) => at + 300_000).message, "The SOS list is from 1:35 AM")
+  assert.equal(feedHealth(true, checked, checked + 1_000, checked, (at) => at + 300_000).message, "The SOS list is from 1:35 AM")
 
   assert.deepEqual(feedHealth(false, 0, checked), { ok: true, message: null }, "first load still running")
   assert.equal(feedHealth(false, 0, checked + 30_000, checked).ok, true, "first load, 30 s after mount")
@@ -416,10 +436,6 @@ test("feed health: an errored or old feed never reads as 'no SOS'", () => {
     { ok: false, message: "The SOS list could not be loaded" },
     "a first load that hangs past 30 s warns",
   )
-  // Offline: React Query pauses the fetch, so there is no error to see.
-  assert.equal(feedHealth(false, checked, checked + 1_000, checked, true).ok, false, "paused with fresh data")
-  assert.equal(feedHealth(false, checked, checked + 1_000, checked, true).message, "The SOS list is from 1:30 AM")
-  assert.equal(feedHealth(false, 0, checked, checked, true).ok, false, "paused before any success")
   assert.deepEqual(feedHealth(true, 0, checked), {
     ok: false,
     message: "The SOS list could not be loaded",

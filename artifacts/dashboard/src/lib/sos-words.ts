@@ -209,16 +209,17 @@ export function sosTown(sos: AdminSos): OfficePhoneArea | null {
 
 /**
  * What to say beside the numbers of `town` when it is not sure that the phone
- * is there. Null when it is, and when somebody chose another town.
+ * is there. Null when it is, and when somebody chose another town. They are
+ * "for" the town: where it has none, they are the province's.
  */
 export function townDoubt(sos: AdminSos, town: OfficePhoneArea, sinceRead: number): string | null {
   if (town === "province" || town !== sosTown(sos)) return null
   const place = sos.latestLocation
   if (place?.near?.municipality !== town) {
-    return `It is not known in which town ${callName(sos.driver.name)} is. These are the numbers of ${town}, the driver's own town.`
+    return `It is not known in which town ${callName(sos.driver.name)} is. The numbers below are for ${town}, the driver's own town.`
   }
   return placeAge(place, sinceRead).old
-    ? `The place is old. These are the numbers of ${town}, where the phone was then.`
+    ? `The place is old. The numbers below are for ${town}, where the phone was then.`
     : null
 }
 

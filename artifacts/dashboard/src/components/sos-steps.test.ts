@@ -164,7 +164,7 @@ test("without a place nobody is told to read it: the step says what there is to 
 
 test("numbers of a town where the driver may not be say so, also when they are the province's", () => {
   const lost = steps({ sos: anSos({ latestLocation: null }) })
-  assert.match(html(lost), /<p class="[^"]*text-warning[^"]*">It is not known in which town Wilma is\. These are the numbers of Luna, the driver's own town\.<\/p>/)
+  assert.match(html(lost), /<p class="[^"]*text-warning[^"]*">It is not known in which town Wilma is\. The numbers below are for Luna, the driver's own town\.<\/p>/)
   assert.doesNotMatch(text(steps()), /It is not known|The place is old/)
   assert.doesNotMatch(text(steps({ ...lost, town: "Pudtol" })), /It is not known/, "chosen by hand")
 })
@@ -177,7 +177,10 @@ test("a town admin calls the provincial office, which closes the SOS", () => {
   )
   assert.doesNotMatch(text(props), /\|Close the SOS\|/)
   assert.match(text(props), /\|I take it\|/, "taking it is allowed")
-  assert.doesNotMatch(text(steps({ mayClose: false })), /Provincial office\|/, "no number is saved: only the sentence")
+  assert.match(
+    text(steps({ mayClose: false })),
+    /\|Tell the provincial office\. It closes the SOS\. Until then Wilma can't send a new one\.\|The number of the provincial office is not here\. Use the one that you know\.\|/,
+  )
 })
 
 const outcome = (sos: ComponentProps<typeof SosOutcome>["sos"]) =>

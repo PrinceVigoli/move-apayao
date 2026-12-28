@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
 import { dateTime } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -27,7 +29,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge } from "@/components/status-badge"
 
@@ -48,20 +50,23 @@ export default function Subscriptions() {
   const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
 
-  const { data: usersData, isError: isUsersError, isLoading: isUsersLoading, isFetching: isUsersFetching, refetch: refetchUsers } = useListUsers(
+  const userList = useListUsers(
     { limit: USER_LIMIT, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
 
-  const { data: subsData, isLoading, isError: isSubsError, isFetching, refetch } = useListSubscriptions(
+  const list = useListSubscriptions(
     { limit: PAGE_SIZE, offset: 0 },
     { query: { queryKey: ["list-subscriptions", 50, 0] } }
   )
 
+  const { isFetching, refetch } = list
+  const state = loadState(list)
+
   const createMutation = useCreateSubscription()
 
-  const subs = subsData?.subscriptions ?? []
-  const users = usersData?.users ?? []
+  const subs = list.data?.subscriptions ?? []
+  const users = userList.data?.users ?? []
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
   // Names come from the newest 100 accounts only; the others show a short code.
@@ -95,13 +100,21 @@ export default function Subscriptions() {
         refetch()
         toast({ title: "Subscription created", description: "The plan is now listed below." })
       },
-      onError: () => {
-        toast({ title: "Could not create subscription", description: "Please try again.", variant: "destructive" })
+      onError: (error) => {
+        toast({
+          title: failedTitle(error, "Could not create subscription", "the plan was made"),
+          // A second press ends the plan that is there and makes another one.
+          description: maybeSaved(error)
+            ? "Close this window and look in the list before you press again."
+            : requestErrorText(error),
+          variant: "destructive",
+        })
+        refetch()
       }
     })
   }
 
-  const footer = isLoading || isSubsError
+  const footer = !list.data
     ? null
     : statusFilter !== "all"
       ? `${filtered.length} of the latest ${subs.length} subscriptions match the status filter. The filter looks only at the subscriptions loaded here.`
@@ -156,7 +169,7 @@ export default function Subscriptions() {
                     <span className="truncate">
                       {selectedUser
                         ? [selectedUser.fullName, selectedUser.email].filter(Boolean).join(" · ")
-                        : isUsersLoading
+                        : userList.isLoading
                           ? "Loading users…"
                           : "Search and select a user…"}
                     </span>
@@ -225,13 +238,13 @@ export default function Subscriptions() {
         </DialogContent>
       </Dialog>
 
-      {isUsersError && !isSubsError && (
+      {loadState(userList) === "failed" && state !== "failed" && (
         <ErrorState
           compact
           title="User names could not be loaded"
           message="The subscriptions below show a short code until the names are here."
-          onRetry={() => refetchUsers()}
-          retrying={isUsersFetching}
+          onRetry={() => userList.refetch()}
+          retrying={userList.isFetching}
         />
       )}
 
@@ -253,6 +266,7 @@ export default function Subscriptions() {
           </Select>
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[640px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -264,9 +278,9 @@ export default function Subscriptions() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading subscriptions" />
-            ) : isSubsError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"
@@ -300,7 +314,7 @@ export default function Subscriptions() {
                       <div className="font-semibold">{sub.userName}</div>
                     ) : (
                       <div className="text-muted-foreground">
-                        {usersData ? `Not among the newest ${USER_LIMIT} accounts` : "Name not loaded"}
+                        {userList.data ? `Not among the newest ${USER_LIMIT} accounts` : "Name not loaded"}
                       </div>
                     )}
                     <div className="text-xs text-muted-foreground">Code <span className="font-mono">{sub.userId.substring(0, 8)}</span></div>

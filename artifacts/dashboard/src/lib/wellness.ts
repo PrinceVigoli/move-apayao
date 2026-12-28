@@ -301,7 +301,7 @@ export function mutationErrorMessage(error: unknown): string {
     return "Wellness access applies to admin accounts only."
   }
   if (status === 429) return "Too many attempts. Wait a minute and try again."
-  if (maybeSaved(error)) return "It is not sure that the change was saved. Load the page again and look."
+  if (maybeSaved(error)) return "It is not sure that the change was saved. Close this window and look."
   return "The change could not be saved. Nothing was changed. Try again."
 }
 

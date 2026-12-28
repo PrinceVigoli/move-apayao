@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { Router } from "wouter"
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getListIncidentsQueryKey, type IncidentReport } from "@workspace/api-client-react"
 
 const report = (id: number, over: Partial<IncidentReport> = {}): IncidentReport => ({
@@ -52,18 +52,12 @@ test("times are written as everywhere on this page", async (t) => {
 })
 
 test("a list that could not be loaded never reads as 'no reports'", async (t) => {
-  const failed = await incidentsPage(t, (client) =>
+  const { text } = await incidentsPage(t, (client) =>
     client.getQueryCache().build(client, { queryKey: everything }).setState({ status: "error", error: new Error("Failed to fetch") }),
   )
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
-  // Without internet the browser sends nothing: no answer and no error either.
-  const offline = await incidentsPage(t, () => {})
-  for (const { text } of [failed, offline]) {
-    assert.match(text, /\|The reports could not be loaded\|/)
-    assert.match(text, /\|Try again\|/)
-    assert.doesNotMatch(text, /No reports yet|None open|Showing 0/)
-  }
+  assert.match(text, /\|The reports could not be loaded\|/)
+  assert.match(text, /\|Try again\|/)
+  assert.doesNotMatch(text, /No reports yet|None open|Showing 0/)
 })
 
 test("a list that is not updating any more stays, and says so", async (t) => {
