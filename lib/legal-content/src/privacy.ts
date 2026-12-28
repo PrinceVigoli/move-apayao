@@ -146,11 +146,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "A driver can send an SOS from the driver app in an emergency. While the SOS is open, the app keeps sending the phone’s location to MOVE Apayao, even if the driver is offline or off shift, until the driver cancels it or staff close it. MOVE Apayao administrators are alerted by push notification (the provincial administrators and the municipal administrators of the driver’s town) and can see the SOS and its location trail, to send help and review what happened.",
+          text: "A driver can send an SOS from the driver app in an emergency. While the SOS is open, the app keeps sending the phone’s location to MOVE Apayao, even if the driver is offline or off shift, until the driver cancels it or staff close it. MOVE Apayao administrators are alerted on the admin page, by push notification and by email (the provincial administrators and the municipal administrators of the driver’s town). The email says only that a driver sent an SOS and when, not who or where. On the admin page these administrators see the SOS, its location trail and how many people are on the ride, to send help and review what happened. The provincial administrators also see the name of the passenger who ordered the ride. To send help, the office may tell the police, a rescue team or a hospital who the driver is and where.",
         },
         {
           type: "p",
-          text: "An SOS and its location trail are kept as safety evidence with the driver’s other incident reports. If the driver’s account is deleted, an open SOS is closed and the SOS record is kept, with a documented retention reason and end date, as described under Retention and deletion.",
+          text: "An SOS, its location trail and what the office writes when it closes the SOS are kept as safety evidence with the driver’s other incident reports. If the driver’s account is deleted, an open SOS is closed and the SOS record is kept, with a documented retention reason and end date, as described under Retention and deletion.",
         },
       ],
     },

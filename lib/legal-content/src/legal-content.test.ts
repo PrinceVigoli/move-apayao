@@ -134,6 +134,10 @@ describe("required content", () => {
     const sos = sectionText(privacy, "driver-sos");
     assert.match(sos, /even if the driver is offline or off shift/);
     assert.match(sos, /provincial administrators and the municipal administrators/);
+    assert.match(sos, /by push notification and by email/);
+    assert.match(sos, /The email says only that a driver sent an SOS and when, not who or where\./);
+    assert.match(sos, /The provincial administrators also see the name of the passenger who ordered the ride\./);
+    assert.match(sos, /what the office writes when it closes the SOS are kept/);
     assert.match(sos, /account is deleted.*SOS record is kept/s);
     assert.match(sectionText(privacy, "security"), /driver who accepted your trip sees your photo/);
     const device = sectionText(privacy, "device-data");
