@@ -23,11 +23,11 @@ Not wanted:
 
 ## Ways we looked at
 
-1. **Our list first, Google only when ours has no answer (proposed).** Never two lists in one answer, and fewer of the 100 Google searches a day are used.
+1. **Our list first, Google only when ours has no answer.** The owner's choice, 2026-12-28. Never two lists in one answer, and fewer of the 100 Google searches a day are used.
 2. Both lists in one answer, ours on top. As many Google searches as today, doubles nobody can tell apart, and Google wants its rows set apart from others.
 3. Only our own list. No Google at all, but everything we don't have yet is lost.
 
-A trial with 322 typed texts compared the ways: C:/mva/.superpowers/own-places (not in the repository).
+A trial with 322 typed texts compared the ways.
 
 ## Two steps
 
