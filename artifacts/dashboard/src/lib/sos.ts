@@ -10,7 +10,7 @@
  */
 
 import type { AdminSosNear } from "@workspace/api-client-react"
-import { placeWords } from "./sos-words"
+import { placeWords, timeWords } from "./sos-words"
 
 export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"
@@ -21,12 +21,6 @@ export const SOS_FEED_STALE_MS = 30_000
 export const SOS_MAP_ZOOM = 16
 
 // --- feed health and polling -------------------------------------------------------
-
-const MANILA_CLOCK = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  hour: "numeric",
-  minute: "2-digit",
-})
 
 export interface FeedHealth {
   /** False when the feed errored or its data is too old to trust. */
@@ -56,8 +50,8 @@ export function feedHealth(
   return {
     ok: false,
     message: never
-      ? "SOS feed not updating, no successful check yet"
-      : `SOS feed not updating, last checked ${MANILA_CLOCK.format(new Date(dataUpdatedAt))} (Manila)`,
+      ? "The SOS list could not be loaded"
+      : `The SOS list is from ${timeWords(new Date(dataUpdatedAt), new Date(now))}`,
   }
 }
 

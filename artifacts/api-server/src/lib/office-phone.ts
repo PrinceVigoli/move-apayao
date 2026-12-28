@@ -10,7 +10,7 @@ import type { AdminScope } from "./admin-scope";
 export const BAD_OFFICE_PHONE = "Enter a full number, for example 0917 123 4567 or 078 123 4567.";
 
 /** Spaces, dashes, dots and brackets, the only signs a number is typed with. */
-const SEPARATORS = /[\s.()[\]\-\u2010-\u2015\u2212]/g;
+export const SEPARATORS = /[\s.()[\]\-\u2010-\u2015\u2212]/g;
 const MOBILE = /^09\d{9}$/;
 /** 0 and an area code (they start with 2 to 8), 9 or 10 digits in all. A 09 number that is too short is no landline. */
 const LANDLINE = /^0[2-8]\d{7,8}$/;

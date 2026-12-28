@@ -121,7 +121,7 @@ test("several SOS: each has its place and its own buttons, also for somebody who
     assert.ok(html.includes(`aria-label="Open the SOS from ${name}"`), name)
     assert.ok(html.includes(`aria-label="I take it: the SOS from ${name}"`), name)
   }
-  assert.doesNotMatch(html, /takes care of/, "first those that nobody has taken")
+  assert.ok(html.indexOf("Rosa Tamayo takes care of the SOS from Wilma Accad.") > html.indexOf("2 SOS are waiting"), "the one that is taken care of stays in sight, below")
 })
 
 test("while somebody takes care of an SOS and none waits, one line says who, and leads there", () => {

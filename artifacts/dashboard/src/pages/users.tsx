@@ -1,6 +1,12 @@
 import React, { useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { createAdmin as postCreateAdmin, limited, useListUsers, type ListUsersResponse } from "@workspace/api-client-react"
+import {
+  createAdmin as postCreateAdmin,
+  limited,
+  useListUsers,
+  type ListUsersResponse,
+  type ListUsersRole,
+} from "@workspace/api-client-react"
 import { useAuth } from "@/lib/auth-context"
 import {
   CREATABLE_ADMIN_ROLES,
@@ -42,7 +48,8 @@ import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 
 const USER_LIMIT = 100
-const USERS_KEY = ["list-users", USER_LIMIT, 0]
+/** Every list of accounts begins with this: the one of all roles and the one of each role. */
+const USERS_KEY = ["list-users"]
 
 /** A shortened user id with a copy button; the full id stays in the title and the clipboard. */
 function CopyableId({ id, name }: { id: string; name: string }) {
@@ -90,28 +97,31 @@ export default function Users() {
   const savingRef = useRef(false)
   const [createError, setCreateError] = useState("")
   const [errorField, setErrorField] = useState<keyof CreateAdminForm | null>(null)
-  const [roleFilter, setRoleFilter] = useState<string>("all")
+  const [roleFilter, setRoleFilter] = useState<ListUsersRole | "all">("all")
   const [search, setSearch] = useState("")
   const [cancelView, setCancelView] = useState<{ id: string; name: string } | null>(null)
 
+  // The server looks for the role: an old office account is not among the newest accounts of all kinds.
+  const onlyRole = roleFilter === "all" ? undefined : roleFilter
   const list = useListUsers(
-    { limit: USER_LIMIT, offset: 0 },
-    { query: { queryKey: USERS_KEY } }
+    { limit: USER_LIMIT, offset: 0, role: onlyRole },
+    { query: { queryKey: [...USERS_KEY, USER_LIMIT, 0, ...(onlyRole ? [onlyRole] : [])] } }
   )
   const { data, isFetching, refetch } = list
   const state = loadState(list)
   const queryClient = useQueryClient()
+  const readAgain = () => void queryClient.invalidateQueries({ queryKey: USERS_KEY })
 
   async function accountSwitched(id: string, isActive: boolean | null) {
     if (isActive !== null) {
       // The row changes with the answer. A list that was asked for before it must not put the old state back.
       await queryClient.cancelQueries({ queryKey: USERS_KEY })
-      queryClient.setQueryData<ListUsersResponse>(
-        USERS_KEY,
+      queryClient.setQueriesData<ListUsersResponse>(
+        { queryKey: USERS_KEY },
         (old) => old && { ...old, users: old.users.map((one) => (one.id === id ? { ...one, isActive } : one)) },
       )
     }
-    void queryClient.invalidateQueries({ queryKey: USERS_KEY })
+    readAgain()
   }
 
   const addReturnFocus = useReturnFocus()
@@ -152,7 +162,7 @@ export default function Users() {
       setConfirmPassword("")
       setRole("admin")
       setMunicipality("")
-      setRoleFilter(created.role)
+      setRoleFilter(role)
       setSearch("")
       toast({
         title: created.role === "municipal_admin" ? "Municipal admin created" : "Admin created",
@@ -167,7 +177,7 @@ export default function Users() {
       savingRef.current = false
       setSaving(false)
       // Also after an answer that got lost: the account can be there.
-      void refetch()
+      readAgain()
     }
   }
 
@@ -178,22 +188,21 @@ export default function Users() {
   const showWellnessAccess = canManageWellness(currentUser?.role)
   const columnCount = showWellnessAccess ? 7 : 6
   const users = data?.users ?? []
-  const filtered = users.filter(u => {
-    const matchRole = roleFilter === "all" || u.role === roleFilter
-    const matchSearch = (u.fullName?.toLowerCase() || "").includes(search.toLowerCase()) || 
-                        (u.email?.toLowerCase() || "").includes(search.toLowerCase())
-    return matchRole && matchSearch
-  })
+  const words = search.trim().toLowerCase()
+  const filtered = users.filter((one) => [one.fullName, one.email].some((text) => text?.toLowerCase().includes(words)))
 
-  const filtersActive = roleFilter !== "all" || search.trim() !== ""
+  const filtersActive = onlyRole !== undefined || words !== ""
   const clearFilters = () => {
     setRoleFilter("all")
     setSearch("")
   }
-  const count = filtersActive
+  const count = words
     ? `${filtered.length} of ${users.length} accounts match.`
     : `${users.length} ${users.length === 1 ? "account" : "accounts"}.`
-  const olderMissing = users.length >= USER_LIMIT ? `Only the newest ${USER_LIMIT} accounts are in this list.` : undefined
+  const olderMissing =
+    users.length >= USER_LIMIT
+      ? `Only the newest ${USER_LIMIT} accounts are in this list.${onlyRole ? "" : " Choose a role to find older ones."}`
+      : undefined
 
   return (
     <div className="space-y-6">
@@ -223,7 +232,7 @@ export default function Users() {
                 <DialogTitle>Add admin</DialogTitle>
                 <DialogDescription>
                   {role === "municipal_admin"
-                    ? "A municipal admin works for one town only: its drivers, shift checks, fleet map, SOS alerts and history, reports, places, and office phone number."
+                    ? "A municipal admin works for one town only: its drivers, fleet map, SOS alerts and history, reports, places and phone numbers."
                     : "Create an admin for daily operations. This account cannot access GIS Intelligence or create other admins."}
                 </DialogDescription>
               </DialogHeader>
@@ -363,7 +372,7 @@ export default function Users() {
               value={search}
               onValueChange={setSearch}
             />
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
+            <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as typeof roleFilter)}>
               <SelectTrigger aria-label="Role" className="h-11 w-full sm:w-[190px] md:h-10">
                 <SelectValue placeholder="Filter by role" />
               </SelectTrigger>
@@ -489,7 +498,7 @@ export default function Users() {
                       {showWellnessAccess && (
                         <TableCell className="text-right">
                           <div className="flex justify-end">
-                            <WellnessAccessToggle user={user} onChanged={() => void refetch()} />
+                            <WellnessAccessToggle user={user} onChanged={readAgain} />
                           </div>
                         </TableCell>
                       )}

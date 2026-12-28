@@ -12,6 +12,16 @@ import { SOS_MAP_ZOOM, sosMapView } from "@/lib/sos"
 
 const DEFAULT_ZOOM = SOS_MAP_ZOOM
 
+/** A small grey dot: two equal pins would not say where the driver is now. 0 is SymbolPath.CIRCLE, which exists only once the map is loaded. */
+const FIRST_PLACE_DOT = {
+  path: 0,
+  scale: 7,
+  fillColor: "#475569",
+  fillOpacity: 1,
+  strokeColor: "#ffffff",
+  strokeWeight: 2,
+}
+
 /** Fits the trail, or centres the latest position; the accuracy circle follows it. */
 function FitAndAccuracy({
   latest,
@@ -90,6 +100,7 @@ export function SosMap({
   accuracyM: number | null
 }) {
   const latestPoint = useMemo(() => ({ lat: latest.lat, lng: latest.lon }), [latest.lat, latest.lon])
+  const first = path.length > 1 ? path[0]! : null
 
   if (!googleMapsBrowserKey) {
     return (
@@ -100,29 +111,34 @@ export function SosMap({
   }
 
   return (
-    <div className="h-56 overflow-hidden rounded-lg border sm:h-72">
-      <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
-        <GoogleMap
-          defaultCenter={latestPoint}
-          defaultZoom={DEFAULT_ZOOM}
-          // One finger scrolls the page, also when it starts on the map.
-          gestureHandling="cooperative"
-          mapTypeId="roadmap"
-          disableDefaultUI
-          zoomControl
-          fullscreenControl
-          mapTypeControl
-          clickableIcons={false}
-          styles={grabMapStyles}
-        >
-          <FitAndAccuracy latest={latestPoint} path={path} accuracyM={accuracyM} />
-          {path.length > 1 && (
-            <GooglePolyline path={path} strokeColor="#dc2626" strokeOpacity={0.9} strokeWeight={4} />
-          )}
-          {path.length > 0 && <GoogleMarker position={path[0]!} title="First place after the SOS" opacity={0.6} />}
-          <GoogleMarker position={latestPoint} title="Latest place" />
-        </GoogleMap>
-      </APIProvider>
+    <div className="space-y-1.5">
+      <div className="h-56 overflow-hidden rounded-lg border sm:h-72">
+        <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
+          <GoogleMap
+            defaultCenter={latestPoint}
+            defaultZoom={DEFAULT_ZOOM}
+            // One finger scrolls the page, also when it starts on the map.
+            gestureHandling="cooperative"
+            mapTypeId="roadmap"
+            disableDefaultUI
+            zoomControl
+            fullscreenControl
+            mapTypeControl
+            clickableIcons={false}
+            styles={grabMapStyles}
+          >
+            <FitAndAccuracy latest={latestPoint} path={path} accuracyM={accuracyM} />
+            {first && <GooglePolyline path={path} strokeColor="#dc2626" strokeOpacity={0.9} strokeWeight={4} />}
+            {first && <GoogleMarker position={first} title="First place after the SOS" icon={FIRST_PLACE_DOT} />}
+            <GoogleMarker position={latestPoint} title="Latest place" />
+          </GoogleMap>
+        </APIProvider>
+      </div>
+      {first && (
+        <p className="text-xs text-muted-foreground">
+          Red pin: the latest place. Grey dot: the first place after the SOS.
+        </p>
+      )}
     </div>
   )
 }

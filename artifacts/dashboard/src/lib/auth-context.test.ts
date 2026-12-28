@@ -174,10 +174,12 @@ for (const [name, answer] of outages) {
 test("the page is loaded while the server is away: the SOS line says that it can't check, until the server is back", async () => {
   away = badGateway
   await openPage("sos line")
-  await seconds(3)
-  assert.equal(shown.list, "can't check")
-  await seconds(60)
-  assert.equal(shown.list, "can't check")
+  await seconds(2)
+  // Every second: with each new try the page must not look as if all was well.
+  for (let s = 3; s <= 63; s++) {
+    await seconds(1)
+    assert.equal(shown.list, "can't check", `second ${s}`)
+  }
   away = null
   await seconds(11)
   assert.deepEqual(shown, { who: "Ana Cruz, admin", list: "checks for an SOS" })

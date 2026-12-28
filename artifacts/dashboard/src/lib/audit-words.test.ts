@@ -246,6 +246,7 @@ test("the line says who did it and who it is about", () => {
     by: { name: "rosa@example.ph", email: null },
     about: { name: "Wilma Accad", email: "wilma@example.ph" },
   })
+  assert.deepEqual(auditPeople(log("driver.application.approved", null, { ...luna, actorName: "Rosa Tamayo" })).by, { name: "Rosa Tamayo", email: "rosa@example.ph" })
   // What somebody did for themselves.
   assert.deepEqual(auditPeople(log("sos.raised", null, { ...luna, actorId: "d1", actorEmail: "wilma@example.ph" })), {
     by: { name: "Wilma Accad", email: "wilma@example.ph" },

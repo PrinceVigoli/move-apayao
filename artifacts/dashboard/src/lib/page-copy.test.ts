@@ -61,7 +61,7 @@ test("e-trike stops: the admin is told that people see the pin, not only the nam
   assert.doesNotMatch(editor, /see the stop names?\./)
 })
 
-test("a municipal admin is told that the places and the office phone number of their town are theirs too", () => {
-  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, shift checks, fleet map, SOS alerts and history, reports, places, and office phone number\."/)
+test("a municipal admin is told that the places and the phone numbers of their town are theirs too", () => {
+  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, fleet map, SOS alerts and history, reports, places and phone numbers\."/)
   assert.match(read("../components/shell.tsx"), /This account is for this town only: its drivers, places and phone numbers\./)
 })

@@ -105,7 +105,7 @@ export async function updatePlace(actorId: string, scope: AdminScope, id: number
     await tx.insert(auditLogsTable).values({
       actorUserId: actorId,
       action: "place.updated",
-      metadata: { placeId: id, before: pick(before, changed), after: pick(after!, changed), scope: scopeForAudit(scope) },
+      metadata: { placeId: id, name: before.name, before: pick(before, changed), after: pick(after!, changed), scope: scopeForAudit(scope) },
     });
     return after!;
   });

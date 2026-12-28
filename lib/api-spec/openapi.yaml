@@ -459,7 +459,7 @@ paths:
     get:
       operationId: listUsers
       tags: [auth]
-      summary: List all users (admin only)
+      summary: List all users, newest first (admin only)
       security: [{ bearerAuth: [] }]
       parameters:
         - name: limit
@@ -472,6 +472,12 @@ paths:
           schema:
             type: integer
             default: 0
+        - name: role
+          in: query
+          description: Only the accounts with this role. An admin never gets superadmins and developers.
+          schema:
+            type: string
+            enum: [passenger, driver_applicant, driver, admin, superadmin, developer, municipal_admin]
       responses:
         "200":
           description: User list
@@ -2871,9 +2877,9 @@ paths:
         Part 14: open to admins and superadmins (the whole province) and to a
         municipal admin, whose reports are filtered on the server to their own
         municipality; no parameter changes the scope. A municipal admin's
-        report holds only the trips, walk-ups, runs, reservations, ratings,
-        incidents and app feedback linked to drivers registered in their town,
-        the tracker alerts of vehicles assigned to those drivers, and only
+        report holds only the trips, walk-ups, runs, reservations, ratings
+        and app feedback linked to drivers registered in their town, the SOS of
+        those drivers (no other incidents), the tracker alerts of vehicles assigned to those drivers, and only
         their km in `sustainability`. It shows "Municipality: <name>" under the
         title, and the filename names the town:
         move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).

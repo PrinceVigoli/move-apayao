@@ -1531,7 +1531,7 @@ export const getListUsersUrl = (params?: ListUsersParams,) => {
 }
 
 /**
- * @summary List all users (admin only)
+ * @summary List all users, newest first (admin only)
  */
 export const listUsers = async (params?: ListUsersParams, options?: RequestInit): Promise<ListUsersResponse> => {
 
@@ -1578,7 +1578,7 @@ export type ListUsersQueryError = ErrorType<unknown>
 
 
 /**
- * @summary List all users (admin only)
+ * @summary List all users, newest first (admin only)
  */
 
 export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<unknown>>(
@@ -7097,9 +7097,9 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * Part 14: open to admins and superadmins (the whole province) and to a
  * municipal admin, whose reports are filtered on the server to their own
  * municipality; no parameter changes the scope. A municipal admin's
- * report holds only the trips, walk-ups, runs, reservations, ratings,
- * incidents and app feedback linked to drivers registered in their town,
- * the tracker alerts of vehicles assigned to those drivers, and only
+ * report holds only the trips, walk-ups, runs, reservations, ratings
+ * and app feedback linked to drivers registered in their town, the SOS of
+ * those drivers (no other incidents), the tracker alerts of vehicles assigned to those drivers, and only
  * their km in `sustainability`. It shows "Municipality: <name>" under the
  * title, and the filename names the town:
  * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).

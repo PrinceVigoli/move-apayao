@@ -201,7 +201,7 @@ export default function Trips() {
                 <ErrorState
                   className="m-4"
                   title="Trips could not be loaded"
-                  message="The trip list is empty until it loads. Nothing here is placeholder data."
+                  message="An empty list here does not mean that there are no trips. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -263,7 +263,7 @@ export default function Trips() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "TBD"}</div>
+                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "Not known yet"}</div>
                       <div className="text-xs tabular-nums text-muted-foreground">
                         {trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "—"}
                       </div>

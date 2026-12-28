@@ -189,13 +189,14 @@ test("a provincial admin adds, changes, hides and shows a place again, each with
         action: "place.updated",
         metadata: {
           placeId: id,
+          name: body.name,
           before: { name: body.name, kind: "store", municipality: "Luna", lat: NEAR.lat },
           after: { name: moved.name, kind: "market", municipality: "Pudtol", lat: 18.2348 },
           scope: "province",
         },
       },
-      { action: "place.updated", metadata: { placeId: id, before: { shown: true }, after: { shown: false }, scope: "province" } },
-      { action: "place.updated", metadata: { placeId: id, before: { shown: false }, after: { shown: true }, scope: "province" } },
+      { action: "place.updated", metadata: { placeId: id, name: moved.name, before: { shown: true }, after: { shown: false }, scope: "province" } },
+      { action: "place.updated", metadata: { placeId: id, name: moved.name, before: { shown: false }, after: { shown: true }, scope: "province" } },
     ]);
   });
 });

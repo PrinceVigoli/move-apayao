@@ -123,7 +123,11 @@ export function ErrorState({
   )
 }
 
-/** A table row spanning every column, for an empty, error or note message. */
+/**
+ * A table row spanning every column, for an empty, error or note message. On a
+ * phone the table is wider than the screen: the message stays in the part that
+ * is seen (the screen without the page's and the card's edges).
+ */
 export function TableStateRow({
   colSpan,
   children,
@@ -136,7 +140,7 @@ export function TableStateRow({
   return (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={colSpan} className={cn("p-0", className)}>
-        {children}
+        <div className="sticky left-0 w-[min(100%,calc(100vw-2.125rem))]">{children}</div>
       </TableCell>
     </TableRow>
   )

@@ -6,6 +6,12 @@ test("the server's own sentence is shown", () => {
   assert.equal(requestErrorText({ status: 409, data: { error: "This SOS is already closed." } }), "This SOS is already closed.")
 })
 
+test("a fault that the server did not expect is said in our own words", () => {
+  assert.equal(requestErrorText({ status: 500, data: { error: "Internal server error" } }), "The server has a problem. Try again in a moment.")
+  const known = { error: "The server can't send e-mails yet.", code: "SOS_EMAIL_NOT_SET_UP" }
+  assert.equal(requestErrorText({ status: 503, data: known }), known.error)
+})
+
 test("a server in trouble is told from one that did not answer", () => {
   // A proxy in front of the server answers with a page, not with a sentence.
   for (const data of ["<html>Bad gateway</html>", null, { error: "" }, { error: { code: 1 } }]) {

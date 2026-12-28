@@ -336,26 +336,28 @@ test("feed health: an errored or old feed never reads as 'no SOS'", () => {
 
   const old = feedHealth(false, checked, checked + 30_001)
   assert.equal(old.ok, false, "older than 30 s without an error")
-  assert.match(old.message!, /^SOS feed not updating, last checked 1:30\s?am \(Manila\)$/i)
+  assert.equal(old.message, "The SOS list is from 1:30 AM")
+  // A computer that was asleep: the day belongs to it.
+  assert.equal(feedHealth(false, checked, checked + 86_400_000).message, "The SOS list is from 17 Dec 2026, 1:30 AM")
 
   const errored = feedHealth(true, checked, checked + 1_000)
   assert.equal(errored.ok, false, "an error with fresh data still warns")
-  assert.match(errored.message!, /last checked 1:30\s?am \(Manila\)/i)
+  assert.equal(errored.message, "The SOS list is from 1:30 AM")
 
   assert.deepEqual(feedHealth(false, 0, checked), { ok: true, message: null }, "first load still running")
   assert.equal(feedHealth(false, 0, checked + 30_000, checked).ok, true, "first load, 30 s after mount")
   assert.deepEqual(
     feedHealth(false, 0, checked + 30_001, checked),
-    { ok: false, message: "SOS feed not updating, no successful check yet" },
+    { ok: false, message: "The SOS list could not be loaded" },
     "a first load that hangs past 30 s warns",
   )
   // Offline: React Query pauses the fetch, so there is no error to see.
   assert.equal(feedHealth(false, checked, checked + 1_000, checked, true).ok, false, "paused with fresh data")
-  assert.match(feedHealth(false, checked, checked + 1_000, checked, true).message!, /last checked 1:30\s?am/i)
+  assert.equal(feedHealth(false, checked, checked + 1_000, checked, true).message, "The SOS list is from 1:30 AM")
   assert.equal(feedHealth(false, 0, checked, checked, true).ok, false, "paused before any success")
   assert.deepEqual(feedHealth(true, 0, checked), {
     ok: false,
-    message: "SOS feed not updating, no successful check yet",
+    message: "The SOS list could not be loaded",
   })
 })
 

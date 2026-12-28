@@ -851,8 +851,19 @@ router.post(
 /* Admin                                                               */
 /* ------------------------------------------------------------------ */
 
+/** `?role=`: a list of one kind of account, so that an old office account is found among many newer passengers. */
+export const ListUsersQuery = z.object({
+  role: z.enum(["passenger", "driver_applicant", "driver", "admin", "superadmin", "developer", "municipal_admin"]).optional(),
+});
+
 router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
+  const query = ListUsersQuery.safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ error: "There is no such role." });
+    return;
+  }
+  const { role } = query.data;
 
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
 
@@ -876,9 +887,10 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
     })
     .from(usersTable)
     .where(
-      authReq.user.role === "admin"
-        ? notInArray(usersTable.role, ["superadmin", "developer"])
-        : undefined,
+      and(
+        authReq.user.role === "admin" ? notInArray(usersTable.role, ["superadmin", "developer"]) : undefined,
+        role ? eq(usersTable.role, role) : undefined,
+      ),
     )
     .limit(limit)
     .offset(offset)

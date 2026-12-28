@@ -90,7 +90,7 @@ function ProtectedApp() {
   // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
   // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
   // Map with their own town's drivers only; the Incidents page, which
-  // shows only their own town's SOS history; and Places and Office phone,
+  // shows only their own town's SOS history; and Places and Phone numbers,
   // where the server lets them change only what is their own town's). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.

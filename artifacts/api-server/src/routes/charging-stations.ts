@@ -261,7 +261,7 @@ router.patch(
       await trx.insert(auditLogsTable).values({
         actorUserId: authReq.user.id,
         action: "charging_station.updated",
-        metadata: { stationId: id, before: pick(before, changed), after: pick(after, changed) },
+        metadata: { stationId: id, name: before.name, before: pick(before, changed), after: pick(after, changed) },
       });
       return after;
     });

@@ -33,7 +33,7 @@ const user = (id: string, fullName: string | null, role: string, over: Partial<U
 let users: User[]
 let saved: User
 let sent: string[]
-let list: () => Response | Promise<Response>
+let list: (role: string | null) => Response | Promise<Response>
 let answer: (id: string, active: boolean, signal: AbortSignal) => Response | Promise<Response>
 /** A server that takes the question and says nothing. */
 const never = (signal: AbortSignal) =>
@@ -47,7 +47,7 @@ const works = (id: string, active: boolean) => {
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (url === "/api/auth/refresh") return Response.json({ accessToken: "token", expiresIn: 900 })
   if (url === "/api/auth/profile") return Response.json({ user: saved })
-  if (url.startsWith("/api/auth/users")) return list()
+  if (url.startsWith("/api/auth/users")) return list(new URL(url, "https://x").searchParams.get("role"))
   if (url === "/api/auth/admins") return never(init!.signal!)
   const id = /^\/api\/admin\/users\/(\w+)\/access$/.exec(url)![1]!
   assert.equal(init?.method, "PATCH")
@@ -65,7 +65,7 @@ beforeEach(() => {
   ]
   sent = []
   opened = []
-  list = () => Response.json({ users, limit: 100, offset: 0 })
+  list = (role) => Response.json({ users: users.filter((one) => !role || one.role === role), limit: 100, offset: 0 })
   answer = works
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
 })
@@ -110,6 +110,15 @@ async function openPage(role = "superadmin") {
     trouble: () => String(trouble()?.props.title),
     tryAgain: () => act(async () => void (trouble()!.props.onRetry as () => unknown)()),
     row: (name: string) => textOf(row(name)),
+    /** The line below the list. */
+    count: () => textOf(elementsIn(view.tree()).find((element) => element.props.footer !== undefined)!.props.footer as ReactNode),
+    /** The filter: "all" or one role. */
+    async chooseRole(role: string) {
+      const above = elementsIn(view.tree()).flatMap((element) => elementsIn(element.props.actions as ReactNode))
+      const filter = above.find((element) => element.props.onValueChange !== undefined && ["all", ...ROLES].includes(String(element.props.value)))!
+      await act(async () => (filter.props.onValueChange as (value: string) => void)(role))
+      await settle()
+    },
     /** The form for a new admin. */
     form: () => textOf(elementsIn(view.tree()).find((element) => element.type === "form")),
     fill: (values: Record<string, string>) =>
@@ -216,6 +225,23 @@ test("a list that is not there says so, also while it is asked for again", async
   await settle()
   assert.equal(page.trouble(), "undefined")
   assert.match(page.row("Rosa Tamayo"), /Active/)
+})
+
+test("an office account that is older than the newest 100 accounts is found by its role, and can be switched off", async () => {
+  users = [...Array.from({ length: 100 }, (_, i) => user(`p${i}`, `Passenger ${i}`, "passenger")), ...users]
+  list = (role) => Response.json({ users: users.filter((one) => !role || one.role === role).slice(0, 100), limit: 100, offset: 0 })
+  const page = await openPage()
+  assert.match(page.count(), /100 accounts\. Only the newest 100 accounts are in this list\. Choose a role to find older ones\./)
+  assert.equal(page.row("Rosa Tamayo"), "")
+
+  await page.chooseRole("admin")
+  assert.match(page.row("Rosa Tamayo"), /Active/)
+  assert.equal(page.count().trim(), "1 account.")
+  const rosa = (await page.account("Rosa Tamayo"))!
+  await rosa.press()
+  await rosa.pressConfirm()
+  await settle()
+  assert.match(page.row("Rosa Tamayo"), /Switched off/)
 })
 
 test("what went wrong stands in the question; pressed twice it is sent once", async () => {

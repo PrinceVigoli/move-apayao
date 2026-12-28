@@ -31,6 +31,7 @@ router.get(
         createdAt: auditLogsTable.createdAt,
         actorId: auditLogsTable.actorUserId,
         actorEmail: actorUsers.email,
+        actorName: actorUsers.fullName,
         targetUserId: auditLogsTable.targetUserId,
         targetEmail: targetUsers.email,
         targetName: targetUsers.fullName,
@@ -38,7 +39,8 @@ router.get(
       .from(auditLogsTable)
       .leftJoin(actorUsers, eq(auditLogsTable.actorUserId, actorUsers.id))
       .leftJoin(targetUsers, eq(auditLogsTable.targetUserId, targetUsers.id))
-      .orderBy(desc(auditLogsTable.createdAt))
+      // Lines of the same moment always in the same order, so that "older lines" misses none.
+      .orderBy(desc(auditLogsTable.createdAt), desc(auditLogsTable.id))
       .limit(limit)
       .offset(offset);
 

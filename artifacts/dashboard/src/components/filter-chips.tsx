@@ -48,7 +48,7 @@ export function FilterChips<T extends string>({
           className={cn(
             "rounded-md px-3 text-muted-foreground hover:bg-card hover:text-foreground",
             "data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm",
-            size === "sm" ? "h-7 text-xs" : "h-8",
+            size === "sm" ? "h-11 text-xs sm:h-7" : "h-11 sm:h-8",
           )}
         >
           {option.label}

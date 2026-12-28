@@ -114,11 +114,11 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
        (select count(*) from etrike_waits where passenger_id=${uid})+
        (select count(*) from etrike_duty_sessions where driver_id=${uid})+
        (select count(*) from fixed_loop_taps where actor_id=${uid}))::int as history`);
-    if (checks!.active || checks!.balance) throw new DeletionError(409,"Resolve active trips/reservations, pending top-ups and any wallet balance before completing deletion. The request remains open.");
-    if (checks!.assigned) throw new DeletionError(409,"Reassign or disable the driver's fixed-loop service before completing deletion.");
+    if (checks!.active || checks!.balance) throw new DeletionError(409,"First finish the open rides, bookings and top-ups, and empty the wallet. The request stays open.");
+    if (checks!.assigned) throw new DeletionError(409,"First give this driver's e-jeep service to another driver, or switch it off.");
     const retaining = Number(checks!.history)>0 || !!body.data.retentionReason || !!body.data.retentionUntil;
     const until = body.data.retentionUntil ? new Date(body.data.retentionUntil) : null;
-    if (retaining && (!body.data.retentionReason || !until || until.getTime()<=Date.now())) throw new DeletionError(400,"Operational records exist. Document the specific lawful retention reason and a future retention end date before completing deletion.");
+    if (retaining && (!body.data.retentionReason || !until || until.getTime()<=Date.now())) throw new DeletionError(400,"This person has rides or other records. First write the legal reason to keep them and the day until when they are kept; that day must be in the future.");
     await tx.execute(sql`delete from device_push_tokens where user_id=${uid}`);
     await tx.execute(sql`delete from refresh_tokens where user_id=${uid}`);
     await tx.execute(sql`delete from password_reset_tokens where user_id=${uid}`);

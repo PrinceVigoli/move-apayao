@@ -1,6 +1,6 @@
 import { EMERGENCY_PHONE_KINDS, OFFICE_PHONE_AREAS, type EmergencyPhoneKind, type OfficePhoneArea } from "@workspace/db";
 import type { AdminScope } from "./admin-scope";
-import { cleanOfficePhone, editableOfficePhoneAreas } from "./office-phone";
+import { cleanOfficePhone, editableOfficePhoneAreas, SEPARATORS } from "./office-phone";
 
 /**
  * The numbers of the police, the rescue team and the hospital that the office
@@ -12,8 +12,6 @@ import { cleanOfficePhone, editableOfficePhoneAreas } from "./office-phone";
 export const BAD_EMERGENCY_PHONE =
   "Enter a full number, for example 0917 123 4567 or 078 123 4567, or a short number like 911.";
 
-/** The signs a short number is typed with; the same ones as in office-phone.ts. */
-const SEPARATORS = /[\s.()[\]\-\u2010-\u2015\u2212]/g;
 const SHORT = /^[1-9]\d{2,3}$/;
 
 /** The number as it is stored (digits only), or null when nobody could call it. */

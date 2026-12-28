@@ -286,6 +286,8 @@ router.patch(
         .where(eq(incidentReportsTable.id, incidentId))
         .for("update");
       if (!existing) return { kind: "not_found" };
+      // Two admins choose the same: the first one stays the one who closed it, and when.
+      if (existing.status === status) return { kind: "ok", report: existing };
       const [updated] = await trx
         .update(incidentReportsTable)
         .set({

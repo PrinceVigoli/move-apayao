@@ -5805,7 +5805,24 @@ export type CreateAdmin201 = {
 export type ListUsersParams = {
 limit?: number;
 offset?: number;
+/**
+ * Only the accounts with this role. An admin never gets superadmins and developers.
+ */
+role?: ListUsersRole;
 };
+
+export type ListUsersRole = typeof ListUsersRole[keyof typeof ListUsersRole];
+
+
+export const ListUsersRole = {
+  passenger: 'passenger',
+  driver_applicant: 'driver_applicant',
+  driver: 'driver',
+  admin: 'admin',
+  superadmin: 'superadmin',
+  developer: 'developer',
+  municipal_admin: 'municipal_admin',
+} as const;
 
 export type GetRecentGisTracksParams = {
 /**

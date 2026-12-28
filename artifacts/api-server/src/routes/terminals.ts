@@ -270,6 +270,7 @@ router.patch(
           action: "terminal.updated",
           metadata: {
             terminalId: id,
+            name: before.name,
             before: pick(before, changed),
             after: pick(after!, changed),
             ...(closedEntries.length > 0 ? { queueEntriesClosed: closedEntries.length } : {}),

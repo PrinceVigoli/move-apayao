@@ -119,6 +119,21 @@ test("a deleted account stays off", { skip }, async () => {
   assert.deepEqual(await kit.auditsAbout(deleted), []);
 });
 
+test("the list of accounts can be asked for one role, and an admin never gets superadmins", { skip }, async () => {
+  const [superadmin, admin, person] = [await kit.createAccount("superadmin"), await kit.createAccount("admin"), await kit.createAccount("municipal_admin")];
+  const roles = async (actor: Account, query: string) => {
+    const { status, json } = await kit.call("GET", `/auth/users?limit=100${query}`, actor);
+    assert.equal(status, 200);
+    return new Set(json.users.map((one: Account) => one.role));
+  };
+  const towns = await kit.call("GET", "/auth/users?role=municipal_admin&limit=100", admin);
+  assert.ok(towns.json.users.some((one: Account) => one.id === person.id));
+  assert.deepEqual(await roles(admin, "&role=municipal_admin"), new Set(["municipal_admin"]));
+  assert.deepEqual(await roles(superadmin, "&role=superadmin"), new Set(["superadmin"]));
+  assert.deepEqual(await roles(admin, "&role=superadmin"), new Set());
+  assert.equal((await kit.call("GET", "/auth/users?role=captain", admin)).status, 400);
+});
+
 test("an unknown account is 404; anything but on or off for an account is 400", { skip }, async () => {
   const superadmin = await kit.createAccount("superadmin");
   const person = await kit.createAccount("admin");

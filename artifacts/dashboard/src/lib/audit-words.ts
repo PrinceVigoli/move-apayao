@@ -28,6 +28,8 @@ export interface AuditLog {
   createdAt: string
   actorId: string | null
   actorEmail: string | null
+  /** Missing in the answer of an older server. */
+  actorName?: string | null
   targetUserId: string | null
   targetEmail: string | null
   targetName: string | null
@@ -496,5 +498,5 @@ export function auditPeople(log: AuditLog): { by: AuditPerson; about: AuditPerso
   const target = log.targetUserId ? person(log.targetName, log.targetEmail) : null
   if (BY_THE_SYSTEM.includes(log.action)) return { by: { name: "The system", email: null }, about: target }
   if (target && log.actorId === log.targetUserId) return { by: target, about: null }
-  return { by: person(null, log.actorEmail), about: target }
+  return { by: person(log.actorName ?? null, log.actorEmail), about: target }
 }

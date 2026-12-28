@@ -319,7 +319,7 @@ export function SosBanner() {
 
       {/* Always there, so that a screen reader says it when a colleague takes the SOS. */}
       <div role="status">
-        {openCount === 0 && banner.handling && (
+        {banner.handling && (
           <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-sm font-semibold md:px-8 md:py-2", WARNING_LINE)}>
             <BellRing className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
             <p className="min-w-0 flex-1 basis-44 break-words">{banner.handling.text}</p>
