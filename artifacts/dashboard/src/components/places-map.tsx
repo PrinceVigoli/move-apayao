@@ -138,7 +138,13 @@ export function PlacesMap(props: PlacesMapProps) {
     pin.current = m
     return () => { m.remove(); pin.current = null }
   }, [live, hasDraft])
-  useEffect(() => { if (draft) pin.current?.setLatLng([draft.lat, draft.lon]) }, [live, draft?.lat, draft?.lon])
+  useEffect(() => {
+    if (!live || !draft) return
+    const at: [number, number] = [draft.lat, draft.lon]
+    pin.current?.setLatLng(at)
+    // A typed position can lie outside the picture. A half typed one is far away ("1", "12"): the map stays.
+    if (!live.map.getBounds().contains(at) && live.map.distance(at, [area.lat, area.lon]) < 100_000) live.map.panTo(at)
+  }, [live, draft?.lat, draft?.lon])
 
   // 4. Go to a place chosen in the list.
   useEffect(() => {

@@ -30,6 +30,7 @@ const Loops = lazy(() => import('@/pages/loops'));
 const EtrikeRoutes = lazy(() => import('@/pages/etrike-routes'));
 const ChargingStations = lazy(() => import('@/pages/charging-stations'));
 const Terminals = lazy(() => import('@/pages/terminals'));
+const Places = lazy(() => import('@/pages/places'));
 const Users = lazy(() => import('@/pages/users'));
 const AuditLogs = lazy(() => import('@/pages/audit-logs'));
 const FarePolicy = lazy(() => import('@/pages/fare-policy'));
@@ -89,8 +90,8 @@ function ProtectedApp() {
   // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
   // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
   // Map with their own town's drivers only; the Incidents page, which
-  // shows only their own town's SOS history; and Office phone, where the
-  // server lets them change only their own town's number). Any other
+  // shows only their own town's SOS history; and Places and Office phone,
+  // where the server lets them change only what is their own town's). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.
   if (user?.role === 'municipal_admin') {
@@ -106,6 +107,7 @@ function ProtectedApp() {
             <Route path="/sos" component={SosAlerts} />
             <Route path="/sos/:id" component={SosDetail} />
             <Route path="/reports" component={Reports} />
+            <Route path="/places" component={Places} />
             <Route path="/office-phone" component={OfficePhone} />
             <Route component={NotAvailable} />
           </Switch>
@@ -143,6 +145,7 @@ function ProtectedApp() {
         <Route path="/etrike-routes" component={EtrikeRoutes} />
         <Route path="/charging-stations" component={ChargingStations} />
         <Route path="/terminals" component={Terminals} />
+        <Route path="/places" component={Places} />
         <Route path="/users" component={Users} />
         <Route path="/office-phone" component={OfficePhone} />
         <Route path="/audit-logs" component={AuditLogs} />

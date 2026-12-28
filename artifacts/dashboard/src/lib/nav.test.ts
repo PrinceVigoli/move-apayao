@@ -24,7 +24,7 @@ test("groupNav keeps only the role's paths and drops empty groups", () => {
   const municipal = groupNav(navPathsFor("municipal_admin"))
   assert.deepEqual(
     municipal.map((group) => group.id),
-    ["live", "drivers", "reports", "admin"],
+    ["live", "drivers", "network", "reports", "admin"],
   )
   assert.deepEqual(
     municipal.flatMap((group) => group.items.map((item) => item.href)).sort(),
@@ -75,6 +75,7 @@ test("navLabelFor resolves detail pages to their parent", () => {
 test("full-bleed pages", () => {
   assert.equal(isFullBleedPath("/fleet"), true)
   assert.equal(isFullBleedPath("/gis-intelligence"), true)
+  assert.equal(isFullBleedPath("/places"), true)
   assert.equal(isFullBleedPath("/drivers"), false)
 })
 
@@ -114,6 +115,13 @@ test("Office phone is in Administration, the only row there for a municipal admi
   assert.deepEqual(admin("admin"), ["Users", "Office phone", "Audit logs"])
   assert.deepEqual(admin("municipal_admin"), ["Office phone"])
   assert.equal(navLabelFor("/office-phone"), "Office phone")
+})
+
+test("Places comes after C-trike terminals, the only network row for a municipal admin", () => {
+  const network = (role: string) => groupNav(navPathsFor(role)).find((group) => group.id === "network")!.items.map((item) => item.label)
+  assert.deepEqual(network("admin"), ["E-jeep", "E-trike routes", "C-trike terminals", "Places", "Charging stations", "C-trike fare policy", "Subscriptions"])
+  assert.deepEqual(network("municipal_admin"), ["Places"])
+  assert.equal(navLabelFor("/places"), "Places")
 })
 
 test("the on-demand pages are labelled c-trike", () => {
