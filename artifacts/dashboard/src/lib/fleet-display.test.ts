@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, ratingText } from "./fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, positionSourceText, ratingText, seenText } from "./fleet-display"
 import type { FleetDriver, FleetDriverStatus } from "./fleet"
 
 test("a provincial admin sees the trip, its drop-off and the Trips link", () => {
@@ -9,7 +9,7 @@ test("a provincial admin sees the trip, its drop-off and the Trips link", () => 
     showTripsLink: true,
   })
   assert.deepEqual(activeTripLine({ id: 12, dropoffAddress: null }, { provincial: true }), {
-    text: "Trip #12 to destination",
+    text: "Trip #12",
     showTripsLink: true,
   })
   assert.equal(activeTripLine(null, { provincial: true }), null)
@@ -25,6 +25,14 @@ test("a municipal admin's popup has no trip line: no passenger drop-off and no T
 test("a driver nobody has rated shows a dash, never 0.0", () => {
   assert.deepEqual(ratingText(0), { text: "—", spoken: "No rating" })
   assert.deepEqual(ratingText(4.25), { text: "4.3", spoken: "Rating 4.3 out of 5" })
+})
+
+test("where a position comes from, and when it was last seen, in words the office uses", () => {
+  assert.equal(positionSourceText("iot_gps"), "Position from the GPS device in the vehicle")
+  assert.equal(positionSourceText("smartphone_gps"), "Position from the driver's phone")
+  assert.equal(positionSourceText(null), "No position yet")
+  assert.equal(seenText(20), "seen 20s ago")
+  assert.equal(seenText(null), "never seen")
 })
 
 test("the Fleet Map names the municipal admin's town; provincial roles get no scope line", () => {

@@ -14,8 +14,9 @@ import {
 
 const allHrefs = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.href))
 
-test("every page a role can see has exactly one nav row", () => {
+test("every page a role can see has exactly one nav row, except Shift checks, which has none", () => {
   const expected = new Set<string>([...PROVINCIAL_PATHS, WELLNESS_PATH, GIS_PATH])
+  expected.delete("/shift-checks")
   assert.equal(allHrefs.length, new Set(allHrefs).size, "no duplicate hrefs")
   assert.deepEqual(new Set(allHrefs), expected)
 })
@@ -28,7 +29,7 @@ test("groupNav keeps only the role's paths and drops empty groups", () => {
   )
   assert.deepEqual(
     municipal.flatMap((group) => group.items.map((item) => item.href)).sort(),
-    [...MUNICIPAL_PATHS].sort(),
+    MUNICIPAL_PATHS.filter((path) => path !== "/shift-checks").sort(),
   )
 
   const developer = groupNav(navPathsFor("developer"))
@@ -42,7 +43,7 @@ test("wellness appears only when navPathsFor grants it", () => {
   const has = (paths: string[]) =>
     groupNav(paths).some((group) => group.items.some((item) => item.href === WELLNESS_PATH))
   assert.equal(has(navPathsFor("admin")), false)
-  assert.equal(has(navPathsFor("admin", { canViewWellness: true })), true)
+  assert.equal(has(navPathsFor("admin", { canViewWellness: true, wellnessOn: true })), true)
   assert.equal(has(navPathsFor("superadmin")), true)
   assert.equal(has(navPathsFor("municipal_admin", { canViewWellness: true })), false)
 })
@@ -110,11 +111,11 @@ test("E-trike routes sits right after the /loops row in the network group", () =
   assert.equal(navLabelFor("/etrike-routes"), "E-trike routes")
 })
 
-test("Office phone is in Administration, the only row there for a municipal admin", () => {
+test("Phone numbers is in Administration, the only row there for a municipal admin", () => {
   const admin = (role: string) => groupNav(navPathsFor(role)).find((group) => group.id === "admin")!.items.map((item) => item.label)
-  assert.deepEqual(admin("admin"), ["Users", "Office phone", "Audit logs"])
-  assert.deepEqual(admin("municipal_admin"), ["Office phone"])
-  assert.equal(navLabelFor("/office-phone"), "Office phone")
+  assert.deepEqual(admin("admin"), ["Users", "Phone numbers", "Audit logs"])
+  assert.deepEqual(admin("municipal_admin"), ["Phone numbers"])
+  assert.equal(navLabelFor("/office-phone"), "Phone numbers")
 })
 
 test("Places comes after C-trike terminals, the only network row for a municipal admin", () => {

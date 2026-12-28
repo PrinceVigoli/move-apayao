@@ -39,7 +39,6 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
     label: "Drivers",
     items: [
       { href: "/drivers", label: "Drivers" },
-      { href: "/shift-checks", label: "Shift checks" },
       { href: "/wellness", label: "Driver wellness" },
     ],
   },
@@ -78,7 +77,7 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
     label: "Administration",
     items: [
       { href: "/users", label: "Users" },
-      { href: "/office-phone", label: "Office phone" },
+      { href: "/office-phone", label: "Phone numbers" },
       { href: "/audit-logs", label: "Audit logs" },
       { href: "/gis-intelligence", label: "GIS intelligence" },
     ],

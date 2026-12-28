@@ -23,8 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { cn } from "@/lib/utils"
 import { DriverTripExport } from "@/components/driver-trip-export"
+import { isProvincialAdmin } from "@/lib/admin-access"
+import { useAuth } from "@/lib/auth-context"
+import { clock, day } from "@/lib/dates"
 import { manilaToday } from "@/lib/shift-checks"
 import {
   AUDITED_READ_QUERY_OPTIONS,
@@ -34,9 +36,7 @@ import {
   buildPeriodParams,
   earliestCustomFrom,
   earningsViewFor,
-  formatDay,
   formatKm,
-  formatManilaTime,
   formatMinutes,
   formatPeriodRange,
   formatPeso,
@@ -228,6 +228,9 @@ function EarningsBody({
   onOffset: (next: number) => void
   busy: boolean
 }) {
+  const { user } = useAuth()
+  // Where a passenger went is for the province only. The server leaves it out for a town.
+  const showsDropoff = isProvincialAdmin(user?.role)
   const { totals } = data
   const lines = breakdownLines(totals)
   const online = onlineHoursLabel(totals.onlineMinutes)
@@ -246,7 +249,7 @@ function EarningsBody({
         <EmptyState
           icon={Route}
           title="No completed trips"
-          description={`No completed trips from ${formatPeriodRange(data.period)}.`}
+          description={formatPeriodRange(data.period)}
         />
       </div>
     )
@@ -297,12 +300,12 @@ function EarningsBody({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.byDay.map((day) => (
-                  <TableRow key={day.date}>
-                    <TableCell className="font-medium">{formatDay(day.date)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{day.trips}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatKm(day.km)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatPeso(day.fare)}</TableCell>
+                {data.byDay.map((row) => (
+                  <TableRow key={row.date}>
+                    <TableCell className="font-medium">{day(row.date)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.trips}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatKm(row.km)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatPeso(row.fare)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -320,7 +323,7 @@ function EarningsBody({
                 <TableRow className="hover:bg-transparent">
                   <TableHead scope="col"><span className="sr-only">Breakdown</span></TableHead>
                   <TableHead scope="col">Completed</TableHead>
-                  <TableHead scope="col">Route</TableHead>
+                  <TableHead scope="col">{showsDropoff ? "Route" : "Pickup"}</TableHead>
                   <TableHead scope="col" className="text-right">Distance</TableHead>
                   <TableHead scope="col" className="text-right">Passengers</TableHead>
                   <TableHead scope="col" className="text-right">Fare</TableHead>
@@ -331,7 +334,6 @@ function EarningsBody({
                   const key = tripKey(trip)
                   const expanded = open.has(key)
                   const detailId = `trip-breakdown-${key.replace(/[^a-z0-9_-]/gi, "-")}`
-                  const when = new Date(trip.completedAt)
                   return (
                     <Fragment key={key}>
                       <TableRow>
@@ -341,7 +343,7 @@ function EarningsBody({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7"
+                              className="h-11 w-11 sm:h-7 sm:w-7"
                               aria-expanded={expanded}
                               aria-controls={detailId}
                               aria-label={`${expanded ? "Hide" : "Show"} fare breakdown for trip ${trip.id}`}
@@ -356,8 +358,8 @@ function EarningsBody({
                           ) : null}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">
-                          {Number.isNaN(when.getTime()) ? "—" : formatDay(manilaDay(when))}
-                          <span className="block text-xs text-muted-foreground">{formatManilaTime(trip.completedAt)}</span>
+                          {day(trip.completedAt)}
+                          <span className="block text-xs text-muted-foreground">{clock(trip.completedAt)}</span>
                         </TableCell>
                         <TableCell className="text-sm">
                           {trip.source === "walk_up" ? (
@@ -365,8 +367,12 @@ function EarningsBody({
                           ) : (
                             <>
                               {trip.pickupLabel ?? "—"}
-                              <span className="text-muted-foreground"> to </span>
-                              {trip.dropoffLabel ?? "—"}
+                              {showsDropoff && (
+                                <>
+                                  <span className="text-muted-foreground"> to </span>
+                                  {trip.dropoffLabel ?? "—"}
+                                </>
+                              )}
                             </>
                           )}
                         </TableCell>
@@ -374,7 +380,10 @@ function EarningsBody({
                         <TableCell className="text-right tabular-nums">{trip.passengers}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatPeso(trip.fare)}
-                          <span className="block text-xs text-muted-foreground">{trip.fareLabel}</span>
+                          {/* The server's label of a walk-up speaks to the driver: "entered by you". */}
+                          <span className="block text-xs text-muted-foreground">
+                            {trip.source === "walk_up" ? "Entered by the driver" : trip.fareLabel}
+                          </span>
                         </TableCell>
                       </TableRow>
                       {expanded && trip.breakdown && (
@@ -412,6 +421,7 @@ function EarningsBody({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 sm:h-9"
                 disabled={offset === 0 || busy}
                 onClick={() => onOffset(Math.max(0, offset - TRIPS_PAGE_SIZE))}
               >
@@ -420,6 +430,7 @@ function EarningsBody({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 sm:h-9"
                 disabled={data.nextOffset == null || busy}
                 onClick={() => data.nextOffset != null && onOffset(data.nextOffset)}
               >
@@ -432,14 +443,6 @@ function EarningsBody({
   )
 }
 
-function manilaDay(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date)
-}
 
 function WorkSummary({ driverId, params }: { driverId: string; params: Params }) {
   const { data, isLoading, isError, isFetching, error, refetch } = useGetAdminDriverWorkSummary(driverId, params, {
@@ -457,7 +460,7 @@ function WorkSummaryBody({ data }: { data: DriverWorkSummaryResponse }) {
         <EmptyState
           icon={Route}
           title="No completed runs"
-          description={`No completed runs from ${formatPeriodRange(data.period)}.`}
+          description={formatPeriodRange(data.period)}
         />
       </div>
     )
@@ -485,13 +488,13 @@ function WorkSummaryBody({ data }: { data: DriverWorkSummaryResponse }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.byDay.map((day) => (
-                  <TableRow key={day.date}>
-                    <TableCell className={cn("font-medium")}>{formatDay(day.date)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{day.runs}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatKm(day.km)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{day.passengers}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMinutes(day.activeMinutes)}</TableCell>
+                {data.byDay.map((row) => (
+                  <TableRow key={row.date}>
+                    <TableCell className="font-medium">{day(row.date)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.runs}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatKm(row.km)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.passengers}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinutes(row.activeMinutes)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

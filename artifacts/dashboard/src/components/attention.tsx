@@ -8,6 +8,9 @@ import {
 } from "@workspace/api-client-react"
 import { AlertTriangle, CheckCircle2, ChevronRight, Radio, Siren } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { NOT_LOADED, loadState } from "@/lib/load-state"
+import { feedHealth } from "@/lib/sos"
+import { useSosNow } from "@/lib/sos-ticker"
 import { countTone, type StatusTone } from "@/lib/status-display"
 import { SectionCard } from "./section-card"
 import { Skeleton } from "./ui/skeleton"
@@ -24,18 +27,20 @@ import { TONE_SOFT, TONE_TEXT } from "./tone"
 const TRACKER_ALERT_PARAMS = { status: "open" as const }
 
 export interface SosAttention {
-  /** Unacknowledged SOS (the banner's "open"). */
+  /** SOS that nobody has taken yet. */
   open: number
-  /** Acknowledged, still being handled. */
+  /** SOS that somebody takes care of. */
   handling: number
   /** Whether the feed has loaded at least once. */
   loaded: boolean
 }
 
+function useSosCache() {
+  return useListActiveSos({ query: { queryKey: getListActiveSosQueryKey(), enabled: false } })
+}
+
 export function useSosAttention(): SosAttention {
-  const { data } = useListActiveSos({
-    query: { queryKey: getListActiveSosQueryKey(), enabled: false },
-  })
+  const { data } = useSosCache()
   const items = data?.items ?? []
   return {
     open: items.filter((item) => item.status === "open").length,
@@ -44,28 +49,62 @@ export function useSosAttention(): SosAttention {
   }
 }
 
-/** Unacknowledged open tracker alerts, from the shell's 60 s poll. */
-export function useTrackerAlertAttention(): { unacknowledged: number; loaded: boolean } {
-  const { data } = useListTrackerAlerts(TRACKER_ALERT_PARAMS, {
+/**
+ * Whether the SOS numbers can be trusted, by the rule of the banner's own
+ * warning. Looks every second, so use it in a small component.
+ */
+export function useSosFeedOk(): boolean {
+  const { isError, isPaused, dataUpdatedAt } = useSosCache()
+  const now = useSosNow()
+  const [mountedAt] = React.useState(() => Date.now())
+  return feedHealth(isError, dataUpdatedAt, now, mountedAt, isPaused).ok
+}
+
+export function sosAttentionText(open: number, handling: number): string {
+  const care = (more: string) => `${handling}${more} SOS ${handling === 1 ? "is" : "are"} being taken care of.`
+  if (open === 0) return handling > 0 ? care("") : "No SOS now."
+  const take = `Open ${open === 1 ? "it" : "each one"} and press "I take it".`
+  return handling > 0 ? `${take} ${care(" more")}` : take
+}
+
+/** Unacknowledged open tracker alerts, from the shell's 60 s poll; null while they are not known. */
+export function useTrackerAlertAttention(): { unacknowledged: number | null; failed: boolean } {
+  const query = useListTrackerAlerts(TRACKER_ALERT_PARAMS, {
     query: { queryKey: getListTrackerAlertsQueryKey(TRACKER_ALERT_PARAMS), enabled: false },
   })
-  return { unacknowledged: data?.unacknowledgedOpenCount ?? 0, loaded: data !== undefined }
+  const state = loadState(query)
+  return {
+    unacknowledged: state === "ready" ? (query.data?.unacknowledgedOpenCount ?? null) : null,
+    failed: state === "failed" || state === "old",
+  }
 }
 
 export interface AttentionItem {
   id: string
   icon: React.ElementType
   label: string
-  /** null while unknown (still loading or not available). */
+  /** null while it is not known: still loading, or `failed`. */
   count: number | null
+  failed?: boolean
+  /** Nothing waits, but somebody is still at work on one: not "All clear". */
+  busy?: boolean
   /** Shown when count is 0. */
   clearText: string
   /** Shown next to a positive count. */
-  detail?: string
+  detail: string
   href: string
   /** Tone when count > 0. */
   tone: StatusTone
-  loading?: boolean
+}
+
+function attentionLine(item: AttentionItem): string {
+  if (item.count === null) return item.failed ? NOT_LOADED : "Loading…"
+  return item.count > 0 ? item.detail : item.clearText
+}
+
+/** What waits, then what somebody is at work on, then the rest. */
+function attentionRank(item: AttentionItem): number {
+  return (item.count ?? 0) > 0 ? 0 : item.busy ? 1 : 2
 }
 
 /**
@@ -75,7 +114,7 @@ export interface AttentionItem {
 export function AttentionPanel({
   items,
   title = "Needs attention",
-  description = "Live queues. Each row opens the page where it is handled.",
+  description = "What waits for the office. Each row opens its page.",
   className,
 }: {
   items: AttentionItem[]
@@ -83,8 +122,7 @@ export function AttentionPanel({
   description?: string
   className?: string
 }) {
-  const sorted = [...items].sort((a, b) => Number((b.count ?? 0) > 0) - Number((a.count ?? 0) > 0))
-  const waiting = items.filter((item) => (item.count ?? 0) > 0).length
+  const sorted = [...items].sort((a, b) => attentionRank(a) - attentionRank(b))
 
   return (
     <SectionCard
@@ -93,7 +131,7 @@ export function AttentionPanel({
       flush
       className={className}
       actions={
-        waiting === 0 && items.every((item) => item.count !== null) ? (
+        items.every((item) => item.count === 0 && !item.busy) ? (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             All clear
@@ -103,7 +141,7 @@ export function AttentionPanel({
     >
       <ul className="divide-y">
         {sorted.map((item) => {
-          const tone = countTone(item.count, item.tone)
+          const tone = item.busy && !item.count ? "warning" : countTone(item.count, item.tone)
           const Icon = item.icon
           return (
             <li key={item.id}>
@@ -119,15 +157,9 @@ export function AttentionPanel({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {item.loading || item.count === null
-                      ? "Checking…"
-                      : item.count > 0
-                        ? (item.detail ?? "Open the page to handle them")
-                        : item.clearText}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{attentionLine(item)}</span>
                 </span>
-                {item.loading ? (
+                {item.count === null && !item.failed ? (
                   <Skeleton className="h-6 w-8" aria-hidden="true" />
                 ) : (
                   <span className={cn("text-xl font-bold tabular-nums", item.count ? TONE_TEXT[tone] : "text-muted-foreground")}>

@@ -9,6 +9,7 @@ import {
   earningsViewFor,
   formatKm,
   formatMinutes,
+  formatPeriodRange,
   formatPeso,
   inclusiveDays,
   onlineHoursLabel,
@@ -155,6 +156,11 @@ test("money is pesos with 2 decimals", () => {
   assert.equal(formatPeso(-0.24), "-₱0.24")
   assert.equal(formatPeso(-0.001), "₱0.00")
   assert.equal(formatPeso(Number.NaN), "₱0.00")
+})
+
+test("a period is written with its first and last day, a single day once", () => {
+  assert.equal(formatPeriodRange({ from: "2026-12-15", to: "2026-12-21" }), "15 Dec 2026 – 21 Dec 2026")
+  assert.equal(formatPeriodRange({ from: "2026-12-28", to: "2026-12-28" }), "28 Dec 2026")
 })
 
 test("km, minutes and online hours", () => {

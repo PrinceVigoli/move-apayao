@@ -4,6 +4,7 @@
  * this file only builds the period params, decides which breakdown lines to
  * show, and formats. Dates are Manila calendar days, never the browser's.
  */
+import { day } from "./dates"
 import { isValidDateParam, manilaToday } from "./shift-checks"
 
 export type EarningsPeriod = "today" | "week" | "month" | "custom"
@@ -187,32 +188,9 @@ export function earningsViewFor(serviceClass: string | null | undefined): "earni
   return serviceClass === "ejeep" ? "work" : "earnings"
 }
 
-/** "Mon, 15 Dec" for a `YYYY-MM-DD` day (no time zone shift). */
-export function formatDay(date: string): string {
-  if (!isValidDateParam(date)) return date
-  const [y, m, d] = date.split("-").map(Number)
-  return new Intl.DateTimeFormat("en-PH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
-    new Date(Date.UTC(y!, m! - 1, d!)),
-  )
-}
-
-/** "15 Dec 2026 – 21 Dec 2026", or one date when from = to. */
-export function formatPeriodRange(period: { from: string; to: string }): string {
-  const one = (date: string) => {
-    if (!isValidDateParam(date)) return date
-    const [y, m, d] = date.split("-").map(Number)
-    return new Intl.DateTimeFormat("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
-      new Date(Date.UTC(y!, m! - 1, d!)),
-    )
-  }
-  return period.from === period.to ? one(period.from) : `${one(period.from)} – ${one(period.to)}`
-}
-
-/** Time of day in Manila, e.g. "3:05 PM", for an ISO instant. */
-export function formatManilaTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return "—"
-  return new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }).format(date)
+/** "15 Dec 2026 – 21 Dec 2026", or one day when from = to. */
+export function formatPeriodRange({ from, to }: { from: string; to: string }): string {
+  return from === to ? day(from) : `${day(from)} – ${day(to)}`
 }
 
 /** What to say about unmeasured trips or runs next to a km total, or null. */
