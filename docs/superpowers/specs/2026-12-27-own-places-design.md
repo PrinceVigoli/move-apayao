@@ -107,9 +107,9 @@ Nothing from Google may get into the list: no names, addresses or positions, not
 
 - Every typed word must begin a word of the place: of its name, another name of it, its town, or what it is ("palengke pudtol"). Short forms and local words count too ("luna nhs", "brgy turod", "munisipyo").
 - A word for a kind is used only if it fits every place of that kind. "Health center" and "chapel" are not used: a hospital is no health center, and a wrong row of ours would keep Google from being asked.
-- Small words ("ng", "sa", "may", "ti", "of", "in", "to", "and") and "apayao" are left out when other words are there.
-- First comes exactly this name, then exactly this other name, both with or without the town. Then names that begin with the typed text, then names with the most of the typed words, then by name.
-- The central school is also found as the elementary school of its town.
+- Small words ("ng", "sa", "sa may", "ti", "of", "in", "to") and "apayao" are left out when other words are there.
+- First comes exactly this name, then exactly this other name, both with the town before or after it or without. Then names that begin with the typed text, then names with the most of the typed words, then by name.
+- "&" is read as "and". The central school is also found as the elementary school of its town, and a church the office calls "INC …" as Iglesia ni Cristo.
 - The typed text is cut at 100 letters.
 - The word table also makes `name_key`. Who adds a word to it later must calculate the stored keys again; a comment at the table says so.
 
