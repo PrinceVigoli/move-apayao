@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   createPlace,
@@ -58,6 +58,7 @@ export default function PlacesPage() {
   const [goTo, setGoTo] = useState<{ lat: number; lon: number; seq: number } | null>(null)
   const [form, setForm] = useState<PlaceForm | null>(null)
   const openerId = useRef("")
+  const switchedAt = useRef(0)
   useUnsavedChangesGuard(hasUnsavedPlace(form, ownTown), LEAVE_MESSAGE)
 
   const items = data?.items
@@ -83,8 +84,10 @@ export default function PlacesPage() {
   }, [open, formOpen])
 
   useEffect(() => {
+    switchedAt.current = performance.now()
     document.getElementById(formOpen ? "place-form-title" : openerId.current)?.focus()
   }, [formOpen])
+  const stopSecond = (event: SyntheticEvent) => stopSecondClick(event, switchedAt.current)
 
   const choose = (place: Place) => {
     setOpen({ id: place.id })
@@ -144,7 +147,11 @@ export default function PlacesPage() {
         />
       )}
       {(data || isLoading) && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row">
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row"
+          onPointerDownCapture={stopSecond}
+          onClickCapture={stopSecond}
+        >
           <div
             className={cn(
               "order-2 flex flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-1 md:max-h-none md:min-h-0 md:w-80 md:shrink-0",
@@ -189,6 +196,7 @@ export default function PlacesPage() {
                   area={data.area}
                   onOpen={(id) => setOpen({ id: Number(id) })}
                   onPlace={(lat, lon) => change({ lat: lat.toFixed(7), lon: lon.toFixed(7) })}
+                  className="min-h-[20rem]" // or, with large text, the legend and the hint leave no map
                 />
                 <MapBox place={chosen ?? null} placing={formOpen} onChange={startForm} />
               </>
@@ -201,6 +209,16 @@ export default function PlacesPage() {
       )}
     </div>
   )
+}
+
+/**
+ * List and form change places under the pointer. The second click of a double
+ * click on "Change" would then move the pin or hide the place.
+ */
+export function stopSecondClick(event: SyntheticEvent, switchedAt: number) {
+  if (event.timeStamp - switchedAt > 600) return
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 /** At the top left of the map: the chosen place, or what a tap does. */

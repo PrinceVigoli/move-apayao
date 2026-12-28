@@ -70,7 +70,9 @@ As with the office phones: provincial admins see and change every place, a town 
 
 ### Admin page "Places"
 
-As drawn: menu entry after "C-trike terminals", list on the left, one map on the right that stays while the form is open. The form opens in the place of the list. Typed coordinates always work, also when the map does not load. A pin outside the area where the app works is allowed, with the note "Passengers can't book there yet".
+As drawn: menu entry after "C-trike terminals", list on the left, one map on the right that stays while the form is open. The form opens in the place of the list. Typed coordinates always work, also when the map does not load. A pin outside the area where the app works is allowed, with the note "Passengers can't book there yet"; in the list such a place says "outside the area" and is not counted as shown.
+
+List and form change places under the pointer. For 0.6 seconds after that the page skips every click, or the second click of a double click on "Change" would move the pin or switch "Shown in the app" off.
 
 The form says: "Everybody can see this list. No private homes, nothing copied from Google."
 
@@ -105,8 +107,9 @@ Nothing from Google may get into the list: no names, addresses or positions, not
 
 - Every typed word must begin a word of the place: of its name, another name of it, its town, or what it is ("palengke pudtol"). Short forms and local words count too ("luna nhs", "brgy turod", "munisipyo").
 - A word for a kind is used only if it fits every place of that kind. "Health center" and "chapel" are not used: a hospital is no health center, and a wrong row of ours would keep Google from being asked.
-- Small words ("ng", "sa", "ti", "of", "in") and "apayao" are left out when other words are there.
-- First come names that begin with the typed text, then names with the most of the typed words, then by name.
+- Small words ("ng", "sa", "may", "ti", "of", "in", "to", "and") and "apayao" are left out when other words are there.
+- First comes exactly this name, then exactly this other name, both with or without the town. Then names that begin with the typed text, then names with the most of the typed words, then by name.
+- The central school is also found as the elementary school of its town.
 - The typed text is cut at 100 letters.
 - The word table also makes `name_key`. Who adds a word to it later must calculate the stored keys again; a comment at the table says so.
 

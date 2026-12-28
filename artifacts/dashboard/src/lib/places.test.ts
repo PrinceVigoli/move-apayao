@@ -2,7 +2,7 @@ import { elementsIn, textOf } from "../test-support/render"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { createElement } from "react"
+import { createElement, type SyntheticEvent } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { getListPlacesQueryKey, PlaceKind, type Place, type PlacesResponse } from "@workspace/api-client-react"
@@ -24,6 +24,7 @@ import {
   saveErrorText,
   withNewest,
   withSavedPlace,
+  type PlaceFilter,
   type PlaceForm,
 } from "./places"
 import { PIN_FILL } from "./places-map"
@@ -66,9 +67,11 @@ test("the filters for town and kind work together with the search", () => {
   assert.deepEqual(names(filterPlaces(places, { search: "a", town: "Flora", kind: "all" })), ["B"], "\"a\" is in Flora")
 })
 
-test("a row says kind and town, and if the place is hidden; the dot shows the same", () => {
+test("a row says kind and town, and why passengers don't see the place; the dot shows a hidden one", () => {
   assert.equal(placeLine(place("A", { municipality: "Flora" })), "School · Flora")
   assert.equal(placeLine(place("A", { kind: "landmark", shown: false })), "Landmark · Luna · hidden")
+  assert.equal(placeLine(place("A", { inServiceArea: false })), "School · Luna · outside the area")
+  assert.equal(placeLine(place("A", { shown: false, inServiceArea: false })), "School · Luna · hidden")
   assert.equal(placeTone(place("A")), "school")
   assert.equal(placeTone(place("A", { kind: "barangay" })), "barangay")
   assert.equal(placeTone(place("A", { kind: "market" })), "other")
@@ -209,10 +212,14 @@ async function list(places: Place[], over: { filter?: typeof NO_FILTER; openId?:
   return { html, parts: elementsIn(PlaceList(props)), calls }
 }
 
-test("the list: count, rows with two buttons of their own, and how many are hidden", async () => {
-  const places = [place("Balluyan", { id: 1, municipality: "Flora" }), place("Shell", { id: 2, kind: "fuel", shown: false })]
+test("the list: count, rows with two buttons of their own, and how many passengers don't see", async () => {
+  const places = [
+    place("Balluyan", { id: 1, municipality: "Flora" }),
+    place("Shell", { id: 2, kind: "fuel", shown: false }),
+    place("Kabugao Municipal Hall", { id: 3, kind: "office", municipality: "Kabugao", inServiceArea: false }),
+  ]
   const { html, parts, calls } = await list(places, { openId: 2 })
-  assert.match(html, /All places<\/h2><span[^>]*>2<\/span>/)
+  assert.match(html, /All places<\/h2><span[^>]*>3<\/span>/)
   assert.match(html, /placeholder="Name, kind or town…"/)
   assert.match(html, /aria-label="Filter by town"/)
   assert.match(html, /aria-label="Filter by kind"/)
@@ -227,17 +234,30 @@ test("the list: count, rows with two buttons of their own, and how many are hidd
   assert.match(second!, /bg-primary\/10/, "the chosen row is marked")
 
   const rows = parts.filter((e) => e.props["aria-pressed"] !== undefined)
-  assert.deepEqual(rows.map((e) => e.props["aria-pressed"]), [false, true])
+  assert.deepEqual(rows.map((e) => e.props["aria-pressed"]), [false, true, false])
   ;(rows[0]!.props.onClick as Press)()
   const pencil = parts.find((e) => e.props["aria-label"] === "Change Balluyan")!
   ;(pencil.props.onClick as Press)()
   const hidden = parts.find((e) => e.type === "button" && textOf(e) === "1 hidden")!
   ;(hidden.props.onClick as Press)()
+  const outside = parts.find((e) => e.type === "button" && textOf(e) === "1 outside the area")!
+  ;(outside.props.onClick as Press)()
   assert.deepEqual(calls, [
     ["choose", "Balluyan"],
     ["change", "Balluyan", pencil.props.id],
     ["filter", { search: "hidden", town: "all", kind: "all" }],
+    ["filter", { search: "outside the area", town: "all", kind: "all" }],
   ])
+  assert.deepEqual(names(filterPlaces(places, { ...NO_FILTER, search: "outside the area" })), ["Kabugao Municipal Hall"])
+})
+
+test("each new search or filter gives a new list, which starts at its first hit", async () => {
+  const { PlaceList } = await import("../components/place-list")
+  const props = { places: [place("Balluyan")], openId: null, townFilter: true, onFilter() {}, onChoose() {}, onChange() {} }
+  const listKey = (filter: PlaceFilter) => elementsIn(PlaceList({ ...props, filter })).find((e) => e.type === "ul")!.key
+  const filters: PlaceFilter[] = [NO_FILTER, { ...NO_FILTER, search: "b" }, { ...NO_FILTER, town: "Luna" }, { ...NO_FILTER, kind: "school" }]
+  assert.equal(new Set(filters.map(listKey)).size, 4)
+  assert.equal(listKey({ ...NO_FILTER }), listKey(NO_FILTER), "or it would jump to the top while someone reads it")
 })
 
 test("a filtered list says how many of all, and that nothing fits", async () => {
@@ -407,6 +427,21 @@ test("the box on the map: the chosen place, or what a tap does", async () => {
   const change = elementsIn(MapBox({ place: chosen, placing: false, onChange: (...call) => calls.push(call) })).find((e) => e.props.onClick)!
   ;(change.props.onClick as Press)()
   assert.deepEqual(calls, [[chosen, change.props.id]])
+})
+
+test("the second click of a double click does nothing: list and form change places under it", async () => {
+  const { stopSecondClick } = await import("../pages/places")
+  const stopped = (timeStamp: number) => {
+    const calls: string[] = []
+    const event = { timeStamp, preventDefault: () => calls.push("default"), stopPropagation: () => calls.push("propagation") }
+    stopSecondClick(event as unknown as SyntheticEvent, 1000)
+    return calls.join()
+  }
+  assert.equal(stopped(1150), "default,propagation")
+  assert.equal(stopped(980), "default,propagation", "clicked while the form was still being drawn")
+  assert.equal(stopped(1601), "")
+  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
+  assert.match(source, /onPointerDownCapture=\{stopSecond\}\s+onClickCapture=\{stopSecond\}/, "around the map and the form")
 })
 
 test("the page asks before an unsaved form is left, and reading the list never touches the form", () => {

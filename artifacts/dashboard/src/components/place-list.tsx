@@ -1,7 +1,8 @@
+import { Fragment } from "react"
 import { PlaceKind, type Place } from "@workspace/api-client-react"
 import { MapPin, Pencil } from "lucide-react"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
-import { KIND_LABEL, NO_FILTER, filterPlaces, placeLine, placeTone, type PlaceFilter } from "@/lib/places"
+import { KIND_LABEL, NO_FILTER, filterPlaces, placeLine, placeTone, unseenBecause, type PlaceFilter } from "@/lib/places"
 import { PIN_FILL } from "@/lib/places-map"
 import { EmptyState } from "@/components/query-state"
 import { SearchInput } from "@/components/search-input"
@@ -24,7 +25,8 @@ interface ListProps {
 /** All places with search and filters. No hooks, so tests can press its buttons without a browser. */
 export function PlaceList({ places, filter, openId, townFilter, onFilter, onChoose, onChange }: ListProps) {
   const visible = filterPlaces(places, filter)
-  const hidden = places.filter((place) => !place.shown).length
+  const countOf = (reason: ReturnType<typeof unseenBecause>) => places.filter((place) => unseenBecause(place) === reason).length
+  const unseen = (["hidden", "outside the area"] as const).filter((reason) => countOf(reason) > 0)
   return (
     <section aria-labelledby="place-list-title" className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-2 border-b bg-surface-sunken p-3">
@@ -76,7 +78,8 @@ export function PlaceList({ places, filter, openId, townFilter, onFilter, onChoo
           description={places.length === 0 ? "Add the first one." : "Change the filters or the search to see more."}
         />
       ) : (
-        <ul className="relative min-h-0 flex-1 divide-y overflow-y-auto">
+        // The key: a new search or filter starts at its first hit, not where the list stood before.
+        <ul key={JSON.stringify(filter)} className="relative min-h-0 flex-1 divide-y overflow-y-auto">
           {visible.map((place) => (
             <li key={place.id} id={`place-${place.id}`} className={cn("flex items-center pr-1", place.id === openId && "bg-primary/10")}>
               <button
@@ -107,19 +110,19 @@ export function PlaceList({ places, filter, openId, townFilter, onFilter, onChoo
         </ul>
       )}
       <p className="mt-auto border-t px-4 text-xs leading-10 text-muted-foreground">
-        {places.length - hidden} shown in the app
-        {hidden > 0 && (
-          <>
+        {countOf(null)} shown in the app
+        {unseen.map((reason) => (
+          <Fragment key={reason}>
             {", "}
             <button
               type="button"
-              onClick={() => onFilter({ ...NO_FILTER, search: "hidden" })}
+              onClick={() => onFilter({ ...NO_FILTER, search: reason })}
               className="rounded-md underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {hidden} hidden
+              {countOf(reason)} {reason}
             </button>
-          </>
-        )}
+          </Fragment>
+        ))}
       </p>
     </section>
   )

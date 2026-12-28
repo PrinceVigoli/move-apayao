@@ -140,7 +140,7 @@ export function PlaceFormPanel({ form, ownTown, area, onChange, onSave, onCancel
           <p role="alert" className="text-sm text-destructive-strong">{form.error}</p>
         )}
         {/* Not `disabled` while saving: a button that is switched off loses the keyboard focus. */}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" aria-disabled={form.saving || undefined} onClick={() => { if (!form.saving) onCancel() }}>
             Cancel
           </Button>

@@ -44,9 +44,15 @@ export function filterPlaces(places: Place[], { search, town, kind }: PlaceFilte
   })
 }
 
-/** "School · Flora", and "hidden" when passengers don't see the place. */
+/** Why passengers don't see a place; null when they do. */
+export function unseenBecause({ shown, inServiceArea }: Place): "hidden" | "outside the area" | null {
+  if (!shown) return "hidden"
+  return inServiceArea ? null : "outside the area"
+}
+
+/** "School · Flora", and why passengers don't see the place. */
 export function placeLine(place: Place): string {
-  return `${KIND_LABEL[place.kind]} · ${place.municipality}${place.shown ? "" : " · hidden"}`
+  return [KIND_LABEL[place.kind], place.municipality, unseenBecause(place)].filter(Boolean).join(" · ")
 }
 
 export function placeTone({ kind, shown }: Place): PinTone {

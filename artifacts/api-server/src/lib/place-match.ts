@@ -11,6 +11,8 @@ export interface OwnPlace {
 export interface SearchablePlace<T extends OwnPlace> {
   place: T;
   key: string;
+  otherKeys: string[];
+  town: string;
   nameWords: string[];
   allWords: string[];
 }
@@ -37,7 +39,6 @@ const WRITTEN_OUT = new Map([
   ["nhs", "national high school"],
   ["rhu", "rural health unit"],
   ["bhs", "barangay health station"],
-  ["inc", "iglesia ni cristo"],
   ["ospital", "hospital"],
   ["munisipyo", "municipal hall"],
   ["munisipio", "municipal hall"],
@@ -46,6 +47,9 @@ const WRITTEN_OUT = new Map([
   ["plasa", "plaza"],
   ["centro", "town center"],
 ]);
+
+/** Finds "Iglesia ni Cristo", but is never written out: it is also the end of "Farmers Supply Inc.". */
+const INC: [string, string] = ["inc", "iglesia ni cristo"];
 
 /** Words that fit every place of this kind. "Health center" is not one: a hospital is none. */
 const KIND_WORDS: Readonly<Record<PlaceKind, string>> = {
@@ -62,8 +66,8 @@ const KIND_WORDS: Readonly<Record<PlaceKind, string>> = {
   other: "",
 };
 
-/** Left out when other words are there: "ospital ng luna", "Turod, Luna, Apayao". */
-const SMALL_WORDS = new Set(["ng", "sa", "ti", "of", "in", "apayao"]);
+/** Left out when other words are there: "ospital ng luna", "sa may turod", "Turod, Luna, Apayao". */
+const SMALL_WORDS = new Set(["ng", "sa", "may", "ti", "of", "in", "to", "and", "apayao"]);
 
 /** Small letters without accents or signs: "Sta. Doña" is "sta", "dona", and "Rasgo's" is "rasgos". */
 function wordsOf(text: string): string[] {
@@ -78,7 +82,9 @@ export function placeKey(name: string): string {
 /** The words of a text, long and short: a "National High School" is also an "nhs". */
 function allForms(text: string): string[] {
   const words = [...wordsOf(text), ...placeKey(text).split(" ")];
-  const shortForms = [...WRITTEN_OUT].filter(([, long]) => long.split(" ").every((word) => words.includes(word)));
+  // The central school is the elementary school of the town.
+  if (words.includes("central") && words.includes("school")) words.push("elementary");
+  const shortForms = [...WRITTEN_OUT, INC].filter(([, long]) => long.split(" ").every((word) => words.includes(word)));
   return [...words, ...shortForms.map(([short]) => short)];
 }
 
@@ -86,6 +92,8 @@ export function prepareForSearch<T extends OwnPlace>(places: readonly T[]): Sear
   return places.map((place) => ({
     place,
     key: placeKey(place.name),
+    otherKeys: place.otherNames.map(placeKey),
+    town: placeKey(place.municipality),
     nameWords: allForms(place.name),
     allWords: allForms([place.name, ...place.otherNames, place.municipality, KIND_WORDS[place.kind]].join(" ")),
   }));
@@ -95,17 +103,27 @@ export function prepareForSearch<T extends OwnPlace>(places: readonly T[]): Sear
  * Finds places of our own list by what a passenger types: "brgy turod", "luna
  * nhs", "palengke pudtol". Every typed word must begin a word of the place: of
  * its name, another name of it, its town, or what it is. The best ones first:
- * names that begin with the typed text, then names with the most of its words.
+ * exactly this name, then exactly this other name, both with or without the
+ * town, then names that begin with the typed text, then names with the most of
+ * its words.
  */
 export function findOwnPlaces<T extends OwnPlace>(places: readonly SearchablePlace<T>[], typed: string, limit: number): T[] {
   const all = wordsOf(typed);
   const words = all.length > 1 ? all.filter((word) => !SMALL_WORDS.has(word)) : all;
   if (words.length === 0) return [];
-  const starts = [words.join(" "), placeKey(typed)];
+  const written = placeKey(words.join(" "));
+  // No name of a barangay has the word, but people type it: "brgy marcela".
+  const texts = [words.join(" "), written, written.replace(/^barangay /, ""), placeKey(typed)];
   const missing = (have: string[]) => words.filter((word) => !have.some((other) => other.startsWith(word))).length;
+  const order = ({ key, otherKeys, town, nameWords }: SearchablePlace<T>) => {
+    const isTyped = (name: string) => texts.includes(name) || texts.includes(`${name} ${town}`);
+    if (isTyped(key)) return -3;
+    if (otherKeys.some(isTyped)) return -2;
+    return texts.some((text) => `${key} ${town}`.startsWith(text)) ? -1 : missing(nameWords);
+  };
   return places
     .filter(({ allWords }) => missing(allWords) === 0)
-    .map(({ place, key, nameWords }) => ({ place, order: starts.some((start) => key.startsWith(start)) ? -1 : missing(nameWords) }))
+    .map((found) => ({ place: found.place, order: order(found) }))
     .sort((a, b) => a.order - b.order || a.place.name.localeCompare(b.place.name) || a.place.municipality.localeCompare(b.place.municipality))
     .slice(0, limit)
     .map(({ place }) => place);

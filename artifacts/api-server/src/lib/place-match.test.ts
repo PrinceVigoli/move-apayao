@@ -65,6 +65,7 @@ test("a word that does not fit every place of a kind finds none, so that Google 
 
 test("small words and the province are left out", () => {
   assert.deepEqual(ids("Luna, Apayao"), ids("luna"));
+  assert.deepEqual(ids("sa may turod"), [1]);
   assert.deepEqual(ids("simbahan ng flora"), [12, 7]);
 });
 
@@ -79,6 +80,32 @@ test("the place that begins with the words comes first, then the name, then the 
   assert.deepEqual(ids("luna"), [3, 4, 2, 1]);
   assert.deepEqual(ids("san"), [9, 10, 11, 14]);
   assert.deepEqual(ids("brgy san"), [9, 10, 14], "Barocboc only because of its town, Santa Marcela");
+});
+
+test("exactly this name comes first, then exactly this other name, with or without the town", () => {
+  const list = prepareForSearch([
+    place(1, "Mayor Ricardo de San Jose High School", "school", "Flora"),
+    place(2, "San Jose", "barangay", "Flora"),
+    place(3, "Santa Marcela Central School", "school", "Santa Marcela"),
+    place(4, "Marcela", "barangay", "Santa Marcela"),
+    place(5, "Consuelo Barangay Hall", "office", "Santa Marcela"),
+    place(6, "Santa Marcela Old Town Hall", "office", "Santa Marcela"),
+    place(7, "Santa Marcela Municipal Hall", "office", "Santa Marcela", ["Santa Marcela Town Hall"]),
+  ]);
+  const first = (typed: string) => findOwnPlaces(list, typed, 1)[0]?.id;
+  for (const typed of ["San Jose, Flora", "san jose flora apayao", "sa may san jose"]) assert.equal(first(typed), 2, typed);
+  for (const typed of ["Marcela, Sta. Marcela, Apayao", "brgy marcela"]) assert.equal(first(typed), 4, typed);
+  for (const typed of ["sta marcela town hall", "Santa Marcela Town Hall, Santa Marcela"]) assert.equal(first(typed), 7, typed);
+});
+
+test("the central school is the elementary school of the town", () => {
+  assert.deepEqual(ids("luna elementary school"), [3]);
+});
+
+test("a firm with Inc. in its name is not the Iglesia ni Cristo", () => {
+  const list = prepareForSearch([place(1, "Farmers Supply Inc.", "store", "Luna"), place(2, "Iglesia ni Cristo, Flora", "church", "Flora")]);
+  assert.deepEqual(findOwnPlaces(list, "iglesia ni cristo luna", 8), [], "so Google is asked");
+  assert.deepEqual(findOwnPlaces(list, "inc flora", 8).map((p) => p.id), [2]);
 });
 
 test("no more places than asked for, and none for nothing", () => {

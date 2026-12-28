@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { APAYAO_MUNICIPALITIES, PLACE_KINDS } from "@workspace/db/schema";
-import { placeKey } from "./place-match";
+import { APAYAO_MUNICIPALITIES, PLACE_KINDS, type PlaceKind } from "@workspace/db/schema";
+import { findOwnPlaces, placeKey, prepareForSearch } from "./place-match";
 import { haversineKm } from "./service-area";
 
 /** Migrations 0034 (the table) and 0035 (the first places of our own list), read as text. */
@@ -53,6 +53,21 @@ test("every place could also be saved on the Places page, and passengers can boo
     assert.ok((APAYAO_MUNICIPALITIES as readonly string[]).includes(town), `${name}: ${town}`);
     assert.ok(haversineKm({ lat: 18.283, lon: 121.372 }, { lat, lon }) <= 20, name);
     assert.match(osmId, /^(node|way|relation)\/\d+$/);
+  }
+});
+
+test("each place comes first when people type its name or another name of it, with or without the town", () => {
+  const list = prepareForSearch(places.map((p, id) => ({ ...p, id, kind: p.kind as PlaceKind, municipality: p.town })));
+  for (const { place } of list) {
+    for (const name of [place.name, ...place.otherNames]) {
+      assert.equal(findOwnPlaces(list, `${name}, ${place.town}`, 1)[0], place, `${name}, ${place.town}`);
+      // Without the town, only places with the same name in other towns can be before it.
+      const found = findOwnPlaces(list, name, 8);
+      assert.ok(found.includes(place), name);
+      for (const other of found.slice(0, found.indexOf(place))) {
+        assert.ok([other.name, ...other.otherNames].map(placeKey).includes(placeKey(name)), `${name}: ${other.name}`);
+      }
+    }
   }
 });
 
