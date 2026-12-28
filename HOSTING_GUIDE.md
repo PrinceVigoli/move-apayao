@@ -145,9 +145,30 @@ can only choose an e-jeep stop, not a spot on the road. An e-trike route without
 a road line needs its stops saved once: move one pin a little and click "Save
 changes" (the button stays grey without a change). That makes its road line.
 
+Since `0034_places` and `0035_first_places` passengers search our own list of
+places first. Open Places in the dashboard and search for "hidden": four places
+wait there. Ask somebody who knows them, then switch on the ones that are right.
+Pudtol Public Market, Dagupan Gym and Apayao State College are not in the list
+yet: add them by tapping the map, and copy nothing from Google.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
+
+### Go back from our own list of places to release 2
+
+Leave the database as it is: `0034_places` and `0035_first_places` only add the
+table `places`, and release 2 does not use it. `OLD_COMMIT` is the version you
+wrote down before this update. It must be built again: the names of the images
+are always the same, and without `build` the new version starts again.
+
+```bash
+git checkout OLD_COMMIT
+docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard landing
+docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard landing
+```
+
+Before the next update run `git checkout main`; `git pull` needs it.
 
 ### Go back from release 2 to the version before it
 
@@ -164,7 +185,7 @@ cp HOSTING_GUIDE.md ~/release2-guide.md
 ```
 
 1. Build the old version while the new one still runs. `OLD_COMMIT` is the version
-   you wrote down before the update:
+   you wrote down before the update to release 2, not a later one:
 
    ```bash
    git checkout OLD_COMMIT
@@ -174,7 +195,8 @@ cp HOSTING_GUIDE.md ~/release2-guide.md
    `2026-12-24`, as in release 2. With the older dates the server refuses the
    agreement of everybody who has the new apps, and they cannot get past the page
    about the new terms. Then build the server and the dashboard. The website stays
-   on release 2: it shows the texts that people agreed to.
+   as it is: it shows the texts that people agreed to. Only its link "Our list"
+   leads nowhere until the new server runs again.
 
    ```bash
    docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard

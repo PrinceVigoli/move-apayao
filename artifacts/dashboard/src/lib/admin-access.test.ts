@@ -44,9 +44,9 @@ test("a deep link survives sign-in; only same-dashboard paths are followed", () 
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 
-test("municipal admin nav is Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports and Office phone (owner rulings 2026-12-17: fleet map, own-town SOS history; 2026-12-24: office phone)", () => {
+test("municipal admin nav is Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports, Places and Office phone (owner rulings 2026-12-17: fleet map, own-town SOS history; 2026-12-24: office phone; 2026-12-28: places)", () => {
   // Was "no fleet map"; the owner now allows their own town's map positions.
-  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/office-phone"])
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone"])
   assert.ok(navPathsFor("municipal_admin").includes("/fleet"))
   // Incidents ("Yes, own town"): the page shows only their town's SOS history.
   assert.ok(navPathsFor("municipal_admin").includes("/incidents"))
@@ -148,7 +148,7 @@ test("shift checks sits right after Drivers in the provincial nav", () => {
   assert.ok(!navPathsFor("developer").includes("/shift-checks"))
 })
 
-test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports, Office phone and their details", () => {
+test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports, Places, Office phone and their details", () => {
   for (const path of ALL_PATHS) {
     assert.equal(
       canOpenPath("municipal_admin", path),
@@ -158,6 +158,7 @@ test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet M
         path === "/incidents" ||
         path === "/sos" ||
         path === "/reports" ||
+        path === "/places" ||
         path === "/office-phone",
       path,
     )
@@ -190,6 +191,22 @@ test("office phone: provincial and municipal admins, never a developer or anybod
   assert.equal(canOpenPath("municipal_admin", "/office-phone/Pudtol"), false)
   const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8")
   assert.equal(app.split('<Route path="/office-phone" component={OfficePhone} />').length, 3, "in the provincial and the municipal Switch")
+})
+
+test("places: provincial and municipal admins, never a developer or anybody else", () => {
+  for (const role of ["admin", "superadmin", "municipal_admin"]) {
+    assert.ok(navPathsFor(role).includes("/places"), role)
+    assert.equal(canOpenPath(role, "/places"), true, role)
+  }
+  for (const role of ["developer", "driver", "passenger", null]) {
+    assert.ok(!navPathsFor(role).includes("/places"), String(role))
+    assert.equal(canOpenPath(role, "/places"), false, String(role))
+  }
+  assert.equal(canOpenPath("municipal_admin", "/places/12"), false)
+  const provincial = navPathsFor("admin")
+  assert.equal(provincial[provincial.indexOf("/terminals") + 1], "/places")
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8")
+  assert.equal(app.split('<Route path="/places" component={Places} />').length, 3, "in the provincial and the municipal Switch")
 })
 
 test("allow matrix: provincial roles", () => {
@@ -265,7 +282,7 @@ test("nav: Driver wellness appears right after Shift checks only with access", (
   for (const role of ["municipal_admin", "developer"]) {
     assert.ok(!navPathsFor(role, { canViewWellness: true }).includes(WELLNESS_PATH), role)
   }
-  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/office-phone"])
+  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone"])
   assert.deepEqual(navPathsFor("developer", { canViewWellness: true }), [GIS_PATH])
   // Every nav entry is also openable with the same options.
   for (const [role, canViewWellness] of [["admin", true], ["admin", false], ["superadmin", false]] as const) {

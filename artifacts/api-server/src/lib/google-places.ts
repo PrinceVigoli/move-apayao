@@ -105,7 +105,9 @@ export async function searchPlaces(apiKey: string, text: string, token: string |
       const primary = place?.structuredFormat?.mainText?.text ?? place?.text?.text;
       if (!place?.placeId || !primary) return [];
       const placeId = `${place.placeId}${NAME_MARK}${primary}`;
-      return [{ placeId, primary, secondary: place.structuredFormat?.secondaryText?.text ?? "" }];
+      // Google's rules ask for this name at its rows.
+      const secondary = ["Google Maps", place.structuredFormat?.secondaryText?.text].filter(Boolean).join(" · ");
+      return [{ placeId, primary, secondary }];
     })
     .slice(0, MAX_FOUND);
 }

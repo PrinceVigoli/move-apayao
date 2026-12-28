@@ -50,6 +50,7 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
       { href: "/loops", label: "E-jeep" },
       { href: "/etrike-routes", label: "E-trike routes" },
       { href: "/terminals", label: "C-trike terminals" },
+      { href: "/places", label: "Places" },
       { href: "/charging-stations", label: "Charging stations" },
       { href: "/fare-policy", label: "C-trike fare policy" },
       { href: "/subscriptions", label: "Subscriptions" },
@@ -123,7 +124,7 @@ export function navLabelFor(location: string): string | null {
  * centred max-width column. A full-bleed page's root should be
  * `flex min-h-0 flex-1 flex-col` to fill the remaining height.
  */
-export const FULL_BLEED_PATHS: readonly string[] = ["/fleet", "/gis-intelligence"]
+export const FULL_BLEED_PATHS: readonly string[] = ["/fleet", "/places", "/gis-intelligence"]
 
 export function isFullBleedPath(location: string): boolean {
   return FULL_BLEED_PATHS.some((href) => isNavActive(location, href))

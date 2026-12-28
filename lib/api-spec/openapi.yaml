@@ -69,6 +69,8 @@ tags:
     description: Route lines and live vehicles for the apps' own maps (release 2)
   - name: office-phone
     description: The MOVE office number drivers call from the app, one for the province and one per town
+  - name: places
+    description: Our own list of places passengers search for when they book a c-trike
 
 paths:
   /healthz:
@@ -908,6 +910,117 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: No such area (OFFICE_PHONE_AREA_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/places:
+    get:
+      operationId: listPlaces
+      tags: [places]
+      summary: Our own list of places (admin or municipal admin)
+      description: >-
+        All places, hidden ones too, by name. A municipal admin gets the places
+        of their own town. Sent with Cache-Control no-store.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The places the caller may change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlacesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+    post:
+      operationId: createPlace
+      tags: [places]
+      summary: Add a place (admin or municipal admin)
+      description: >-
+        Passengers find it at once, if it is shown and inside the service area.
+        A municipal admin adds places of their own town, whatever
+        `municipality` says. Audited `place.created`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceBody"
+      responses:
+        "201":
+          description: The place as saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+        "400":
+          description: Something is missing or wrong (PLACE_INVALID); `error` is a sentence to show in the form
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "409":
+          description: The town already has a place with this name, shown or hidden (PLACE_NAME_TAKEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/places/{id}:
+    put:
+      operationId: updatePlace
+      tags: [places]
+      summary: Change, hide or show a place (admin or municipal admin)
+      description: >-
+        The whole form again. There is no delete: a hidden place can be shown
+        again. Audited `place.updated` with the changed fields; the same values
+        again change nothing.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceBody"
+      responses:
+        "200":
+          description: The place as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+        "400":
+          description: Something is missing or wrong (PLACE_INVALID); `error` is a sentence to show in the form
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          description: No such place, or another town's for a municipal admin (PLACE_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The town already has another place with this name, shown or hidden (PLACE_NAME_TAKEN)
           content:
             application/json:
               schema:
@@ -8125,6 +8238,76 @@ components:
           nullable: true
           description: Null when neither the driver's town nor the province has a number.
       required: [phone]
+
+    PlaceKind:
+      type: string
+      description: What a place is. Passengers can search for it too ("school", "palengke").
+      enum: [barangay, school, health, office, church, market, store, fuel, terminal, landmark, other]
+
+    PlaceBody:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        otherNames:
+          type: array
+          maxItems: 10
+          description: What people also call it. Passengers find the place by these too.
+          items:
+            type: string
+            maxLength: 100
+        kind:
+          $ref: "#/components/schemas/PlaceKind"
+        municipality:
+          $ref: "#/components/schemas/Municipality"
+        lat:
+          type: number
+        lon:
+          type: number
+        shown:
+          type: boolean
+          description: False hides the place from passengers.
+      required: [name, otherNames, kind, municipality, lat, lon, shown]
+
+    Place:
+      allOf:
+        - $ref: "#/components/schemas/PlaceBody"
+        - type: object
+          properties:
+            id:
+              type: integer
+            inServiceArea:
+              type: boolean
+              description: False when no ride can start or end there; passengers then don't find the place.
+            updatedAt:
+              type: string
+              format: date-time
+          required: [id, inServiceArea, updatedAt]
+
+    PlacesArea:
+      type: object
+      description: The circle to show on the map, the service area or all of Apayao when none is set.
+      properties:
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusKm:
+          type: number
+      required: [lat, lon, radiusKm]
+
+    PlacesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        area:
+          $ref: "#/components/schemas/PlacesArea"
+      required: [items, area]
 
     MunicipalityBody:
       type: object

@@ -475,7 +475,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <MapPinned className="h-3.5 w-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
             <span className="font-semibold">{roleLabel(user)}</span>
             <span className="text-muted-foreground">
-              You see and act only on drivers registered in this municipality.
+              You see and act only on this town's drivers, places and office phone number.
             </span>
           </div>
         )}

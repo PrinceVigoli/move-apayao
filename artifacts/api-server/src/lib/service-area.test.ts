@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   getPilotServiceArea,
   haversineKm,
+  isInServiceArea,
+  serviceCircle,
   validatePilotEndpoints,
   validatePilotTripDistance,
 } from "./service-area";
@@ -62,4 +64,24 @@ test("the default label passengers read has no word about a trial", () => {
     field: "dropoff",
     message: "Destination must be inside the Pudtol–Luna service area.",
   });
+});
+
+test("a place is in the area exactly when a ride can be booked there", () => {
+  const center = { lat: 18.283, lon: 121.372 };
+  // 0.1798 degrees of latitude are 19.99 km, 0.18 are 20.02 km.
+  for (const [point, inside] of [
+    [center, true],
+    [{ lat: 18.283 + 0.1798, lon: 121.372 }, true],
+    [{ lat: 18.283 + 0.18, lon: 121.372 }, false],
+    [{ lat: 14.6, lon: 121 }, false],
+  ] as const) {
+    assert.equal(isInServiceArea(point, area), inside);
+    assert.equal(validatePilotEndpoints(point, center, area).ok, inside);
+    assert.equal(isInServiceArea(point, { ...area, enabled: false }), true, "no area is set");
+  }
+});
+
+test("the circle for a map: the area, or the whole province when none is set", () => {
+  assert.deepEqual(serviceCircle(area), { lat: 18.283, lon: 121.372, radiusKm: 20 });
+  assert.deepEqual(serviceCircle({ ...area, enabled: false }), { lat: 18.0187, lon: 121.1699, radiusKm: 50 });
 });

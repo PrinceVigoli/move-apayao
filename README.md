@@ -221,7 +221,7 @@ See §5 of [`SETUP_GUIDE.md`](./SETUP_GUIDE.md) for the full reference. The esse
 | `JWT_SECRET` | api-server | Signs access tokens — **server will not boot without it** |
 | `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` | api-server | Password reset email (optional) |
 | `REDIS_URL` | api-server | Driver geo-index and live tracking |
-| `GOOGLE_PLACES_API_KEY` | api-server | Server-side proxy for place search |
+| `GOOGLE_PLACES_API_KEY` | api-server | Server-side proxy for place search; asked only when our own list of places has no answer |
 | `GOOGLE_MAPS_SERVER_API_KEY` | api-server | Google Routes road distance and route geometry |
 | `GIS_SERVICE_URL` | api-server | Private GIS origin; locally `http://127.0.0.1:5100` |
 | `GIS_SERVICE_TOKEN` | api-server, gis-service | Shared random internal token, at least 32 characters |
@@ -237,7 +237,9 @@ Never commit `.env.local` files — they are gitignored.
 
 The dashboard and landing page are Google Maps-only. If the browser key is
 missing, they show a configuration panel instead of silently falling back to
-a less detailed map provider.
+a less detailed map provider. The one exception is the Places page of the
+dashboard: its pins go into a public list, so they must not be taken from
+Google's map. It uses OpenStreetMap and needs no key.
 
 For Google Maps, enable **Places API (New)** and **Routes API** for the server
 key, and **Maps JavaScript API** for a separate browser key. The older "Places
@@ -246,7 +248,8 @@ and the browser key to dashboard/landing HTTP referrers. Never use one key for
 both: anyone can read the browser key in the web pages.
 
 Billing must be on for the Google Cloud project. Google's "Maps Demo Key" works
-without it, but each service stops after 100 requests a day.
+without it, but each service stops after 100 requests a day, and Google does not
+allow it for a live service.
 
 If Google gives no road, fare estimates and bookings use our own road service
 (`OSRM_URL`). When that has none either, they answer HTTP 503 instead of

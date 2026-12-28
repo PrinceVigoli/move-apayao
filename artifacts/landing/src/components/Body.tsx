@@ -749,6 +749,14 @@ export function Footer() {
             © {new Date().getFullYear()} {footer.org}. All rights reserved.
           </p>
         </div>
+        {/* "!", because index.css takes the underline off every link. */}
+        <p className="mt-4 text-xs leading-5 text-muted-foreground [&_a]:underline! [&_a]:underline-offset-2">
+          The places you can search in our app come from OpenStreetMap,{" "}
+          <a href={links.osmCopyright}>© OpenStreetMap contributors</a>, changed
+          and extended by us. <a href={links.placesFile}>Our list</a> is free for
+          everyone under the{" "}
+          <a href={links.openDatabaseLicense}>Open Database License</a>.
+        </p>
       </div>
     </footer>
   );

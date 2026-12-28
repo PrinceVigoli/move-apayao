@@ -206,7 +206,7 @@ export default function Users() {
                 <DialogTitle>Add admin</DialogTitle>
                 <DialogDescription>
                   {role === "municipal_admin"
-                    ? "A municipal admin works for one town only: its drivers, shift checks, fleet map, SOS alerts and history, reports, and office phone number."
+                    ? "A municipal admin works for one town only: its drivers, shift checks, fleet map, SOS alerts and history, reports, places, and office phone number."
                     : "Create an admin for daily operations. This account cannot access GIS Intelligence or create other admins."}
                 </DialogDescription>
               </DialogHeader>

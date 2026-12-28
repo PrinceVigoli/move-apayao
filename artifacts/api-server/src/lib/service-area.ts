@@ -54,6 +54,25 @@ export function haversineKm(
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
 }
 
+/** True where a ride can start or end: the same rule as validatePilotEndpoints. */
+export function isInServiceArea(
+  point: { lat: number; lon: number },
+  area = getPilotServiceArea(),
+): boolean {
+  return validatePilotEndpoints(point, point, area).ok;
+}
+
+/** The circle a map shows: the service area, or all of Apayao when none is set. */
+export function serviceCircle(area = getPilotServiceArea()): {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+} {
+  return area.enabled
+    ? { lat: area.centerLat, lon: area.centerLon, radiusKm: area.radiusKm }
+    : { lat: 18.0187, lon: 121.1699, radiusKm: 50 };
+}
+
 export function validatePilotEndpoints(
   pickup: { lat: number; lon: number },
   dropoff: { lat: number; lon: number },
