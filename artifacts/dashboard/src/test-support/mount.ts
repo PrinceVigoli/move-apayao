@@ -1,0 +1,60 @@
+/**
+ * Runs hooks, providers and components with their effects, timers and browser
+ * events, but without a browser. Import this right after render.ts, which is
+ * for markup.
+ */
+import { registerHooks } from "node:module"
+import { act, createElement, type ReactNode } from "react"
+
+export const page = Object.assign(new EventTarget(), {
+  visibilityState: "visible" as DocumentVisibilityState,
+  activeElement: null,
+  body: null,
+})
+export const tab = Object.assign(new EventTarget(), {
+  document: page,
+  HTMLIFrameElement: class {},
+  // Looked up at every call: a test may have put its own clock in their place.
+  setTimeout: (run: () => void, ms?: number) => setTimeout(run, ms),
+  clearTimeout: (timer?: ReturnType<typeof setTimeout>) => clearTimeout(timer),
+  setInterval: (run: () => void, ms?: number) => setInterval(run, ms),
+  clearInterval: (timer?: ReturnType<typeof setInterval>) => clearInterval(timer),
+})
+Object.assign(page, { defaultView: tab })
+Object.assign(globalThis, { window: tab, document: page, HTMLElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })
+
+/** Shows components without elements of their own; the answer takes them away again. */
+export async function mount(node: ReactNode): Promise<() => Promise<void>> {
+  const { createRoot } = await import("react-dom/client")
+  const root = { nodeType: 1, nodeName: "DIV", tagName: "DIV", ownerDocument: page, addEventListener() {} }
+  const view = createRoot(root as unknown as Element)
+  await act(async () => view.render(node))
+  return () => act(async () => view.unmount())
+}
+
+/**
+ * Runs one component with its hooks. `tree()` is what it shows at the moment,
+ * to read and to press; its elements are only described, so refs stay empty.
+ */
+export async function run(component: () => ReactNode, around: (node: ReactNode) => ReactNode = (node) => node) {
+  let tree: ReactNode
+  const end = await mount(
+    around(
+      createElement(function Run() {
+        tree = component()
+        return null
+      }),
+    ),
+  )
+  return { tree: () => tree, end }
+}
+
+// Modules keep things in their memory. `import("./x.ts?tab=2")` loads a new
+// copy of x and of every admin page module below it, like a new browser tab.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const found = nextResolve(specifier, context)
+    const number = /\?tab=\d+$/.exec(context.parentURL ?? "")?.[0]
+    return number && found.url.includes("/dashboard/src/") ? { ...found, url: found.url + number } : found
+  },
+})

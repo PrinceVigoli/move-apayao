@@ -1,18 +1,20 @@
 import { useState } from "react"
 import { useLocation, useSearch } from "wouter"
-import { AlertTriangle, Loader2 } from "lucide-react"
+import { AlertTriangle, Bell, Loader2 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { returnPathAfterLogin } from "@/lib/admin-access"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { BrandMark } from "@/components/brand-mark"
+import { ForgotPassword } from "@/components/forgot-password"
 
 export default function Login() {
   const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [forgotPassword, setForgotPassword] = useState(false)
   const [, navigate] = useLocation()
   // `?next=` keeps a deep link (e.g. an SOS) across sign-in; same-dashboard paths only.
   const search = useSearch()
@@ -39,61 +41,77 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sidebar via-sidebar to-primary/20 px-4 py-10">
       <main className="w-full max-w-sm">
         <div className="rounded-2xl border border-sidebar-border/20 bg-card p-6 text-card-foreground shadow-2xl shadow-black/20 sm:p-8">
-          <div className="space-y-4">
-            <BrandMark subtitle="Admin dashboard" />
-            <div className="space-y-1">
-              <h1 className="text-xl font-bold tracking-tight">Sign in</h1>
-              <p className="text-sm text-muted-foreground">Sign in to the MOVE Apayao admin dashboard</p>
-            </div>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate aria-describedby={error ? "login-error" : undefined}>
-            <div className="space-y-2">
-              <Label htmlFor="identifier">Email or phone</Label>
-              <Input
-                id="identifier"
-                type="text"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                required
-                autoComplete="username"
-                autoFocus
-                aria-invalid={error ? true : undefined}
-                className="focus-visible:ring-primary"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                aria-invalid={error ? true : undefined}
-                className="focus-visible:ring-primary"
-              />
-            </div>
-            {error && (
-              <div
-                id="login-error"
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive-strong"
-              >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{error}</span>
+          <BrandMark subtitle="Admin dashboard" />
+          {forgotPassword ? (
+            <ForgotPassword typedBefore={identifier} onBack={() => setForgotPassword(false)} />
+          ) : (
+            <>
+              <div className="mt-4 space-y-1">
+                <h1 className="text-xl font-bold tracking-tight">Sign in</h1>
+                <p className="text-sm text-muted-foreground">Sign in to the MOVE Apayao admin dashboard</p>
               </div>
-            )}
-            <Button type="submit" className="w-full gap-2 shadow-md shadow-primary/20" disabled={isSubmitting}>
-              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {isSubmitting ? "Signing in…" : "Sign in"}
-            </Button>
-          </form>
+
+              <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate aria-describedby={error ? "login-error" : undefined}>
+                <div className="space-y-2">
+                  <Label htmlFor="identifier">Email or phone</Label>
+                  <Input
+                    id="identifier"
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    required
+                    autoComplete="username"
+                    autoFocus
+                    aria-invalid={error ? true : undefined}
+                    className="h-11 focus-visible:ring-primary"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">Password</Label>
+                  <Input
+                    id="password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                    aria-invalid={error ? true : undefined}
+                    className="h-11 focus-visible:ring-primary"
+                  />
+                </div>
+                {error && (
+                  <div
+                    id="login-error"
+                    role="alert"
+                    className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive-strong"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+                <Button type="submit" className="h-11 w-full gap-2 shadow-md shadow-primary/20" disabled={isSubmitting}>
+                  {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {isSubmitting ? "Signing in…" : "Sign in"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-11 w-full text-primary-strong underline"
+                  onClick={() => setForgotPassword(true)}
+                >
+                  Forgot your password?
+                </Button>
+              </form>
+            </>
+          )}
         </div>
-        <p className="mt-4 text-center text-xs text-sidebar-foreground/60">
-          For MOVE Apayao project and LGU staff only.
-        </p>
+        <div className="mt-4 space-y-2 text-center text-xs text-sidebar-foreground">
+          <p>For MOVE Apayao project and LGU staff only.</p>
+          <p className="flex items-start justify-center gap-1.5">
+            <Bell className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            This computer can't ring for an SOS until somebody signs in.
+          </p>
+        </div>
       </main>
     </div>
   )

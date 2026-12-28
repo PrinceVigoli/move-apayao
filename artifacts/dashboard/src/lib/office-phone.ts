@@ -1,11 +1,13 @@
 /**
- * The "Office phone" page's rules and words. Pure. The server decides who may
- * change which number (`canEdit`) and what a full number is; the page shows
- * its sentence under the field and never repeats the rule.
+ * The rules and words of the page "Phone numbers" and of its card "Office
+ * phone"; the other card is in emergency-phones.ts. Pure. The server decides
+ * who may change which number (`canEdit`) and what a full number is; the page
+ * shows its sentence under the field and never repeats the rule.
  */
 import type { OfficePhone, OfficePhoneArea, OfficePhonesResponse } from "@workspace/api-client-react"
+import { clock, day } from "./dates"
 
-export const LEAVE_MESSAGE = "You have an office phone number that is not saved. Leave this page and lose it?"
+export const LEAVE_MESSAGE = "You have a phone number that is not saved. Leave this page and lose it?"
 export const SAVE_FAILED_TEXT = "The number could not be saved. Check your connection and try again."
 
 export const areaName = (area: OfficePhoneArea) => (area === "province" ? "Provincial office" : area)
@@ -17,98 +19,111 @@ export function spacedPhone(phone: string | null): string {
   return groups ? groups.slice(1).join(" ") : phone
 }
 
-const manilaDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Manila" })
-const manilaTime = new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
+/** The area an admin works for, to know which changes were made by the other office. */
+export const readerArea = ({ canEdit }: { canEdit: OfficePhoneArea[] }) => (canEdit.includes("province") ? "province" : canEdit[0])
 
 /** Your own change shows when; a change by the other office shows who. */
-function smallLine(item: OfficePhone, now: Date, reader: OfficePhoneArea | undefined): string {
-  if (!item.phone) return item.area === "province" ? "Empty" : "Empty, uses provincial"
-  if (item.updatedByArea && item.updatedByArea !== reader) {
-    return `Changed by the ${item.updatedByArea === "province" ? "provincial" : item.updatedByArea} admin`
+export function changedLine(
+  { updatedAt, updatedByArea }: { updatedAt: string | null; updatedByArea: string | null },
+  now: Date,
+  reader: OfficePhoneArea | undefined,
+): string {
+  if (updatedByArea && updatedByArea !== reader) {
+    return `Changed by the ${updatedByArea === "province" ? "provincial" : updatedByArea} admin`
   }
-  if (!item.updatedAt) return ""
-  const at = new Date(item.updatedAt)
-  const day = manilaDay.format(at)
-  return day === manilaDay.format(now) ? `Changed today, ${manilaTime.format(at)}` : `Changed ${day}`
+  if (!updatedAt) return ""
+  return day(updatedAt) === day(now) ? `Changed today, ${clock(updatedAt)}` : `Changed ${day(updatedAt)}`
 }
 
-type ByArea<T> = Partial<Record<OfficePhoneArea, T>>
+type ByKey<K extends string, T> = Partial<Record<K, T>>
 
 /**
- * What this admin did on the page, apart from the list the server sent. Each
- * area is on its own, so saving one row, or reading the list again, never
+ * What this admin did in a card, apart from the list the server sent. Each
+ * number has its own key, so saving one, or reading the list again, never
  * touches what is typed in another.
  */
-export interface OfficePhoneEdits {
-  drafts: ByArea<string>
-  errors: ByArea<string>
-  saving: ByArea<true>
-  /** The `updatedAt` of the row this admin saved; it is "Saved" until the row is typed in or changed by others. */
-  saved: ByArea<{ updatedAt: string | null }>
+export interface PhoneEdits<K extends string> {
+  drafts: ByKey<K, string>
+  errors: ByKey<K, string>
+  saving: ByKey<K, true>
+  /** The `updatedAt` of a number this admin saved; it is "Saved" until it is typed in or changed by others. */
+  saved: ByKey<K, { updatedAt: string | null }>
+}
+export type OfficePhoneEdits = PhoneEdits<OfficePhoneArea>
+
+export const NO_EDITS: PhoneEdits<never> = { drafts: {}, errors: {}, saving: {}, saved: {} }
+
+function without<K extends string, T>(record: ByKey<K, T>, key: K): ByKey<K, T> {
+  const rest = { ...record }
+  delete rest[key]
+  return rest
 }
 
-export const NO_EDITS: OfficePhoneEdits = { drafts: {}, errors: {}, saving: {}, saved: {} }
-
-function without<T>(record: ByArea<T>, area: OfficePhoneArea): ByArea<T> {
-  const { [area]: _, ...rest } = record
-  return rest as ByArea<T>
+export function typed<K extends string>(edits: PhoneEdits<K>, key: K, text: string): PhoneEdits<K> {
+  return { ...edits, drafts: { ...edits.drafts, [key]: text }, errors: without(edits.errors, key), saved: without(edits.saved, key) }
 }
 
-export function typed(edits: OfficePhoneEdits, area: OfficePhoneArea, text: string): OfficePhoneEdits {
-  return { ...edits, drafts: { ...edits.drafts, [area]: text }, errors: without(edits.errors, area), saved: without(edits.saved, area) }
+export function saving<K extends string>(edits: PhoneEdits<K>, key: K): PhoneEdits<K> {
+  return { ...edits, saving: { ...edits.saving, [key]: true }, errors: without(edits.errors, key) }
 }
 
-export function saving(edits: OfficePhoneEdits, area: OfficePhoneArea): OfficePhoneEdits {
-  return { ...edits, saving: { ...edits.saving, [area]: true }, errors: without(edits.errors, area) }
-}
-
-export function saved(edits: OfficePhoneEdits, { area, updatedAt }: OfficePhone): OfficePhoneEdits {
+export function saved<K extends string>(edits: PhoneEdits<K>, key: K, updatedAt: string | null): PhoneEdits<K> {
   return {
-    drafts: without(edits.drafts, area),
-    errors: without(edits.errors, area),
-    saving: without(edits.saving, area),
-    saved: { ...edits.saved, [area]: { updatedAt } },
+    drafts: without(edits.drafts, key),
+    errors: without(edits.errors, key),
+    saving: without(edits.saving, key),
+    saved: { ...edits.saved, [key]: { updatedAt } },
   }
 }
 
-export function saveFailed(edits: OfficePhoneEdits, area: OfficePhoneArea, reason: string): OfficePhoneEdits {
-  return { ...edits, saving: without(edits.saving, area), errors: { ...edits.errors, [area]: reason } }
+export function saveFailed<K extends string>(edits: PhoneEdits<K>, key: K, reason: string): PhoneEdits<K> {
+  return { ...edits, saving: without(edits.saving, key), errors: { ...edits.errors, [key]: reason } }
 }
 
-/** The text without the signs numbers are written with, to see if a row really changed. */
+/** The text without the signs numbers are written with, to see if a number really changed. */
 const bare = (text: string) => text.replace(/[\s.()[\]-]/g, "")
 
-export interface OfficePhoneRow {
-  area: OfficePhoneArea
-  name: string
-  small: string
+export interface PhoneField {
   value: string
   changed: boolean
   state: "idle" | "saving" | "saved"
   error: string | null
 }
 
+/** One number as it is shown now: what the server has, and what was typed and saved here. */
+export function phoneField<K extends string>(
+  edits: PhoneEdits<K>,
+  key: K,
+  { phone, updatedAt }: { phone: string | null; updatedAt: string | null },
+): PhoneField {
+  const draft = edits.drafts[key]
+  const mine = edits.saved[key]
+  const changed = draft !== undefined && bare(draft) !== bare(phone ?? "")
+  return {
+    value: draft ?? spacedPhone(phone),
+    changed,
+    state: edits.saving[key] ? "saving" : mine && mine.updatedAt === updatedAt ? "saved" : "idle",
+    // The answer to a save can get lost after the number was kept: then nothing failed.
+    error: (changed && edits.errors[key]) || null,
+  }
+}
+
+export interface OfficePhoneRow extends PhoneField {
+  area: OfficePhoneArea
+  name: string
+  small: string
+}
+
 /** The rows this admin may change, as they are shown now. */
 export function officePhoneRows(list: OfficePhonesResponse, edits: OfficePhoneEdits, now: Date): OfficePhoneRow[] {
-  const reader = list.canEdit.includes("province") ? "province" : list.canEdit[0]
   return list.items
     .filter((item) => list.canEdit.includes(item.area))
-    .map((item) => {
-      const { area } = item
-      const draft = edits.drafts[area]
-      const mine = edits.saved[area]
-      const changed = draft !== undefined && bare(draft) !== bare(item.phone ?? "")
-      return {
-        area,
-        name: areaName(area),
-        small: smallLine(item, now, reader),
-        value: draft ?? spacedPhone(item.phone),
-        changed,
-        state: edits.saving[area] ? "saving" : mine && mine.updatedAt === item.updatedAt ? "saved" : "idle",
-        // The answer to a save can get lost after the number was kept: then nothing failed.
-        error: (changed && edits.errors[area]) || null,
-      }
-    })
+    .map((item) => ({
+      ...phoneField(edits, item.area, item),
+      area: item.area,
+      name: areaName(item.area),
+      small: item.phone ? changedLine(item, now, readerArea(list)) : item.area === "province" ? "Empty" : "Empty, uses provincial",
+    }))
 }
 
 export function hasUnsavedNumber(list: OfficePhonesResponse | undefined, edits: OfficePhoneEdits): boolean {
@@ -125,7 +140,7 @@ export function withSavedRow(list: OfficePhonesResponse | undefined, row: Office
 /** The server's own sentence for a refused number or area; else that it did not work. */
 export function saveErrorText(error: unknown): string {
   const data = (error as { data?: { error?: unknown; code?: unknown } | null } | null)?.data
-  const known = typeof data?.code === "string" && data.code.startsWith("OFFICE_PHONE_")
+  const known = typeof data?.code === "string" && /^(OFFICE|EMERGENCY)_PHONE_/.test(data.code)
   return known && typeof data?.error === "string" ? data.error : SAVE_FAILED_TEXT
 }
 
