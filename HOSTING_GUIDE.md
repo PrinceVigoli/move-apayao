@@ -151,16 +151,25 @@ wait there. Ask somebody who knows them, then switch on the ones that are right.
 Pudtol Public Market, Dagupan Gym and Apayao State College are not in the list
 yet: add them by tapping the map, and copy nothing from Google.
 
-After the update with `0036_sos_upgrade` do four things, so that an SOS is heard:
+After the update with `0036_sos_upgrade` do five things, so that an SOS is heard:
 
 - Set `SMTP_DAILY_LIMIT` in `deploy/.env.production` to the number of emails the
   mail account may send in a day (300 when it is not set). The last 100 are kept
-  for an SOS.
+  for an SOS, or half of them when the account sends fewer than 200. Then run
+  `docker compose --env-file deploy/.env.production -f compose.production.yml up -d api`:
+  a restart does not read the file again.
 - Open SOS alerts in the dashboard and press "Send me a test". The email must arrive.
 - Open Phone numbers and type the police, the rescue team and the hospital of each
   town. Call each number first.
 - Ask every office to load the page once again (F5) and to press "Test": the
   computer must ring. A page that was open before the update still has the old alarm.
+- On each computer that must ring, keep the page and the computer awake. Chrome:
+  Settings, Performance, "Always keep these sites active", add the address of the
+  dashboard (Edge: "Never put these sites to sleep"). Windows: Settings, System,
+  Power, never sleep while plugged in. Turn the sound of the computer on.
+
+When the new server starts, each SOS of the last 12 hours that is still open brings
+the offices one email: the version before sent none.
 
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
@@ -170,22 +179,39 @@ build guards intentionally reject localhost and ngrok URLs.
 
 Leave the database as it is: `0036_sos_upgrade` only adds the table
 `emergency_phones` and two empty columns, and the older version does not use them.
-What the offices wrote is kept. `OLD_COMMIT` is the version you wrote down before
-this update.
+What the offices wrote is kept.
+
+First copy this guide. The next step also puts back the old guide, and that one
+does not have these steps. Read the copy, `~/sos-guide.md`:
+
+```bash
+cp HOSTING_GUIDE.md ~/sos-guide.md
+```
+
+`OLD_COMMIT` is the version you wrote down before this update:
 
 ```bash
 git checkout OLD_COMMIT
+```
+
+Is an app with the newer Privacy Notice out already? Then keep the newer dates of
+the texts. With the older ones the server refuses the agreement of everybody who
+has that app, and they cannot get past the page about the new texts:
+
+```bash
+git show main:lib/legal-content/src/versions.ts > lib/legal-content/src/versions.ts
+```
+
+Then build and start. The website stays as it is: it shows the texts that people
+agreed to.
+
+```bash
 docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard
 docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard
 ```
 
-Once an app with the newer Privacy Notice is out, do one more thing between the
-first and the second line: open `lib/legal-content/src/versions.ts` and set both
-dates to those of the version you leave. With older dates the server refuses the
-agreement of everybody who has that app, and they cannot get past the page about
-the new texts. The website stays as it is: it shows the texts that people agreed to.
-
-Before the next update run `git checkout main`; `git pull` needs it.
+Before the next update run `git restore lib/legal-content/src/versions.ts`, then
+`git checkout main`; `git pull` needs it.
 
 ### Go back from our own list of places to release 2
 
