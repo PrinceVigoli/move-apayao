@@ -219,6 +219,9 @@ import type {
   OkResponse,
   PendingRatingResponse,
   PickupSharingPoint,
+  Place,
+  PlaceBody,
+  PlacesResponse,
   PreviewLoopRouteBody,
   ProfileResponse,
   ProvisionGpsDevice201,
@@ -2646,6 +2649,227 @@ export const useUpdateOfficePhone = <TError = ErrorType<ErrorResponse | Unauthor
         TContext
       > => {
       return useMutation(getUpdateOfficePhoneMutationOptions(options));
+    }
+
+export const getListPlacesUrl = () => {
+
+
+
+
+  return `/api/admin/places`
+}
+
+/**
+ * All places, hidden ones too, by name. A municipal admin gets the places of their own town. Sent with Cache-Control no-store.
+ * @summary Our own list of places (admin or municipal admin)
+ */
+export const listPlaces = async ( options?: RequestInit): Promise<PlacesResponse> => {
+
+  return customFetch<PlacesResponse>(getListPlacesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPlacesQueryKey = () => {
+    return [
+    `/api/admin/places`
+    ] as const;
+    }
+
+
+export const getListPlacesQueryOptions = <TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPlacesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlaces>>> = ({ signal }) => listPlaces({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaces>>>
+export type ListPlacesQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Our own list of places (admin or municipal admin)
+ */
+
+export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPlacesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreatePlaceUrl = () => {
+
+
+
+
+  return `/api/admin/places`
+}
+
+/**
+ * Passengers find it at once, if it is shown and inside the service area. A municipal admin adds places of their own town, whatever `municipality` says. Audited `place.created`.
+ * @summary Add a place (admin or municipal admin)
+ */
+export const createPlace = async (placeBody: PlaceBody, options?: RequestInit): Promise<Place> => {
+
+  return customFetch<Place>(getCreatePlaceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(placeBody)
+  }
+);}
+
+
+
+
+export const getCreatePlaceMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlace>>, TError,{data: BodyType<PlaceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPlace>>, TError,{data: BodyType<PlaceBody>}, TContext> => {
+
+const mutationKey = ['createPlace'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPlace>>, {data: BodyType<PlaceBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPlace(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePlaceMutationResult = NonNullable<Awaited<ReturnType<typeof createPlace>>>
+    export type CreatePlaceMutationBody = BodyType<PlaceBody>
+    export type CreatePlaceMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Add a place (admin or municipal admin)
+ */
+export const useCreatePlace = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlace>>, TError,{data: BodyType<PlaceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createPlace>>,
+        TError,
+        {data: BodyType<PlaceBody>},
+        TContext
+      > => {
+      return useMutation(getCreatePlaceMutationOptions(options));
+    }
+
+export const getUpdatePlaceUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/places/${id}`
+}
+
+/**
+ * The whole form again. There is no delete: a hidden place can be shown again. Audited `place.updated` with the changed fields; the same values again change nothing.
+ * @summary Change, hide or show a place (admin or municipal admin)
+ */
+export const updatePlace = async (id: number,
+    placeBody: PlaceBody, options?: RequestInit): Promise<Place> => {
+
+  return customFetch<Place>(getUpdatePlaceUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(placeBody)
+  }
+);}
+
+
+
+
+export const getUpdatePlaceMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlace>>, TError,{id: number;data: BodyType<PlaceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePlace>>, TError,{id: number;data: BodyType<PlaceBody>}, TContext> => {
+
+const mutationKey = ['updatePlace'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePlace>>, {id: number;data: BodyType<PlaceBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updatePlace(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePlaceMutationResult = NonNullable<Awaited<ReturnType<typeof updatePlace>>>
+    export type UpdatePlaceMutationBody = BodyType<PlaceBody>
+    export type UpdatePlaceMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Change, hide or show a place (admin or municipal admin)
+ */
+export const useUpdatePlace = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlace>>, TError,{id: number;data: BodyType<PlaceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePlace>>,
+        TError,
+        {id: number;data: BodyType<PlaceBody>},
+        TContext
+      > => {
+      return useMutation(getUpdatePlaceMutationOptions(options));
     }
 
 export const getGetDriverOfficePhoneUrl = () => {

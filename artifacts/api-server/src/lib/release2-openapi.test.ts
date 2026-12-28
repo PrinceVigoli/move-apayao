@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { APAYAO_MUNICIPALITIES, PLACE_KINDS } from "@workspace/db/schema";
 
 /** Release 2 contract in the OpenAPI file: old apps and an old server must keep working against it. */
 const spec = readFileSync(new URL("../../../../lib/api-spec/openapi.yaml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -203,4 +204,21 @@ test("office phone numbers: the operations, their refusals and a number that may
   for (const name of ["OfficePhone", "OfficePhoneBody", "DriverOfficePhoneResponse"]) {
     assert.match(schema(name), /\bphone:\n\s+type: string\n\s+nullable: true\n/, name);
   }
+});
+
+test("our own places: the operations, a sentence for every refusal, and the lists of the table", () => {
+  operations([
+    ["listPlaces", "get", "/admin/places"],
+    ["createPlace", "post", "/admin/places"],
+    ["updatePlace", "put", "/admin/places/{id}"],
+  ]);
+  const refusals = (block: string) => [...block.matchAll(/"(4\d\d)":\n\s+description: [^\n]*\((\w+)\)[^\n]*\n\s+content:\n\s+application\/json:\n\s+schema:\n\s+\$ref: "#\/components\/schemas\/ErrorResponse"/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(refusals(operation("post", "/admin/places")), ["400 PLACE_INVALID", "409 PLACE_NAME_TAKEN"]);
+  assert.deepEqual(refusals(operation("put", "/admin/places/{id}")), ["400 PLACE_INVALID", "404 PLACE_NOT_FOUND", "409 PLACE_NAME_TAKEN"]);
+  assert.ok(schema("PlaceKind").includes(`enum: [${PLACE_KINDS.join(", ")}]`));
+  assert.ok(schema("Municipality").includes(`enum: [${APAYAO_MUNICIPALITIES.join(", ")}]`));
+  // The form is sent whole, so no field can be forgotten silently.
+  assert.deepEqual(requiredNames(schema("PlaceBody")), ["name", "otherNames", "kind", "municipality", "lat", "lon", "shown"]);
+  assert.deepEqual(requiredNames(schema("Place")), ["id", "inServiceArea", "updatedAt"]);
+  assert.deepEqual(requiredNames(schema("PlacesResponse")), ["items", "area"]);
 });

@@ -239,6 +239,20 @@
       "when": 1798094958789,
       "tag": "0033_office_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798427320177,
+      "tag": "0034_places",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798427334896,
+      "tag": "0035_first_places",
+      "breakpoints": true
     }
   ]
 }

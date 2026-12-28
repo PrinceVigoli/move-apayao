@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { findOwnPlaces, placeKey, prepareForSearch, type OwnPlace } from "./place-match";
+
+const place = (id: number, name: string, kind: OwnPlace["kind"], municipality: string, otherNames: string[] = []): OwnPlace =>
+  ({ id, name, kind, municipality, otherNames });
+
+const LIST = prepareForSearch([
+  place(1, "Turod", "barangay", "Luna"),
+  place(2, "Luna National High School", "school", "Luna"),
+  place(3, "Luna Central School", "school", "Luna"),
+  place(4, "Luna Municipal Hall", "office", "Luna", ["Munisipyo"]),
+  place(5, "Doña Loreta Elementary School", "school", "Pudtol"),
+  place(6, "Pudtol Public Market", "market", "Pudtol"),
+  place(7, "St. Joseph Parish Church", "church", "Flora"),
+  place(8, "Saint Joseph School of Flora", "school", "Flora"),
+  place(9, "San Mariano", "barangay", "Pudtol"),
+  place(10, "San Mariano", "barangay", "Santa Marcela"),
+  place(11, "Santa Marcela District Hospital", "health", "Santa Marcela", ["Sta. Marcela Emergency Hospital"]),
+  place(12, "Iglesia ni Cristo, Flora", "church", "Flora"),
+  place(13, "Esperanza Store", "store", "Flora"),
+  place(14, "Barocboc", "barangay", "Santa Marcela"),
+]);
+const ids = (typed: string, limit = 8) => findOwnPlaces(LIST, typed, limit).map((p) => p.id);
+
+test("every typed word begins a word of the place, in any order", () => {
+  assert.deepEqual(ids("tur"), [1]);
+  assert.deepEqual(ids("school central"), [3]);
+  assert.deepEqual(ids("luna cen"), [3]);
+  assert.deepEqual(ids("luna market"), [], "both words must fit");
+  assert.deepEqual(ids("urod"), [], "only the beginning of a word counts");
+});
+
+test("a short form finds the long one, and the other way round", () => {
+  assert.deepEqual(ids("luna nhs"), [2]);
+  assert.deepEqual(ids("doña loreta es"), [5]);
+  assert.deepEqual(ids("saint joseph"), [8, 7]);
+  assert.deepEqual(ids("st joseph"), [8, 7]);
+  assert.deepEqual(ids("sta marcela hosp"), [11]);
+  assert.deepEqual(ids("santa marcela emergency"), [11], "also in another name of the place");
+  assert.deepEqual(ids("INC flora"), [12]);
+  assert.deepEqual(ids("brgy turod"), [1]);
+  assert.deepEqual(ids("barangay san mariano"), [9, 10]);
+});
+
+test("a short form can also be the beginning of a word", () => {
+  assert.deepEqual(ids("es").slice(0, 1), [13], "Esperanza Store, before the elementary schools");
+  assert.ok(ids("es").includes(5));
+});
+
+test("people also type what a place is, in Filipino and Ilocano", () => {
+  assert.deepEqual(ids("palengke"), [6], "not the small stores");
+  assert.deepEqual(ids("tindahan"), [13]);
+  assert.deepEqual(ids("tiendaan pudtol"), [6]);
+  assert.deepEqual(ids("simbahan"), [12, 7]);
+  assert.deepEqual(ids("eskwelahan pudtol"), [5]);
+  assert.deepEqual(ids("ospital"), [11]);
+  assert.deepEqual(ids("munisipyo"), [4]);
+});
+
+test("a word that does not fit every place of a kind finds none, so that Google is asked", () => {
+  assert.deepEqual(ids("health center"), [], "a hospital is none");
+  assert.deepEqual(ids("chapel flora"), []);
+});
+
+test("small words and the province are left out", () => {
+  assert.deepEqual(ids("Luna, Apayao"), ids("luna"));
+  assert.deepEqual(ids("simbahan ng flora"), [12, 7]);
+});
+
+test("accents, signs and capital letters don't matter", () => {
+  assert.deepEqual(ids("DONA  LORETA"), [5]);
+  assert.deepEqual(ids("st.joseph parish"), [7]);
+  assert.deepEqual(ids("  luna,  national "), [2]);
+});
+
+test("the place that begins with the words comes first, then the name, then the rest", () => {
+  // "Luna ..." by name; "Turod" only because it lies in Luna.
+  assert.deepEqual(ids("luna"), [3, 4, 2, 1]);
+  assert.deepEqual(ids("san"), [9, 10, 11, 14]);
+  assert.deepEqual(ids("brgy san"), [9, 10, 14], "Barocboc only because of its town, Santa Marcela");
+});
+
+test("no more places than asked for, and none for nothing", () => {
+  assert.deepEqual(ids("luna", 2), [3, 4]);
+  assert.deepEqual(ids("luna", 0), []);
+  assert.deepEqual(ids(""), []);
+  assert.deepEqual(ids(" .,- "), []);
+  assert.deepEqual(ids("constructor"), [], "a word every JavaScript object knows");
+});
+
+test("two names are the same place name when they are searched the same way", () => {
+  assert.equal(placeKey("Sta. Marcela  Central School"), placeKey("santa marcela central school"));
+  assert.equal(placeKey("Doña Loreta"), placeKey("DONA LORETA"));
+  assert.equal(placeKey("Luna NHS"), placeKey("Luna National High School"));
+  assert.notEqual(placeKey("Petron, Poblacion"), placeKey("Petron"));
+  assert.equal(placeKey(" ., "), "");
+});

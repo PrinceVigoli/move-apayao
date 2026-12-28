@@ -868,6 +868,139 @@ export const UpdateOfficePhoneResponse = zod.object({
 
 
 /**
+ * All places, hidden ones too, by name. A municipal admin gets the places of their own town. Sent with Cache-Control no-store.
+ * @summary Our own list of places (admin or municipal admin)
+ */
+export const listPlacesResponseItemsItemOneNameMin = 2;
+export const listPlacesResponseItemsItemOneNameMax = 100;
+
+export const listPlacesResponseItemsItemOneOtherNamesItemMax = 100;
+
+export const listPlacesResponseItemsItemOneOtherNamesMax = 10;
+
+
+
+export const ListPlacesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "name": zod.string().min(listPlacesResponseItemsItemOneNameMin).max(listPlacesResponseItemsItemOneNameMax),
+  "otherNames": zod.array(zod.string().max(listPlacesResponseItemsItemOneOtherNamesItemMax)).max(listPlacesResponseItemsItemOneOtherNamesMax).describe('What people also call it. Passengers find the place by these too.'),
+  "kind": zod.enum(['barangay', 'school', 'health', 'office', 'church', 'market', 'store', 'fuel', 'terminal', 'landmark', 'other']).describe('What a place is. Passengers can search for it too (\"school\", \"palengke\").'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "shown": zod.boolean().describe('False hides the place from passengers.')
+}).and(zod.object({
+  "id": zod.number(),
+  "inServiceArea": zod.boolean().describe('False when no ride can start or end there; passengers then don\'t find the place.'),
+  "updatedAt": zod.coerce.date()
+}))),
+  "area": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusKm": zod.number()
+}).describe('The circle to show on the map, the service area or all of Apayao when none is set.')
+})
+
+
+/**
+ * Passengers find it at once, if it is shown and inside the service area. A municipal admin adds places of their own town, whatever `municipality` says. Audited `place.created`.
+ * @summary Add a place (admin or municipal admin)
+ */
+export const createPlaceBodyNameMin = 2;
+export const createPlaceBodyNameMax = 100;
+
+export const createPlaceBodyOtherNamesItemMax = 100;
+
+export const createPlaceBodyOtherNamesMax = 10;
+
+
+
+export const CreatePlaceBody = zod.object({
+  "name": zod.string().min(createPlaceBodyNameMin).max(createPlaceBodyNameMax),
+  "otherNames": zod.array(zod.string().max(createPlaceBodyOtherNamesItemMax)).max(createPlaceBodyOtherNamesMax).describe('What people also call it. Passengers find the place by these too.'),
+  "kind": zod.enum(['barangay', 'school', 'health', 'office', 'church', 'market', 'store', 'fuel', 'terminal', 'landmark', 'other']).describe('What a place is. Passengers can search for it too (\"school\", \"palengke\").'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "shown": zod.boolean().describe('False hides the place from passengers.')
+})
+
+export const createPlaceResponseOneNameMin = 2;
+export const createPlaceResponseOneNameMax = 100;
+
+export const createPlaceResponseOneOtherNamesItemMax = 100;
+
+export const createPlaceResponseOneOtherNamesMax = 10;
+
+
+
+export const CreatePlaceResponse = zod.object({
+  "name": zod.string().min(createPlaceResponseOneNameMin).max(createPlaceResponseOneNameMax),
+  "otherNames": zod.array(zod.string().max(createPlaceResponseOneOtherNamesItemMax)).max(createPlaceResponseOneOtherNamesMax).describe('What people also call it. Passengers find the place by these too.'),
+  "kind": zod.enum(['barangay', 'school', 'health', 'office', 'church', 'market', 'store', 'fuel', 'terminal', 'landmark', 'other']).describe('What a place is. Passengers can search for it too (\"school\", \"palengke\").'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "shown": zod.boolean().describe('False hides the place from passengers.')
+}).and(zod.object({
+  "id": zod.number(),
+  "inServiceArea": zod.boolean().describe('False when no ride can start or end there; passengers then don\'t find the place.'),
+  "updatedAt": zod.coerce.date()
+}))
+
+
+/**
+ * The whole form again. There is no delete: a hidden place can be shown again. Audited `place.updated` with the changed fields; the same values again change nothing.
+ * @summary Change, hide or show a place (admin or municipal admin)
+ */
+export const UpdatePlaceParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updatePlaceBodyNameMin = 2;
+export const updatePlaceBodyNameMax = 100;
+
+export const updatePlaceBodyOtherNamesItemMax = 100;
+
+export const updatePlaceBodyOtherNamesMax = 10;
+
+
+
+export const UpdatePlaceBody = zod.object({
+  "name": zod.string().min(updatePlaceBodyNameMin).max(updatePlaceBodyNameMax),
+  "otherNames": zod.array(zod.string().max(updatePlaceBodyOtherNamesItemMax)).max(updatePlaceBodyOtherNamesMax).describe('What people also call it. Passengers find the place by these too.'),
+  "kind": zod.enum(['barangay', 'school', 'health', 'office', 'church', 'market', 'store', 'fuel', 'terminal', 'landmark', 'other']).describe('What a place is. Passengers can search for it too (\"school\", \"palengke\").'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "shown": zod.boolean().describe('False hides the place from passengers.')
+})
+
+export const updatePlaceResponseOneNameMin = 2;
+export const updatePlaceResponseOneNameMax = 100;
+
+export const updatePlaceResponseOneOtherNamesItemMax = 100;
+
+export const updatePlaceResponseOneOtherNamesMax = 10;
+
+
+
+export const UpdatePlaceResponse = zod.object({
+  "name": zod.string().min(updatePlaceResponseOneNameMin).max(updatePlaceResponseOneNameMax),
+  "otherNames": zod.array(zod.string().max(updatePlaceResponseOneOtherNamesItemMax)).max(updatePlaceResponseOneOtherNamesMax).describe('What people also call it. Passengers find the place by these too.'),
+  "kind": zod.enum(['barangay', 'school', 'health', 'office', 'church', 'market', 'store', 'fuel', 'terminal', 'landmark', 'other']).describe('What a place is. Passengers can search for it too (\"school\", \"palengke\").'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "shown": zod.boolean().describe('False hides the place from passengers.')
+}).and(zod.object({
+  "id": zod.number(),
+  "inServiceArea": zod.boolean().describe('False when no ride can start or end there; passengers then don\'t find the place.'),
+  "updatedAt": zod.coerce.date()
+}))
+
+
+/**
  * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
  * @summary The office number for the signed-in driver (approved or waiting)
  */

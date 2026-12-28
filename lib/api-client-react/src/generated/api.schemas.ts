@@ -694,6 +694,67 @@ export interface DriverOfficePhoneResponse {
   phone: string | null;
 }
 
+/**
+ * What a place is. Passengers can search for it too ("school", "palengke").
+ */
+export type PlaceKind = typeof PlaceKind[keyof typeof PlaceKind];
+
+
+export const PlaceKind = {
+  barangay: 'barangay',
+  school: 'school',
+  health: 'health',
+  office: 'office',
+  church: 'church',
+  market: 'market',
+  store: 'store',
+  fuel: 'fuel',
+  terminal: 'terminal',
+  landmark: 'landmark',
+  other: 'other',
+} as const;
+
+export interface PlaceBody {
+  /**
+     * @minLength 2
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * What people also call it. Passengers find the place by these too.
+     * @maxItems 10
+     * @items.maxLength 100
+     */
+  otherNames: string[];
+  kind: PlaceKind;
+  municipality: Municipality;
+  lat: number;
+  lon: number;
+  /** False hides the place from passengers. */
+  shown: boolean;
+}
+
+export type Place = PlaceBody & {
+  id: number;
+  /** False when no ride can start or end there; passengers then don't find the place. */
+  inServiceArea: boolean;
+  updatedAt: string;
+};
+
+/**
+ * The circle to show on the map, the service area or all of Apayao when none is set.
+ */
+export interface PlacesArea {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+}
+
+export interface PlacesResponse {
+  items: Place[];
+  area: PlacesArea;
+}
+
 export interface MunicipalityBody {
   municipality: Municipality;
 }
