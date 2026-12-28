@@ -20,7 +20,7 @@ import {
   type CancelActor,
 } from "./cancel-reasons";
 import { afterDriverShiftEnded, endDriverShift, markDriverAvailable, type EndShiftResult } from "./driver-availability";
-import { withDriverLock } from "./driver-lock";
+import { withDriverLock, type Transaction } from "./driver-lock";
 import { insertIncidentReport, notifyStaffOfIncident } from "./incidents";
 import { logger } from "./logger";
 import { sendPushToUser } from "./push";
@@ -67,29 +67,32 @@ function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<Cance
  * phone's `isMocked` on every point (the live route stores every mocked
  * point, unthrottled). A point counts when either its phone time or its
  * server arrival time is in the window, so a phone clock set back cannot
- * hide it. Runs outside the cancel transaction so a failure cannot abort it;
- * if the history can't be read, the check stays open and logs a warning.
+ * hide it. A step of its own inside the cancel transaction (a savepoint), so
+ * that a failure cannot abort it; if the history can't be read, the check stays
+ * open and logs a warning.
  */
-async function hasRecentMockedFix(driverId: string, now: Date): Promise<boolean> {
+async function hasRecentMockedFix(trx: Transaction, driverId: string, now: Date): Promise<boolean> {
   try {
     const since = new Date(now.getTime() - NO_SHOW_LOCATION_FRESH_MS);
     // History is kept for points under 24 h old; the bound keeps the index scan short.
     const oldest = new Date(now.getTime() - 24 * 60 * 60_000);
-    const [row] = await db
-      .select({ id: driverLocationPointsTable.id })
-      .from(driverLocationPointsTable)
-      .where(
-        and(
-          eq(driverLocationPointsTable.driverId, driverId),
-          gte(driverLocationPointsTable.capturedAt, oldest),
-          eq(driverLocationPointsTable.isMocked, true),
-          or(
-            gte(driverLocationPointsTable.capturedAt, since),
-            gte(driverLocationPointsTable.receivedAt, since),
+    const [row] = await trx.transaction((step) =>
+      step
+        .select({ id: driverLocationPointsTable.id })
+        .from(driverLocationPointsTable)
+        .where(
+          and(
+            eq(driverLocationPointsTable.driverId, driverId),
+            gte(driverLocationPointsTable.capturedAt, oldest),
+            eq(driverLocationPointsTable.isMocked, true),
+            or(
+              gte(driverLocationPointsTable.capturedAt, since),
+              gte(driverLocationPointsTable.receivedAt, since),
+            ),
           ),
-        ),
-      )
-      .limit(1);
+        )
+        .limit(1),
+    );
     return row !== undefined;
   } catch (err) {
     logger.warn({ err, driverId }, "No-show mock-location check unavailable; allowing");
@@ -176,9 +179,9 @@ async function cancelReadTrip(input: CancelTripInput, trip: Trip, retries: numbe
     if (noShow) {
       const { rows } = await trx.execute<{ now: Date | string }>(sql`select now() as now`);
       const now = new Date(rows[0]!.now);
-      const best = (await getBestDriverLocations([user.id])).get(user.id) ?? null;
+      const best = (await getBestDriverLocations([user.id], trx)).get(user.id) ?? null;
       // Only the phone can fake its GPS; a vehicle tracker's fix is trusted.
-      const mocked = best?.source === "smartphone_gps" ? await hasRecentMockedFix(user.id, now) : false;
+      const mocked = best?.source === "smartphone_gps" ? await hasRecentMockedFix(trx, user.id, now) : false;
       const position = best ? { ...best, mocked } : null;
       const check = canCancelAsNoShow(trip, position, now);
       if (!check.ok && check.code === "NO_SHOW_LOCATION_MOCKED") {

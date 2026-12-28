@@ -346,21 +346,32 @@ export async function raiseSos(
 /** Does not keep the process alive: when the server stops, a second try that still waits is given up. */
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref(); });
 
-/** Without this list nobody at all is told, so a short trouble of the database gets two more tries. */
-const STAFF_RETRY_MS = 3_000;
+/** The waits grow by 3 seconds each time, so 100 tries take about four hours. */
+const DATABASE_TRIES = 100;
+const DATABASE_RETRY_MS = 3_000;
 
-async function officeStaff(wait: (ms: number) => Promise<void>) {
-  for (let triesLeft = 2; ; triesLeft--) {
+/** Nobody at all is told about an SOS without an answer of the database, so its trouble is waited out. */
+async function keepAsking<T>(ask: () => Promise<T>, wait: (ms: number) => Promise<void>): Promise<T> {
+  for (let tries = 1; ; tries++) {
     try {
-      return await db
-        .select({ id: usersTable.id, role: usersTable.role, municipality: usersTable.municipality, email: usersTable.email })
-        .from(usersTable)
-        .where(and(inArray(usersTable.role, ["admin", "superadmin", "municipal_admin"]), eq(usersTable.isActive, true)));
+      return await ask();
     } catch (err) {
-      if (triesLeft === 0) throw err;
-      await wait(STAFF_RETRY_MS);
+      if (tries === DATABASE_TRIES) throw err;
+      logger.warn({ err, tries }, "The database does not answer: the office can't be told about an SOS yet");
+      await wait(tries * DATABASE_RETRY_MS);
     }
   }
+}
+
+const officeStaff = () =>
+  db
+    .select({ id: usersTable.id, role: usersTable.role, municipality: usersTable.municipality, email: usersTable.email })
+    .from(usersTable)
+    .where(and(inArray(usersTable.role, ["admin", "superadmin", "municipal_admin"]), eq(usersTable.isActive, true)));
+
+async function isStillOpen(sosId: number): Promise<boolean> {
+  const [row] = await db.select({ status: incidentReportsTable.status }).from(incidentReportsTable).where(eq(incidentReportsTable.id, sosId));
+  return row != null && isSosOpen(row.status);
 }
 
 /**
@@ -372,7 +383,9 @@ async function officeStaff(wait: (ms: number) => Promise<void>) {
  */
 export async function notifyStaffOfSos(sosId: number, notify: SosNotice, wait: (ms: number) => Promise<void> = pause): Promise<void> {
   try {
-    const staff = await officeStaff(wait);
+    let late = false;
+    const staff = await keepAsking(officeStaff, (ms) => ((late = true), wait(ms)));
+    if (late && !(await keepAsking(() => isStillOpen(sosId), wait))) return;
     const recipients = sosPushRecipients(staff, notify.municipality);
     const message = sosPushMessage({ driverName: notify.driverName, plate: notify.plate, incidentId: sosId });
     await Promise.all([
@@ -384,15 +397,20 @@ export async function notifyStaffOfSos(sosId: number, notify: SosNotice, wait: (
   }
 }
 
-/** An SOS that is older than this is not news: the admin page has been ringing for it all the time. */
-const MISSED_SOS_MS = 15 * 60_000;
+/**
+ * An SOS without a line about its emails is one after which the server was
+ * away, and then the admin page could not ring for it either. After this time
+ * it is too late to send help.
+ */
+const MISSED_SOS_MS = 12 * 60 * 60_000;
 
 /**
  * Once, when the server has started. An update or a crash can hit after an SOS
  * was saved and before the office was told, and the driver's app does not send
  * it again: the server has it. Such an SOS has no line in the audit log about
  * its emails. One that came after `startedAt` is told by its own request.
- * Never throws.
+ * After a crash of the whole computer the database starts later than this
+ * server: it is waited for. Never throws.
  */
 export async function notifyStaffOfMissedSos(startedAt = new Date(), wait: (ms: number) => Promise<void> = pause): Promise<void> {
   try {
@@ -406,27 +424,29 @@ export async function notifyStaffOfMissedSos(startedAt = new Date(), wait: (ms: 
           sql`${auditLogsTable.metadata}->>'incidentId' = ${incidentReportsTable.id}::text`,
         ),
       );
-    const missed = await db
-      .select({
-        id: incidentReportsTable.id,
-        driverId: incidentReportsTable.reporterId,
-        driverName: usersTable.fullName,
-        plate: incidentReportsTable.vehiclePlate,
-        municipality: driverProfilesTable.municipality,
-        raisedAt: incidentReportsTable.createdAt,
-      })
-      .from(incidentReportsTable)
-      .innerJoin(usersTable, eq(usersTable.id, incidentReportsTable.reporterId))
-      .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, incidentReportsTable.reporterId))
-      .where(
-        and(
-          isSos,
-          eq(incidentReportsTable.status, "open"),
-          gte(incidentReportsTable.createdAt, new Date(startedAt.getTime() - MISSED_SOS_MS)),
-          lte(incidentReportsTable.createdAt, startedAt),
-          notExists(told),
-        ),
-      );
+    const findMissed = () =>
+      db
+        .select({
+          id: incidentReportsTable.id,
+          driverId: incidentReportsTable.reporterId,
+          driverName: usersTable.fullName,
+          plate: incidentReportsTable.vehiclePlate,
+          municipality: driverProfilesTable.municipality,
+          raisedAt: incidentReportsTable.createdAt,
+        })
+        .from(incidentReportsTable)
+        .innerJoin(usersTable, eq(usersTable.id, incidentReportsTable.reporterId))
+        .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, incidentReportsTable.reporterId))
+        .where(
+          and(
+            isSos,
+            eq(incidentReportsTable.status, "open"),
+            gte(incidentReportsTable.createdAt, new Date(startedAt.getTime() - MISSED_SOS_MS)),
+            lte(incidentReportsTable.createdAt, startedAt),
+            notExists(told),
+          ),
+        );
+    const missed = await keepAsking(findMissed, wait);
     await Promise.all(
       missed.map(({ id, ...notice }) => {
         logger.warn({ sosId: id }, "The office was not told about this SOS before the restart: telling it now");
@@ -453,10 +473,7 @@ async function emailStaffOfSos(sosId: number, notify: SosNotice, addresses: stri
         codes.push(mailErrorCode(err));
         throw err;
       }),
-    stillOpen: async () => {
-      const [row] = await db.select({ status: incidentReportsTable.status }).from(incidentReportsTable).where(eq(incidentReportsTable.id, sosId));
-      return row != null && isSosOpen(row.status);
-    },
+    stillOpen: () => isStillOpen(sosId),
     wait,
   });
   if (codes.length) logger.warn({ sosId, ...result, codes }, "An email about an SOS failed");

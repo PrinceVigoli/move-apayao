@@ -59,15 +59,19 @@ async function enqueueReceipts(receipts: PendingReceipt[]): Promise<void> {
   }
 }
 
-/** Best-effort notification delivery. A push outage never breaks a trip. */
+/**
+ * Best-effort notification delivery. A push outage never breaks a trip. Never
+ * throws: many callers do not wait for it, and an error that nobody looks at
+ * ends the whole server.
+ */
 export async function sendPushToUser(userId: string, message: PushMessage): Promise<void> {
-  const rows = await db
-    .select({ token: devicePushTokensTable.token })
-    .from(devicePushTokensTable)
-    .where(eq(devicePushTokensTable.userId, userId));
-  if (rows.length === 0) return;
-
   try {
+    const rows = await db
+      .select({ token: devicePushTokensTable.token })
+      .from(devicePushTokensTable)
+      .where(eq(devicePushTokensTable.userId, userId));
+    if (rows.length === 0) return;
+
     const response = await expoRequest(
       EXPO_PUSH_URL,
       rows.map(({ token }) => ({

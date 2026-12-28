@@ -10,7 +10,7 @@ const words = (email: OfficeEmail) => email.html.replace(/<[^>]+>/g, " ").replac
 const links = (email: OfficeEmail) => [...email.html.matchAll(/<a\s[^>]*href="([^"]*)"[^>]*>\s*([^<]*?)\s*<\/a>/g)].map(([, href, label]) => [label, href]);
 
 test("the email says when the SOS came in and leads to it", () => {
-  const email = sosEmail({ raisedAt: PRESSED, url: SOS_URL });
+  const email = sosEmail({ raisedAt: PRESSED, url: SOS_URL }, new Date("2026-12-28T15:59:00Z"));
   const [heading, first, small] = [
     "SOS from a driver",
     // Not "pressed at": without signal a phone sends it later.
@@ -29,6 +29,12 @@ test("without the address of the admin page the email says where to look", () =>
   assert.match(words(email), / Open the admin page and look at SOS alerts\. /);
   assert.deepEqual(links(email), []);
   assert.doesNotMatch(email.text + email.html, /https?:|null|undefined/);
+});
+
+test("an SOS from yesterday, told only now because the server was away: the subject says the day", () => {
+  // One minute past midnight in Manila.
+  const { subject } = sosEmail({ raisedAt: PRESSED, url: SOS_URL }, new Date("2026-12-28T16:01:00Z"));
+  assert.equal(subject, "SOS from a driver, 28 Dec, 6:05 PM");
 });
 
 test("the test email can't be taken for a real one, and says what to do when it was in Spam", () => {
@@ -55,7 +61,7 @@ test("the time is the one of Manila, with a normal blank before AM and PM", () =
     ["2026-09-05T04:07:00Z", "12:07 PM", "5 Sep 2026"],
     ["2026-06-30T23:59:59Z", "7:59 AM", "1 Jul 2026"],
   ] as const) {
-    const email = sosEmail({ raisedAt: new Date(at), url: SOS_URL });
+    const email = sosEmail({ raisedAt: new Date(at), url: SOS_URL }, new Date(at));
     assert.equal(email.subject, `SOS from a driver, ${clock}`);
     assert.ok(email.text.includes(`An SOS from a driver came in at ${clock} on ${day}.`), email.text);
     assert.doesNotMatch(email.subject + email.text + email.html, /[\u00a0\u202f]/);

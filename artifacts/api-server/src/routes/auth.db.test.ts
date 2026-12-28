@@ -9,12 +9,18 @@ let kit: AccountKit;
 
 /** What the mail server was asked to send. It is played here: nothing leaves the computer. */
 const mails: { to: string; text: string }[] = [];
+let refusal: string | null = null;
 
 before(async () => {
   if (skip) return;
   // The mailer reads these once, before its first email.
   Object.assign(process.env, { SMTP_HOST: "smtp.test", SMTP_USER: "office", SMTP_PASS: "made-up" });
-  nodemailer.createTransport = (() => ({ sendMail: async (mail: (typeof mails)[number]) => { mails.push(mail); } })) as never;
+  nodemailer.createTransport = (() => ({
+    sendMail: async (mail: (typeof mails)[number]) => {
+      if (refusal) throw Object.assign(new Error("no"), { code: refusal });
+      mails.push(mail);
+    },
+  })) as never;
   kit = await createAccountKit();
 });
 after(async () => {
@@ -170,6 +176,22 @@ test("after three links in an hour no fourth email goes out, and the third link 
   await kit.db.execute(kit.sql`update password_reset_tokens set created_at = created_at - interval '1 hour' where user_id = ${person.id}`);
   await askForLink(person.email);
   assert.deepEqual(await linksOf(person), [false, false, false, true], "an hour later there is a new one");
+});
+
+test("a link whose email never left is not counted, and the one from before works until a newer one has left", { skip }, async (t) => {
+  t.after(() => { refusal = null; });
+  const person = await kit.createAccount("admin");
+  mails.length = 0;
+  await askForLink(person.email);
+  refusal = "ECONNECTION";
+  for (let i = 0; i < 4; i++) await askForLink(person.email);
+  assert.deepEqual(await linksOf(person), [true], "the first link, and nothing else");
+  refusal = null;
+  await askForLink(person.email);
+  assert.deepEqual(await linksOf(person), [false, true]);
+  refusal = "EENVELOPE";
+  for (let i = 0; i < 3; i++) await askForLink(person.email);
+  assert.deepEqual(await linksOf(person), [false, true, true], "an address that the mail server refuses is tried three times an hour, too");
 });
 
 test("requests for a link that come at the same moment are counted too", { skip }, async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import { signInText } from "./app-variant";
 import { logger } from "./logger";
-import { mailAllowance, ordinaryEmailsPerDay } from "./mail-allowance";
+import { mailAllowance, OFFICE_LINKS_PER_DAY, ordinaryEmailsPerDay } from "./mail-allowance";
 import type { OfficeEmail } from "./sos-email";
 
 /**
@@ -63,23 +63,27 @@ export function mailErrorCode(err: unknown): string {
   return typeof code === "string" ? code : "unknown";
 }
 
-let _mayGoOut: ((now: number) => boolean) | null = null;
+let _day: ReturnType<typeof mailAllowance> | null = null;
+const emailsOfTheDay = () => (_day ??= mailAllowance(ordinaryEmailsPerDay(process.env.SMTP_DAILY_LIMIT)));
+const officeLinksOfTheDay = mailAllowance(OFFICE_LINKS_PER_DAY);
 
 /**
  * Every email that is not about an SOS goes out through here. When the
  * ordinary emails of the day are used up it throws, as if the mail server had
- * refused. A try that the mail server refuses is counted too.
+ * refused; a link for an `office` account has some more. A try that the mail
+ * server refuses is counted too.
  */
-async function sendOrdinaryEmail(transport: Transporter, mail: SendMailOptions): Promise<void> {
-  _mayGoOut ??= mailAllowance(ordinaryEmailsPerDay(process.env.SMTP_DAILY_LIMIT));
-  if (!_mayGoOut(Date.now())) {
+async function sendOrdinaryEmail(transport: Transporter, mail: SendMailOptions, { office = false } = {}): Promise<void> {
+  const now = Date.now();
+  if (!emailsOfTheDay().mayGoOut(now) && !(office && officeLinksOfTheDay.mayGoOut(now))) {
     logger.error("An email was not sent: the last emails of the day are kept for an SOS (SMTP_DAILY_LIMIT)");
     throw new Error("The last emails of the day are kept for an SOS");
   }
   await transport.sendMail(mail);
 }
 
-export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {
+/** `office`: the link is for an account that signs in on the admin page. */
+export async function sendPasswordResetEmail(to: string, resetUrl: string, options: { office?: boolean } = {}): Promise<void> {
   const transport = getTransport();
 
   if (!transport) {
@@ -123,7 +127,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
         </p>
       </div>
     `,
-  });
+  }, options);
 }
 
 /**
@@ -155,12 +159,14 @@ export async function sendTripReceiptEmail(
  * An email to one admin about an SOS, or the test of it. Marked as important,
  * the test too, so that both take the same way. Each has a number of its own:
  * without it Gmail puts mails with the same subject behind each other, and a
- * second SOS could be overlooked. Never held back by the count of the day.
+ * second SOS could be overlooked. Never held back by the count of the day, but
+ * counted: after many of them the ordinary emails stop earlier.
  * Throws without a mail account and when the mail server refuses.
  */
 export async function sendOfficeEmail(to: string, email: OfficeEmail): Promise<void> {
   const transport = getTransport();
   if (!transport) throw new Error("SMTP not configured");
+  emailsOfTheDay().wentOut(Date.now());
   await transport.sendMail({
     from: process.env.SMTP_FROM ?? process.env.SMTP_USER!,
     to,

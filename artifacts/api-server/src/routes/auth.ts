@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
@@ -17,7 +17,8 @@ import {
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parsePagination } from "../lib/http";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { sensitiveActionLimiter, signInAddressLimiter, signInLimiter } from "../lib/rate-limit";
+import { WHOLE_PHONE, normaliseEmail, normalisePhone, signInSearch } from "../lib/sign-in";
 import { defaultCapacityForVehicleType } from "../lib/vehicle-capacity";
 import {
   issueSession,
@@ -30,7 +31,7 @@ import {
   STAFF_REFRESH_COOKIE,
 } from "../lib/tokens";
 import { adminSiteUrl } from "../lib/admin-site";
-import { sendPasswordResetEmail } from "../lib/mailer";
+import { mailErrorCode, sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
@@ -102,35 +103,12 @@ async function auditOfficePassword(trx: Pick<typeof db, "insert">, userId: strin
   await trx.insert(auditLogsTable).values({ actorUserId: userId, targetUserId: userId, action: "user.password_changed", metadata: { via } });
 }
 
-/** At least 7 digits, whatever stands between them. */
-const WHOLE_PHONE = /(\d\D*){7}/;
-
 const phoneSchema = z
   .string()
   .trim()
   .regex(WHOLE_PHONE, "Type the whole phone number.")
   .max(20)
   .regex(/^[0-9+\-\s()]+$/, "Phone number contains invalid characters");
-
-/** Stored normalised so "0908 924 9750" and "09089249750" are one account. */
-function normalisePhone(phone: string): string {
-  return phone.replace(/[^\d+]/g, "");
-}
-
-function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-/**
- * What a sign-in searches by: one thing only. The digits in an email address
- * never count as a phone number: an account with that phone, or with an empty
- * one, would be found in place of the right one. Null: no account is searched.
- */
-export function signInSearch(identifier: string): { by: "email" | "phone"; value: string } | null {
-  if (identifier.includes("@")) return { by: "email", value: normaliseEmail(identifier) };
-  const phone = normalisePhone(identifier);
-  return WHOLE_PHONE.test(phone) ? { by: "phone", value: phone } : null;
-}
 
 /** The password hash must never leave the server, even to the account owner. */
 function publicUser(u: typeof usersTable.$inferSelect) {
@@ -363,7 +341,7 @@ const LoginBody = z.object({
  * caller "no such account" versus "wrong password" hands them a way to
  * enumerate who is registered.
  */
-router.post("/auth/login", sensitiveActionLimiter, async (req, res): Promise<void> => {
+router.post("/auth/login", signInAddressLimiter, signInLimiter, async (req, res): Promise<void> => {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request" });
@@ -467,8 +445,8 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
   try {
     const session = await rotateRefreshToken(
       rawToken,
-      async (userId) => {
-        const [u] = await db
+      async (userId, on) => {
+        const [u] = await on
           .select({
             id: usersTable.id,
             email: usersTable.email,
@@ -547,6 +525,39 @@ router.post("/auth/logout-all", requireAuth, async (req, res): Promise<void> => 
 const ForgotBody = z.object({ email: z.string().email() });
 
 /**
+ * Sends the email with a new link. Only when it has left do the older links
+ * stop working: until then the one from before still helps. A link that never
+ * left is taken away again, so that it does not count for the hour. It does
+ * count when the mail server refuses the address: it would refuse it again.
+ */
+async function sendNewLink(
+  user: { id: string; email: string; role: string },
+  linkId: string,
+  resetUrl: string,
+  log: Pick<Request["log"], "error">,
+): Promise<void> {
+  try {
+    await sendPasswordResetEmail(user.email, resetUrl, { office: DASHBOARD_ROLES.has(user.role) });
+  } catch (err) {
+    const code = mailErrorCode(err);
+    log.error({ userId: user.id, code }, "Failed to send password reset email");
+    if (code !== "EENVELOPE") await db.delete(passwordResetTokensTable).where(eq(passwordResetTokensTable.id, linkId));
+    return;
+  }
+  await db
+    .update(passwordResetTokensTable)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(passwordResetTokensTable.userId, user.id),
+        isNull(passwordResetTokensTable.usedAt),
+        // Of two that leave at the same moment the newer one goes on working.
+        sql`${passwordResetTokensTable.createdAt} < (select created_at from password_reset_tokens where id = ${linkId})`,
+      ),
+    );
+}
+
+/**
  * POST /api/auth/forgot-password
  *
  * Always returns the same 200 response whether or not the address is
@@ -566,7 +577,7 @@ router.post("/auth/forgot-password", sensitiveActionLimiter, async (req, res): P
 
   if (user && user.isActive) {
     const rawToken = randomBytes(32).toString("base64url");
-    const newLink = await db.transaction(async (trx) => {
+    const linkId = await db.transaction(async (trx) => {
       // The account is locked before its links, as when a link is used:
       // requests that come together are counted one after the other.
       await trx
@@ -584,36 +595,28 @@ router.post("/auth/forgot-password", sensitiveActionLimiter, async (req, res): P
           ),
         );
       // Nothing is written, so the newest link still works.
-      if (lastHour!.links >= PASSWORD_RESETS_PER_HOUR) return false;
+      if (lastHour!.links >= PASSWORD_RESETS_PER_HOUR) return null;
 
-      // Only the newest reset email remains usable. This prevents an older
-      // link from unexpectedly changing the password after a newer request.
-      await trx
-        .update(passwordResetTokensTable)
-        .set({ usedAt: new Date() })
-        .where(
-          and(
-            eq(passwordResetTokensTable.userId, user.id),
-            isNull(passwordResetTokensTable.usedAt),
-          ),
-        );
-      await trx.insert(passwordResetTokensTable).values({
-        userId: user.id,
-        tokenHash: hashToken(rawToken),
-        expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
-      });
-      return true;
+      const [link] = await trx
+        .insert(passwordResetTokensTable)
+        .values({
+          userId: user.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+        })
+        .returning({ id: passwordResetTokensTable.id });
+      return link!.id;
     });
 
-    if (newLink) {
+    if (linkId) {
       const base =
         process.env.PASSWORD_RESET_URL_BASE ?? "https://moveapayao.gov.ph/reset-password";
       const resetUrl = `${base}?token=${rawToken}`;
 
       // Do not wait for SMTP only for known accounts: that would disclose
       // account existence through response timing.
-      void sendPasswordResetEmail(user.email, resetUrl).catch((err) => {
-        req.log.error({ err }, "Failed to send password reset email");
+      void sendNewLink(user, linkId, resetUrl, req.log).catch((err) => {
+        req.log.error({ err }, "The links for a new password of this account could not be brought up to date");
       });
     } else {
       req.log.warn({ userId: user.id }, "No new password link: this account had enough of them in the last hour");

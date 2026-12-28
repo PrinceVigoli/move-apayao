@@ -122,6 +122,27 @@ test("a thief with an old token is thrown out when the phone renews its own", { 
   }
 });
 
+test("after a new password the other devices are out, each for itself: the new session of the office stays", { skip }, async () => {
+  const t = await setup("admin");
+  try {
+    const phone = await t.tokens.issueSession(t.user);
+    const lost = await t.tokens.issueSession(t.user);
+    await t.tokens.rotateRefreshToken(lost.refreshToken, t.lookupUser); // the answer never arrived
+    await t.tokens.revokeAllUserSessions(t.user.id);
+    const office = await t.tokens.issueSession(t.user);
+    for (const old of [phone, lost, phone]) {
+      await assert.rejects(
+        t.tokens.rotateRefreshToken(old.refreshToken, t.lookupUser),
+        (err: unknown) => err instanceof t.tokens.RefreshTokenError && err.userId === undefined,
+      );
+    }
+    assert.equal(await t.liveCount(), 1);
+    assert.ok((await t.tokens.rotateRefreshToken(office.refreshToken, t.lookupUser)).refreshToken);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("a retry after the grace window is a replay and revokes every session", { skip }, async () => {
   const t = await setup();
   try {

@@ -70,7 +70,7 @@ test("the province and the driver's town get the push and the email, another tow
 test("the email leads to this SOS and names neither the driver nor the plate nor the town", async (t) => {
   await office(t).tell();
   for (const { subject, text, html } of mails) {
-    assert.equal(subject, "SOS from a driver, 6:05 PM");
+    assert.equal(subject, "SOS from a driver, 28 Dec, 6:05 PM");
     assert.ok(text.includes("https://admin.example.com/sos/12\n") && html.includes('href="https://admin.example.com/sos/12"'));
     assert.doesNotMatch(subject + text + html, /Wilma|Accad|ABC|Luna/);
   }
@@ -117,32 +117,52 @@ test("push and email do not wait for each other", async (t) => {
 });
 
 test("nothing throws when the database is away, before or after the emails", async (t) => {
-  for (const [broken, sent, waits] of [[/from "users"/, 0, [3_000, 3_000]], [/device_push_tokens/, 3, []], [/insert into "audit_logs"/, 3, []]] as const) {
+  for (const [broken, sent, waits] of [[/from "users"/, 0, 99], [/device_push_tokens/, 3, 0], [/insert into "audit_logs"/, 3, 0]] as const) {
     const o = office(t, { broken });
     await o.tell();
-    assert.deepEqual([mails.length, o.waits], [sent, waits], String(broken));
+    assert.deepEqual([mails.length, o.waits.length], [sent, waits], String(broken));
     t.mock.restoreAll();
   }
 });
 
-test("a short trouble of the database does not leave the office without the SOS", async (t) => {
-  const o = office(t, { broken: /from "users"/, brokenTimes: 2 });
+test("a trouble of the database, short or for hours, does not leave the office without the SOS", async (t) => {
+  const HOUR = 60 * 60_000;
+  for (const [brokenTimes, atLeast, atMost] of [[2, 9_000, 9_000], [90, 3 * HOUR, 4 * HOUR]] as const) {
+    const o = office(t, { broken: /from "users"/, brokenTimes });
+    await o.tell();
+    assert.deepEqual([mails.map((mail) => mail.to), o.pushed], [MAILED, TOLD]);
+    const waited = o.waits.reduce((sum, ms) => sum + ms, 0);
+    assert.ok(waited >= atLeast && waited <= atMost, String(waited));
+    assert.ok(Math.max(...o.waits) <= 5 * 60_000, "never longer than five minutes at once");
+    assert.ok(o.logs.every(([level]) => level === "warn"));
+    t.mock.restoreAll();
+  }
+});
+
+test("when the database is back and the SOS is over by then, nobody is called any more", async (t) => {
+  const o = office(t, { broken: /from "users"/, brokenTimes: 2, status: "resolved" });
   await o.tell();
-  assert.deepEqual([mails.map((mail) => mail.to), o.pushed, o.waits, o.logs], [MAILED, TOLD, [3_000, 3_000], []]);
+  assert.deepEqual([mails.length, o.pushed, o.audits], [0, [], []]);
 });
 
 test("nobody can be told: that stands in the log as an error, with the number of the SOS", async (t) => {
   const o = office(t, { broken: /from "users"/ });
   await o.tell();
-  assert.deepEqual(o.logs.map(([level, facts]) => [level, (facts as { sosId: number }).sosId]), [["error", 12]]);
+  assert.deepEqual(o.logs.filter(([level]) => level === "error").map(([, facts]) => (facts as { sosId: number }).sosId), [12]);
 });
 
 test("after a restart in the middle the office is told about the SOS it has not heard of", async (t) => {
   const o = office(t, { missed: [[31, DRIVER, "Wilma Accad", "ABC 123", "Luna", "2026-12-28 10:05:00+00"]] });
   await o.afterRestart();
   assert.deepEqual([mails.map((mail) => mail.to), o.pushed], [MAILED, TOLD]);
-  assert.ok(mails.every(({ subject, text }) => subject === "SOS from a driver, 6:05 PM" && text.includes("https://admin.example.com/sos/31\n")));
+  assert.ok(mails.every(({ subject, text }) => subject === "SOS from a driver, 28 Dec, 6:05 PM" && text.includes("https://admin.example.com/sos/31\n")));
   assert.deepEqual(o.audits.map(audit), [{ people: 2, action: "sos.emailed", incidentId: 31, sent: 3, failed: 0 }]);
+});
+
+test("after a crash of the whole computer the database starts later than the server: the office is told when it is up", async (t) => {
+  const o = office(t, { broken: /not exists/, brokenTimes: 20, missed: [[31, DRIVER, "Wilma Accad", "ABC 123", "Luna", "2026-12-28 10:05:00+00"]] });
+  await o.afterRestart();
+  assert.deepEqual([mails.map((mail) => mail.to), o.pushed], [MAILED, TOLD]);
 });
 
 test("after a restart without such an SOS nobody is told anything, and a database that is away stops nothing", async (t) => {

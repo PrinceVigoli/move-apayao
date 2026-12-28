@@ -95,10 +95,15 @@ export function eligibleDriver(options: EligibilityOptions = {}): SQL | null {
  * spatial candidate index and may contain stale members after a network
  * failure, process crash, approval change, or expired subscription.
  */
-export async function getEligibleDriverProfiles(driverIds: string[], options: EligibilityOptions = {}) {
+export async function getEligibleDriverProfiles(
+  driverIds: string[],
+  options: EligibilityOptions = {},
+  /** Inside a transaction: its own connection, so that it does not wait for a second one. */
+  reader: Pick<typeof db, "select"> = db,
+) {
   const eligible = eligibleDriver(options);
   if (driverIds.length === 0 || !eligible) return [];
-  return db
+  return reader
     .select({
       userId: driverProfilesTable.userId,
       capacity: driverProfilesTable.capacity,

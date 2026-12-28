@@ -44,8 +44,8 @@ test("a mail server that hangs is given up within half a minute", () => {
   assert.deepEqual({ connectionTimeout, greetingTimeout, socketTimeout }, { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 });
 });
 
-test("the other emails stop 100 before the mail account is used up for the day, those about an SOS never", async (t) => {
-  process.env.SMTP_DAILY_LIMIT = "103";
+test("the other emails stop while enough of the day is left for an SOS, those about an SOS never", async (t) => {
+  process.env.SMTP_DAILY_LIMIT = "6";
   t.after(() => { delete process.env.SMTP_DAILY_LIMIT; });
   const lines: unknown[][] = [];
   t.mock.method(logger, "error", (...line: unknown[]) => { lines.push(line); });
@@ -68,6 +68,32 @@ test("the other emails stop 100 before the mail account is used up for the day, 
   const email = { subject: "SOS from a driver, 6:05 PM", text: "SOS from a driver", html: "<h2>SOS from a driver</h2>" };
   for (let i = 0; i < 100; i++) await mailer.sendOfficeEmail("rosa@example.test", email);
   assert.equal(mails.splice(0).length, 100);
+});
+
+test("when the day is used up an office account still gets its password link: who can't sign in sees no SOS", async (t) => {
+  process.env.SMTP_DAILY_LIMIT = "4";
+  t.after(() => { delete process.env.SMTP_DAILY_LIMIT; });
+  t.mock.method(logger, "error", () => {});
+  const mailer = await import("./mailer?office-links" as "./mailer");
+  const link = "https://www.example.test/reset-password?token=made-up";
+  const count = async (times: number, send: () => Promise<void>) => {
+    for (let i = 0; i < times; i++) await send().catch(() => {});
+    return mails.splice(0).length;
+  };
+  assert.equal(await count(5, () => mailer.sendPasswordResetEmail("ana@example.test", link)), 2);
+  assert.equal(await count(25, () => mailer.sendPasswordResetEmail("rosa@example.test", link, { office: true })), 20, "twenty in a day, so that the rest stays for an SOS");
+});
+
+test("many SOS in a day: the other emails stop earlier, so that the last ones stay for an SOS", async (t) => {
+  process.env.SMTP_DAILY_LIMIT = "8";
+  t.after(() => { delete process.env.SMTP_DAILY_LIMIT; });
+  t.mock.method(logger, "error", () => {});
+  const mailer = await import("./mailer?many-sos" as "./mailer");
+  for (let i = 0; i < 3; i++) await mailer.sendOfficeEmail("rosa@example.test", { subject: "SOS", text: "SOS", html: "<p>SOS</p>" });
+  const link = "https://www.example.test/reset-password?token=made-up";
+  await mailer.sendPasswordResetEmail("ana@example.test", link);
+  await assert.rejects(mailer.sendPasswordResetEmail("ana@example.test", link), /kept for an SOS/);
+  assert.equal(mails.splice(0).length, 4);
 });
 
 test("the email with the password link says that an older one stops working", async () => {

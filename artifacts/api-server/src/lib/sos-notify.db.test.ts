@@ -75,20 +75,28 @@ async function setup() {
       signal: AbortSignal.timeout(5_000),
     });
 
+  const raised: number[] = [];
   return {
     driver, admin, lunaAdmin, others,
     raise: async () => {
       const res = await post("");
       assert.equal(res.status, 201);
-      return ((await res.json()) as { sos: { id: number } }).sos.id;
+      const { sos } = (await res.json()) as { sos: { id: number } };
+      raised.push(sos.id);
+      return sos.id;
     },
     cancel: async (id: number) => assert.equal((await post(`/${id}/cancel`)).status, 200),
     /** As if the server had stopped before the office was told. */
     forget: () => db.execute(sql`delete from audit_logs where action = 'sos.emailed' and target_user_id = ${driver.id}`),
     /** As if the SOS had come this many minutes ago. */
     older: (id: number, minutes: number) => db.execute(sql`update incident_reports set created_at = now() - make_interval(mins => ${minutes}) where id = ${id}`),
-    /** Who of this office got an email. The database may hold more admins. */
-    mailed: () => mails.map(({ to }) => to).filter((to) => [admin, lunaAdmin, ...others].some(({ email }) => email === to)).sort(),
+    /** Who of this office got an email about an SOS of this driver. The database may hold more admins, and the SOS of another test. */
+    mailed: () =>
+      mails
+        .filter(({ text }) => raised.some((id) => text.includes(`/sos/${id}\n`)))
+        .map(({ to }) => to)
+        .filter((to) => [admin, lunaAdmin, ...others].some(({ email }) => email === to))
+        .sort(),
     /** The audit rows about the emails, oldest first. */
     emailed: async () => (await db.execute<{ actor: string; metadata: { incidentId: number; sent: number; failed: number } }>(sql`
       select actor_user_id as actor, metadata from audit_logs where action = 'sos.emailed' and target_user_id = ${driver.id} order by id`)).rows,
@@ -118,7 +126,7 @@ test("the phone has its answer while the emails are still on their way; push and
       const phones = [t.admin, t.lunaAdmin, ...t.others].map((user) => `ExponentPushToken[${user.id}]`);
       const rang = (await pushes.next(2)).map(({ to }) => to).filter((to) => phones.includes(to));
       assert.deepEqual(new Set(rang), new Set(phones.slice(0, 2)));
-      for (const { subject, text, html } of mails) {
+      for (const { subject, text, html } of mails.filter(({ to }) => [t.admin.email, t.lunaAdmin.email].includes(to))) {
         assert.match(subject, /^SOS from a driver, \d{1,2}:\d\d [AP]M$/);
         assert.ok(text.includes(`https://admin.example.com/sos/${id}\n`));
         assert.doesNotMatch(text + html, /Wilma|Accad|ABC|Luna/);
@@ -162,9 +170,11 @@ test("after a restart the office is told about the SOS it has not heard of, once
     assert.deepEqual(await afterRestart(), everybody);
     assert.deepEqual(await afterRestart(), [], "once");
     await t.forget();
-    await t.older(id, 16);
+    await t.older(id, 12 * 60 + 1);
     assert.deepEqual(await afterRestart(), [], "too old");
-    await t.older(id, 14);
+    await t.older(id, 12 * 60 - 1);
+    assert.deepEqual(await afterRestart(), everybody, "the server was away all night");
+    await t.forget();
     await t.cancel(id);
     assert.deepEqual(await afterRestart(), [], "closed");
   });

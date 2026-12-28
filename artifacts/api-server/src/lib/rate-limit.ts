@@ -1,11 +1,12 @@
 import { rateLimit, type RateLimitRequestHandler } from "express-rate-limit";
-import { RedisStore } from "rate-limit-redis";
 import { getRedis } from "./redis";
+import { RateLimitStore, askRedis } from "./rate-limit-store";
 import { logger } from "./logger";
 import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
+import { signInRateKey } from "./sign-in";
 import { isOfficeSosRequest, isSosLimiterExempt } from "./sos";
-import { STAFF_REFRESH_COOKIE } from "./tokens";
+import { STAFF_REFRESH_COOKIE, verifyAccessToken } from "./tokens";
 import { publicShareRateKey } from "./trip-share";
 import { readWellnessDeviceAuthorization, wellnessIngestRateKey } from "./wellness";
 
@@ -24,17 +25,19 @@ if (!REDIS_CONFIGURED) {
   );
 }
 
+const sendToRedis = askRedis((...args) => getRedis().call(...args));
+
 /**
  * Rate limiter factory. Backed by Redis when available so limits are shared
  * across all server instances instead of resetting per process; falls back
- * to an in-memory store otherwise (see note above).
+ * to an in-memory store otherwise (see note above), also while Redis is away.
  */
 function makeLimiter(
   namespace: string,
   windowMs: number,
   limit: number,
   /** true: per signed-in user (IP fallback); a function: a custom key; false: per IP. */
-  byUser: boolean | ((req: Request) => string) = false,
+  byUser: boolean | ((req: Request) => string | Promise<string>) = false,
   /** JSON body for the 429, or a function that makes it; omitted, the library's default text is kept. */
   limitedBody?: Record<string, unknown> | ((req: Request) => Record<string, unknown>),
   /** Requests this limiter never counts or blocks. */
@@ -48,14 +51,10 @@ function makeLimiter(
     standardHeaders: true,
     legacyHeaders: false,
     store: REDIS_CONFIGURED
-      ? new RedisStore({
-          // Multiple limiters run on sensitive routes. A unique prefix keeps
-          // the API-wide counter separate from the stricter auth/money counter
-          // and prevents one request from incrementing the same Redis key twice.
-          prefix: `move-apayao:rate-limit:${namespace}:`,
-          sendCommand: (...args: [string, ...string[]]) =>
-            getRedis().call(...args) as Promise<any>,
-        })
+      ? // Multiple limiters run on sensitive routes. A unique prefix keeps
+        // the API-wide counter separate from the stricter auth/money counter
+        // and prevents one request from incrementing the same Redis key twice.
+        new RateLimitStore(`move-apayao:rate-limit:${namespace}:`, sendToRedis)
       : undefined,
     keyGenerator:
       typeof byUser === "function"
@@ -80,13 +79,30 @@ export const generalLimiter = makeLimiter("general", 60_000, 600, false, undefin
   isSosLimiterExempt(req.method, req.originalUrl) || isOfficeSos(req),
 );
 
-// The alarm of the offices, per internet address too: an open page asks about
-// 6 times a minute, the page of an SOS about 20 times.
-export const officeSosLimiter = makeLimiter("office-sos", 60_000, 600, false, undefined, (req) => !isOfficeSos(req));
+/** The account of the sign-in, else the internet address. Asks no database: a forged sign-in counts for the address. */
+async function officeKey(req: Request): Promise<string> {
+  try {
+    return `user:${(await verifyAccessToken(req.headers.authorization!.slice("Bearer ".length))).sub}`;
+  } catch {
+    return `ip:${req.ip ?? "unknown"}`;
+  }
+}
+
+// The alarm of the offices, per account, so that nobody else at the same
+// internet address can use it up: an open page asks about 6 times a minute,
+// the page of an SOS about 20 times.
+export const officeSosLimiter = makeLimiter("office-sos", 60_000, 600, officeKey, undefined, (req) => !isOfficeSos(req));
 
 // Authenticated map/search reads are limited per account, not only per shared
 // mobile IP, which avoids both location scraping and carrier-NAT false blocks.
 export const readIntensiveLimiter = makeLimiter("read-intensive", 60_000, 60, true);
+
+// Sign-ins, 10 a minute per name and internet address. An office and its
+// visitors, or many phones of one carrier, share an address: who tries a
+// password there must not keep the office out when a driver sends an SOS.
+export const signInLimiter = makeLimiter("sign-in", 60_000, 10, (req) => signInRateKey(req.ip, req.body?.identifier));
+// All names of one address together.
+export const signInAddressLimiter = makeLimiter("sign-in-address", 60_000, 60);
 
 // Tight limiter for money-moving / auth-adjacent endpoints: wallet top-up,
 // NFC tap, registration. These are the highest-value targets for abuse

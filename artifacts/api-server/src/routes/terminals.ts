@@ -490,10 +490,11 @@ router.post(
         if (open) return { kind: "already_queued" };
 
         // Approval, active account, subscription, not an e-jeep operator.
-        const eligible = await getEligibleDriverProfiles([driverId], {
-          requireAvailable: false,
-          requireFreshLocation: false,
-        });
+        const eligible = await getEligibleDriverProfiles(
+          [driverId],
+          { requireAvailable: false, requireFreshLocation: false },
+          trx,
+        );
         if (eligible.length === 0) return { kind: "ineligible" };
 
         const fresh =

@@ -215,7 +215,10 @@ const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
 export const refreshGraceMs = (role: string | undefined): number =>
   role !== undefined && PHONE_APP_ROLES.has(role) ? REFRESH_GRACE_MS : STAFF_REFRESH_GRACE_MS;
 
-export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
+export type RefreshClassification = "rotate" | "grace_reissue" | "replay" | "ended";
+
+/** Stands in `replaced_by` of a token that a retry has pushed aside, in place of a token. */
+const SUPERSEDED = "superseded";
 
 /**
  * What presenting this refresh token means:
@@ -223,8 +226,12 @@ export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
  *  - grace_reissue: it was rotated (it has a successor) at most `graceMs` ago,
  *    so this is a retry after a lost response. Revoke the successor and issue
  *    a fresh pair; no one is signed out or taken off shift.
- *  - replay: rotated longer ago, or revoked without a successor (sign-out,
- *    revoke-all). Treated as theft: every session is revoked.
+ *  - replay: rotated longer ago, or pushed aside by a retry. Treated as theft:
+ *    every session is revoked.
+ *  - ended: revoked without a successor (sign-out, new password, switched off,
+ *    or a theft before). Over for this device and no reason to throw out the
+ *    others: a phone at home would sign out the office computer again and
+ *    again, and an office that is signed out does not ring for an SOS.
  * The window is symmetric: a revocation stamped slightly in the future
  * (another instance's clock) counts as within it, but one more than
  * `graceMs` ahead does not, so clock skew can never grant unbounded grace.
@@ -235,7 +242,8 @@ export function classifyRefresh(
   graceMs: number,
 ): RefreshClassification {
   if (!token.revokedAt) return "rotate";
-  if (!token.replacedBy) return "replay";
+  if (!token.replacedBy) return "ended";
+  if (token.replacedBy === SUPERSEDED) return "replay";
   return Math.abs(now.getTime() - token.revokedAt.getTime()) <= graceMs ? "grace_reissue" : "replay";
 }
 
@@ -248,11 +256,16 @@ export class RefreshTokenError extends Error {
 
 /**
  * Exchanges a refresh token for a fresh session, rotating the token.
+ * `lookupUser` has to ask through `on`, the connection of this renewal: with a
+ * second one, ten renewals at the same moment would leave none for anybody else.
  * Throws RefreshTokenError when the token is unknown, expired or replayed.
  */
 export async function rotateRefreshToken(
   rawToken: string,
-  lookupUser: (userId: string) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
+  lookupUser: (
+    userId: string,
+    on: Pick<typeof db, "select">,
+  ) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
   userAgent?: string,
   ip?: string,
 ): Promise<IssuedSession> {
@@ -289,8 +302,16 @@ export async function rotateRefreshToken(
       return { kind: "replayed" as const, userId: row.userId };
     };
 
-    const user = await lookupUser(row.userId);
-    const classification = classifyRefresh(row, new Date(), refreshGraceMs(user?.role));
+    const user = await lookupUser(row.userId, trx);
+    const meaning = (token: typeof row) => classifyRefresh(token, new Date(), refreshGraceMs(user?.role));
+    const classification = meaning(row);
+    if (classification === "ended") return { kind: "invalid" as const };
+    if (row.replacedBy) {
+      // The answer with the next token was lost, and then this session was
+      // ended on purpose: the device can only come with the token before.
+      const [next] = await trx.select().from(refreshTokensTable).where(eq(refreshTokensTable.tokenHash, row.replacedBy));
+      if (next && meaning(next) === "ended") return { kind: "invalid" as const };
+    }
     if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
@@ -306,7 +327,7 @@ export async function rotateRefreshToken(
       // the window still closes at its time after the original rotation.
       const [superseded] = await trx
         .update(refreshTokensTable)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: new Date(), replacedBy: SUPERSEDED })
         .where(
           and(
             eq(refreshTokensTable.tokenHash, row.replacedBy!),

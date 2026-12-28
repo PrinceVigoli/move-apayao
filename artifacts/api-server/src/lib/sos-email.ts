@@ -22,9 +22,10 @@ const PARTS = new Intl.DateTimeFormat("en-US", {
 });
 
 /** Put together from its parts: some versions of Node write a narrow blank before PM, which not every mail program can show. */
-function manilaWords(at: Date): { clock: string; day: string } {
+function manilaWords(at: Date): { clock: string; dayAndMonth: string; day: string } {
   const part = Object.fromEntries(PARTS.formatToParts(at).map(({ type, value }) => [type, value]));
-  return { clock: `${part.hour}:${part.minute} ${part.dayPeriod}`, day: `${part.day} ${part.month} ${part.year}` };
+  const dayAndMonth = `${part.day} ${part.month}`;
+  return { clock: `${part.hour}:${part.minute} ${part.dayPeriod}`, dayAndMonth, day: `${dayAndMonth} ${part.year}` };
 }
 
 /** The same words as plain text and as HTML, in the style of the email for a new password (lib/mailer.ts). */
@@ -56,11 +57,11 @@ function officeEmail(mail: {
   };
 }
 
-/** To every admin who must know, as soon as the SOS is saved. */
-export function sosEmail({ raisedAt, url }: { raisedAt: Date; url: string | null }): OfficeEmail {
-  const { clock, day } = manilaWords(raisedAt);
+/** To every admin who must know, as soon as the SOS is saved, or later when the server was away. */
+export function sosEmail({ raisedAt, url }: { raisedAt: Date; url: string | null }, now = new Date()): OfficeEmail {
+  const { clock, dayAndMonth, day } = manilaWords(raisedAt);
   return officeEmail({
-    subject: `SOS from a driver, ${clock}`,
+    subject: `SOS from a driver, ${day === manilaWords(now).day ? "" : `${dayAndMonth}, `}${clock}`,
     heading: "SOS from a driver",
     paragraphs: [
       `An SOS from a driver came in at ${clock} on ${day}. On the admin page you see who it is and where, and you can call.`,
