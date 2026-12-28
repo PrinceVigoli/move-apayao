@@ -302,3 +302,23 @@
     display: none !important;
   }
 }
+
+/* Tailwind makes a soft colour such as bg-success/10 with color-mix(), which Chrome
+   has only since version 111. The last one for Windows 7 and 8.1 is 109: it would
+   show the full colour behind words of the same colour, also in the SOS bar.
+   lib/soft-colours.test.ts says which rule is missing. */
+@supports not (color: color-mix(in lab, red, red)) {
+  [class~="bg-success/7"] { background-color: hsl(var(--success) / 7%); }
+  [class~="bg-success/10"] { background-color: hsl(var(--success) / 10%); }
+  [class~="bg-warning/10"] { background-color: hsl(var(--warning) / 10%); }
+  [class~="bg-warning/15"] { background-color: hsl(var(--warning) / 15%); }
+  [class~="bg-info/10"] { background-color: hsl(var(--info) / 10%); }
+  [class~="bg-destructive/5"] { background-color: hsl(var(--destructive) / 5%); }
+  [class~="bg-destructive/10"] { background-color: hsl(var(--destructive) / 10%); }
+  [class~="bg-primary/5"] { background-color: hsl(var(--primary) / 5%); }
+  [class~="bg-primary/10"] { background-color: hsl(var(--primary) / 10%); }
+  [class~="bg-primary/20"] { background-color: hsl(var(--primary) / 20%); }
+  [class~="bg-accent/15"] { background-color: hsl(var(--accent) / 15%); }
+  [class~="bg-accent/50"] { background-color: hsl(var(--accent) / 50%); }
+  [class~="hover:bg-destructive/10"]:hover { background-color: hsl(var(--destructive) / 10%); }
+}

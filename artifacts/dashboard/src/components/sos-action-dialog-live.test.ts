@@ -4,12 +4,13 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, test } from "node:test"
 import { act, createElement, useState, type ComponentProps, type ReactElement } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { Router } from "wouter"
 import { getListActiveSosQueryKey, type AdminSos } from "@workspace/api-client-react"
 import { SOS_NOW, anSos, takenSos } from "../test-support/sos"
 import type { SosActionRequest } from "./sos-action-dialog"
 
-const { SosActionDialog, SosActionView } = await import("./sos-action-dialog")
-const { useToast } = await import("../hooks/use-toast")
+const { SosActionDialog, SosActionView, SosTakenView } = await import("./sos-action-dialog")
+const { toast, useToast } = await import("../hooks/use-toast")
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -22,6 +23,8 @@ globalThis.fetch = (async (_: unknown, init: RequestInit = {}) => {
 }) as typeof fetch
 
 let client: QueryClient
+/** The page that is open. */
+let path: string
 let open: (request: SosActionRequest | null) => void
 let news: string | undefined
 let dialog: Awaited<ReturnType<typeof run>>
@@ -33,6 +36,7 @@ const ask = (request: SosActionRequest) => act(async () => open(request))
 beforeEach(async () => {
   answers = []
   sent = []
+  path = "/"
   client = new QueryClient()
   inList(anSos(), anSos({ id: 8, driver: { ...anSos().driver, name: "Ben Agustin" } }))
   dialog = await run(
@@ -42,7 +46,8 @@ beforeEach(async () => {
       news = useToast().toasts.map((toast) => `${toast.title}. ${toast.description}`)[0]
       return SosActionDialog({ request, onClose: () => setRequest(null), me: { id: "admin-1", name: "Rosa Tamayo" } })
     },
-    (node) => createElement(QueryClientProvider, { client }, node),
+    (node) =>
+      createElement(QueryClientProvider, { client }, createElement(Router, { hook: () => [path, () => {}] }, node)),
   )
 })
 afterEach(async () => {
@@ -51,7 +56,9 @@ afterEach(async () => {
 })
 
 const isOpen = () => (dialog.tree() as ReactElement<{ open: boolean }>).props.open
-const view = () => elementsIn(dialog.tree()).find((part) => part.type === SosActionView)!.props as ComponentProps<typeof SosActionView>
+const part = <P,>(type: (props: P) => unknown) => elementsIn(dialog.tree()).find((el) => el.type === type)?.props as P | undefined
+const view = () => part(SosActionView)!
+const taken = () => part(SosTakenView)
 const type = (result: "help_came" | "driver_safe", note: string) => act(async () => view().onDraft({ result, note }))
 const settle = () => act(async () => {
   for (let turn = 0; turn < 6; turn++) await new Promise(setImmediate)
@@ -90,8 +97,36 @@ test("pressed twice, it is sent once, and the window stays until the answer is t
   assert.equal(isOpen(), true, "Escape does nothing while it is being sent")
   answer(json(200, { sos: takenSos(), idempotentReplay: false }))
   await settle()
-  assert.equal(isOpen(), false)
   assert.deepEqual(sent, ["POST"])
+  assert.equal(isOpen(), true, "now it shows the number")
+  await act(async () => (dialog.tree() as ReactElement<{ onOpenChange: (open: boolean) => void }>).props.onOpenChange(false))
+  assert.equal(isOpen(), false)
+})
+
+test("after \"I take it\" the window shows whom to call; a message in the corner would be gone after five seconds", async () => {
+  await act(async () => void toast({ title: "Older", description: "news" }))
+  await ask(about(7, "acknowledge"))
+  answers = [() => json(200, { sos: takenSos(), idempotentReplay: false })]
+  await send()
+  assert.deepEqual(
+    { title: taken()!.title, driver: taken()!.driver, phone: taken()!.phone, path: taken()!.path },
+    { title: "You take care of this SOS", driver: "Wilma Accad", phone: anSos().driver.phone, path: "/sos/7" },
+  )
+  assert.equal(news, "Older. news")
+  await act(async () => taken()!.onClose())
+  assert.equal(isOpen(), false)
+  // The next one begins with the question again.
+  await ask(about(8, "acknowledge"))
+  assert.equal(taken(), undefined)
+  assert.equal(view().driver, "Ben Agustin")
+})
+
+test("while another driver waits the question does not promise silence", async () => {
+  await ask(about(7, "acknowledge"))
+  assert.equal(view().anotherWaits, true)
+  await act(async () => void inList(anSos(), takenSos({ id: 8 })))
+  await ask(about(7, "acknowledge"))
+  assert.equal(view().anotherWaits, false)
 })
 
 test("somebody else took it first: the window closes with the name", async () => {
@@ -100,6 +135,24 @@ test("somebody else took it first: the window closes with the name", async () =>
   await send()
   assert.equal(isOpen(), false)
   assert.equal(news, "Already taken. Rosa Tamayo has already taken this SOS.")
+})
+
+test("on the page of the SOS its state is news enough: no message lies over the numbers to call", async () => {
+  await act(async () => void toast({ title: "Older", description: "news" }))
+  const take = async (at: string, answer: Response) => {
+    path = at
+    await ask(about(7, "acknowledge"))
+    answers = [() => answer]
+    await send()
+    return { open: isOpen(), news }
+  }
+  const yes = () => json(200, { sos: takenSos(), idempotentReplay: false })
+  assert.deepEqual(await take("/sos/7", yes()), { open: false, news: "Older. news" })
+  const late = await take("/sos/7", json(409, { error: "x", code: "SOS_ALREADY_ACKNOWLEDGED", sos: takenSos() }))
+  assert.equal(late.open, false)
+  assert.match(late.news!, /^Already taken/)
+  // The page of another SOS shows nothing about this one.
+  for (const at of ["/sos/70", "/sos", "/"]) assert.equal((await take(at, yes())).open, true, at)
 })
 
 test("somebody else closed it first: the typed note stays to be copied", async () => {

@@ -134,13 +134,15 @@ export default function Analytics() {
       "Trips",
       "Completed",
       "Cancelled",
-      "Unique Passengers",
+      "Passengers",
       "Recorded fare (PHP)",
       "Avg Duration (min)",
     ]
-    const lines = dailyData.map((d) =>
-      [d.rawDate, d.trips, d.completed, d.cancelled, d.passengers, d.revenue, d.avgDuration].join(","),
-    )
+    const lines = dailyData.map((d) => {
+      // The server sends 0 for a day without a completed trip, but that is no average.
+      const avgDuration = d.completed > 0 ? d.avgDuration : ""
+      return [d.rawDate, d.trips, d.completed, d.cancelled, d.passengers, d.revenue, avgDuration].join(",")
+    })
     const csv = [header.join(","), ...lines].join("\n")
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
     const url = URL.createObjectURL(blob)

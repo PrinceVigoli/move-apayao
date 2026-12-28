@@ -27,7 +27,7 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   // SOS, reports and feedback
   ["sos.raised", { incidentId: 7, tripId: 410, fixedLoopRunId: null, location: "sent", app: "ctrike" }, "SOS sent", "SOS #7, trip #410, with the place of the phone"],
   ["sos.push_throttled", { incidentId: 9, createdInWindow: 4, windowMinutes: 10 }, "SOS without a message to the office", "SOS #9: number 4 from this driver in 10 minutes"],
-  ["sos.emailed", { incidentId: 7, sent: 3, failed: 1 }, "E-mail about an SOS", "SOS #7: 3 sent, 1 could not be sent"],
+  ["sos.emailed", { incidentId: 7, sent: 3, failed: 1 }, "Email about an SOS", "SOS #7: 3 sent, 1 could not be sent"],
   ["sos.location", { incidentId: 7, stored: true, trail: "append" }, "Place sent during an SOS", "SOS #7"],
   ["sos.cancelled", { incidentId: 7, note: "The battery fell" }, "SOS ended by the driver", 'SOS #7. The driver wrote: "The battery fell"'],
   ["sos.acknowledged", { incidentId: 7, previousStatus: "open", scope: "municipality:Luna", via: "sos" }, "SOS taken", "SOS #7"],
@@ -71,12 +71,15 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   ["fixed_loop.completed", { runId: 12, stopIndex: 7, fromStopIndex: 6 }, "E-jeep trip ended", "E-jeep trip #12"],
   ["fixed_loop.run_cancelled", { runId: 12 }, "E-jeep trip cancelled", "E-jeep trip #12"],
   ["receipt.generated", { kind: "trip", id: 410, number: "MA-T-000410" }, "Receipt made", "Receipt MA-T-000410"],
-  ["receipt.emailed", { kind: "reservation", id: 31, number: "MA-E-000031" }, "Receipt sent by e-mail", "Receipt MA-E-000031"],
+  ["receipt.emailed", { kind: "reservation", id: 31, number: "MA-E-000031" }, "Receipt sent by email", "Receipt MA-E-000031"],
 
   // accounts
   ["user.consent_updated", { termsVersion: "2026-12-24", privacyVersion: "2026-12-30", ageConfirmed: true }, "Terms and privacy notice accepted", "Terms of 24 Dec 2026, privacy notice of 30 Dec 2026"],
   ["user.admin_created", { role: "municipal_admin", municipality: "Luna" }, "Office account created", "Municipal admin, Luna"],
   ["user.access_changed", { active: false, role: "admin", municipality: null }, "Office account changed", "Switched off: Admin"],
+  ["user.access_changed", { active: false, role: "admin", municipality: null, sosOpenAgain: [31] }, "Office account changed", "Switched off: Admin. SOS #31 open again"],
+  ["user.password_changed", { via: "link" }, "New password for an office account", "With the link of an email"],
+  ["user.password_changed", { via: "signed_in" }, "New password for an office account", "While signed in"],
   ["user.wellness_access_changed", { canViewWellness: true, previous: false }, "Access to driver wellness changed", "Off → On"],
   ["account_deletion.requested", { requestId: UUID }, "Account deletion requested", null],
   ["account_deletion.reviewing", { requestId: UUID }, "Account deletion under review", null],
@@ -94,8 +97,8 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   ["charging_station.created", { stationId: 4, after: { name: "Capitol", lat: 18, lon: 121, serves: ["ejeep"], isActive: true } }, "Charging station added", "Capitol"],
   ["charging_station.updated", { stationId: 4, before: { serves: ["ejeep"], spots: null }, after: { serves: ["ejeep", "etrike"], spots: 4 } }, "Charging station changed", "Serves: E-jeep → E-jeep, E-trike; Spots: empty → 4"],
   ["etrike.route_created", { routeId: 3, name: "Luna loop", stops: 5 }, "E-trike route created", "Luna loop, 5 stops"],
-  ["etrike.route_updated", { routeId: 3, changed: ["name", "municipality", "isActive"] }, "E-trike route changed", "Changed: name, town, on or off"],
-  ["etrike.stops_replaced", { routeId: 3, version: 4, kept: [1, 2, 3], added: [9], retired: [4, 5] }, "E-trike stops changed", "1 added, 2 removed, 3 kept"],
+  ["etrike.route_updated", { routeId: 3, name: "Luna loop", changed: ["name", "municipality", "isActive"] }, "E-trike route changed", "Luna loop. Changed: name, town, on or off"],
+  ["etrike.stops_replaced", { routeId: 3, name: "Luna loop", version: 4, kept: [1, 2, 3], added: [9], retired: [4, 5] }, "E-trike stops changed", "Luna loop. 1 added, 2 removed, 3 kept"],
   [
     "fixed_loop.stops_updated",
     {
@@ -209,6 +212,17 @@ test("a place that moved says so, and a line names the thing when the server wro
   assert.equal(detail("terminal.updated", { terminalId: 2, before: { radiusM: 60, notes: "By the church" }, after: { radiusM: 80, notes: null } }), "Radius: 60 m → 80 m; Notes: By the church → empty")
 })
 
+test("an account that is switched off names every SOS that is open again", () => {
+  const off = { active: false, role: "municipal_admin", municipality: "Luna" }
+  assert.equal(detail("user.access_changed", { ...off, sosOpenAgain: [31, 32] }), "Switched off: Municipal admin, Luna. SOS #31, SOS #32 open again")
+  assert.equal(detail("user.access_changed", { ...off, sosOpenAgain: [] }), "Switched off: Municipal admin, Luna")
+})
+
+test("an older line about an e-trike route, without its name, reads as before", () => {
+  assert.equal(detail("etrike.route_updated", { routeId: 3, changed: ["fare"] }), "Changed: fare")
+  assert.equal(detail("etrike.stops_replaced", { routeId: 3, version: 4, kept: [1], added: [9], retired: [] }), "1 added, 0 removed, 1 kept")
+})
+
 test("a new service that ends the driver's e-trike route says so", () => {
   assert.equal(detail("driver.service_class_changed", { from: "etrike", to: "ejeep", unassignedRouteId: 3 }), "E-trike → E-jeep. Removed from the e-trike route")
 })
@@ -252,7 +266,7 @@ test("the line says who did it and who it is about", () => {
     by: { name: "Wilma Accad", email: "wilma@example.ph" },
     about: null,
   })
-  // The server writes the driver as the one who did it, but no driver sends the e-mail about an SOS.
+  // The server writes the driver as the one who did it, but no driver sends the email about an SOS.
   for (const action of ["sos.emailed", "sos.push_throttled"]) {
     assert.deepEqual(auditPeople(log(action, null, { ...luna, actorId: "d1", actorEmail: "wilma@example.ph" })), {
       by: { name: "The system", email: null },

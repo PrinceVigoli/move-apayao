@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { getProfile, limited, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
+import { getProfile, limited, setAuthTokenGetter, setBaseUrl, setReadTimeout } from "@workspace/api-client-react"
 import {
   isDashboardRole,
   profileChanged,
@@ -27,6 +27,10 @@ import {
 /** The longest somebody waits for the account before the page opens with the saved one. */
 const OPEN_ANYWAY_MS = 5_000
 const PROFILE_LIMIT_MS = 15_000
+/** For every other question of a page. React Query waits for an answer before it asks again. */
+const READ_LIMIT_MS = 30_000
+/** For a change. Its window stays open until there is an answer, and covers the SOS bar. */
+const CHANGE_LIMIT_MS = 60_000
 
 /**
  * The cached user is only a hint. The role and municipality that decide the
@@ -150,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Every generated API hook pulls its token from here; the getter
     // refreshes on demand so callers never handle expiry.
     setBaseUrl(import.meta.env.VITE_API_URL || null)
+    setReadTimeout(READ_LIMIT_MS, { background: false, changes: CHANGE_LIMIT_MS })
     setAuthTokenGetter(() => getAccessToken())
     const unfollow = onSavedUserChange(showSavedUser)
     const watch = watchServer(queryClient, { readAccount, refused: dropAccessToken })
@@ -168,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unfollow()
       setAuthTokenGetter(null)
       setBaseUrl(null)
+      setReadTimeout(null)
     }
   }, [queryClient, readAccount, showSavedUser])
 

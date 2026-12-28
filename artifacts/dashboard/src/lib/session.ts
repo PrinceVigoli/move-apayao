@@ -7,7 +7,8 @@
  *
  * As in the apps, a single in-flight refresh promise is shared so parallel
  * requests can't each rotate the token — the server treats a reused refresh
- * token as theft and would end the session.
+ * token as theft and would end the session. For the tabs of a browser a lock
+ * does the same (renewAlone).
  *
  * Only a 401 or 403 ends the session. When the server can't be reached, or
  * answers anything else, the person stays and the next call tries again: a
@@ -24,12 +25,17 @@ const USER_KEY = "moveapayao.admin.user"
 const EXPIRY_SKEW_MS = 60_000
 /**
  * The longest a refresh may take: every request waits for it. An answer that
- * got lost is asked for again, and the server allows that for one minute
- * (STAFF_REFRESH_GRACE_MS), so there must be time for more than one try.
+ * got lost is asked for again, and the server allows that for ten minutes
+ * (STAFF_REFRESH_GRACE_MS), so there must be time for more than one try. Not
+ * shorter: on a very slow line no answer would come in time, and the old cookie
+ * would be sent until the server takes it for stolen and ends every session.
  */
-const REFRESH_LIMIT_MS = 15_000
+const REFRESH_LIMIT_MS = 45_000
 /** The same for the questions somebody waits for in front of a button. */
 const ANSWER_LIMIT_MS = 30_000
+/** A sign-out gives a renewal on its way this long. */
+const SIGN_OUT_WAIT_MS = 5_000
+const REFRESH_LOCK = "move-apayao:refresh"
 
 const SERVER_AWAY_TEXT = "Could not reach the server. Check your connection and try again."
 const TOO_MANY_TRIES_TEXT = "Too many attempts. Wait a minute and try again."
@@ -55,6 +61,7 @@ interface SessionPayload {
 let accessToken: string | null = null
 let expiresAt = 0
 let refreshPromise: Promise<string | null> | null = null
+let stopRefresh = new AbortController()
 let signOutPromise: Promise<void> | null = null
 /** Whose session this tab works with: the owner of the access token. */
 let userId = getStoredUser()?.id ?? null
@@ -73,7 +80,7 @@ function apiUrl(path: string): string {
 }
 
 /** Asks the sign-in part of the server. Rejects when no answer comes; `data` is null when it is no JSON. */
-function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS) {
+function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS, stopped?: AbortSignal) {
   return limited(async (signal) => {
     const resp = await fetch(apiUrl(`/api/auth/${path}`), {
       method: "POST",
@@ -84,7 +91,7 @@ function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS) {
     })
     const data = (await resp.json().catch(() => null)) as (Partial<SessionPayload> & { error?: unknown }) | null
     return { status: resp.status, data }
-  }, limitMs)
+  }, limitMs, stopped)
 }
 
 function persist(s: SessionPayload) {
@@ -147,23 +154,49 @@ export function hasSession(): boolean {
   return getStoredUser() !== null
 }
 
-async function doRefresh(forUserId: string): Promise<string | null> {
-  const answer = await authPost("refresh", {}, REFRESH_LIMIT_MS).catch(() => null)
+/**
+ * Asks for a new token while no other tab does. The tabs share the cookie. Two
+ * that sent the same one could get their answers in the wrong order, and the
+ * browser would keep the older of the two new cookies. The server takes that
+ * one for stolen at the next renewal, and ends every session of the account.
+ */
+async function renewAlone(stopped: AbortSignal) {
+  const renew = () => authPost("refresh", {}, REFRESH_LIMIT_MS, stopped)
+  const locks = navigator.locks as LockManager | undefined
+  if (!locks) return renew()
+  let asked = false
+  try {
+    return await limited(
+      (signal) =>
+        locks.request(REFRESH_LOCK, { signal }, () => {
+          asked = true
+          return renew()
+        }),
+      REFRESH_LIMIT_MS,
+      stopped,
+    )
+  } catch (error) {
+    if (asked || stopped.aborted) throw error
+    // The browser refuses locks, or a tab that stands still holds it.
+    return renew()
+  }
+}
+
+async function doRefresh(forUserId: string, stopped: AbortSignal): Promise<string | null> {
+  const answer = await renewAlone(stopped).catch(() => null)
+  // Signed out while this was on its way: the server's logout ends the new
+  // token too; never keep it here.
+  if (signingOut) return null
   // Another tab changed who is signed in while this was on its way: the
   // answer is about the person before, also when it is a refusal.
-  if (!signingOut && followSavedUser()?.id !== forUserId) throw new Error(SERVER_AWAY_TEXT)
+  if (followSavedUser()?.id !== forUserId) throw new Error(SERVER_AWAY_TEXT)
   if (answer?.status === 401 || answer?.status === 403) {
-    if (!signingOut) {
-      clearSession()
-      followSavedUser()
-    }
+    clearSession()
+    followSavedUser()
     return null
   }
   const data = answer?.status === 200 ? (answer.data as SessionPayload | null) : null
   if (!data?.accessToken) throw new Error(SERVER_AWAY_TEXT)
-  // A refresh that was already in flight when sign-out began: the server's
-  // logout revokes the rotated token; never keep it here.
-  if (signingOut) return null
   persist(data)
   return data.accessToken
 }
@@ -179,7 +212,8 @@ export async function getAccessToken(): Promise<string | null> {
   if (!user) return null
   if (accessToken && Date.now() < expiresAt - EXPIRY_SKEW_MS) return accessToken
   if (!refreshPromise) {
-    refreshPromise = doRefresh(user.id).finally(() => {
+    stopRefresh = new AbortController()
+    refreshPromise = doRefresh(user.id, stopRefresh.signal).finally(() => {
       refreshPromise = null
     })
   }
@@ -222,7 +256,7 @@ export async function signIn(
 }
 
 /**
- * Asks for an e-mail with a link to a new password. Null when the server took
+ * Asks for an email with a link to a new password. Null when the server took
  * the question: it says the same for every address, so nobody learns here who
  * has an account. Else what went wrong.
  */
@@ -230,7 +264,7 @@ export async function requestPasswordLink(email: string): Promise<string | null>
   try {
     const { status, data } = await authPost("forgot-password", { email })
     if (status === 200 && data) return null
-    if (status === 400) return "Type the whole e-mail address, for example name@example.com."
+    if (status === 400) return "Type the whole email address, for example name@example.com."
     if (status === 429) return TOO_MANY_TRIES_TEXT
   } catch {
     // The same as an answer that says nothing.
@@ -250,7 +284,8 @@ export function blockRefreshForSignOut() {
 /**
  * Sign-out's last step. Waits for a refresh already in flight, so the
  * browser holds its rotated cookie and logout sends that one (the server
- * revokes the whole rotation family either way).
+ * revokes the whole rotation family either way). Not for long: the next
+ * sign-in waits for this.
  */
 export function signOut(): Promise<void> {
   signOutPromise = endSessionOnServer()
@@ -259,6 +294,8 @@ export function signOut(): Promise<void> {
 
 async function endSessionOnServer(): Promise<void> {
   blockRefreshForSignOut()
-  if (refreshPromise) await refreshPromise.catch(() => null)
+  const giveUp = setTimeout(() => stopRefresh.abort(), SIGN_OUT_WAIT_MS)
+  await refreshPromise?.catch(() => null)
+  clearTimeout(giveUp)
   await authPost("logout", {}).catch(() => {})
 }

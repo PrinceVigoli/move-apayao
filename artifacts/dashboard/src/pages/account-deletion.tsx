@@ -21,6 +21,8 @@ import { requestErrorText } from "@/lib/request-error"
 type RequestStatus = "pending" | "reviewing" | "completed"
 
 const PAGE_SIZE = 50
+/** The server takes no shorter one. */
+const REASON_MIN_LETTERS = 20
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "pending", label: "Pending" },
@@ -53,6 +55,11 @@ export default function AccountDeletion() {
 
   function act(item: AccountDeletionAdminItem, action: "review" | "complete") {
     if (action === "complete" && !confirmed) return
+    const why = reason.trim()
+    if (action === "complete" && why && why.length < REASON_MIN_LETTERS) {
+      setError(`Write the legal reason in at least ${REASON_MIN_LETTERS} letters.`)
+      return
+    }
     setError("")
     mutation.mutate(
       {
@@ -62,7 +69,7 @@ export default function AccountDeletion() {
           ...(action === "complete"
             ? {
                 confirmDeletion: true,
-                ...(reason.trim() ? { retentionReason: reason.trim() } : {}),
+                ...(why ? { retentionReason: why } : {}),
                 ...(until ? { retentionUntil: new Date(until + "T23:59:59+08:00").toISOString() } : {}),
               }
             : {}),
@@ -281,8 +288,12 @@ export default function AccountDeletion() {
                               value={reason}
                               onChange={(e) => setReason(e.target.value)}
                               maxLength={1000}
+                              aria-describedby={`${headingId}-reason-hint`}
                               placeholder="Write only which kinds of records we keep and why. No names, email addresses or passwords."
                             />
+                            <p id={`${headingId}-reason-hint`} className="text-xs text-muted-foreground">
+                              At least {REASON_MIN_LETTERS} letters.
+                            </p>
                           </div>
                           <div className="space-y-1.5">
                             <Label htmlFor={`${headingId}-until`}>Keep until</Label>

@@ -12,12 +12,14 @@ import {
   lastPlaceWords,
   phoneWords,
   placeAge,
+  placeLine,
   placeToCopy,
   placeWords,
   rideWords,
   serverNow,
   sosFrom,
   sosTown,
+  townDoubt,
   takenWords,
   trailWords,
   vehicleWords,
@@ -39,12 +41,23 @@ test("the place in words: near, in metres, in kilometres, or nothing", () => {
   assert.equal(placeWords(undefined), null)
 })
 
-test("the copied place: words, numbers and map link, each on its own line", () => {
-  assert.equal(
-    placeToCopy(aPlace()),
-    "About 1.8 km southwest of Tumog, Luna\n18.30980, 121.36600\nhttps://www.google.com/maps?q=18.3098,121.366",
-  )
-  assert.equal(placeToCopy(aPlace({ near: null })), "18.30980, 121.36600\nhttps://www.google.com/maps?q=18.3098,121.366")
+test("the copied place: words, numbers, map link and the time of it, each on its own line", () => {
+  const numbers = "18.30980, 121.36600\nhttps://www.google.com/maps?q=18.3098,121.366"
+  const words = "About 1.8 km southwest of Tumog, Luna"
+  assert.equal(placeToCopy(aPlace(), NOW), `${words}\n${numbers}\nThe phone sent this place at 6:06 PM.`)
+  assert.equal(placeToCopy(aPlace({ near: null }), NOW), `${numbers}\nThe phone sent this place at 6:06 PM.`)
+  // Who reads the message must not take a place of yesterday for the present one.
+  assert.match(placeToCopy(aPlace({ capturedAt: "2026-12-27T08:02:00Z" }), NOW), /\nThe phone sent this place on 27 Dec 2026, 4:02 PM\.$/)
+  assert.equal(placeToCopy(aPlace({ capturedAt: null }), NOW), `${words}\n${numbers}`)
+})
+
+test("the place in one line: an old one is called old before it is read", () => {
+  const words = "About 1.8 km southwest of Tumog, Luna"
+  assert.equal(placeLine(aPlace(), 0), words)
+  assert.equal(placeLine(aPlace({ ageSeconds: 7_500, stale: true }), 0), `Old place, from 2 hours 5 minutes ago: ${words}`)
+  assert.equal(placeLine(aPlace(), 101), `Old place, from 2 minutes ago: ${words}`, "the server is away")
+  assert.equal(placeLine(aPlace({ ageSeconds: null, stale: true }), 0), `Old place: ${words}`)
+  for (const none of [null, undefined, aPlace({ near: null }), {}]) assert.equal(placeLine(none, 0), null)
 })
 
 test("how old the place is; after 2 minutes the page calls it old", () => {
@@ -114,17 +127,17 @@ test("the vehicle: service and plate, or what is known of them", () => {
   assert.equal(vehicleWords(fromOlderServer(anSos())), "CT-122")
 })
 
-test("a trip: who is on board, who is still waiting, and that it has ended", () => {
+test("a trip: who is on board, who may already be on board, and that it has ended", () => {
   assert.equal(rideWords(anSos()), "Trip #410 with 3 people, ordered by Carla Bangayan")
   assert.equal(rideWords(anSos({ orderedBy: null })), "Trip #410 with 3 people")
   assert.equal(rideWords(anSos({ people: { count: 1, state: "on_board" } })), "Trip #410 with 1 person, ordered by Carla Bangayan")
   assert.equal(
     rideWords(anSos({ people: { count: 3, state: "not_picked_up" } })),
-    "Trip #410: the 3 people are not picked up yet, ordered by Carla Bangayan",
+    "Trip #410 for 3 people, ordered by Carla Bangayan. In the system the trip has not started yet, but they can already be on board.",
   )
   assert.equal(
     rideWords(anSos({ people: { count: 1, state: "not_picked_up" }, orderedBy: null })),
-    "Trip #410: the 1 person is not picked up yet",
+    "Trip #410 for 1 person. In the system the trip has not started yet, but this person can already be on board.",
   )
   assert.equal(rideWords(anSos({ people: { count: 3, state: "ended" } })), "Trip #410 with 3 people. The trip has ended.")
 })
@@ -163,6 +176,21 @@ test("a ride whose people the system does not know says so", () => {
     "A ride from the road. The system does not know who is on board.",
   )
   assert.equal(rideWords(fromOlderServer(anSos({ trip: null }))), "No ride in the system. Somebody can still be on board.")
+})
+
+test("the page says when it is not sure that the phone is in the town of the numbers", () => {
+  assert.equal(townDoubt(anSos(), "Luna", 0), null)
+  assert.equal(
+    townDoubt(anSos({ latestLocation: null }), "Luna", 0),
+    "It is not known in which town Wilma is. These are the numbers of Luna, the driver's own town.",
+  )
+  assert.match(townDoubt(anSos({ latestLocation: aPlace({ near: null }) }), "Luna", 0)!, /^It is not known in which town/)
+  const old = anSos({ latestLocation: aPlace({ ageSeconds: 7_200, stale: true, near: { ...tumog, municipality: "Pudtol" } }) })
+  assert.equal(townDoubt(old, "Pudtol", 0), "The place is old. These are the numbers of Pudtol, where the phone was then.")
+  assert.match(townDoubt(anSos(), "Luna", 200)!, /^The place is old\./, "the server is away")
+  // Somebody has chosen the town, or there is none to doubt.
+  assert.equal(townDoubt(old, "Luna", 0), null)
+  assert.equal(townDoubt(anSos({ latestLocation: null }), "province", 0), null)
 })
 
 test("the town of the numbers: where the phone is, else the driver's town", () => {

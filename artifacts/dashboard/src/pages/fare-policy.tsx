@@ -104,7 +104,16 @@ function FareEditor({ active, canSave }: { active: FarePolicy; canSave: boolean 
 
   const askToSave = () => {
     if (toSave) setConfirmOpen(true);
-    else toast({ title: "Check the fares", description: "Give them a name and fill in every amount. 0 is allowed.", variant: "destructive" });
+    else {
+      toast({
+        title: "Check the fares",
+        description:
+          "Give them a name of at least 2 letters and fill in every amount. 0 is allowed. The highest amounts are ₱10,000 for the base and the minimum fare, and ₱1,000 for a kilometre and an extra passenger.",
+        variant: "destructive",
+        // More words than other messages have: those go away after 5 seconds.
+        duration: 15_000,
+      });
+    }
   };
 
   const save = async () => {

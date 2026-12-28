@@ -7,7 +7,7 @@ import {
   getGetActiveFarePolicyQueryOptions,
   type FarePolicy,
 } from "@workspace/api-client-react"
-import { faresToSave, formFromPolicy, saveFares } from "./fare-policy"
+import { FARE_KEYS, faresToSave, formFromPolicy, saveFares } from "./fare-policy"
 
 const today: FarePolicy = {
   id: 6, name: "December fares", baseFare: 55, perKmFare: 9.5, minimumFare: 60, extraPassengerFare: 15,
@@ -33,6 +33,15 @@ test("an empty field is no amount: it is not saved as 0", () => {
   for (const wrong of ["", "  ", "-1", "ten"]) assert.equal(faresToSave({ ...form, baseFare: wrong }), null, `"${wrong}"`)
   assert.equal(faresToSave({ ...form, name: " " }), null)
   assert.equal(faresToSave({ ...form, name: " New year " })?.name, "New year")
+})
+
+test("a name or an amount that the server would refuse is not sent", () => {
+  const highest = { name: "NY", baseFare: "10000", perKmFare: "1000", minimumFare: "10000", extraPassengerFare: "1000" }
+  assert.deepEqual(faresToSave(highest), { name: "NY", baseFare: 10_000, perKmFare: 1_000, minimumFare: 10_000, extraPassengerFare: 1_000 })
+  assert.equal(faresToSave({ ...form, name: " N " }), null, "one letter")
+  assert.equal(faresToSave({ ...form, name: "x".repeat(100) })?.name.length, 100)
+  assert.equal(faresToSave({ ...form, name: "x".repeat(101) }), null)
+  for (const key of FARE_KEYS) assert.equal(faresToSave({ ...form, [key]: `${highest[key]}.01` }), null, key)
 })
 
 test("saved fares are the fares of today at once", async (t) => {

@@ -23,6 +23,7 @@ import type { StatusTone } from "@/lib/status-display"
 import { SosBanner } from "./sos-banner"
 import { BrandMark } from "./brand-mark"
 import { CountBadge } from "./count-badge"
+import { PageGuard } from "./page-guard"
 import { PageLoading } from "./query-state"
 import { useSosAttention } from "./attention"
 import { navIcon } from "./nav-icons"
@@ -187,6 +188,8 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
           variant="ghost"
           size="icon"
           onClick={() => signOut()}
+          // Typed words that are not saved: hooks/use-unsaved-changes.ts asks first.
+          data-leaves-page
           aria-label="Sign out"
           {...(collapsed ? { "aria-describedby": signedInId } : {})}
           className="h-11 w-11 shrink-0 text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-sidebar-ring md:h-9 md:w-9"
@@ -377,6 +380,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
   })
   // Read from the SOS banner's cache: no request of its own.
   const sos = useSosAttention()
+  /** Another account, or the same one with another role or town. */
+  const person = `${user?.id} ${user?.role} ${user?.municipality ?? ""}`
+
+  // The way from the alarm to the SOS must need no new file: the line may be
+  // broken by then, or an update may have taken the file away.
+  React.useEffect(() => {
+    if (!showSos) return
+    import("@/pages/sos-detail").catch(() => {})
+    import("@/pages/sos-alerts").catch(() => {})
+  }, [showSos])
 
   const badges: Record<string, NavBadgeInfo | null> = {
     "/trackers": openAlerts?.unacknowledgedOpenCount
@@ -470,7 +483,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {/* Part 17: on every page for a role that can see SOS. Keyed by account
             so a new sign-in starts with a fresh "seen" set and sound state.
             Outside the scrolling area, so it stays on screen. */}
-        {showSos && user && <SosBanner key={user.id} />}
+        {showSos && <SosBanner key={person} />}
         {isMunicipal && (
           <div className="flex items-center gap-2 border-b bg-surface-sunken px-4 py-1.5 text-xs md:px-8">
             <MapPinned className="h-3.5 w-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
@@ -488,8 +501,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             )}
           >
             {/* Pages load lazily: only the content area waits, the sidebar and
-                the SOS banner stay mounted. */}
-            <React.Suspense fallback={<PageLoading />}>{children}</React.Suspense>
+                the SOS banner stay mounted, also when a page can't be opened.
+                Keyed: nobody must see what the person before them typed. */}
+            <PageGuard key={`${location} ${person}`}>
+              <React.Suspense fallback={<PageLoading />}>{children}</React.Suspense>
+            </PageGuard>
           </div>
         </div>
       </main>

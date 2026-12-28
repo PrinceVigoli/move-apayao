@@ -272,9 +272,14 @@ test("fieldId is a stable DOM id", () => {
 test("saveErrorMessage", () => {
   assert.match(saveErrorMessage({ status: 409 }), /already exists/)
   assert.equal(saveErrorMessage({ status: 400, data: { error: "Bad date" } }), "Bad date")
-  assert.match(saveErrorMessage({ status: 500, data: null }), /could not be saved/)
-  assert.match(saveErrorMessage(null), /could not be saved/)
-  assert.match(saveErrorMessage(new Error("x")), /could not be saved/)
+  assert.equal(saveErrorMessage(null), "The server did not answer. Check your connection and try again.")
+  assert.equal(saveErrorMessage(new Error("x")), "The server did not answer. Check your connection and try again.")
+})
+
+test("a fault on the server while the factors are saved is not told as 'Internal server error'", () => {
+  for (const data of [{ error: "Internal server error" }, null]) {
+    assert.equal(saveErrorMessage({ status: 500, data }), "The server has a problem. Try again in a moment.")
+  }
 })
 
 test("formatFigure rounds unrounded server values to 2 decimals", () => {

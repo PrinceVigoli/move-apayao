@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
+import { PageGuard } from '@/components/page-guard';
 import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
@@ -41,7 +42,16 @@ const NotFound = lazy(() => import('@/pages/not-found'));
 const NotAvailable = lazy(() => import('@/pages/not-available'));
 const Login = lazy(() => import('@/pages/login'));
 
-const queryClient = new QueryClient();
+// Everything is asked and sent also while the browser thinks that there is no
+// internet: a page then says that it can't be loaded and comes back by itself,
+// and a change fails at once. The other way a page shows nothing at all, and a
+// deletion could be carried out hours later, when nobody thinks of it any more.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { networkMode: 'always', refetchOnReconnect: true },
+    mutations: { networkMode: 'always' },
+  },
+});
 
 function ProtectedApp() {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -174,9 +184,11 @@ function App() {
       <AuthProvider>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-            <Suspense fallback={<FullScreenLoading />}>
-              <Router />
-            </Suspense>
+            <PageGuard>
+              <Suspense fallback={<FullScreenLoading />}>
+                <Router />
+              </Suspense>
+            </PageGuard>
           </WouterRouter>
           <Toaster />
         </TooltipProvider>

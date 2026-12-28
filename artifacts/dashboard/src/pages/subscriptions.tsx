@@ -64,10 +64,10 @@ export default function Subscriptions() {
   const users = usersData?.users ?? []
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
-  // Names come from the first 100 users only; the others show a short code.
+  // Names come from the newest 100 accounts only; the others show a short code.
   const enrichedSubs = subs.map(s => {
     const user = users.find(u => u.id === s.userId)
-    return { ...s, userName: user?.fullName ?? null }
+    return { ...s, userName: user ? user.fullName || "No name" : null }
   })
 
   const filtered = statusFilter === "all" ? enrichedSubs : enrichedSubs.filter(s => s.status === statusFilter)
@@ -195,7 +195,7 @@ export default function Subscriptions() {
                 </PopoverContent>
               </Popover>
               <p id="user-help" className="text-xs text-muted-foreground">
-                Lists the first {USER_LIMIT} users.
+                Lists the newest {USER_LIMIT} accounts.
               </p>
               {userError && (
                 <p id="user-error" className="text-xs font-medium text-destructive-strong">{userError}</p>
@@ -299,7 +299,9 @@ export default function Subscriptions() {
                     {sub.userName ? (
                       <div className="font-semibold">{sub.userName}</div>
                     ) : (
-                      <div className="text-muted-foreground">Name not loaded</div>
+                      <div className="text-muted-foreground">
+                        {usersData ? `Not among the newest ${USER_LIMIT} accounts` : "Name not loaded"}
+                      </div>
                     )}
                     <div className="text-xs text-muted-foreground">Code <span className="font-mono">{sub.userId.substring(0, 8)}</span></div>
                   </TableCell>

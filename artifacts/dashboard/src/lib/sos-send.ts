@@ -43,6 +43,12 @@ export function cachedSos(queryClient: QueryClient, id: number): AdminSos | unde
   )
 }
 
+/** Whether the alarm goes on after this SOS is taken. */
+export function anotherWaits(queryClient: QueryClient, id: number): boolean {
+  const list = queryClient.getQueryData<AdminSosListResponse>(getListActiveSosQueryKey())
+  return list?.items.some((sos) => sos.status === "open" && sos.id !== id) ?? false
+}
+
 function show(queryClient: QueryClient, sos: AdminSos) {
   const list = getListActiveSosQueryKey()
   queryClient.setQueryData<AdminSosResponse>(getGetAdminSosQueryKey(sos.id), { sos })
@@ -100,7 +106,7 @@ export async function sendSosAction(
     if (status === 409 && sos) show(queryClient, sos)
     return {
       ok: false,
-      copy: sosActionErrorCopy({ status, data: { ...data, sos } }, action),
+      copy: sosActionErrorCopy({ status, data: { ...data, sos } }, action, me?.id),
       again: ![403, 404, 409].includes(status ?? 0),
     }
   } finally {

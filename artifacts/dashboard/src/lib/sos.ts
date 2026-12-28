@@ -9,8 +9,8 @@
  * depends on push.
  */
 
-import type { AdminSosNear } from "@workspace/api-client-react"
-import { placeWords, timeWords } from "./sos-words"
+import type { AdminSosLocation } from "@workspace/api-client-react"
+import { callName, moment, placeLine, timeWords } from "./sos-words"
 
 export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"
@@ -35,7 +35,8 @@ export interface FeedHealth {
  * `dataUpdatedAt` is 0 before the first success; the first load counts as
  * just loading for 30 s from `startedAt` (when the feed was mounted), then it
  * warns too. A `paused` query (React Query's `fetchStatus === "paused"`:
- * the browser is offline) always warns, since nothing is being fetched.
+ * the browser is offline) always warns, since nothing is being fetched. The
+ * time in the message is the server's, like every other time of an SOS.
  */
 export function feedHealth(
   isError: boolean,
@@ -43,6 +44,7 @@ export function feedHealth(
   now: number,
   startedAt: number = now,
   paused = false,
+  onServerClock: (at: number) => number = (at) => at,
 ): FeedHealth {
   const never = !(dataUpdatedAt > 0)
   const fresh = never ? now - startedAt <= SOS_FEED_STALE_MS : now - dataUpdatedAt <= SOS_FEED_STALE_MS
@@ -51,13 +53,15 @@ export function feedHealth(
     ok: false,
     message: never
       ? "The SOS list could not be loaded"
-      : `The SOS list is from ${timeWords(new Date(dataUpdatedAt), new Date(now))}`,
+      : `The SOS list is from ${timeWords(new Date(onServerClock(dataUpdatedAt)), new Date(onServerClock(now)))}`,
   }
 }
 
 /**
  * Whether the next poll is due: 10 s after the last attempt (success or
- * error), and never while one is running.
+ * error), and never while one is running. An attempt in the future is from
+ * before this computer's clock was set back: to wait for it would stop the
+ * list for as long as the clock was ahead.
  */
 export function sosPollDue(input: {
   now: number
@@ -66,8 +70,8 @@ export function sosPollDue(input: {
   isFetching: boolean
 }): boolean {
   if (input.isFetching) return false
-  const last = Math.max(input.dataUpdatedAt || 0, input.errorUpdatedAt || 0)
-  return input.now - last >= SOS_POLL_MS
+  const attempts = [input.dataUpdatedAt, input.errorUpdatedAt].filter((at) => at <= input.now + SOS_POLL_MS)
+  return input.now - Math.max(0, ...attempts) >= SOS_POLL_MS
 }
 
 // --- map view -----------------------------------------------------------------------
@@ -107,9 +111,10 @@ export interface SosLike {
   driver: { name: string | null }
   plate: string | null
   acknowledgedBy: { name: string | null } | null
+  acknowledgedAt?: string | null
   cancelledByReporter: boolean
   /** Without `near` from a server that is some seconds older than this page. */
-  latestLocation?: { near?: AdminSosNear | null } | null
+  latestLocation?: Partial<Pick<AdminSosLocation, "near" | "ageSeconds" | "stale">> | null
 }
 
 export interface TrailPointLike {
@@ -194,7 +199,8 @@ export const SOS_REPEAT_MS = 20_000
  * played (a new SOS's own beep included, so there is never a double beep).
  * Never when muted, when nothing is open or while audio is locked. With no
  * play yet (`lastPlayedAt` null) it is not due: the caller starts the clock,
- * so the tone never comes in a burst.
+ * so the tone never comes in a burst. A last play far in the future is from
+ * before this computer's clock was set back, and the tone is due.
  */
 export function sosRepeatDue(input: {
   openCount: number
@@ -205,7 +211,7 @@ export function sosRepeatDue(input: {
 }): boolean {
   if (input.openCount <= 0 || input.muted || !input.unlocked) return false
   if (input.lastPlayedAt === null) return false
-  return input.now - input.lastPlayedAt >= SOS_REPEAT_MS
+  return Math.abs(input.now - input.lastPlayedAt) >= SOS_REPEAT_MS
 }
 
 // --- banner ---------------------------------------------------------------------
@@ -225,10 +231,12 @@ export function minutesAgo(createdAt: string, serverTime: string): number {
 }
 
 function agoLabel(minutes: number): string {
-  return minutes < 1 ? "just now" : `${minutes} min ago`
+  if (minutes < 1) return "just now"
+  const hours = Math.floor(minutes / 60)
+  return `${[hours && `${hours} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ")} ago`
 }
 
-/** "SOS: <driver> · <plate> · <n> min ago" (Part 17). */
+/** "SOS: <driver> · <plate> · 5 min ago", later "2 h 5 min ago" (Part 17). */
 export function sosBannerLine(item: SosLike, serverTime: string): string {
   return `SOS: ${driverName(item)} · ${plateLabel(item)} · ${agoLabel(minutesAgo(item.createdAt, serverTime))}`
 }
@@ -256,26 +264,62 @@ export interface SosBannerState {
   headline: string | null
 }
 
-/** The banner stays up until every SOS is taken or closed. */
-export function sosBannerState(items: readonly SosLike[], serverTime: string): SosBannerState {
+/**
+ * The banner stays up until every SOS is taken or closed. `serverTime` is the
+ * server's clock now, and `sinceRead` the seconds since it sent the list: while
+ * it is away, the SOS and the places get older all the same.
+ */
+export function sosBannerState(items: readonly SosLike[], serverTime: string, sinceRead = 0): SosBannerState {
   const open = items
     .filter((item) => item.status === "open")
     .map((item) => ({
       id: item.id,
       line: sosBannerLine(item, serverTime),
       driver: theDriver(item),
-      place: placeWords(item.latestLocation?.near),
+      place: placeLine(item.latestLocation, sinceRead),
     }))
   const headline = open.length === 0 ? null : open.length === 1 ? open[0]!.line : `${open.length} SOS are waiting`
-  return { open, handling: handlingLine(items.filter((item) => item.status === "reviewing")), headline }
+  return { open, handling: handlingLine(items.filter((item) => item.status === "reviewing"), serverTime), headline }
 }
 
-function handlingLine(taken: readonly SosLike[]): SosBannerState["handling"] {
+/** After this time an SOS that somebody took may be forgotten. */
+const LONG_TAKEN_MS = 2 * 3_600_000
+
+/**
+ * Who takes care of what. An SOS that stays open for hours makes the same
+ * driver's next emergency silent: the phone opens the old one and sends
+ * nothing. The words stay the same from then on, or a screen reader would say
+ * them again every minute.
+ */
+function handlingLine(taken: readonly SosLike[], serverTime: string): SosBannerState["handling"] {
   const [first] = taken
   if (!first) return null
-  if (taken.length > 1) return { text: `${taken.length} SOS are being taken care of.`, path: SOS_LIST_PATH }
+  const long = taken.some(
+    (item) => Date.parse(serverTime) - Date.parse(item.acknowledgedAt ?? item.createdAt) >= LONG_TAKEN_MS,
+  )
+  if (taken.length > 1) {
+    const why = long ? " Until an SOS is closed, its driver can't send a new one." : ""
+    return { text: `${taken.length} SOS are being taken care of.${why}`, path: SOS_LIST_PATH }
+  }
   const admin = first.acknowledgedBy?.name?.trim() || "An admin"
-  return { text: `${admin} takes care of the SOS from ${theDriver(first)}.`, path: sosDetailPath(first.id) }
+  const which = `the SOS from ${theDriver(first)}`
+  return {
+    text: long
+      ? `${admin} took ${which}${moment(first.acknowledgedAt, new Date(serverTime))}, and it is still open. Until it is closed, ${callName(first.driver.name)} can't send a new one.`
+      : `${admin} takes care of ${which}.`,
+    path: sosDetailPath(first.id),
+  }
+}
+
+/** For SOS that ended while they still waited: whoever comes running must read that it is over, and whose it was. */
+export function sosEndedLine(ended: readonly SosLike[]): { text: string; path: string } {
+  const [first] = ended
+  if (!first || ended.length > 1) return { text: `${ended.length} SOS have ended.`, path: SOS_LIST_PATH }
+  const plate = first.plate?.trim()
+  return {
+    text: `The SOS from ${theDriver(first)}${plate ? `, ${plate},` : ""} has ended.`,
+    path: sosDetailPath(first.id),
+  }
 }
 
 /** The text of the screen-reader alert for newly arrived SOS ("" when none). */
@@ -284,7 +328,7 @@ export function sosAnnouncement(newItems: readonly SosLike[]): string {
   const describe = (item: SosLike) => `${driverName(item)}, ${plateLabel(item)}`
   if (newItems.length > 1) return `${newItems.length} new SOS: ${newItems.map(describe).join("; ")}.`
   const [item] = newItems as [SosLike]
-  const place = placeWords(item.latestLocation?.near)
+  const place = placeLine(item.latestLocation, 0)
   return `New SOS from ${describe(item)}.${place ? ` ${place}.` : ""}`
 }
 
@@ -322,10 +366,11 @@ function nameOf(person: unknown): string {
  * What a failed "I take it" (`POST /admin/sos/:id/acknowledge`, 409s carry
  * `sos`) or "Close the SOS" (`PATCH /incidents/:id`, 409s carry `report`)
  * says. Without a status the answer never came: it can have worked all the
- * same, and trying again is safe, because the server answers the same admin
- * twice with yes.
+ * same, and trying again is safe: the same admin can take it twice, and close
+ * it twice with the same words. Closing it again with other words is refused,
+ * and `me` (the id of this admin) tells that from a colleague who was first.
  */
-export function sosActionErrorCopy(error: unknown, action: SosAction): SosCopy {
+export function sosActionErrorCopy(error: unknown, action: SosAction, me?: string): SosCopy {
   const e = record(error) as ErrorLike
   const data = record(e.data)
   const subject = record(data.sos ?? data.report)
@@ -338,6 +383,14 @@ export function sosActionErrorCopy(error: unknown, action: SosAction): SosCopy {
   }
   if (e.status === 409 && data.code === "SOS_CLOSED") {
     const by = nameOf(subject.resolvedBy)
+    if (me !== undefined && record(subject.resolvedBy).id === me && subject.cancelledByReporter !== true) {
+      return action === "resolve"
+        ? {
+            title: "The SOS is closed",
+            description: "Your first press had already closed it, with what you had written then.",
+          }
+        : { title: "Already closed", description: "You have already closed this SOS." }
+    }
     return {
       title: "Already closed",
       description:
@@ -351,7 +404,7 @@ export function sosActionErrorCopy(error: unknown, action: SosAction): SosCopy {
   if (e.status === 404) {
     return {
       title: "SOS not found",
-      description: "This SOS does not exist any more, or it is not in your town.",
+      description: "This SOS is not in your list any more.",
     }
   }
   if (e.status === 403) {

@@ -18,7 +18,7 @@ const SOS = getListActiveSosQueryKey()
 const summary = {
   trips: { total: 90, completed: 80, cancelled: 5, inProgress: 4, totalRevenue: 4321 },
   users: { totalUsers: 60, passengers: 51, drivers: 20, admins: 2 },
-  incidents: { total: 7, open: 0, accidents: 1, floods: 2 },
+  incidents: { total: 7, open: 0, openWithoutSos: 0, accidents: 1, floods: 2 },
 }
 const sos = (id: number, status: string) => ({
   id, status, createdAt: "2026-12-28T04:00:00.000Z", driver: { name: "Wilma Accad" }, plate: null, acknowledgedBy: null, cancelledByReporter: false,
@@ -62,6 +62,15 @@ test("an SOS nobody has taken: the page says what to do", async () => {
   const { text } = await firstPage((client) => client.setQueryData(SOS, { items: [sos(1, "open")], serverTime: new Date().toISOString() }))
   assert.match(text, /\|SOS alerts not taken yet\|Open it and press "I take it"\.\|1\|/)
   assert.doesNotMatch(text, /cknowledged and/)
+})
+
+test("an open SOS is not also an open incident: it has a line of its own", async () => {
+  const { text } = await firstPage((client) => {
+    client.setQueryData(SOS, { items: [sos(1, "open")], serverTime: new Date().toISOString() })
+    client.setQueryData(SUMMARY, { ...summary, incidents: { ...summary.incidents, open: 3, openWithoutSos: 2 } })
+  })
+  assert.match(text, /\|Open incidents\|Accidents, floods and other reports that wait\.\|2\|/, "the row in Needs attention")
+  assert.match(text, /\|Open incidents\|2\|1 accident and 2 floods reported so far\|/, "the number")
 })
 
 test("numbers that did not load are dashes with 'Could not be loaded.', never 0", async () => {

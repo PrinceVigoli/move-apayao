@@ -3,9 +3,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { SOUND_REFUSED, alarmLine } from "./sos-alarm"
+import { SOUND_REFUSED, alarmLine, soundTested } from "./sos-alarm"
 
-const ringing = { loaded: true, feedOk: true, muted: false, running: true, phone: false }
+const ringing = { loaded: true, feedOk: true, muted: false, running: true, phone: false, discarded: false }
 
 test("a computer says whether it can ring, and what a click does about it", () => {
   assert.deepEqual(alarmLine(ringing), {
@@ -36,6 +36,19 @@ test("a phone promises less: it rings only with the page on its screen", () => {
   assert.equal(alarmLine({ ...phone, muted: true })?.text, "The SOS sound is switched off on this phone.")
 })
 
+test("a page that the browser had thrown away to save memory did not ring, and says so when it comes back", () => {
+  const back = { ...ringing, running: false, discarded: true }
+  assert.deepEqual(alarmLine(back), {
+    tone: "warning",
+    text: "The browser had closed this page to save memory. It did not ring in that time.",
+    button: "Turn the sound on",
+  })
+  assert.equal(alarmLine({ ...back, phone: true })?.text, "The phone had closed this page. It did not ring in that time.")
+  // With the sound on again it is over.
+  assert.match(alarmLine({ ...back, running: true })!.text, /^This computer rings/)
+  assert.match(alarmLine({ ...back, muted: true })!.text, /switched off/)
+})
+
 test("a sound that somebody switched off is called so, also when the browser would not play it", () => {
   assert.match(alarmLine({ ...ringing, muted: true, running: false })!.text, /switched off/)
 })
@@ -49,12 +62,12 @@ test("no word about the sound before the first answer, or while the server can't
 
 // --- how it looks ------------------------------------------------------------------
 
-type LineProps = { line: ReturnType<typeof alarmLine>; refused?: boolean; phone?: boolean }
+type LineProps = { line: ReturnType<typeof alarmLine>; refused?: boolean; tested?: boolean; phone?: boolean }
 
-async function drawn({ line, refused = false, phone = false }: LineProps) {
+async function drawn({ line, refused = false, tested = false, phone = false }: LineProps) {
   const { SosSoundLine } = await import("../components/sos-sound-line")
   let presses = 0
-  const props = { line, refused, phone, onPress: () => presses++ }
+  const props = { line, refused, tested, phone, onPress: () => presses++ }
   const html = renderToStaticMarkup(createElement(SosSoundLine, props)).replaceAll("&#x27;", "'")
   const button = elementsIn(SosSoundLine(props)).find((e) => typeof e.props.onClick === "function")!
   return {
@@ -91,8 +104,10 @@ test("the line keeps its size when the first click on a page starts the sound, s
     // The room is that of everything it can say here.
     for (const running of [true, false]) for (const muted of [true, false]) {
       assert.ok(rooms[0]!.room.includes(alarmLine({ ...ringing, phone, running, muted })!.text))
+      assert.ok(rooms[0]!.room.includes(alarmLine({ ...ringing, phone, running, muted, discarded: true })!.text))
     }
     assert.ok(rooms[0]!.room.includes(SOUND_REFUSED))
+    assert.ok(rooms[0]!.room.includes(soundTested(phone)))
     assert.ok(rooms[0]!.room.includes("Turn the sound on"))
   }
 })
@@ -102,6 +117,12 @@ test("until the page knows, the line keeps its place and says nothing", async ()
   assert.equal(spoken, "")
   assert.match(String(button.props.className), /(^| )invisible( |$)/, "no button that could be reached with the keyboard")
   assert.match(html, /^<section[^>]*border-transparent/, "an empty place, no coloured bar without words")
+})
+
+test("after a test the line says what to do when nothing was heard: only a person can know that", async () => {
+  assert.equal(soundTested(false), "You should hear the alarm now. No sound? Turn up the volume of this computer.")
+  assert.equal(soundTested(true), "You should hear it now. No sound? Check the volume and the silent mode.")
+  assert.equal((await drawn({ line: alarmLine(ringing), tested: true })).spoken, soundTested(false))
 })
 
 test("when the browser says no, the line says so and what to do", async () => {

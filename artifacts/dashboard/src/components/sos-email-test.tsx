@@ -17,7 +17,7 @@ function problemText(error: unknown): string {
   if (typeof data?.code === "string" && data.code.startsWith("SOS_EMAIL_") && typeof data.error === "string") return data.error
   if (status === undefined) return "The server did not answer. Check your connection and try again."
   if (status === 429) return "Too many tries. Wait a minute and try again."
-  return "The e-mail could not be sent. Try again in a minute."
+  return "The email could not be sent. Try again in a minute."
 }
 
 interface CardProps {
@@ -25,7 +25,7 @@ interface CardProps {
   address: string | null
   sending: boolean
   sent: boolean
-  /** What came back instead of an e-mail, or null. */
+  /** What came back instead of an email, or null. */
   error: unknown
   onSend: () => void
 }
@@ -35,10 +35,10 @@ export function SosEmailTestCard({ address, sending, sent, error, onSend }: Card
   const Icon = sending ? Loader2 : Mail
   return (
     <SectionCard
-      title="The e-mail for an SOS"
+      title="The email for an SOS"
       description={
         <>
-          When a driver presses SOS, an e-mail goes to every admin of the province and of the driver's town.
+          When a driver presses SOS, an email goes to every admin of the province and of the driver's town.
           {address && (
             <>
               {" "}
@@ -68,7 +68,7 @@ export function SosEmailTestCard({ address, sending, sent, error, onSend }: Card
   )
 }
 
-/** Lets an admin see, on a quiet day, whether the e-mail about an SOS arrives. */
+/** Lets an admin see, on a quiet day, whether the email about an SOS arrives. */
 export function SosEmailTest() {
   const { user } = useAuth()
   const { mutateAsync, isPending, isSuccess, error } = useMutation({

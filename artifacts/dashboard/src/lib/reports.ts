@@ -195,5 +195,5 @@ export function reportErrorMessage(status: number | null, body: unknown): string
   if (status === 403) return "Your account can't download reports."
   if (status === 400) return serverMessage ?? "Those dates can't be used for a report."
   if (status === 401) return "Your session has ended. Sign in again."
-  return serverMessage ?? "The report could not be made. Try again in a moment."
+  return (status < 500 && serverMessage) || "The report could not be made. Try again in a moment."
 }

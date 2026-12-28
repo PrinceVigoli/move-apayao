@@ -21,6 +21,7 @@ const LUNA = [
 const steps = (over: Partial<Props> = {}): Props => ({
   sos: anSos(),
   now: NOW,
+  sinceRead: 0,
   mayClose: true,
   town: "Luna",
   onTown: () => {},
@@ -46,6 +47,7 @@ test("four steps in their order, each with what to do", () => {
     "I take it",
     "Call Wilma",
     "0917 000 1109",
+    "Ask what happened and when: without signal a phone sends the SOS later.",
     "No answer, or help is needed?",
     "Call one of these and read the place to them.",
     "Police of Luna",
@@ -56,7 +58,7 @@ test("four steps in their order, each with what to do", () => {
     "Emergency number",
     "911",
     "Is the driver safe?",
-    "Write what happened and close the SOS.",
+    "Write what happened and close the SOS. Until then Wilma can't send a new one.",
     "Close the SOS",
   ]
   let at = -1
@@ -108,7 +110,7 @@ test("the buttons ask for the right action", () => {
 test("a driver without a number, or without a name", () => {
   const props = steps({ sos: anSos({ driver: { id: "d", name: null, phone: null, municipality: null } }) })
   const shown = text(props)
-  assert.match(shown, /\|Call the driver\|No phone number is saved for this driver\.\|/)
+  assert.match(shown, /\|Call the driver\|No phone number is saved for this driver\.\|3\|No answer/)
   assert.match(shown, /the driver sees that help is coming\./)
 })
 
@@ -137,18 +139,42 @@ test("the numbers of another town can be chosen", () => {
   assert.equal(markup.match(/<option/g)?.length, 8, "the province and its seven towns")
 })
 
-test("the place stands beside the numbers as long as the map is further down", () => {
-  assert.match(text(steps()), /read the place to them\.\|About 1\.8 km southwest of Tumog, Luna\|/)
+test("the place stands beside the numbers as long as the map is further down, with its age", () => {
+  assert.match(
+    text(steps()),
+    /read the place to them\.\|About 1\.8 km southwest of Tumog, Luna\|The phone sent this place 20 seconds ago\.\|/,
+  )
+  const old = steps({ sos: anSos({ latestLocation: aPlace({ ageSeconds: 7_200, stale: true }) }) })
+  assert.match(html(old), /<p class="[^"]*text-warning[^"]*">This place is old: the phone sent it 2 hours ago\.<\/p>/)
+  assert.match(text(steps({ sinceRead: 120 })), /\|This place is old: the phone sent it 2 minutes ago\.\|/)
   assert.match(html(steps()), /href="https:\/\/www\.openstreetmap\.org\/copyright"/)
   const unknown = steps({ sos: anSos({ latestLocation: aPlace({ near: null }) }) })
   assert.match(text(unknown), /read the place to them\.\|18\.30980, 121\.36600\|/)
   assert.doesNotMatch(html(unknown), /openstreetmap/)
-  assert.match(text(steps({ sos: anSos({ latestLocation: null }) })), /\|The phone has not sent a place\.\|/)
+})
+
+test("without a place nobody is told to read it: the step says what there is to tell instead", () => {
+  const shown = text(steps({ sos: anSos({ latestLocation: null }) }))
+  assert.match(
+    shown,
+    /\|Call one of these\. The phone has not sent a place, so tell them who the driver is, the vehicle and the ride\.\|/,
+  )
+  assert.doesNotMatch(shown, /read the place/)
+})
+
+test("numbers of a town where the driver may not be say so, also when they are the province's", () => {
+  const lost = steps({ sos: anSos({ latestLocation: null }) })
+  assert.match(html(lost), /<p class="[^"]*text-warning[^"]*">It is not known in which town Wilma is\. These are the numbers of Luna, the driver's own town\.<\/p>/)
+  assert.doesNotMatch(text(steps()), /It is not known|The place is old/)
+  assert.doesNotMatch(text(steps({ ...lost, town: "Pudtol" })), /It is not known/, "chosen by hand")
 })
 
 test("a town admin calls the provincial office, which closes the SOS", () => {
   const props = steps({ mayClose: false, provincePhone: "09170009900" })
-  assert.match(text(props), /\|Is the driver safe\?\|Tell the provincial office\. It closes the SOS\.\|Provincial office\|0917 000 9900\|/)
+  assert.match(
+    text(props),
+    /\|Is the driver safe\?\|Tell the provincial office\. It closes the SOS\. Until then Wilma can't send a new one\.\|Provincial office\|0917 000 9900\|/,
+  )
   assert.doesNotMatch(text(props), /\|Close the SOS\|/)
   assert.match(text(props), /\|I take it\|/, "taking it is allowed")
   assert.doesNotMatch(text(steps({ mayClose: false })), /Provincial office\|/, "no number is saved: only the sentence")

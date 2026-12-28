@@ -240,10 +240,14 @@ const CODE_TEXT = new Map<string, string>([
   ["EJEEP_VEHICLE", "This vehicle runs the e-jeep and can't be removed here."],
 ])
 
-/** The text for a failed admin e-trike call: the contract code's text, else the server's own, else `fallback`. */
+/**
+ * The text for a failed admin e-trike call: the contract code's text, else the
+ * server's own, else `fallback`. What the server says about a fault that it did
+ * not expect is no help (see request-error.ts).
+ */
 export function etrikeAdminErrorText(error: unknown, fallback: string): string {
   const data = (error as ApiErrorLike | null)?.data
   const codeText = typeof data?.code === "string" ? CODE_TEXT.get(data.code) : undefined
   if (codeText !== undefined) return codeText
-  return typeof data?.error === "string" && data.error.trim() ? data.error : fallback
+  return typeof data?.error === "string" && data.error.trim() && data.error !== "Internal server error" ? data.error : fallback
 }

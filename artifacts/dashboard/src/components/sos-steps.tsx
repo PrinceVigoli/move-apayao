@@ -1,13 +1,13 @@
 import { memo, useId, type ReactNode } from "react"
 import { Link } from "wouter"
-import { OfficePhoneArea, type AdminSos } from "@workspace/api-client-react"
+import { OfficePhoneArea, type AdminSos, type AdminSosLocation } from "@workspace/api-client-react"
 import { Check, Phone } from "lucide-react"
 import { OsmCredit } from "@/components/osm-credit"
 import { SectionCard } from "@/components/section-card"
 import { TONE_SOFT } from "@/components/tone"
 import { Button } from "@/components/ui/button"
 import type { SosAction } from "@/lib/sos"
-import { callName, phoneWords, placeWords, takenWords, type HelpNumber } from "@/lib/sos-words"
+import { callName, phoneWords, placeAge, placeWords, takenWords, townDoubt, type HelpNumber } from "@/lib/sos-words"
 import { formatCoordinates } from "@/lib/trip-chat"
 import { cn } from "@/lib/utils"
 
@@ -94,14 +94,14 @@ const TownChoice = memo(function TownChoice({
   )
 })
 
-/** What there is to read to the police: the place in words, else the numbers. */
-function PlaceToRead({ location }: { location: AdminSos["latestLocation"] }) {
-  const words = placeWords(location?.near)
+/** What there is to read to the police: the place in words, else the numbers, and how old it is. */
+function PlaceToRead({ location, sinceRead }: { location: AdminSosLocation; sinceRead: number }) {
+  const words = placeWords(location.near)
+  const age = placeAge(location, sinceRead)
   return (
     <div className="rounded-md bg-surface-sunken px-3 py-2">
-      <p className="font-semibold">
-        {location ? (words ?? formatCoordinates(location.lat, location.lon)) : "The phone has not sent a place."}
-      </p>
+      <p className="font-semibold">{words ?? formatCoordinates(location.lat, location.lon)}</p>
+      <p className={cn("text-sm", age.old ? "font-medium text-warning" : "text-muted-foreground")}>{age.text}</p>
       {words && <OsmCredit />}
     </div>
   )
@@ -111,6 +111,7 @@ function PlaceToRead({ location }: { location: AdminSos["latestLocation"] }) {
 export function SosSteps({
   sos,
   now,
+  sinceRead,
   mayClose,
   town,
   onTown,
@@ -121,6 +122,8 @@ export function SosSteps({
 }: {
   sos: AdminSos
   now: Date
+  /** Seconds since the server sent `sos`. */
+  sinceRead: number
   /** Only the provincial office closes an SOS. */
   mayClose: boolean
   /** Whose numbers are shown. */
@@ -135,6 +138,10 @@ export function SosSteps({
 }) {
   const name = callName(sos.driver.name)
   const taken = takenWords(sos, now)
+  const place = sos.latestLocation
+  const doubt = townDoubt(sos, town, sinceRead)
+  // The phone opens the old SOS as long as there is one, and sends nothing.
+  const whyClose = `Until then ${name} can't send a new one.`
 
   return (
     <SectionCard title="What to do now">
@@ -154,18 +161,30 @@ export function SosSteps({
 
         <Step n={2} title={`Call ${name}`}>
           {sos.driver.phone ? (
-            <CallRow whom={name} phone={sos.driver.phone} main={taken !== null} />
+            <>
+              <CallRow whom={name} phone={sos.driver.phone} main={taken !== null} />
+              <p className="text-sm text-muted-foreground">
+                Ask what happened and when: without signal a phone sends the SOS later.
+              </p>
+            </>
           ) : (
             <p>No phone number is saved for this driver.</p>
           )}
         </Step>
 
         <Step n={3} title="No answer, or help is needed?">
-          <p>Call one of these and read the place to them.</p>
+          <p>
+            {place
+              ? "Call one of these and read the place to them."
+              : "Call one of these. The phone has not sent a place, so tell them who the driver is, the vehicle and the ride."}
+          </p>
           {/* Beside the steps from xl on; before that the place is further down the page. */}
-          <div className="xl:hidden">
-            <PlaceToRead location={sos.latestLocation} />
-          </div>
+          {place && (
+            <div className="xl:hidden">
+              <PlaceToRead location={place} sinceRead={sinceRead} />
+            </div>
+          )}
+          {doubt && <p className="text-sm font-medium text-warning">{doubt}</p>}
           <div className="space-y-3">
             {help === "loading" && <p className="text-sm text-muted-foreground">Loading the other numbers…</p>}
             {help === "failed" && (
@@ -206,14 +225,14 @@ export function SosSteps({
         <Step n={4} title="Is the driver safe?">
           {mayClose ? (
             <>
-              <p>Write what happened and close the SOS.</p>
+              <p>{`Write what happened and close the SOS. ${whyClose}`}</p>
               <Button variant="outline" className={BIG_BUTTON} onClick={() => onAct("resolve")}>
                 Close the SOS
               </Button>
             </>
           ) : (
             <>
-              <p>Tell the provincial office. It closes the SOS.</p>
+              <p>{`Tell the provincial office. It closes the SOS. ${whyClose}`}</p>
               {provincePhone && (
                 <CallRow whom="the provincial office" label="Provincial office" phone={provincePhone} />
               )}

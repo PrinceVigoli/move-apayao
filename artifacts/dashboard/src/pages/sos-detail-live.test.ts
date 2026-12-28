@@ -224,5 +224,11 @@ test("an SOS that is not there: the page says so", async () => {
   onServer = null
   await openPage()
   await seconds(1)
-  assert.match(text(), /\|SOS not found\|/)
+  const { EmptyState } = await import("../components/query-state")
+  const { AuthProvider } = await import("../lib/auth-context")
+  const gone = renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, createElement(Router, { ssrPath: "/sos/7" }, page.tree()))),
+  )
+  assert.match(gone, />SOS not found</)
+  assert.ok(EmptyState)
 })

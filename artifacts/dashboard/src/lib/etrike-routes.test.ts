@@ -58,6 +58,10 @@ test("admin error texts name the contract codes; other errors show the server te
   assert.equal(etrikeAdminErrorText(new Error("boom"), "Could not save the route."), "Could not save the route.")
 })
 
+test("a fault on the server: the person reads what could not be done, not 'Internal server error'", () => {
+  assert.equal(etrikeAdminErrorText({ status: 500, data: { error: "Internal server error" } }, "Could not save the route."), "Could not save the route.")
+})
+
 const r = { id: 3, name: "Luna Loop", fare: 15.5, municipality: "Luna", description: null, isActive: true, stopsVersion: 2,
   stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [],
   stops: [{ waitingCount: 2 }, { waitingCount: 0 }] } as unknown as AdminEtrikeRoute

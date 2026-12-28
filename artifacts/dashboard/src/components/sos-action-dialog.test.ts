@@ -3,9 +3,11 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { createElement, type ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { Router } from "wouter"
 import { anSos, closedSos, takenSos } from "../test-support/sos"
 
-const { SosActionView } = await import("./sos-action-dialog")
+const { SosActionView, SosTakenView } = await import("./sos-action-dialog")
+const { CallRow } = await import("./sos-steps")
 const { SosStatusBadge } = await import("./sos-status-badge")
 const { AlertDialog } = await import("@/components/ui/alert-dialog")
 const { Button } = await import("@/components/ui/button")
@@ -16,6 +18,7 @@ const view = (over: Partial<Props>): Props => ({
   action: "acknowledge",
   driver: "Wilma Accad",
   label: "SOS: Wilma Accad · CT-122 · 2 min ago",
+  anotherWaits: false,
   draft: { result: null, note: "" },
   onDraft: nothing,
   sending: false,
@@ -57,7 +60,12 @@ test("before somebody takes an SOS the dialog says what happens and what comes n
   assert.match(shown, /\|Do you take the SOS from Wilma Accad\?\|/)
   assert.match(
     shown,
-    /\|The sound stops for everybody, and Wilma's phone shows that the office is responding\. Call Wilma now\.\|/,
+    /\|The sound stops on all computers, and Wilma's phone shows that the office is responding\. Then call Wilma\.\|/,
+  )
+  // Silence would not be true while another driver still waits.
+  assert.match(
+    text(view({ anotherWaits: true })),
+    /\|Wilma's phone shows that the office is responding\. The sound goes on for the other SOS\. Then call Wilma\.\|/,
   )
   const pressed: string[] = []
   const props = view({ onSend: () => pressed.push("send"), onBack: () => pressed.push("back") })
@@ -70,7 +78,36 @@ test("an SOS whose driver has no name is still told apart", () => {
   const shown = text(view({ driver: null, label: "SOS: Unknown driver · CT-122 · 2 min ago" }))
   assert.match(shown, /\|Do you take this SOS\?\|/)
   assert.match(shown, /SOS: Unknown driver · CT-122 · 2 min ago/)
-  assert.match(shown, /the driver's phone shows that the office is responding\. Call the driver now\./)
+  assert.match(shown, /the driver's phone shows that the office is responding\. Then call the driver\./)
+})
+
+test("after \"I take it\" the window shows the number to call, and the way to the rest", () => {
+  const closed: string[] = []
+  const props = { title: "You take care of this SOS", driver: "Wilma Accad", phone: "09170001109", path: "/sos/7", onClose: () => closed.push("closed") }
+  const parts = elementsIn(SosTakenView(props))
+  const call = parts.find((el) => el.type === CallRow)!
+  assert.deepEqual([call.props.whom, call.props.phone, call.props.main], ["Wilma", "09170001109", true])
+  const drawn = (over: Partial<typeof props> | { driver: null; phone: null }) =>
+    renderToStaticMarkup(
+      createElement(Router, { ssrPath: "/" }, createElement(AlertDialog, { open: true }, createElement(SosTakenView, { ...props, ...over }))),
+    ).replace(/&#x27;/g, "'")
+  const html = drawn({})
+  const shown = html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|")
+  assert.match(shown, /\|You take care of this SOS\|Call Wilma now\.\|0917 000 1109\|Call\|/)
+  assert.match(shown, /\|The place and the other numbers are on the page of this SOS\.\|/)
+  // The number is the loud one; the page is the second way.
+  const look = (page: string) => /<a[^>]*href="\/sos\/7"[^>]*>Open the SOS</.exec(page)![0]
+  assert.match(look(html), /class="[^"]*\bbg-background\b|class="[^"]*\bborder\b/)
+  assert.doesNotMatch(look(html), /\bbg-primary\b/)
+  const link = parts.find((el) => el.props.href === "/sos/7")!
+  ;(link.props.onClick as () => void)()
+  ;(parts.find((el) => el.type === Button && textOf(el) === "Close")!.props.onClick as () => void)()
+  assert.deepEqual(closed, ["closed", "closed"], "the window is gone when the page opens")
+
+  const without = drawn({ driver: null, phone: null })
+  assert.match(without, />No phone number is saved for this driver\.</)
+  assert.match(look(without), /\bbg-primary\b/)
+  assert.doesNotMatch(without, /Call the driver now/)
 })
 
 test("closing asks how it ended, and works only after a choice", () => {

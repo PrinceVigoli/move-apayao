@@ -35,11 +35,14 @@ export function changedFares(form: FareForm, today: Fares): FareKey[] {
   return FARE_KEYS.filter((key) => form[key].trim() === "" || Number(form[key]) !== today[key])
 }
 
-/** What is sent to the server, or null while something is missing. */
+/** The most that the server takes. */
+const HIGHEST: Fares = { baseFare: 10_000, perKmFare: 1_000, minimumFare: 10_000, extraPassengerFare: 1_000 }
+
+/** What is sent to the server, or null while something is missing or not allowed there. */
 export function faresToSave(form: FareForm): UpdateFarePolicyBody | null {
   const name = form.name.trim()
-  const complete = name !== "" && FARE_KEYS.every((key) => form[key].trim() !== "" && Number(form[key]) >= 0)
-  return complete ? { name, ...typedFares(form) } : null
+  const allowed = (key: FareKey) => form[key].trim() !== "" && Number(form[key]) >= 0 && Number(form[key]) <= HIGHEST[key]
+  return name.length >= 2 && name.length <= 100 && FARE_KEYS.every(allowed) ? { name, ...typedFares(form) } : null
 }
 
 /** What a ride costs, by the rule of the server. */

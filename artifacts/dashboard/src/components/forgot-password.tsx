@@ -45,16 +45,16 @@ export function ForgotPassword({ typedBefore, onBack }: { typedBefore: string; o
           className="flex items-start gap-2 rounded-md border bg-muted/50 px-3 py-3 text-sm focus:outline-none"
         >
           <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-          If this e-mail belongs to an account, a link is on its way. Look in your inbox and in Spam. The link works for
-          one hour.
+          If this email belongs to an account, a link is on its way. Look in your inbox and in Spam. The link works for
+          one hour. If you get more than one email, only the newest link works.
         </p>
       ) : (
         <form onSubmit={send} className="space-y-4" noValidate>
           <p id="forgot-hint" className="text-sm text-muted-foreground">
-            Type the e-mail address of your account. We send you a link to set a new password.
+            Type the email address of your account. We send you a link to set a new password.
           </p>
           <div className="space-y-2">
-            <Label htmlFor="forgot-email">E-mail</Label>
+            <Label htmlFor="forgot-email">Email</Label>
             <Input
               id="forgot-email"
               type="email"

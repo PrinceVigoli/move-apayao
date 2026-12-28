@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Router } from "wouter"
 
 const ANSWER =
-  "If this e-mail belongs to an account, a link is on its way. Look in your inbox and in Spam. The link works for one hour."
+  "If this email belongs to an account, a link is on its way. Look in your inbox and in Spam. The link works for one hour. If you get more than one email, only the newest link works."
 
 let sent: string[]
 let answer: () => Response | Promise<Response>
@@ -61,7 +61,7 @@ test("every address gets the same answer, and then only the way back is left", a
   assert.deepEqual(sent, ["ana@x.ph", "nobody@x.ph"])
 })
 
-test("an e-mail address from the sign-in form is there already, a phone number is not taken over", async () => {
+test("an email address from the sign-in form is there already, a phone number is not taken over", async () => {
   assert.equal((await openForm(" ana@x.ph ")).field()!.props.value, "ana@x.ph")
   assert.equal((await openForm("0917 123 4567")).field()!.props.value, "")
 })
@@ -87,7 +87,7 @@ test("what went wrong is said next to the button; the address stays, and the nex
   assert.equal(textOf(form.status()), ANSWER)
 })
 
-test("pressed twice, or Enter while it is sent: one e-mail", async () => {
+test("pressed twice, or Enter while it is sent: one email", async () => {
   const form = await openForm("ana@x.ph")
   let arrive: (response: Response) => void
   answer = () => new Promise((resolve) => (arrive = resolve))

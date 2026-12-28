@@ -4,12 +4,12 @@ import { requestErrorText } from "./request-error"
 
 test("the server's own sentence is shown", () => {
   assert.equal(requestErrorText({ status: 409, data: { error: "This SOS is already closed." } }), "This SOS is already closed.")
+  const noRoad = "A road-following route could not be verified, so the loop was not published."
+  assert.equal(requestErrorText({ status: 503, data: { error: noRoad } }), noRoad)
 })
 
 test("a fault that the server did not expect is said in our own words", () => {
   assert.equal(requestErrorText({ status: 500, data: { error: "Internal server error" } }), "The server has a problem. Try again in a moment.")
-  const known = { error: "The server can't send e-mails yet.", code: "SOS_EMAIL_NOT_SET_UP" }
-  assert.equal(requestErrorText({ status: 503, data: known }), known.error)
 })
 
 test("a server in trouble is told from one that did not answer", () => {

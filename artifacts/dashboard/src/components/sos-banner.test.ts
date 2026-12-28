@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, mock, test } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { getListActiveSosQueryKey, type AdminSos } from "@workspace/api-client-react"
 import { Router } from "wouter"
 import { SOS_MUTE_KEY } from "@/lib/sos"
@@ -16,6 +16,7 @@ const RINGS = "This computer rings when an SOS comes. Keep this page open and th
 const NOT_YET = "This computer can't ring for an SOS yet."
 const OFF = "The SOS sound is switched off on this computer."
 const REFUSED = "The browser did not allow the sound. Click the button once more."
+const HEARD = "You should hear the alarm now. No sound? Turn up the volume of this computer."
 const HINT = /Click anywhere or press any key to turn the sound on<\/span><\/span>/
 const TITLE = "MOVE Apayao"
 
@@ -27,6 +28,8 @@ let audio: ReturnType<typeof fakeAudio>
 let saved: Map<string, string>
 let touch: boolean
 let locks: number
+/** The page that is open. */
+let path: string
 const switchedOff = () => saved.get(SOS_MUTE_KEY) === "1"
 Object.assign(tab, {
   localStorage: {
@@ -52,13 +55,27 @@ Object.defineProperty(navigator, "locks", {
 
 // The server.
 let items: AdminSos[]
-globalThis.fetch = (async () => Response.json({ items, serverTime: new Date().toISOString() })) as typeof fetch
+/** So many of the next questions get no answer: at once, or after a long wait. */
+let lost: number
+let hanging: number
+globalThis.fetch = (async (_url: string, init: RequestInit) => {
+  if (hanging > 0) {
+    hanging--
+    return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))))
+  }
+  if (lost > 0) {
+    lost--
+    throw new TypeError("Failed to fetch")
+  }
+  return Response.json({ items, serverTime: new Date().toISOString() })
+}) as typeof fetch
 
 // React keeps the timers that it finds when it is loaded; the bar's clock keeps the time.
 await import("react-dom/client")
 const stopTheClock = () => mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: SOS_NOW })
 stopTheClock()
 const { SosBanner } = await import("./sos-banner")
+const { useSosAttention, useSosFeedOk } = await import("./attention")
 mock.timers.reset()
 
 let bar: { tree: () => ReactNode; end: () => Promise<void> } | null = null
@@ -66,21 +83,25 @@ beforeEach(() => {
   stopTheClock()
   audio = fakeAudio(false)
   Object.assign(tab, { AudioContext: audio.AudioContext })
-  Object.assign(page, { title: TITLE })
+  Object.assign(page, { title: TITLE, visibilityState: "visible" })
   saved = new Map()
   touch = false
   locks = 0
   items = []
+  lost = 0
+  hanging = 0
+  path = "/"
 })
 afterEach(async () => {
   await bar?.end()
   bar = null
+  onlineManager.setOnline(true)
   mock.timers.reset()
 })
 
 const markup = (node: ReactNode, client = new QueryClient()) =>
   renderToStaticMarkup(
-    createElement(QueryClientProvider, { client }, createElement(Router, { ssrPath: "/" }, node)),
+    createElement(QueryClientProvider, { client }, createElement(Router, { ssrPath: path }, node)),
   ).replaceAll("&#x27;", "'")
 const soundLineIn = (html: string) => /aria-label="SOS sound".*?role="status"[^>]*>([^<]*)</s.exec(html)?.[1] ?? null
 
@@ -103,13 +124,23 @@ test("an SOS that waits: who, which vehicle, since when, where, and the two butt
   assert.match(html, /<button[^>]*>I take it</)
   assert.doesNotMatch(html, /acknowledge|resolve/i)
   assert.equal(soundLine, null, "the line about the sound is for quiet days")
+  assert.match(html, /href="https:\/\/www\.openstreetmap\.org\/copyright"/)
+})
+
+test("the loud button of the bar is the next thing to do, and on the page of that SOS there is nothing to open", () => {
+  const loud = (html: string) => [...html.matchAll(/<(?:a|button)[^>]*class="[^"]*\bbg-secondary\b[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1])
+  assert.deepEqual(loud(firstPaint([anSos()]).html), ["I take it"])
+  path = "/sos/7"
+  const { html } = firstPaint([anSos(), from(1, "Ben Uy")])
+  assert.doesNotMatch(html, /href="\/sos\/7"/)
+  assert.match(html, /href="\/sos\/1"/)
 })
 
 test("without a known place the bar says nothing about it", () => {
   for (const sos of [anSos({ latestLocation: null }), fromOlderServer(anSos())]) {
     const { html } = firstPaint([sos])
     assert.match(html, /SOS: Wilma Accad/)
-    assert.doesNotMatch(html, /unknown|undefined|About|Near/)
+    assert.doesNotMatch(html, /unknown|undefined|About|Near|openstreetmap/)
   }
 })
 
@@ -127,12 +158,12 @@ test("several SOS: each has its place and its own buttons, also for somebody who
 test("while somebody takes care of an SOS and none waits, one line says who, and leads there", () => {
   const one = firstPaint([takenSos()])
   assert.match(one.html, />Rosa Tamayo takes care of the SOS from Wilma Accad\.</)
-  assert.match(one.html, /<a[^>]*href="\/sos\/7"[^>]*>View</)
+  assert.match(one.html, /<a[^>]*href="\/sos\/7"[^>]*>Open</)
   assert.notEqual(one.soundLine, null, "the next SOS must still be heard")
 
   const two = firstPaint([takenSos(), from(8, null, { status: "reviewing" })])
   assert.match(two.html, />2 SOS are being taken care of\.</)
-  assert.match(two.html, /<a[^>]*href="\/sos"[^>]*>View</)
+  assert.match(two.html, /<a[^>]*href="\/sos"[^>]*>Open</)
 })
 
 test("the first paint promises nothing that is not known yet", () => {
@@ -148,7 +179,16 @@ test("the first paint promises nothing that is not known yet", () => {
 test("while the page can't ask for SOS, its warning stands there and no word about the sound", () => {
   const { html, soundLine } = firstPaint([], { secondsOld: 60 })
   assert.equal(soundLine, null)
-  assert.match(html, /role="alert"[^>]*><svg[^>]*lucide-wifi-off/)
+  assert.match(html, /role="alert"[^>]*><div[^>]*><svg[^>]*lucide-wifi-off/)
+})
+
+test("everything that is read out has its place from the start, so that an open question does not silence it", () => {
+  // Radix hides the page behind a window from screen readers, except what has `aria-live` when the window opens.
+  const regions = (html: string) => [...html.matchAll(/<div role="(?:alert|status)"[^>]*>/g)].map(([tag]) => tag)
+  const quiet = regions(firstPaint([]).html)
+  assert.equal(quiet.length, 4, quiet.join())
+  for (const tag of quiet) assert.match(tag, /aria-live="(assertive|polite)"/)
+  assert.deepEqual(regions(firstPaint([anSos(), takenSos({ id: 2 })], { secondsOld: 60 }).html), quiet)
 })
 
 // --- the alarm, with time and clicks -----------------------------------------------
@@ -167,9 +207,21 @@ async function seconds(count: number) {
   for (let past = 0; past < count; past += 0.5) await happens(() => mock.timers.tick(500))
 }
 let client: QueryClient
-async function openBar() {
+/** The box "Needs attention" of the first page: it reads the bar's list and asks nothing itself. */
+function FirstPage() {
+  useSosAttention()
+  useSosFeedOk()
+  return null
+}
+async function openBar({ firstPage = false } = {}) {
   client = new QueryClient()
-  bar = await run(SosBanner, (node) => createElement(QueryClientProvider, { client }, node))
+  bar = await run(SosBanner, (node) =>
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(Router, { hook: () => [path, () => {}] }, node, firstPage && createElement(FirstPage)),
+    ),
+  )
   await happens(() => {})
 }
 
@@ -222,6 +274,103 @@ test("an SOS rings at once and every 20 seconds, until somebody takes it", async
   assert.equal(soundLine(), RINGS)
 })
 
+test("while nobody looks at the page, a lost answer silences no SOS and keeps no tone going", async () => {
+  audio.allowed = true
+  await openBar()
+  Object.assign(page, { visibilityState: "hidden" })
+  lost = 1
+  items = [anSos()]
+  await seconds(31)
+  assert.deepEqual(rings(), [10, 30], "it is asked again at once")
+
+  // Two lost answers, one after the other: the next question comes 10 seconds later.
+  lost = 2
+  await seconds(10)
+  assert.match(html(), /The SOS list is from 6:07 PM/)
+  items = [takenSos()]
+  await seconds(10)
+  assert.doesNotMatch(html(), /The SOS list is from/)
+  const before = rings().length
+  await seconds(60)
+  assert.equal(rings().length, before, "a colleague has taken it")
+})
+
+test("with the first page open the alarm goes on too, whatever happens to the question behind \"I take it\"", async () => {
+  audio.allowed = true
+  for (const trouble of ["hangs", "is lost while nobody looks"]) {
+    items = [anSos()]
+    await openBar({ firstPage: true })
+    await seconds(12)
+    items = [takenSos()]
+    if (trouble === "hangs") hanging = 1
+    else {
+      lost = 1
+      Object.assign(page, { visibilityState: "hidden" })
+    }
+    // What the press does after its answer (lib/sos-send.ts).
+    await happens(() => void client.invalidateQueries({ queryKey: getListActiveSosQueryKey() }))
+    await seconds(30)
+    assert.match(html(), /takes care of the SOS from Wilma Accad\./, `${trouble}: the first one goes on ringing`)
+    const before = rings().length
+    items = [from(8, "Ben Uy", { createdAt: new Date().toISOString() }), takenSos()]
+    await seconds(31)
+    assert.match(html(), /SOS: Ben Uy/, `${trouble}: the second one is not seen`)
+    assert.equal(rings().length - before, 2)
+    await bar!.end()
+    bar = null
+  }
+})
+
+test("a refusal is not asked again at once: only a question without an answer is", async () => {
+  await openBar()
+  let asked = 0
+  const usual = globalThis.fetch
+  globalThis.fetch = (async () => {
+    asked++
+    return Response.json({ error: "Too many requests" }, { status: 429 })
+  }) as typeof fetch
+  await seconds(35)
+  globalThis.fetch = usual
+  assert.equal(asked, 3)
+})
+
+test("an SOS that ends before anybody took it does not vanish without a word", async () => {
+  audio.allowed = true
+  await openBar()
+  items = [anSos()]
+  await seconds(11)
+  assert.doesNotMatch(html(), /has ended/)
+  items = []
+  await seconds(10)
+  assert.match(html(), />The SOS from Wilma Accad, CT-122, has ended\.<.*<a[^>]*href="\/sos\/7"[^>]*>Open</)
+  assert.doesNotMatch(html(), /New SOS from/, "nobody is told that it is new")
+  assert.equal(soundLine(), RINGS)
+
+  // On its own page the end stands in full, and a next SOS matters more.
+  path = "/sos/7"
+  await seconds(1)
+  assert.doesNotMatch(html(), /has ended/)
+  path = "/"
+  items = [anSos({ id: 9 })]
+  await seconds(10)
+  assert.doesNotMatch(html(), /has ended/)
+  // That one is taken: the yellow line says so, and nothing has ended.
+  items = [takenSos({ id: 9 })]
+  await seconds(10)
+  assert.match(html(), /takes care of the SOS from Wilma Accad\./)
+  await seconds(600)
+  assert.doesNotMatch(html(), /has ended/)
+})
+
+test("a browser that thinks it has no internet asks all the same: some are wrong about it", async () => {
+  audio.allowed = true
+  await openBar()
+  onlineManager.setOnline(false)
+  items = [anSos()]
+  await seconds(31)
+  assert.deepEqual(rings(), [10, 30])
+})
+
 test("on a quiet day: the button starts the sound, so that it is heard once, and Test plays it again", async () => {
   await openBar()
   assert.equal(soundLine(), "", "the browser still thinks")
@@ -229,11 +378,14 @@ test("on a quiet day: the button starts the sound, so that it is heard once, and
   assert.equal(soundLine(), NOT_YET)
   audio.allowed = true
   await click("Turn the sound on")
-  assert.equal(soundLine(), RINGS)
+  assert.equal(soundLine(), HEARD)
   assert.equal(rings().length, 1)
   await seconds(60)
+  assert.equal(soundLine(), RINGS)
   await click("Test the SOS sound")
+  assert.equal(soundLine(), HEARD, "a computer without a loudspeaker plays it too, and only the person can tell")
   await seconds(60)
+  assert.equal(soundLine(), RINGS)
   assert.equal(rings().length, 2)
 })
 
@@ -295,7 +447,7 @@ test("when the browser refuses the button, the line says so until the sound work
   }
   await refused()
   await click("Turn the sound on")
-  assert.equal(soundLine(), RINGS)
+  assert.equal(soundLine(), HEARD)
   assert.equal(rings().length, 1)
 
   await happens(() => audio.turn("suspended"))

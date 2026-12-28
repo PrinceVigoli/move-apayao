@@ -6,7 +6,6 @@ import { OsmCredit } from "@/components/osm-credit"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 import { SectionCard } from "@/components/section-card"
-import { ServerAway } from "@/components/server-away"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
 import { SosEmailTest } from "@/components/sos-email-test"
 import { useSosFeed } from "@/components/sos-feed"
@@ -15,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth-context"
 import { when } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { canResolveSos, sosDetailPath } from "@/lib/sos"
+import { sosDetailPath } from "@/lib/sos"
 import { agoWords, placeAge, placeWords, serverNow, sosFrom, sosLine, timeWords, vehicleWords } from "@/lib/sos-words"
 import { formatCoordinates } from "@/lib/trip-chat"
 import { cn } from "@/lib/utils"
@@ -45,18 +44,14 @@ export default function SosAlerts() {
         description={`Every SOS of a driver${town ? ` in ${town}` : ""} that is not closed yet.`}
         meta={["Updated every 10 seconds", "Times are Manila time"]}
         actions={
-          canResolveSos(user?.role) ? (
-            <Button asChild variant="outline" className="h-11 gap-1.5 sm:h-10">
-              <Link href="/incidents?type=sos">
-                <History className="h-4 w-4" aria-hidden="true" />
-                SOS history
-              </Link>
-            </Button>
-          ) : null
+          <Button asChild variant="outline" className="h-11 gap-1.5 sm:h-10">
+            <Link href="/incidents?type=sos">
+              <History className="h-4 w-4" aria-hidden="true" />
+              SOS history
+            </Link>
+          </Button>
         }
       />
-
-      {data && !health.ok && <ServerAway since={readAt} />}
 
       <SectionCard
         title="Open SOS"

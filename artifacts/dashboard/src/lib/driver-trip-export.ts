@@ -74,5 +74,5 @@ export function driverExportErrorMessage(status: number | null, body: unknown): 
   if (status === 403) return "Your account can't download trip histories."
   if (status === 400) return serverMessage ?? "Those dates can't be used for an export."
   if (status === 401) return "Your session has ended. Sign in again."
-  return serverMessage ?? "The trip history could not be made. Try again in a moment."
+  return (status < 500 && serverMessage) || "The trip history could not be made. Try again in a moment."
 }

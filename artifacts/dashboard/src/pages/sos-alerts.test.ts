@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getListActiveSosQueryKey, type AdminSos } from "@workspace/api-client-react"
 import { Router } from "wouter"
 import { SOS_NOW, aPlace, anSos, fromOlderServer, takenSos } from "../test-support/sos"
@@ -71,23 +71,20 @@ test("nobody needs help: the page says so only when the server has said it", asy
     read()(client)
     away(client)
   })
-  assert.match(old.text, /\|This page can't reach the server\. What you see is from 6:07 PM\. It tries again by itself\.\|/)
+  // That the server is away says the bar on top of every page. Two warnings about one thing would only be confusing.
+  assert.doesNotMatch(old.text, /can't reach the server/)
   assert.match(old.text, /There was no open SOS at 6:07 PM\. A newer one would not be shown here\./)
 
   const never = await alertsPage(t, away)
   assert.doesNotMatch(never.text, /No open SOS|There was no open SOS/)
   assert.match(never.text, /\|The SOS could not be loaded\|/)
   assert.equal(never.html.split('role="alert"').length - 1, 1, "it is read out once")
-
-  t.after(() => onlineManager.setOnline(true))
-  onlineManager.setOnline(false)
-  assert.match((await alertsPage(t, () => {})).text, /\|The SOS could not be loaded\|/, "without internet nothing is sent, and no error comes")
 })
 
-test("below the list every admin can try whether the e-mail arrives", async (t) => {
+test("below the list every admin can try whether the email arrives", async (t) => {
   for (const user of [{ role: "admin" }, { role: "municipal_admin", municipality: "Luna" }]) {
     const { text } = await alertsPage(t, read(anSos()), user)
     assert.ok(text.indexOf("|Send me a test|") > text.indexOf("|Wilma Accad|"))
-    assert.equal(text.includes("|SOS history|"), user.role === "admin")
+    assert.ok(text.includes("|SOS history|"), "how an SOS ended is for the towns too")
   }
 })

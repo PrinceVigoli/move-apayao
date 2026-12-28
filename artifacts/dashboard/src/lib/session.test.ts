@@ -66,7 +66,24 @@ async function tabOf(user: AdminUser, token: string) {
 
 const minutesPass = (minutes: number) => mock.timers.tick(minutes * 60_000)
 
+/** What `navigator.locks` of a browser does; Node has some too, but only since version 24. */
+const useLocks = (locks: unknown) => Object.defineProperty(navigator, "locks", { configurable: true, value: locks })
+
+/** One lock for all tabs: who asks waits until those before have let go. */
+function browserLocks() {
+  let before: Promise<unknown> = Promise.resolve()
+  return {
+    request(_name: string, { signal }: { signal: AbortSignal }, whileHeld: () => Promise<unknown>) {
+      const givenUp = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+      const mine = Promise.race([before, givenUp]).then(whileHeld)
+      before = Promise.allSettled([before, mine])
+      return mine
+    },
+  }
+}
+
 beforeEach(() => {
+  useLocks(undefined)
   saved = new Map([["moveapayao.admin.user", JSON.stringify(ana)]])
   asked = []
   answers = { refresh: renewed("token-1"), logout: () => new Response(null, { status: 204 }) }
@@ -108,16 +125,29 @@ for (const [name, answer] of away) {
   })
 }
 
-test("a server that takes the question and never answers is given up after 15 seconds", async () => {
+test("a server that takes the question and never answers is given up after 45 seconds", async () => {
   const tab = await openTab()
   answers.refresh = (init) =>
     new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))
   const waiting = assert.rejects(tab.getAccessToken(), /Could not reach the server\./)
-  mock.timers.tick(15_000)
+  mock.timers.tick(45_000)
   await waiting
   assert.deepEqual(tab.getStoredUser(), ana)
   answers.refresh = renewed("token-2")
   assert.equal(await tab.getAccessToken(), "token-2")
+})
+
+test("a very slow line: an answer that takes 44 seconds is waited for, and the old cookie is sent only once", async () => {
+  const tab = await openTab()
+  answers.refresh = (init) =>
+    new Promise((resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason))
+      setTimeout(() => resolve(renewed("token-2")()), 44_000)
+    })
+  const waiting = tab.getAccessToken()
+  mock.timers.tick(44_000)
+  assert.equal(await waiting, "token-2")
+  assert.deepEqual(asked, ["refresh"])
 })
 
 test("many requests at once share one renewal, also when it fails", async () => {
@@ -128,6 +158,51 @@ test("many requests at once share one renewal, also when it fails", async () => 
   answers.refresh = renewed("token-2")
   assert.deepEqual(await Promise.all([tab.getAccessToken(), tab.getAccessToken()]), ["token-2", "token-2"])
   assert.deepEqual(asked, ["refresh", "refresh"])
+})
+
+test("two tabs renew one after the other: else the older of two cookies could stay, and the server takes it for stolen", async () => {
+  useLocks(browserLocks())
+  const [first, second] = [await openTab(), await openTab()]
+  let answer: (response: Response) => void
+  answers.refresh = () => new Promise((resolve) => (answer = resolve))
+  const both = Promise.all([first.getAccessToken(), second.getAccessToken()])
+  await new Promise(setImmediate)
+  assert.deepEqual(asked, ["refresh"], "the second one waits for the new cookie")
+  answers.refresh = renewed("token-2")
+  answer!(renewed("token-1")())
+  assert.deepEqual(await both, ["token-1", "token-2"])
+  assert.deepEqual(asked, ["refresh", "refresh"])
+})
+
+test("a renewal that fails lets the next tab try", async () => {
+  useLocks(browserLocks())
+  const [first, second] = [await openTab(), await openTab()]
+  answers.refresh = () => (asked.length === 1 ? noConnection() : renewed("token-2")())
+  const failed = assert.rejects(first.getAccessToken(), /Could not reach the server\./)
+  assert.equal(await second.getAccessToken(), "token-2")
+  await failed
+})
+
+test("a tab that stands still while it renews holds nobody up for longer than 45 seconds, and a browser may refuse locks", async () => {
+  const tab = await openTab()
+  useLocks({
+    request: (_name: string, { signal }: { signal: AbortSignal }) =>
+      new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+  })
+  const waiting = tab.getAccessToken()
+  await new Promise(setImmediate)
+  assert.deepEqual(asked, [])
+  mock.timers.tick(45_000)
+  assert.equal(await waiting, "token-1")
+
+  tab.dropAccessToken()
+  answers.refresh = renewed("token-2")
+  useLocks({
+    request() {
+      throw new DOMException("Refused", "SecurityError")
+    },
+  })
+  assert.equal(await tab.getAccessToken(), "token-2")
 })
 
 test("a token is used until one minute before its end", async () => {
@@ -201,6 +276,21 @@ test("a sign-in waits for the renewal and the sign-out before it, so no old answ
   assert.deepEqual(tab.getStoredUser(), ben)
 })
 
+test("the line hangs: a sign-out waits 5 seconds for a renewal, so the next person can sign in soon", async () => {
+  const tab = await openTab()
+  answers.refresh = (init) =>
+    new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))
+  const request = tab.getAccessToken()
+  await new Promise(setImmediate)
+  const leaving = tab.signOut()
+  await new Promise(setImmediate)
+  assert.deepEqual(asked, ["refresh"])
+  mock.timers.tick(5_000)
+  assert.equal(await request, null)
+  await leaving
+  assert.deepEqual(asked, ["refresh", "logout"])
+})
+
 test("after a sign-out no request gets a token until the next sign-in", async () => {
   const tab = await tabOf(ana, "token-1")
   await tab.signOut()
@@ -257,7 +347,7 @@ test("a forgotten password: the server's answer is the same for everybody, so on
   assert.deepEqual(sent, { email: "ana@x.ph" })
 
   const failures: Array<[() => Answer, string]> = [
-    [() => json(400, { error: "Invalid request" }), "Type the whole e-mail address, for example name@example.com."],
+    [() => json(400, { error: "Invalid request" }), "Type the whole email address, for example name@example.com."],
     [() => page(429, "Too many requests, please try again later."), TOO_MANY],
     [() => json(500, { error: "Internal server error" }), AWAY],
     [() => page(502, ""), AWAY],

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { Link } from "wouter"
+import { Link, useLocation } from "wouter"
 import type { AdminSos } from "@workspace/api-client-react"
-import { BellRing, Siren, Volume2, VolumeX } from "lucide-react"
+import { BellRing, History, Siren, Volume2, VolumeX, type LucideIcon } from "lucide-react"
+import { OsmCredit } from "@/components/osm-credit"
 import { Button } from "@/components/ui/button"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
 import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
@@ -16,15 +17,21 @@ import {
   sosAnnouncement,
   sosBannerState,
   sosDetailPath,
+  sosEndedLine,
   sosRepeatDue,
   sosSoundDecision,
   sosTitle,
   type SosBannerItem,
 } from "@/lib/sos"
+import { serverNow } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
 
 /** At most this many SOS rows in the banner; the rest are on the SOS page. */
 const MAX_ROWS = 5
+/** "The SOS from … has ended" stands this long: somebody may come from the next room. */
+const ENDED_SHOWN_MS = 10 * 60_000
+/** "No sound? Turn up the volume" stands this long after a test. */
+const TESTED_SHOWN_MS = 15_000
 
 /** A finger on a touch screen counts only when it is up again, and that is the click. */
 const GESTURES = ["pointerdown", "keydown", "click"] as const
@@ -60,15 +67,20 @@ function deviceHas(query: string): boolean {
  * push, is the source of truth) and stays up until each SOS is taken or
  * closed. A new SOS plays a tone, which then repeats every `SOS_REPEAT_MS`
  * until somebody takes the SOS (or the sound is switched off); it also flashes
- * the tab title and is announced once to screen readers. While no SOS waits, a
- * line says whether this computer can ring at all. A failed or old feed shows a
- * warning strip, so it never reads as "no SOS".
+ * the tab title and is announced once to screen readers. One that ends before
+ * anybody took it leaves a line behind. While no SOS waits, another line says
+ * whether this computer can ring at all. A failed or old feed shows a warning
+ * strip, so it never reads as "no SOS".
  */
 export function SosBanner() {
-  const { data, health, now } = useSosFeed({ drive: true })
+  const [path] = useLocation()
+  const { data, dataUpdatedAt, health, now } = useSosFeed({ drive: true })
   const items: AdminSos[] = data?.items ?? []
-  // "n min ago" is on the server clock, so it moves with each 10 s poll.
-  const banner = sosBannerState(items, data?.serverTime ?? new Date().toISOString())
+  const banner = sosBannerState(
+    items,
+    new Date(serverNow(data, dataUpdatedAt, now)).toISOString(),
+    (now - dataUpdatedAt) / 1000,
+  )
   const openCount = banner.open.length
 
   useEffect(() => keepTabAwake(), [])
@@ -119,9 +131,19 @@ export function SosBanner() {
   // --- new-SOS detection: one sound and one announcement per new id --------
   const seen = useRef<Set<number>>(new Set())
   const [announcement, setAnnouncement] = useState({ seq: 0, text: "" })
+  // Those that waited in the last answer, and the line about one that then ended.
+  const waited = useRef<AdminSos[]>([])
+  const [ended, setEnded] = useState<{ text: string; path: string; at: number } | null>(null)
 
   useEffect(() => {
     if (!data) return
+    const over = waited.current.filter((sos) => !data.items.some((item) => item.id === sos.id))
+    waited.current = data.items.filter((item) => item.status === "open")
+    if (over.length > 0) {
+      setEnded({ ...sosEndedLine(over), at: Date.now() })
+      // "New SOS from …" is not true any more. The line says the rest.
+      setAnnouncement((prev) => ({ ...prev, text: "" }))
+    }
     const { newOpenIds, seen: next } = detectNewSos(seen.current, data.items)
     seen.current = next
     if (newOpenIds.length > 0) {
@@ -144,6 +166,8 @@ export function SosBanner() {
   // --- switching the sound on and off --------------------------------------------
   // The last press on a button brought no sound.
   const [refused, setRefused] = useState(false)
+  // When the last press started the alarm.
+  const [testedAt, setTestedAt] = useState<number | null>(null)
 
   const switchSound = (on: boolean) => {
     saveMuted(!on)
@@ -154,7 +178,9 @@ export function SosBanner() {
   const ring = async () => {
     setRefused(false)
     switchSound(true)
-    if ((await sound.ring()) === false) setRefused(true)
+    const started = await sound.ring()
+    if (started === false) setRefused(true)
+    if (started) setTestedAt(Date.now())
   }
 
   useEffect(() => {
@@ -244,6 +270,7 @@ export function SosBanner() {
     muted,
     running: audioRunning,
     phone,
+    discarded: (document as { wasDiscarded?: boolean }).wasDiscarded === true,
   })
   const howToStart = phone ? "Tap the screen to turn the sound on" : "Click anywhere or press any key to turn the sound on"
 
@@ -253,7 +280,9 @@ export function SosBanner() {
 
   return (
     <>
-      <div role="alert" className="sr-only">
+      {/* The four places that are read out are always there, also empty: an open window
+          hides from a screen reader what comes behind it later. */}
+      <div role="alert" aria-live="assertive" className="sr-only">
         {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
       </div>
       <SosFeedWarning message={health.message} />
@@ -268,9 +297,10 @@ export function SosBanner() {
                 {only?.place && <p className="text-sm">{only.place}</p>}
               </div>
             </div>
-            {only && <SosRowActions sos={only} onTake={() => take(only)} />}
-            <div className="ml-auto flex min-w-0 items-center gap-2">
-              <div className="min-w-0 text-xs font-medium">
+            {only && <SosRowActions sos={only} here={path === sosDetailPath(only.id)} onTake={() => take(only)} />}
+            {/* On a phone the hint has its own line below, and "Mute sound" stands beside the buttons. */}
+            <div className="contents md:ml-auto md:flex md:min-w-0 md:items-center md:gap-2">
+              <div className="order-last min-w-0 basis-full text-xs font-medium md:order-none md:basis-auto">
                 <SteadyText texts={[howToStart]} status>
                   {!muted && !audioRunning && soundKnown && howToStart}
                 </SteadyText>
@@ -284,7 +314,7 @@ export function SosBanner() {
                   if (muted) void ring()
                   else switchSound(false)
                 }}
-                className="h-11 shrink-0 gap-1.5 text-white hover:bg-white/15 hover:text-white md:h-8"
+                className="ml-auto h-11 shrink-0 gap-1.5 text-white hover:bg-white/15 hover:text-white md:ml-0 md:h-8"
               >
                 {muted ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
                 {muted ? "Turn the sound on" : "Mute sound"}
@@ -299,7 +329,7 @@ export function SosBanner() {
                     <p className="font-medium">{row.line}</p>
                     {row.place && <p>{row.place}</p>}
                   </div>
-                  <SosRowActions sos={row} onTake={() => take(row)} />
+                  <SosRowActions sos={row} here={path === sosDetailPath(row.id)} onTake={() => take(row)} />
                 </li>
               ))}
               {hidden > 0 && (
@@ -314,25 +344,30 @@ export function SosBanner() {
               )}
             </ul>
           )}
+          {(only ? [only] : rows).some((sos) => sos.place) && (
+            <p className="mt-1 leading-4">
+              <OsmCredit className="text-white/90" />
+            </p>
+          )}
         </section>
       )}
 
-      {/* Always there, so that a screen reader says it when a colleague takes the SOS. */}
-      <div role="status">
-        {banner.handling && (
-          <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-sm font-semibold md:px-8 md:py-2", WARNING_LINE)}>
-            <BellRing className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-            <p className="min-w-0 flex-1 basis-44 break-words">{banner.handling.text}</p>
-            <Button asChild variant="outline" className="h-11 shrink-0 bg-card px-3 text-foreground md:h-8">
-              <Link href={banner.handling.path}>
-                View<span className="sr-only"> the SOS</span>
-              </Link>
-            </Button>
-          </div>
+      <div role="status" aria-live="polite">
+        {banner.handling && <SosLine Icon={BellRing} {...banner.handling} className={WARNING_LINE} />}
+      </div>
+      <div role="status" aria-live="polite">
+        {ended && openCount === 0 && path !== ended.path && Math.abs(now - ended.at) < ENDED_SHOWN_MS && (
+          <SosLine Icon={History} text={ended.text} path={ended.path} className="bg-surface-sunken" />
         )}
       </div>
       {openCount === 0 && health.ok && (
-        <SosSoundLine line={soundLine} refused={refused} phone={phone} onPress={() => void ring()} />
+        <SosSoundLine
+          line={soundLine}
+          refused={refused}
+          tested={audioRunning && testedAt !== null && Math.abs(now - testedAt) < TESTED_SHOWN_MS}
+          phone={phone}
+          onPress={() => void ring()}
+        />
       )}
 
       <SosActionDialog request={action} onClose={closeAction} />
@@ -340,23 +375,50 @@ export function SosBanner() {
   )
 }
 
-function SosRowActions({ sos, onTake }: { sos: SosBannerItem; onTake: () => void }) {
+/** One sentence about an SOS that does not ring, and the way to it. */
+function SosLine({ Icon, text, path, className }: { Icon: LucideIcon; text: string; path: string; className: string }) {
   return (
-    <span className="flex items-center gap-2">
-      <Button asChild size="sm" variant="secondary" className="h-11 md:h-8">
-        <Link href={sosDetailPath(sos.id)} aria-label={`Open the SOS from ${sos.driver}`}>
-          Open
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-sm font-semibold md:px-8 md:py-2",
+        className,
+      )}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1 basis-44 break-words">{text}</p>
+      <Button asChild variant="outline" className="h-11 shrink-0 bg-card px-3 text-foreground md:h-8">
+        <Link href={path}>
+          Open<span className="sr-only"> the SOS</span>
         </Link>
       </Button>
+    </div>
+  )
+}
+
+function SosRowActions({ sos, here, onTake }: { sos: SosBannerItem; /** Its page is open. */ here: boolean; onTake: () => void }) {
+  return (
+    <span className="flex items-center gap-2">
       <Button
         size="sm"
-        variant="outline"
-        className="h-11 border-white/70 bg-transparent text-white hover:bg-white/15 hover:text-white md:h-8"
+        variant="secondary"
+        className="h-11 md:h-8"
         onClick={onTake}
         aria-label={`I take it: the SOS from ${sos.driver}`}
       >
         I take it
       </Button>
+      {!here && (
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className="h-11 border-white/70 bg-transparent text-white hover:bg-white/15 hover:text-white md:h-8"
+        >
+          <Link href={sosDetailPath(sos.id)} aria-label={`Open the SOS from ${sos.driver}`}>
+            Open
+          </Link>
+        </Button>
+      )}
     </span>
   )
 }

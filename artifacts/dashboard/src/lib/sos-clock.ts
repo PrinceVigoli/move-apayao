@@ -9,7 +9,9 @@
  *   worker tick and fires after `WATCHDOG_MS` without one;
  * - the page becomes visible again and the last tick is older than that
  *   (a watchdog timer of a hidden tab may itself have been throttled).
- * Once on the fallback, the clock stays there until it is stopped.
+ * The worker is left running then: when it ticks again, it was only late (the
+ * computer was busy or asleep), and it takes over again. A page timer alone
+ * would ask for SOS only about once a minute in a background tab.
  */
 
 export const CLOCK_TICK_MS = 1_000
@@ -29,7 +31,7 @@ export interface ClockDeps {
 
 export interface TickClock {
   stop(): void
-  /** "worker" while the worker drives the tick, "fallback" after a switch. */
+  /** "worker" while the worker drives the tick, "fallback" while the page timer does. */
   mode(): "worker" | "fallback" | "stopped"
 }
 
@@ -49,8 +51,6 @@ export function startTickClock(onTick: () => void, deps: ClockDeps): TickClock {
     if (mode !== "worker") return
     mode = "fallback"
     disarm()
-    stopWorker?.()
-    stopWorker = null
     stopInterval = deps.startInterval(onTick, CLOCK_TICK_MS)
   }
 
@@ -64,7 +64,12 @@ export function startTickClock(onTick: () => void, deps: ClockDeps): TickClock {
   }
 
   const onWorkerTick = () => {
-    if (mode !== "worker") return
+    if (mode === "stopped") return
+    if (mode === "fallback") {
+      stopInterval?.()
+      stopInterval = null
+      mode = "worker"
+    }
     lastWorkerTick = deps.now()
     arm()
     onTick()

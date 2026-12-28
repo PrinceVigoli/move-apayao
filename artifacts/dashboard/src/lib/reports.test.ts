@@ -96,6 +96,10 @@ test("reportErrorMessage shows the server's 400 text and fixed text otherwise", 
   assert.match(reportErrorMessage(null, null), /Could not reach/)
 })
 
+test("a fault on the server: the person reads that the report could not be made, not 'Internal server error'", () => {
+  assert.equal(reportErrorMessage(500, { error: "Internal server error" }), "The report could not be made. Try again in a moment.")
+})
+
 test("the report list matches the server's keys", () => {
   assert.deepEqual(
     REPORTS.map((r) => r.key),

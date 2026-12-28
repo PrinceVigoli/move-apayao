@@ -144,6 +144,20 @@ beforeEach(() => {
   answers = {}
   shown = { who: "", list: "" }
 })
+for (const [what, method, limit] of [["a question", "GET", 30], ["a change", "POST", 60]] as const) {
+  test(`${what} of a page that gets no answer ends after ${limit} seconds, so the page can say so`, async () => {
+    await openPage()
+    const { customFetch } = await import("@workspace/api-client-react")
+    away = never
+    let end = "waits"
+    void customFetch("/api/trips", { method }).catch((error: Error) => (end = error.message))
+    await seconds(limit - 1)
+    assert.equal(end, "waits")
+    await seconds(1)
+    assert.equal(end, "Network request failed")
+  })
+}
+
 afterEach(async () => {
   await close?.()
   close = undefined
@@ -195,7 +209,8 @@ test("a server that takes the question and says nothing does not keep the page c
   await seconds(60)
   assert.equal(shown.who, "Ana Cruz, admin")
   away = null
-  await seconds(26)
+  // The question on its way is given up after 45 seconds, the next one is asked at most 10 seconds later.
+  await seconds(56)
   assert.deepEqual(shown, { who: "Ana Cruz, admin", list: "list for u1" })
 })
 

@@ -129,7 +129,7 @@ export default function AuditLogs() {
           <>
             <SearchInput
               label="Search the lines shown here"
-              placeholder="Name, e-mail, number or word…"
+              placeholder="Name, email, number or word…"
               value={search}
               onValueChange={setSearch}
               inputClassName="h-11 sm:h-10"
@@ -226,7 +226,7 @@ export default function AuditLogs() {
           <Table>
             <TableHeader className="bg-surface-sunken">
               <TableRow className="hover:bg-transparent">
-                <TableHead scope="col" className="sm:w-[45%]">What was done</TableHead>
+                <TableHead scope="col" className="sm:w-2/5">What was done</TableHead>
                 <TableHead scope="col" className="hidden sm:table-cell">Done by</TableHead>
                 <TableHead scope="col" className="hidden sm:table-cell">About</TableHead>
                 <TableHead scope="col" className="hidden sm:table-cell">When</TableHead>

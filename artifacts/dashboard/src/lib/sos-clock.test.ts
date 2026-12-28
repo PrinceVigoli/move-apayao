@@ -89,10 +89,11 @@ test("a worker that never ticks falls back after the watchdog", () => {
   assert.equal(clock.mode(), "worker")
   env.advance(1)
   assert.equal(clock.mode(), "fallback")
-  assert.equal(env.state.workerStopped, true)
   env.advance(3_000)
   assert.equal(ticks, 3, "the page timer now ticks")
+  assert.equal(env.state.workerStopped, false, "it may only be late")
   clock.stop()
+  assert.equal(env.state.workerStopped, true)
 })
 
 test("a stall AFTER startup also switches to the fallback", () => {
@@ -109,11 +110,28 @@ test("a stall AFTER startup also switches to the fallback", () => {
   const before = ticks
   env.advance(2_000)
   assert.equal(ticks, before + 2)
-  // A late worker message after the switch is ignored (no double ticking).
-  env.state.workerTick?.()
-  assert.equal(ticks, before + 2)
   clock.stop()
   assert.equal(env.state.intervals, 0)
+  env.state.workerTick?.()
+  assert.equal(ticks, before + 2, "a message that was still on its way")
+})
+
+test("a worker that was only late takes over again: page timers sleep in a background tab", () => {
+  const env = fakeEnv()
+  let ticks = 0
+  const clock = startTickClock(() => ticks++, env.deps)
+  env.advance(10_000, CLOCK_TICK_MS)
+  env.advance(20_000) // the computer was busy or asleep
+  assert.equal(clock.mode(), "fallback")
+  const before = ticks
+  env.advance(30_000, CLOCK_TICK_MS)
+  assert.equal(clock.mode(), "worker")
+  assert.equal(env.state.intervals, 0, "never two at once")
+  assert.equal(ticks, before + 30)
+  // And it is watched again.
+  env.advance(WATCHDOG_MS)
+  assert.equal(clock.mode(), "fallback")
+  clock.stop()
 })
 
 test("on becoming visible, an old last tick switches to the fallback", () => {

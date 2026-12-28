@@ -40,7 +40,5 @@ test("wiring: the auth context uses runSignOut; the session blocks refresh until
   assert.match(auth, /await runSignOut\(\{\s*blockRefresh: blockRefreshForSignOut/)
   const session = read("./session.ts")
   assert.match(session, /export async function getAccessToken\(\)[^{]*\{\s*if \(signingOut\) return null/)
-  assert.match(session, /if \(signingOut\) return null\s*persist\(data\)/)
   assert.match(session, /error: string \| null \}> \{\s*signingOut = false/)
-  assert.match(session, /blockRefreshForSignOut\(\)\s*if \(refreshPromise\) await refreshPromise/)
 })

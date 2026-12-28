@@ -164,7 +164,7 @@ test("switching off asks first; then the row changes and the account can be swit
   assert.equal(rosa.question(), null)
   await rosa.press()
   assert.match(rosa.question()!, /Switch off the account of Rosa Tamayo\?/)
-  assert.match(rosa.question()!, /This person is signed out at once, can't sign in any more and gets no e-mail for an SOS\. You can switch the account on again\./)
+  assert.match(rosa.question()!, /This person is signed out at once, can't sign in any more and gets no email for an SOS\. If this person has taken an SOS, it rings again for the others\. You can switch the account on again\./)
   await rosa.goBack()
   assert.deepEqual([rosa.question(), sent], [null, []])
 

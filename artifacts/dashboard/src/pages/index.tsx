@@ -125,9 +125,9 @@ export default function Overview() {
             <StatCard
               label="Open incidents"
               icon={AlertTriangle}
-              tone={countTone(summary?.incidents.open, "danger")}
+              tone={countTone(summary?.incidents.openWithoutSos, "danger")}
               href="/incidents"
-              {...figure(({ incidents }) => String(incidents.open), ({ incidents }) => reportedSoFar(incidents))}
+              {...figure(({ incidents }) => String(incidents.openWithoutSos), ({ incidents }) => reportedSoFar(incidents))}
             />
           </StatGrid>
         </div>
@@ -258,9 +258,9 @@ function NeedsAttention({
       id: "incidents",
       icon: AlertTriangle,
       label: "Open incidents",
-      count: incidents?.open ?? null,
+      count: incidents?.openWithoutSos ?? null,
       failed: incidentsFailed,
-      detail: incidents ? `${reportedSoFar(incidents)}.` : "",
+      detail: "Accidents, floods and other reports that wait.",
       clearText: "No open incidents.",
       href: "/incidents",
       tone: "danger",

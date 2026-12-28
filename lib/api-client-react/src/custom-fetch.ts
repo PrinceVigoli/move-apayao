@@ -27,6 +27,8 @@ let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
 let _defaultHeaders: Record<string, string> | null = null;
 let _readTimeoutMs: number | null = null;
+let _readInBackground = true;
+let _changeTimeoutMs: number | null = null;
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -74,10 +76,18 @@ export function setDefaultHeaders(headers: Record<string, string> | null): void 
  * server, and the limit in JavaScript stands still behind the lock screen:
  * five open questions then held up the SOS and the position of a driver.
  *
- * Used by the phone apps. Pass `null` for no limit.
+ * Used by the phone apps, and with `background: false` by the admin page: a
+ * browser hands over the answers of fetch at any time. `changes` is the limit
+ * for everything that is not a GET; a change that is given up may be saved all
+ * the same. Pass `null` for no limit.
  */
-export function setReadTimeout(ms: number | null): void {
+export function setReadTimeout(
+  ms: number | null,
+  { background = true, changes = null }: { background?: boolean; changes?: number | null } = {},
+): void {
   _readTimeoutMs = ms;
+  _readInBackground = background;
+  _changeTimeoutMs = changes;
 }
 
 function isRequest(input: RequestInfo | URL): input is Request {
@@ -370,8 +380,9 @@ export async function customFetch<T = unknown>(
   input: RequestInfo | URL,
   options: CustomFetchOptions = {},
 ): Promise<T> {
-  if (_readTimeoutMs === null || resolveMethod(input, options.method) !== "GET") return send<T>(input, options);
-  return limited((signal) => send<T>(input, { ...options, signal }), _readTimeoutMs, options.signal);
+  const limitMs = resolveMethod(input, options.method) === "GET" ? _readTimeoutMs : _changeTimeoutMs;
+  if (limitMs === null) return send<T>(input, options);
+  return limited((signal) => send<T>(input, { ...options, signal }), limitMs, options.signal);
 }
 
 async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): Promise<T> {
@@ -412,7 +423,7 @@ async function send<T>(input: RequestInfo | URL, options: CustomFetchOptions): P
   }
 
   const requestInfo = { method, url: resolveUrl(input) };
-  const limitMs = backgroundTimeoutMs ?? (method === "GET" ? _readTimeoutMs : null);
+  const limitMs = backgroundTimeoutMs ?? (method === "GET" && _readInBackground ? _readTimeoutMs : null);
 
   const response =
     limitMs === null

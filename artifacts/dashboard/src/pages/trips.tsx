@@ -12,7 +12,8 @@ import {
   tripFilterKey,
   tripListSource,
 } from "@/lib/cancellation"
-import { formatPHP, formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { formatPHP } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
@@ -39,9 +40,15 @@ function pointText(address: string | null | undefined, lat: number, lon: number)
  */
 function matchesSearch(trip: Trip, query: string): boolean {
   if (!query) return true
-  const id = query.replace(/^#/, "")
-  if (id && String(trip.id).includes(id)) return true
+  const exact = tripNumber(query)
+  if (exact) return String(trip.id) === exact
+  if (String(trip.id).includes(query)) return true
   return [trip.pickupAddress, trip.dropoffAddress].some((value) => (value ?? "").toLowerCase().includes(query))
+}
+
+/** The number in "#41", which means this one trip and not also 141. */
+function tripNumber(query: string): string | null {
+  return /^#(\d+)$/.exec(query)?.[1] ?? null
 }
 
 export default function Trips() {
@@ -107,6 +114,7 @@ export default function Trips() {
   }
 
   const filtersActive = serverFiltered || statusFilter !== "all"
+  const oneTrip = tripNumber(query)
 
   const footer = isLoading || isError
     ? null
@@ -212,14 +220,18 @@ export default function Trips() {
                   compact
                   icon={Route}
                   title={
-                    query
+                    oneTrip
+                      ? `Trip #${oneTrip} is not among the latest ${PAGE_SIZE} trips${filtersActive ? " that match the filters" : ""}`
+                      : query
                       ? "No loaded trips match the search"
                       : filtersActive
                         ? "No trips match these filters"
                         : "No trips yet"
                   }
                   description={
-                    query
+                    oneTrip
+                      ? "Older trips are not listed here."
+                      : query
                       ? "The search looks at trip numbers and addresses of the trips loaded here."
                       : filtersActive
                         ? "Change or clear the filters to see more trips."
@@ -312,7 +324,7 @@ export default function Trips() {
                       )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                      {formatDate(trip.createdAt)}
+                      {dateTime(trip.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button

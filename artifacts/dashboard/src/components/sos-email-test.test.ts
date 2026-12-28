@@ -23,12 +23,12 @@ async function card(over: Partial<CardProps> = {}) {
   }
 }
 
-test("the card says who gets the e-mail and which address is yours", async () => {
+test("the card says who gets the email and which address is yours", async () => {
   const { text, button, result } = await card()
-  assert.match(text, /^The e-mail for an SOS/)
+  assert.match(text, /^The email for an SOS/)
   assert.ok(
     text.includes(
-      "When a driver presses SOS, an e-mail goes to every admin of the province and of the driver's town. This one is yours: rosa@example.ph.",
+      "When a driver presses SOS, an email goes to every admin of the province and of the driver's town. This one is yours: rosa@example.ph.",
     ),
   )
   assert.equal(button, "Send me a test")
@@ -36,7 +36,7 @@ test("the card says who gets the e-mail and which address is yours", async () =>
   assert.doesNotMatch((await card({ address: null })).text, /This one is yours|null/)
 })
 
-test("one press sends one e-mail: while it is on its way the button is busy, and keeps the focus", async () => {
+test("one press sends one email: while it is on its way the button is busy, and keeps the focus", async () => {
   let sent = 0
   const onSend = () => void sent++
   ;(await card({ onSend })).press()
@@ -49,16 +49,16 @@ test("one press sends one e-mail: while it is on its way the button is busy, and
   assert.equal(busy.buttonProps.disabled, undefined, "a button that is switched off loses the focus")
 })
 
-test("after it the card says where to look, or why no e-mail came", async () => {
+test("after it the card says where to look, or why no email came", async () => {
   assert.equal((await card({ sent: true })).result, "Sent. Look in your inbox and in Spam.")
 
   const answers: [error: unknown, words: string][] = [
-    [{ status: 503, data: { error: "The server can't send e-mails yet.", code: "SOS_EMAIL_NOT_SET_UP" } }, "The server can't send e-mails yet."],
-    [{ status: 502, data: { error: "The e-mail could not be sent. Try again in a minute.", code: "SOS_EMAIL_FAILED" } }, "The e-mail could not be sent. Try again in a minute."],
+    [{ status: 503, data: { error: "The server can't send emails yet.", code: "SOS_EMAIL_NOT_SET_UP" } }, "The server can't send emails yet."],
+    [{ status: 502, data: { error: "The email could not be sent. Try again in a minute.", code: "SOS_EMAIL_FAILED" } }, "The email could not be sent. Try again in a minute."],
     [{ status: 429, data: "Too many requests, please try again later." }, "Too many tries. Wait a minute and try again."],
     [new TypeError("Failed to fetch"), "The server did not answer. Check your connection and try again."],
-    [{ status: 502, data: "<html>Bad Gateway</html>" }, "The e-mail could not be sent. Try again in a minute."],
-    [{ status: 500, data: { error: "relation \"users\" does not exist" } }, "The e-mail could not be sent. Try again in a minute."],
+    [{ status: 502, data: "<html>Bad Gateway</html>" }, "The email could not be sent. Try again in a minute."],
+    [{ status: 500, data: { error: "relation \"users\" does not exist" } }, "The email could not be sent. Try again in a minute."],
   ]
   for (const [error, words] of answers) assert.equal((await card({ error })).result, words)
 })
@@ -117,16 +117,16 @@ const NEVER = (init: RequestInit) =>
   new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
 const NO_ANSWER = "The server did not answer. Check your connection and try again."
 
-test("the address is the one of the signed-in account; two quick presses send one e-mail", async (t) => {
+test("the address is the one of the signed-in account; two quick presses send one email", async (t) => {
   let arrive = (_: Response) => {}
   const page = await openCard(t, () => new Promise((resolve) => (arrive = resolve)))
   assert.match((await page.shown()).text, /This one is yours: luna@example\.ph\./)
   await page.press(2)
   assert.equal(page.server.sends, 1)
   assert.equal((await page.shown()).button, "Sending…")
-  arrive(Response.json({ error: "The server can't send e-mails yet.", code: "SOS_EMAIL_NOT_SET_UP" }, { status: 503 }))
+  arrive(Response.json({ error: "The server can't send emails yet.", code: "SOS_EMAIL_NOT_SET_UP" }, { status: 503 }))
   await page.seconds(0)
-  assert.equal((await page.shown()).result, "The server can't send e-mails yet.")
+  assert.equal((await page.shown()).result, "The server can't send emails yet.")
 
   await page.press()
   assert.equal((await page.shown()).result, "", "the old answer does not stand beside a new try")

@@ -1,7 +1,6 @@
 import * as React from "react"
 import { Link } from "wouter"
 import {
-  getListActiveSosQueryKey,
   getListTrackerAlertsQueryKey,
   useListActiveSos,
   useListTrackerAlerts,
@@ -10,6 +9,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, Radio, Siren } from "lucide-
 import { cn } from "@/lib/utils"
 import { NOT_LOADED, loadState } from "@/lib/load-state"
 import { feedHealth } from "@/lib/sos"
+import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 import { useSosNow } from "@/lib/sos-ticker"
 import { countTone, type StatusTone } from "@/lib/status-display"
 import { SectionCard } from "./section-card"
@@ -36,7 +36,7 @@ export interface SosAttention {
 }
 
 function useSosCache() {
-  return useListActiveSos({ query: { queryKey: getListActiveSosQueryKey(), enabled: false } })
+  return useListActiveSos({ query: { ...SOS_LIST_QUERY, enabled: false } })
 }
 
 export function useSosAttention(): SosAttention {
@@ -54,10 +54,10 @@ export function useSosAttention(): SosAttention {
  * warning. Looks every second, so use it in a small component.
  */
 export function useSosFeedOk(): boolean {
-  const { isError, isPaused, dataUpdatedAt } = useSosCache()
+  const { isError, dataUpdatedAt } = useSosCache()
   const now = useSosNow()
   const [mountedAt] = React.useState(() => Date.now())
-  return feedHealth(isError, dataUpdatedAt, now, mountedAt, isPaused).ok
+  return feedHealth(isError, dataUpdatedAt, now, mountedAt).ok
 }
 
 export function sosAttentionText(open: number, handling: number): string {

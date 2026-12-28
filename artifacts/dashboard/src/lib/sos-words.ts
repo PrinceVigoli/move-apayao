@@ -73,7 +73,7 @@ export function timeWords(value: string | Date, now: Date): string {
 }
 
 /** " at 6:07 PM", " on 27 Dec 2026, 6:07 PM", or nothing when the time is not known. */
-function moment(value: string | null | undefined, now: Date): string {
+export function moment(value: string | null | undefined, now: Date): string {
   if (!value) return ""
   return `${day(value) === day(now) ? " at" : " on"} ${timeWords(value, now)}`
 }
@@ -98,21 +98,40 @@ export function placeWords(near: AdminSosNear | null | undefined): string | null
   return near.distanceM <= NEAR_M ? `Near ${place}` : `About ${distanceWords(near.distanceM)} ${near.direction} of ${place}`
 }
 
-/** The place for a message to somebody else: words, numbers and map link, each on its own line. */
-export function placeToCopy({ near, lat, lon }: AdminSosLocation): string {
-  return [placeWords(near), formatCoordinates(lat, lon), mapLink(lat, lon)].filter(Boolean).join("\n")
+/** The place for a message to somebody else, who can't see how old it is: words, numbers, map link and its time. */
+export function placeToCopy({ near, lat, lon, capturedAt }: AdminSosLocation, now: Date): string {
+  const time = capturedAt && `The phone sent this place${moment(capturedAt, now)}.`
+  return [placeWords(near), formatCoordinates(lat, lon), mapLink(lat, lon), time].filter(Boolean).join("\n")
 }
 
 /**
  * How old the place is. `sinceRead` are the seconds since the server answered:
  * while it is away the place gets older, and the page must say so.
  */
-export function placeAge({ ageSeconds, stale }: AdminSosLocation, sinceRead: number): { text: string; old: boolean } {
+export function placeAge(
+  { ageSeconds, stale }: Partial<Pick<AdminSosLocation, "ageSeconds" | "stale">>,
+  sinceRead: number,
+): { text: string; old: boolean } {
   if (ageSeconds == null) return { text: "It is not known when the phone sent this place.", old: true }
   const age = ageSeconds + Math.max(0, sinceRead)
   return stale || age > OLD_SECONDS
     ? { text: `This place is old: the phone sent it ${agoWords(age)}.`, old: true }
     : { text: `The phone sent this place ${agoWords(age)}.`, old: false }
+}
+
+/**
+ * The place in one line, for the bar on top and for a screen reader. Whoever
+ * reads it out may stop after the first words, so "old" comes first. Null when
+ * no place of our list is near.
+ */
+export function placeLine(
+  location: Partial<Pick<AdminSosLocation, "near" | "ageSeconds" | "stale">> | null | undefined,
+  sinceRead: number,
+): string | null {
+  const words = placeWords(location?.near)
+  if (!location || !words || !placeAge(location, sinceRead).old) return words
+  const { ageSeconds } = location
+  return `Old place${ageSeconds == null ? "" : `, from ${agoWords(ageSeconds + Math.max(0, sinceRead))}`}: ${words}`
 }
 
 /** For a closed SOS, where the phone sends no more places. */
@@ -157,8 +176,9 @@ export function rideWords(sos: AdminSos): string {
     if (count === null) return `${name}. ${NOT_KNOWN}`
     if (state === "ended") return `${name} with ${people(count)}. The trip has ended.`
     const by = orderedBy ? `, ordered by ${orderedBy}` : ""
+    // Drivers press Start only when everybody sits in the vehicle, and without signal the server never hears of it.
     return state === "not_picked_up"
-      ? `${name}: the ${people(count)} ${count === 1 ? "is" : "are"} not picked up yet${by}`
+      ? `${name} for ${people(count)}${by}. In the system the trip has not started yet, but ${count === 1 ? "this person" : "they"} can already be on board.`
       : `${name} with ${people(count)}${by}`
   }
   if (walkUp) {
@@ -185,6 +205,21 @@ const isTown = (value: string | null | undefined): value is OfficePhoneArea =>
 /** Whose police and rescue team to call: the town where the phone is, else the driver's own town. */
 export function sosTown(sos: AdminSos): OfficePhoneArea | null {
   return [sos.latestLocation?.near?.municipality, sos.driver.municipality].find(isTown) ?? null
+}
+
+/**
+ * What to say beside the numbers of `town` when it is not sure that the phone
+ * is there. Null when it is, and when somebody chose another town.
+ */
+export function townDoubt(sos: AdminSos, town: OfficePhoneArea, sinceRead: number): string | null {
+  if (town === "province" || town !== sosTown(sos)) return null
+  const place = sos.latestLocation
+  if (place?.near?.municipality !== town) {
+    return `It is not known in which town ${callName(sos.driver.name)} is. These are the numbers of ${town}, the driver's own town.`
+  }
+  return placeAge(place, sinceRead).old
+    ? `The place is old. These are the numbers of ${town}, where the phone was then.`
+    : null
 }
 
 export interface HelpNumber {

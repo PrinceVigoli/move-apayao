@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { SOUND_REFUSED, alarmTexts, type AlarmLine } from "@/lib/sos-alarm"
+import { SOUND_REFUSED, alarmTexts, soundTested, type AlarmLine } from "@/lib/sos-alarm"
 import { cn } from "@/lib/utils"
 
 /** The look of a yellow line over the whole width of the page. */
@@ -38,12 +38,14 @@ interface SosSoundLineProps {
   line: AlarmLine | null
   /** The last press of the button brought no sound. */
   refused: boolean
+  /** It was pressed a moment ago, and the browser plays the alarm. */
+  tested: boolean
   phone: boolean
   onPress: () => void
 }
 
 /** Whether this computer can ring for an SOS, on top of every page. No hooks, so tests can press its button. */
-export function SosSoundLine({ line, refused, phone, onPress }: SosSoundLineProps) {
+export function SosSoundLine({ line, refused, tested, phone, onPress }: SosSoundLineProps) {
   const { Icon, className } = line ? LOOK[line.tone] : { Icon: VolumeX, className: "border-transparent" }
   return (
     <section
@@ -53,7 +55,7 @@ export function SosSoundLine({ line, refused, phone, onPress }: SosSoundLineProp
       <Icon className={cn("h-[18px] w-[18px] shrink-0", !line && "invisible")} aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-44">
         <SteadyText texts={alarmTexts(phone)} status>
-          {line && (refused ? SOUND_REFUSED : line.text)}
+          {line && (refused ? SOUND_REFUSED : tested ? soundTested(phone) : line.text)}
         </SteadyText>
       </div>
       <Button

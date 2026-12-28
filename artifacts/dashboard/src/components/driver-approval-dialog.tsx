@@ -102,12 +102,6 @@ export function DriverApprovalDialog({
           void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
           return
         }
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
         toast({
           title:
             status === "approved"
@@ -121,6 +115,12 @@ export function DriverApprovalDialog({
               : "The audit logs show who did this and why.",
         })
         onClose()
+        // Nobody waits for these: on a slow line the window would stay open
+        // with its button back, as if nothing had been saved.
+        void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
+        void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
+        void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
       }),
     [],
   )

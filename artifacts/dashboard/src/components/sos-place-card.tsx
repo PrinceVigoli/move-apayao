@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils"
 
 /** "Copied" stands this long on the button. */
 const COPIED_MS = 4_000
+/** The phone may send places while the SOS is still on its way to the server. */
+const BEFORE_SOS_MS = 2 * 60_000
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -116,7 +118,12 @@ export function SosPlaceCard({
   /** The page Trips is not open to a town admin. */
   mayOpenTrip: boolean
 }) {
-  const path = useMemo(() => trailPath(points), [points])
+  // The server's first point is the last place before the SOS, which can be hours old: no part of the way since then.
+  const since = useMemo(() => {
+    const start = Date.parse(sos.createdAt) - BEFORE_SOS_MS
+    return points.filter((point) => Date.parse(point.capturedAt) >= start)
+  }, [points, sos.createdAt])
+  const path = useMemo(() => trailPath(since), [since])
   const name = callName(sos.driver.name)
   const closed = sos.status === "resolved"
   const place = sos.latestLocation
@@ -124,7 +131,7 @@ export function SosPlaceCard({
   const age = place && (closed ? { text: lastPlaceWords(place, now), old: false } : placeAge(place, sinceRead))
   const accuracy = latestPointAccuracy(place, points)
   const exact = exactWords(accuracy)
-  const trail = trailWords(points, now) ?? (trailFailed ? "The way of the phone could not be loaded." : null)
+  const trail = trailWords(since, now) ?? (trailFailed ? "The way of the phone could not be loaded." : null)
   const note = sos.note?.trim()
 
   return (
@@ -140,7 +147,7 @@ export function SosPlaceCard({
                 </p>
                 <p className={cn(age.old && "font-semibold text-warning")}>{age.text}</p>
               </div>
-              <CopyPlace text={placeToCopy(place)} />
+              <CopyPlace text={placeToCopy(place, now)} />
               <div className="space-y-1 text-sm text-muted-foreground">
                 <p>
                   <span className="text-base font-medium tabular-nums text-foreground">
@@ -179,7 +186,7 @@ export function SosPlaceCard({
             <p>{rideWords(sos)}</p>
             {mayOpenTrip && sos.trip && (
               <Link
-                href={`/trips?find=${sos.trip.id}`}
+                href={`/trips?find=%23${sos.trip.id}`}
                 className="inline-flex min-h-11 items-center text-sm font-medium text-primary-strong underline underline-offset-4 sm:min-h-0"
               >
                 Show the ride

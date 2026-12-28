@@ -88,8 +88,8 @@ export function OfficeAccountSwitch({
           <AlertDialogHeader>
             <AlertDialogTitle className="wrap-anywhere">Switch off the account of {name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This person is signed out at once, can't sign in any more and gets no e-mail for an SOS. You can switch the
-              account on again.
+              This person is signed out at once, can't sign in any more and gets no email for an SOS. If this person has
+              taken an SOS, it rings again for the others. You can switch the account on again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (

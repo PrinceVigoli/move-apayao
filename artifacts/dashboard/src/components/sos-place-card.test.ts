@@ -1,4 +1,5 @@
 import { elementsIn, textOf } from "../test-support/render"
+import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { createElement, type ComponentProps } from "react"
@@ -7,6 +8,7 @@ import { Router } from "wouter"
 import { SOS_NOW, aPlace, anSos, closedSos, fromOlderServer } from "../test-support/sos"
 
 const { CopyPlaceView, SosPlaceCard, copyText } = await import("./sos-place-card")
+const { SosMap } = await import("./sos-map")
 const { Button } = await import("@/components/ui/button")
 
 type Props = ComponentProps<typeof SosPlaceCard>
@@ -86,13 +88,28 @@ test("a closed SOS shows the last place without an alarm about its age", () => {
   assert.doesNotMatch(shown, /This place is old|text-warning/)
 })
 
+test("the way of the phone begins with the SOS, not with the last place from hours before it", async () => {
+  const before = point("2026-12-28T08:02:00.000Z")
+  const withOld = card({ points: [before, ...card().points] })
+  assert.match(text(withOld), /The phone sent 2 places since 6:05 PM\./)
+  const drawn = await run(() => SosPlaceCard(withOld))
+  const map = elementsIn(drawn.tree()).find((el) => el.type === SosMap)!
+  assert.equal((map.props.path as unknown[]).length, 2)
+  await drawn.end()
+  // Pressed a little before the server heard of it: those places belong to the SOS.
+  const early = card({ points: [point("2026-12-28T10:03:30.000Z"), ...card().points] })
+  assert.match(text(early), /The phone sent 3 places since 6:03 PM\./)
+  assert.doesNotMatch(text(card({ points: [before, point("2026-12-28T10:06:40.000Z", 12)] })), /The phone sent \d+ places/)
+})
+
 test("the way of the phone that could not be loaded is not called empty", () => {
   assert.match(text(card({ points: [], trailFailed: true })), /The way of the phone could not be loaded\./)
   assert.doesNotMatch(text(card({ points: [] })), /way of the phone/)
 })
 
 test("the province can open the ride; a town admin can't, and an e-jeep has its number", () => {
-  assert.match(html(card()), /<a[^>]*href="\/trips\?find=410"[^>]*>Show the ride/)
+  // With the #, so that Trips finds this ride and not also 4100.
+  assert.match(html(card()), /<a[^>]*href="\/trips\?find=%23410"[^>]*>Show the ride/)
   assert.doesNotMatch(html(card({ mayOpenTrip: false })), /Show the ride/)
   assert.doesNotMatch(html(card({ sos: anSos({ trip: null, people: null }) })), /Show the ride/)
   const ejeep = anSos({ service: "ejeep", plate: "NAA 1234", trip: null, orderedBy: null, people: { count: 7, state: "on_board" }, run: { id: 12, unitLabel: "Unit 4", status: "on_route" } })

@@ -131,9 +131,16 @@ export default function FleetMapPage() {
   const [filter, setFilter] = useState<Filter>("all")
   const [vehicle, setVehicle] = useState<FleetVehicleFilter>("all")
   const [search, setSearch] = useState("")
-  const [selectedDriver, setSelectedDriver] = useState<FleetDriver | null>(null)
+  /** As the driver was when picked. The pop-up shows the driver as in the newest list. */
+  const [picked, setPicked] = useState<(FleetDriver & { hasMoved?: boolean }) | null>(null)
   const [pick, setPick] = useState<{ lat: number; lng: number; seq: number } | null>(null)
   const drivers = data?.drivers ?? []
+  const selectedDriver = drivers.find((driver) => driver.userId === picked?.userId) ?? null
+  // The map library opens the pop-up again at each new place. Only the first
+  // time may that move the map and take the keyboard. A move is remembered: the
+  // place of a parked vehicle goes back and forth.
+  const hasMoved = picked?.hasMoved || selectedDriver?.lat !== picked?.lat || selectedDriver?.lon !== picked?.lon
+  if (picked && hasMoved && !picked.hasMoved) setPicked({ ...picked, hasMoved })
   const mapAvailable = Boolean(googleMapsBrowserKey)
 
   const filtered = useMemo(() => {
@@ -156,7 +163,7 @@ export default function FleetMapPage() {
 
   const pickFromList = (driver: FleetDriver) => {
     if (driver.lat == null || driver.lon == null) return
-    setSelectedDriver(driver)
+    setPicked(driver)
     setPick((previous) => ({ lat: driver.lat as number, lng: driver.lon as number, seq: (previous?.seq ?? 0) + 1 }))
   }
 
@@ -217,10 +224,11 @@ export default function FleetMapPage() {
         />
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row">
+      {/* Side by side only from lg on: before that the menu and the list leave no room for a map. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 lg:min-h-[28rem] lg:flex-row">
         <section
           aria-labelledby="fleet-driver-list-title"
-          className="order-2 flex max-h-[60vh] min-h-[16rem] flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-1 md:max-h-none md:min-h-0 md:w-80 md:shrink-0"
+          className="order-2 flex max-h-[60vh] min-h-[16rem] flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm lg:order-1 lg:max-h-none lg:min-h-0 lg:w-80 lg:shrink-0"
         >
           <div className="space-y-3 border-b p-4">
             <div className="flex items-baseline justify-between gap-2">
@@ -280,12 +288,12 @@ export default function FleetMapPage() {
 
         <section
           aria-label="Fleet map"
-          className="order-1 flex shrink-0 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-2 md:min-h-0 md:flex-1"
+          className="order-1 flex shrink-0 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm lg:order-2 lg:min-h-0 lg:flex-1"
         >
           {mapAvailable ? (
             // The map is as high as the box it stands in, so the box needs a height of its own:
             // on a phone the page scrolls and gives none, on a low laptop screen little is left.
-            <div className="relative h-[420px] md:h-auto md:min-h-[20rem] md:flex-1">
+            <div className="relative h-[420px] lg:h-auto lg:min-h-[20rem] lg:flex-1">
               <div className="absolute inset-0">
                 <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
                   <GoogleMap
@@ -312,14 +320,16 @@ export default function FleetMapPage() {
                           position={{ lat: driver.lat as number, lng: driver.lon as number }}
                           title={`${driver.fullName ?? "Driver"} · ${VEHICLE_KIND_LABEL[kind]}`}
                           icon={googleDriverIcon(driver.status, kind)}
-                          onClick={() => setSelectedDriver(driver)}
+                          onClick={() => setPicked(driver)}
                         />
                       )
                     })}
                     {selectedDriver?.lat != null && selectedDriver.lon != null && (
                       <InfoWindow
                         position={{ lat: selectedDriver.lat, lng: selectedDriver.lon }}
-                        onCloseClick={() => setSelectedDriver(null)}
+                        disableAutoPan={hasMoved}
+                        shouldFocus={hasMoved ? false : undefined}
+                        onCloseClick={() => setPicked(null)}
                       >
                         <DriverPopup driver={selectedDriver} provincial={provincial} />
                       </InfoWindow>
@@ -455,8 +465,15 @@ function DriverRow({
   )
 }
 
+/**
+ * Three rounds without an answer. The line hangs then, though no question has
+ * failed yet: each may take half a minute, and there are more tries.
+ */
+const OLD_AFTER_SECONDS = (3 * FLEET_REFRESH_MS) / 1000
+
 /** "Live · updated 12s ago", or that the positions are loading, old or not there. */
 function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; since: number }) {
+  const seconds = useSecondsSince(since)
   if (state === "loading") return <span>Loading the positions…</span>
   if (state === "failed") {
     return (
@@ -466,7 +483,7 @@ function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; sin
       </span>
     )
   }
-  const old = state === "old"
+  const old = state === "old" || seconds > OLD_AFTER_SECONDS
   return (
     <span className={cn("inline-flex items-center gap-1.5", old && "font-medium text-warning")}>
       {old ? (
@@ -477,17 +494,17 @@ function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; sin
           <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
         </span>
       )}
-      {old ? "Not updating · last update" : "Live · updated"} <LiveClock since={since} />
+      {old ? "Not updating · last update" : "Live · updated"}{" "}
+      <span className="tabular-nums">{formatLastSeen(seconds)}</span>
     </span>
   )
 }
 
-function LiveClock({ since }: { since: number }) {
+function useSecondsSince(since: number): number {
   const [, force] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => force((value) => value + 1), 1000)
     return () => clearInterval(timer)
   }, [])
-  const seconds = Math.max(0, Math.round((Date.now() - since) / 1000))
-  return <span className="tabular-nums">{formatLastSeen(seconds)}</span>
+  return Math.max(0, Math.round((Date.now() - since) / 1000))
 }

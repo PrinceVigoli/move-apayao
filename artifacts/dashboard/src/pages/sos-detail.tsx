@@ -68,13 +68,14 @@ export default function SosDetailPage() {
 }
 
 function SosNotFound() {
+  const { user } = useAuth()
   return (
     <div className="space-y-6">
       <PageHeader back={BACK} title="SOS" icon={Siren} />
       <EmptyState
         icon={SearchX}
         title="SOS not found"
-        description="This SOS does not exist, or it is not in your town."
+        description={`This SOS does not exist${user?.role === "municipal_admin" ? ", or it is not in your town" : ""}.`}
         className="rounded-xl border bg-card"
       />
     </div>
@@ -161,6 +162,7 @@ function SosDetail({ id }: { id: number }) {
     )
   } else {
     const at = onServerClock(now)
+    const sinceRead = (now - sosQuery.dataUpdatedAt) / 1000
     const town = chosenTown ?? sosTown(sos) ?? "province"
     const reached = closed || feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now, now, sosQuery.isPaused).ok
     const act = (next: SosAction) => setAction({ id, action: next, label: sosLine(sos) })
@@ -197,6 +199,7 @@ function SosDetail({ id }: { id: number }) {
               <SosSteps
                 sos={sos}
                 now={at}
+                sinceRead={sinceRead}
                 mayClose={provincial}
                 town={town}
                 onTown={setChosenTown}
@@ -219,7 +222,7 @@ function SosDetail({ id }: { id: number }) {
               points={trailQuery.data?.points ?? NO_POINTS}
               trailFailed={trailQuery.isError && !trailQuery.data}
               now={at}
-              sinceRead={(now - sosQuery.dataUpdatedAt) / 1000}
+              sinceRead={sinceRead}
               mayOpenTrip={provincial}
             />
           </div>

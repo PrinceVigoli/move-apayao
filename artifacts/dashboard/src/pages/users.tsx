@@ -189,7 +189,13 @@ export default function Users() {
   const columnCount = showWellnessAccess ? 7 : 6
   const users = data?.users ?? []
   const words = search.trim().toLowerCase()
-  const filtered = users.filter((one) => [one.fullName, one.email].some((text) => text?.toLowerCase().includes(words)))
+  // Of the ID only the start, and at least the 8 characters that other pages
+  // show: fewer would bring other people into a search for "Fe".
+  const filtered = users.filter(
+    (one) =>
+      (words.length >= 8 && one.id.startsWith(words)) ||
+      [one.fullName, one.email].some((text) => text?.toLowerCase().includes(words)),
+  )
 
   const filtersActive = onlyRole !== undefined || words !== ""
   const clearFilters = () => {
@@ -367,8 +373,8 @@ export default function Users() {
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <SearchInput
-              label="Search by name or email"
-              placeholder="Name or email…"
+              label="Search by name, email or ID"
+              placeholder="Name, email or ID…"
               value={search}
               onValueChange={setSearch}
             />
@@ -380,6 +386,7 @@ export default function Users() {
                 <SelectItem value="all">All roles</SelectItem>
                 <SelectItem value="passenger">Passengers</SelectItem>
                 <SelectItem value="driver">Drivers</SelectItem>
+                <SelectItem value="driver_applicant">Driver applicants</SelectItem>
                 <SelectItem value="admin">Admins</SelectItem>
                 <SelectItem value="municipal_admin">Municipal admins</SelectItem>
                 {currentUser?.role === "superadmin" && <SelectItem value="superadmin">Superadmins</SelectItem>}
@@ -440,7 +447,9 @@ export default function Users() {
                 <TableSkeletonRows columns={columnCount} label="Loading the accounts" />
               ) : (
                 filtered.map((user) => {
-                  const displayName = user.fullName || "Unnamed User"
+                  // The address the server gives to a deleted account.
+                  const deleted = !user.isActive && user.email.endsWith("@deleted.invalid")
+                  const displayName = deleted ? "Deleted account" : user.fullName || "Unnamed User"
                   return (
                     <TableRow key={user.id}>
                       <TableCell>
@@ -452,7 +461,9 @@ export default function Users() {
                           </Avatar>
                           <div className="flex min-w-0 flex-col">
                             <span className={user.fullName ? "font-semibold" : "font-semibold text-muted-foreground"}>{displayName}</span>
-                            <span className="truncate text-xs text-muted-foreground">{user.email} {user.phone && `• ${user.phone}`}</span>
+                            {!deleted && (
+                              <span className="truncate text-xs text-muted-foreground">{user.email} {user.phone && `• ${user.phone}`}</span>
+                            )}
                           </div>
                         </div>
                       </TableCell>
@@ -464,7 +475,9 @@ export default function Users() {
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-2">
-                          {user.isActive ? (
+                          {deleted ? (
+                            <ToneBadge tone="neutral">Deleted</ToneBadge>
+                          ) : user.isActive ? (
                             <ToneBadge tone="success">Active</ToneBadge>
                           ) : (
                             <ToneBadge tone="danger" icon={ShieldAlert}>{switchedOffLabel(user.role)}</ToneBadge>

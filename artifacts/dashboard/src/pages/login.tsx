@@ -22,6 +22,11 @@ export default function Login() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    // The server would refuse this too, and it counts every try.
+    if (identifier.trim().length < 3 || !password) {
+      setError("Type your email or phone number and your password.")
+      return
+    }
     setError(null)
     setIsSubmitting(true)
 

@@ -206,7 +206,7 @@ const ROUTE_FIELDS = { name: "name", description: "description", fare: "fare", m
 
 function routeChange(f: Facts): Words {
   const fields = join(list(f.changed).map((field) => spelled(field, ROUTE_FIELDS)), ", ")
-  return fields && `Changed: ${fields}`
+  return sentences(text(f.name), fields && `Changed: ${fields}`)
 }
 
 function stopLists(raw: unknown) {
@@ -254,6 +254,7 @@ const DRIVER_LIST = {
   incidents: "SOS history",
 }
 const FEEDBACK_KIND = { bug: "App bug", suggestion: "Suggestion", other: "Other feedback" }
+const PASSWORD_VIA = { link: "With the link of an email", signed_in: "While signed in" }
 
 type Action = [group: AuditGroup, title: string, detail?: (f: Facts) => Words]
 
@@ -269,7 +270,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
     const [n, minutes] = [number(f.createdInWindow), number(f.windowMinutes)]
     return about(sos(f), n !== null && minutes !== null ? `number ${n} from this driver in ${minutes} minutes` : null)
   }],
-  "sos.emailed": ["sos", "E-mail about an SOS", (f) => {
+  "sos.emailed": ["sos", "Email about an SOS", (f) => {
     const [sent, failed] = [number(f.sent), number(f.failed)]
     return about(sos(f), join([sent !== null && `${sent} sent`, !!failed && `${failed} could not be sent`], ", "))
   }],
@@ -358,15 +359,21 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   "fixed_loop.completed": ["rides", "E-jeep trip ended", run],
   "fixed_loop.run_cancelled": ["rides", "E-jeep trip cancelled", run],
   "receipt.generated": ["rides", "Receipt made", (f) => join([text(f.number) && "Receipt", text(f.number)], " ")],
-  "receipt.emailed": ["rides", "Receipt sent by e-mail", (f) => join([text(f.number) && "Receipt", text(f.number)], " ")],
+  "receipt.emailed": ["rides", "Receipt sent by email", (f) => join([text(f.number) && "Receipt", text(f.number)], " ")],
 
   "user.consent_updated": ["accounts", "Terms and privacy notice accepted", (f) => {
     const [terms, privacy] = [dayOf(f.termsVersion), dayOf(f.privacyVersion)]
     return join([terms && `Terms of ${terms}`, privacy && `privacy notice of ${privacy}`], ", ")
   }],
   "user.admin_created": ["accounts", "Office account created", account],
-  "user.access_changed": ["accounts", "Office account changed", (f) =>
-    about(typeof f.active === "boolean" ? (f.active ? "Switched on" : "Switched off") : null, account(f))],
+  "user.access_changed": ["accounts", "Office account changed", (f) => {
+    const openAgain = join(list(f.sosOpenAgain).map((id) => numbered("SOS", id)), ", ")
+    return sentences(
+      about(typeof f.active === "boolean" ? (f.active ? "Switched on" : "Switched off") : null, account(f)),
+      openAgain && `${openAgain} open again`,
+    )
+  }],
+  "user.password_changed": ["accounts", "New password for an office account", (f) => spelled(f.via, PASSWORD_VIA)],
   "user.wellness_access_changed": ["accounts", "Access to driver wellness changed", (f) =>
     change(onOff(f.previous), onOff(f.canViewWellness))],
   "account_deletion.requested": ["accounts", "Account deletion requested"],
@@ -393,11 +400,11 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   "etrike.route_created": ["settings", "E-trike route created", (f) => join([text(f.name), counted(f.stops, "stop")], ", ")],
   "etrike.route_updated": ["settings", "E-trike route changed", routeChange],
   "etrike.stops_replaced": ["settings", "E-trike stops changed", (f) =>
-    join([
+    sentences(text(f.name), join([
       Array.isArray(f.added) && `${f.added.length} added`,
       Array.isArray(f.retired) && `${f.retired.length} removed`,
       Array.isArray(f.kept) && `${f.kept.length} kept`,
-    ], ", ")],
+    ], ", "))],
   "fixed_loop.stops_updated": ["settings", "E-jeep stops changed", stopChanges],
   "fixed_loop.road_line_built": ["settings", "E-jeep road line made", (f) =>
     join(ROAD_DIRECTIONS.map((direction) => roadLength(direction, facts(f.lengthM)[direction])), ", ")],

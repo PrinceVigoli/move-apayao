@@ -14,6 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { ToneBadge } from "@/components/status-badge"
 import { wellnessAccessTarget } from "@/lib/admin-access"
+import { maybeSaved } from "@/lib/request-error"
 import { accessConfirmCopy, mutationErrorMessage } from "@/lib/wellness"
 
 /**
@@ -71,6 +72,11 @@ export function WellnessAccessToggle({
       onChanged()
     } catch (err) {
       setError(mutationErrorMessage(err))
+      if (maybeSaved(err)) {
+        // Shows what the list says, as soon as it is read again.
+        setOverride(null)
+        onChanged()
+      }
     } finally {
       savingRef.current = false
       setSaving(false)

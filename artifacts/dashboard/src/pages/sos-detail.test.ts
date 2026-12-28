@@ -138,6 +138,14 @@ test("the first load failed: the page says so and tries again; it does not say t
   assert.doesNotMatch(text, /not found|Failed to fetch/)
 })
 
+test("an SOS that is not there: only a town admin is told about other towns", async (t) => {
+  const missing = Object.assign(new Error("HTTP 404"), { status: 404 })
+  const town = await sosPage(t, (client) => failed(client, DETAIL, missing), LUNA)
+  assert.match(town.text, /\|This SOS does not exist, or it is not in your town\.\|/)
+  const province = await sosPage(t, (client) => failed(client, DETAIL, missing))
+  assert.match(province.text, /\|This SOS does not exist\.\|/)
+})
+
 test("an SOS that does not exist, or that belongs to another town", async (t) => {
   const missing = Object.assign(new Error("HTTP 404"), { status: 404 })
   for (const { text } of [
@@ -158,7 +166,7 @@ test("a town admin tells the provincial office, and gets no way to the ride", as
       canEdit: ["Luna"],
     })
   const { html, text } = await sosPage(t, read(anSos({ orderedBy: null }), phones), LUNA)
-  shows(text, "|I take it|", "|Tell the provincial office. It closes the SOS.|", "|Provincial office|0917 000 9900|")
+  shows(text, "|I take it|", "|Tell the provincial office. It closes the SOS. Until then Wilma can't send a new one.|", "|Provincial office|0917 000 9900|")
   assert.doesNotMatch(html, /\/trips|>Close the SOS</)
 })
 

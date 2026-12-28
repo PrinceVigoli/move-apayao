@@ -15,6 +15,7 @@ import type {
   EnvironmentalImpactFigures,
 } from "@workspace/api-client-react"
 import { day } from "./dates"
+import { requestErrorText } from "./request-error"
 
 export const SERVICE_CLASSES = ["ejeep", "ctrike", "etrike"] as const
 export type ServiceClass = (typeof SERVICE_CLASSES)[number]
@@ -274,11 +275,9 @@ export function validateFactorForm(form: FactorFormState, today: string): FormRe
 
 /** A readable message for a failed save: 409 means the date already has a set. */
 export function saveErrorMessage(error: unknown): string {
-  const e = error as { status?: number; data?: { error?: unknown } | null } | null
+  const e = error as { status?: number } | null
   if (e?.status === 409) return "A factor set already exists for that effective date. Pick another date."
-  const msg = e?.data?.error
-  if (typeof msg === "string" && msg.trim() !== "") return msg
-  return "The factor set could not be saved. Please try again."
+  return requestErrorText(error)
 }
 
 /**

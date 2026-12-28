@@ -34,6 +34,7 @@ import NotAvailable from "@/pages/not-available"
 import { canManageWellness, hasWellnessAccess } from "@/lib/admin-access"
 import { useAuth } from "@/lib/auth-context"
 import { clock, dateTime } from "@/lib/dates"
+import { maybeSaved } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { STICKY_FIRST_CELL } from "@/components/table-styles"
 import {
@@ -395,6 +396,7 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
       onChanged()
     } catch (err) {
       setError(mutationErrorMessage(err))
+      if (maybeSaved(err)) void setting.refetch()
     } finally {
       savingRef.current = false
       setSaving(false)

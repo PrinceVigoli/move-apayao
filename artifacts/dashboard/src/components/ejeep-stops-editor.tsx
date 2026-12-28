@@ -64,6 +64,8 @@ import {
   type StopLimits,
   type StopsDraft,
 } from "@/lib/ejeep-stops"
+import { requestErrorText } from "@/lib/request-error"
+import { stopsSaveError, type StopsSaveError } from "@/lib/stops-save-error"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { SectionCard } from "@/components/section-card"
@@ -111,18 +113,8 @@ const formatPin = (stop: { lat: number | null; lon: number | null }) =>
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-interface ApiErrorLike {
-  status?: number
-  data?: { error?: unknown; code?: unknown } | null
-}
-
 function errorStatus(error: unknown): number | undefined {
-  return (error as ApiErrorLike | null)?.status
-}
-
-function serverMessage(error: unknown): string | null {
-  const data = (error as ApiErrorLike | null)?.data
-  return typeof data?.error === "string" && data.error.trim() ? data.error : null
+  return (error as { status?: number } | null)?.status
 }
 
 type FocusTarget =
@@ -160,11 +152,11 @@ export function EjeepStopsEditor() {
 
   const [base, setBase] = useState<AdminFixedLoopService | null>(null)
   const [draft, setDraft] = useState<StopsDraft | null>(null)
-  /** The stored stops changed (another admin) while this admin has edits. */
+  /** The stored stops changed while this admin has edits: by another admin, or by an own save whose answer got lost. */
   const [remoteChanged, setRemoteChanged] = useState(false)
   /** The last save was refused with 409. */
   const [conflict, setConflict] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
+  const [serverError, setServerError] = useState<StopsSaveError | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [reloading, setReloading] = useState(false)
@@ -217,10 +209,10 @@ export function EjeepStopsEditor() {
     loadService(latest)
     setNotice({
       kind: "remote",
-      title: "The stops were updated by another admin",
+      title: "The stops were updated",
       text: "The latest saved stops are shown below.",
     })
-    setAnnouncement("The e-jeep stops were updated by another admin. The latest stops are shown.")
+    setAnnouncement("The e-jeep stops were updated. The latest stops are shown.")
   }, [latest, base, dirty, loadService])
 
   // ------------------------------------------------------------- focus
@@ -276,7 +268,7 @@ export function EjeepStopsEditor() {
   const edit = (next: StopsDraft, message?: string, focus?: FocusTarget) => {
     setDraft(next)
     setServerError(null)
-    // "Discarded" and "updated by another admin" are about the list as it was; a save result stays.
+    // "Discarded" and "updated" are about the list as it was; a save result stays.
     setNotice((current) => (current?.kind === "saved" ? current : null))
     if (message) setAnnouncement(message)
     if (focus) pendingFocus.current = focus
@@ -376,13 +368,12 @@ export function EjeepStopsEditor() {
             setConflict(true)
             return
           }
-          const message =
-            serverMessage(error) ??
-            (status === 403
-              ? "Only provincial admins can change the e-jeep stops."
-              : "The stops could not be saved. Check your connection and try again.")
-          setServerError(message)
-          if (status !== 400) toast({ title: "Save failed", description: message, variant: "destructive" })
+          const problem = stopsSaveError(
+            error,
+            status === 403 ? "Only provincial admins can change the e-jeep stops." : requestErrorText(error),
+          )
+          setServerError(problem)
+          if (status !== 400) toast({ title: problem.title, description: problem.text, variant: "destructive" })
         },
       },
     )
@@ -436,7 +427,7 @@ export function EjeepStopsEditor() {
           <div role="alert" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm sm:flex-row sm:items-start">
             <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-semibold text-foreground">Another admin changed the e-jeep stops after you opened them</p>
+              <p className="font-semibold text-foreground">The e-jeep stops were changed after you opened them</p>
               <p className="text-foreground/80">
                 Your edits are still shown below, but they cannot be saved over the newer stops. Reloading shows the
                 current stops and discards your edits.
@@ -461,7 +452,7 @@ export function EjeepStopsEditor() {
 
         {serverError && (
           <div ref={serverErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <ErrorState compact title="The stops were not saved" message={serverError} />
+            <ErrorState compact title={serverError.title} message={serverError.text} />
           </div>
         )}
 
@@ -715,7 +706,7 @@ export function EjeepStopsEditor() {
             </section>
             {remoteChanged && (
               <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 font-medium">
-                Another admin has just changed the stops. Saving will be refused; reload the latest stops instead.
+                The stops have just been changed. Saving will be refused; reload the latest stops instead.
               </p>
             )}
           </div>

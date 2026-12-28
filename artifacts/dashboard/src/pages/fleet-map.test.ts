@@ -37,15 +37,18 @@ async function fleetPage(t: TestContext, prepare: (client: QueryClient) => void)
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, createElement(FleetMapPage))))
 }
 
-test("the map stands in a box with a height of its own: 420 px on a phone, from md at least a part of the page", async (t) => {
+test("the map stands in a box with a height of its own: 420 px on a phone, from lg at least a part of the page", async (t) => {
   const html = await fleetPage(t, (client) => client.setQueryData(LIVE, answer([driver])))
   // A map is as high as its box says. In a box that only has a least height it was 0 high.
   const box = html.match(/<div class="([^"]*)"><div class="absolute inset-0"><div[^>]*data-testid="map"/)?.[1]?.split(" ")
   assert.ok(box, "the map fills a box")
   assert.ok(box.includes("relative"), "the map measures this box, no other one")
   assert.ok(box.includes("h-[420px]"))
-  assert.ok(box.includes("md:flex-1") && box.includes("md:h-auto"), "from md it fills the page")
-  assert.ok(box.some((name) => /^md:min-h-\[\d+rem\]$/.test(name)), "and never less than this")
+  assert.ok(box.includes("lg:flex-1") && box.includes("lg:h-auto"), "from lg it fills the page")
+  assert.ok(box.some((name) => /^lg:min-h-\[\d+rem\]$/.test(name)), "and never less than this")
+  // From 768 px on they stood side by side: beside the menu and the list 128 px were left for the map.
+  assert.doesNotMatch(html.slice(html.indexOf("Drivers</h2>") - 900), /class="[^"]*md:(flex-row|w-80|order-1)/)
+  assert.match(html, /class="[^"]*lg:flex-row/)
 })
 
 test("a server that can't be reached never reads as an office without drivers", async (t) => {
@@ -75,4 +78,11 @@ test("positions that are not updating any more are not called live", async (t) =
   assert.match(old, /Rosa Tamayo/)
   assert.match(old, /Not updating · last update/)
   assert.doesNotMatch(old, /Live · updated/)
+})
+
+test("three rounds without an answer are not live either, though no question has failed yet", async (t) => {
+  const since = (seconds: number) =>
+    fleetPage(t, (client) => client.setQueryData(LIVE, answer([driver]), { updatedAt: Date.now() - seconds * 1000 }))
+  assert.match(await since(40), /Live · updated/)
+  assert.match(await since(50), /Not updating · last update/)
 })
