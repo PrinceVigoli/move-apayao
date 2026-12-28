@@ -4,15 +4,16 @@ import type { NextFunction, Request, Response } from "express";
 import { canActOnDriver, type AdminScope, type ScopedRequest } from "../lib/admin-scope";
 import { incidentVisibilityFor, townSosTypeMatches } from "../lib/incident-access";
 import { requireRole } from "../middlewares/auth";
-import { getIncidentHandler, listIncidentsHandler, type IncidentReadDeps } from "./incidents";
+import { getIncidentHandler, listIncidentsHandler, UpdateIncidentBody, type IncidentReadDeps } from "./incidents";
 
 type Row = Awaited<ReturnType<IncidentReadDeps["byId"]>> & object;
 
 const LUNA: AdminScope = { kind: "municipality", municipality: "Luna" };
 
-/** An incident row; only the fields the handlers read matter. */
+/** An incident row; only the fields the handlers read matter. The office has closed every SOS here. */
 function incident(id: number, type: string, reporterId: string): Row {
-  return { id, type, reporterId, createdAt: new Date(2027, 0, id) } as unknown as Row;
+  const closed = type === "sos" ? { closingResult: "false_alarm", closingNote: "He pressed it for fun." } : { closingResult: null, closingNote: null };
+  return { id, type, reporterId, createdAt: new Date(2027, 0, id), ...closed } as unknown as Row;
 }
 
 // Drivers by id -> the town on their profile.
@@ -230,6 +231,44 @@ test("detail: province unchanged; an ordinary user sees only their own report (4
   assert.equal((await detail({ role: "driver", id: "d-luna" }, "2")).status, 403);
   assert.equal((await detail({ role: "passenger", id: "p-1" }, "1")).status, 403);
   assert.equal((await detail({ role: "driver", id: "d-luna" }, "999")).status, 404);
+});
+
+test("what the office wrote when it closed an SOS never reaches the person who reported it", async () => {
+  for (const role of ["driver", "driver_applicant", "passenger", "developer"]) {
+    const driver = { role, id: "d-luna" };
+    const own = [...(await list(driver)).body.reports, (await detail(driver, "1")).body.report] as Row[];
+    assert.deepEqual(own.map((r) => [r.id, r.closingResult, r.closingNote]), [1, 4, 5, 6, 1].map((id) => [id, null, null]), role);
+  }
+  for (const office of [{ role: "admin" }, lunaAdmin]) {
+    const seen = [(await list(office, { type: "sos" })).body.reports[0], (await detail(office, "1")).body.report] as Row[];
+    for (const r of seen) assert.deepEqual([r.id, r.closingResult, r.closingNote], [1, "false_alarm", "He pressed it for fun."], office.role);
+  }
+});
+
+test("closing an SOS: how it ended, and a note if there is one", () => {
+  const read = (body: unknown) => {
+    const parsed = UpdateIncidentBody.safeParse(body);
+    return parsed.success ? parsed.data : parsed.error.issues[0]!.message;
+  };
+  // A page from before an update sends only the status.
+  assert.deepEqual(read({ status: "resolved" }), { status: "resolved", closing: null });
+  assert.deepEqual(read({ status: "reviewing" }), { status: "reviewing", closing: null });
+
+  assert.deepEqual(read({ status: "resolved", closingResult: "driver_safe" }), { status: "resolved", closing: { result: "driver_safe", note: null } });
+  assert.deepEqual(read({ status: "resolved", closingResult: "help_came", closingNote: "  The police took him home. \n" }), {
+    status: "resolved",
+    closing: { result: "help_came", note: "The police took him home." },
+  });
+  assert.deepEqual(read({ status: "resolved", closingResult: "other", closingNote: " \n " }), { status: "resolved", closing: { result: "other", note: null } });
+  assert.deepEqual(read({ status: "resolved", closingNote: "" }), { status: "resolved", closing: null });
+
+  assert.equal(read({ status: "resolved", closingNote: "Flat tyre." }), "Choose how the SOS ended.");
+  assert.equal(read({ status: "resolved", closingResult: "fine" }), "Choose how the SOS ended.");
+  assert.equal(read({ status: "reviewing", closingResult: "other" }), "Say how the SOS ended when you close it.");
+  assert.equal(read({ status: "reviewing", closingNote: "On the way." }), "Say how the SOS ended when you close it.");
+  const long = { status: "resolved", closingResult: "other", closingNote: "x".repeat(300) };
+  assert.deepEqual(read({ ...long, closingNote: ` ${long.closingNote} ` }), { status: "resolved", closing: { result: "other", note: long.closingNote } });
+  assert.equal(read({ ...long, closingNote: "x".repeat(301) }), "Write at most 300 letters.");
 });
 
 test("resolving stays provincial: PATCH's requireRole('admin') still refuses a municipal admin", () => {

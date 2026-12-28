@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { callerAddress } from "./ejeep-test-kit";
 
 /**
- * Part 17 driver SOS against a real Postgres with the migrated schema
- * (0020). Skipped unless TEST_DATABASE_URL points at a disposable database.
- * Every test removes the rows it created. No PostGIS is needed.
+ * Part 17 driver SOS against a real Postgres with PostGIS and the migrated
+ * schema (0036). Skipped unless TEST_DATABASE_URL points at a disposable
+ * database. Every test removes the rows it created. The e-mail to the office
+ * has its own file (sos-notify.db.test.ts).
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
 
 async function setup() {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // An SOS sends e-mails: never from this file.
+  delete process.env.SMTP_HOST;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { sql } = await import("drizzle-orm");
   const { db } = await import("@workspace/db");
@@ -20,7 +24,7 @@ async function setup() {
 
   const run = randomUUID().slice(0, 8);
   const userIds: string[] = [];
-  const extra = { routes: [] as number[], vehicles: [] as number[], services: [] as number[], runs: [] as number[] };
+  const extra = { routes: [] as number[], vehicles: [] as number[], services: [] as number[], runs: [] as number[], places: [] as number[] };
 
   const createUser = async (role: string, municipality: string | null = null, name = `SOS ${run}`) => {
     const email = `sos-${run}-${randomUUID().slice(0, 8)}@example.test`;
@@ -95,6 +99,39 @@ async function setup() {
     return jeepRun!.id;
   };
 
+  /** One booking on an e-jeep run, with a seat number for each of its people. Every seat is held for two stretches. */
+  const createBooking = async (runId: number, driverId: string, status: string, seats: number[]) => {
+    const { rows: [booking] } = await db.execute<{ id: number }>(sql`
+      insert into fixed_loop_reservations (run_id, booked_by_id, request_id, pickup_index, dropoff_index, source, status)
+      values (${runId}, ${driverId}, ${randomUUID()}, 0, 2, 'walk_in', ${status}) returning id`);
+    for (const seat of seats) {
+      for (const segment of [0, 1]) {
+        await db.execute(sql`
+          insert into fixed_loop_places (reservation_id, run_id, place_type, place_number, segment)
+          values (${booking!.id}, ${runId}, 'seated', ${seat}, ${segment})`);
+      }
+    }
+    return booking!.id;
+  };
+
+  /** A ride from the road that began `from` ago and ended `to` ago. Without `to` it goes on. */
+  const createWalkUp = async (driverId: string, people: number, from: string, to: string | null = null) => {
+    const { rows: [walkUp] } = await db.execute<{ id: number }>(sql`
+      insert into walk_up_trips (driver_id, service_class, passenger_count, client_request_id, status, started_at, ended_at, fare)
+      values (${driverId}, 'etrike', ${people}, ${randomUUID()}, ${to ? "completed" : "in_progress"},
+              now() - ${from}::interval, now() - ${to}::interval, ${to ? 20 : null}) returning id`);
+    return walkUp!.id;
+  };
+
+  const createPlace = async (name: string, municipality: string, lat: number, lon: number, shown = true) => {
+    const { rows: [place] } = await db.execute<{ id: number }>(sql`
+      insert into places (name, name_key, kind, municipality, position, shown)
+      values (${`${name} ${run}`}, ${`${name} ${run}`.toLowerCase()}, 'landmark', ${municipality},
+              ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326), ${shown}) returning id`);
+    extra.places.push(place!.id);
+    return `${name} ${run}`;
+  };
+
   const cleanup = async () => {
     if (!userIds.length) return;
     const ids = sql.join(userIds.map((id) => sql`${id}`), sql`, `);
@@ -102,7 +139,12 @@ async function setup() {
     await db.execute(sql`delete from incident_reports where reporter_id in (${ids})`);
     await db.execute(sql`delete from audit_logs where actor_user_id in (${ids}) or target_user_id in (${ids})`);
     await db.execute(sql`delete from account_deletion_requests where user_id in (${ids})`);
-    if (extra.runs.length) await db.execute(sql`delete from fixed_loop_runs where id in (${sql.join(extra.runs.map((i) => sql`${i}`), sql`, `)})`);
+    if (extra.runs.length) {
+      const runs = sql.join(extra.runs.map((i) => sql`${i}`), sql`, `);
+      await db.execute(sql`delete from fixed_loop_places where run_id in (${runs})`);
+      await db.execute(sql`delete from fixed_loop_reservations where run_id in (${runs})`);
+      await db.execute(sql`delete from fixed_loop_runs where id in (${runs})`);
+    }
     if (extra.services.length) await db.execute(sql`delete from fixed_loop_services where id in (${sql.join(extra.services.map((i) => sql`${i}`), sql`, `)})`);
     if (extra.vehicles.length) {
       await db.execute(sql`delete from vehicle_driver_assignments where driver_id in (${ids})`);
@@ -110,12 +152,14 @@ async function setup() {
     }
     if (extra.routes.length) await db.execute(sql`delete from loop_routes where id in (${sql.join(extra.routes.map((i) => sql`${i}`), sql`, `)})`);
     await db.execute(sql`delete from trips where passenger_id in (${ids}) or driver_id in (${ids})`);
+    await db.execute(sql`delete from walk_up_trips where driver_id in (${ids})`);
+    if (extra.places.length) await db.execute(sql`delete from places where id in (${sql.join(extra.places.map((i) => sql`${i}`), sql`, `)})`);
     await db.execute(sql`delete from refresh_tokens where user_id in (${ids})`);
     await db.execute(sql`delete from driver_profiles where user_id in (${ids})`);
     await db.execute(sql`delete from users where id in (${ids})`);
   };
 
-  return { db, sql, run, createUser, createDriver, sosRows, trail, audits, createRun, cleanup };
+  return { db, sql, run, createUser, createDriver, sosRows, trail, audits, createRun, createBooking, createWalkUp, createPlace, cleanup };
 }
 
 type Call = (
@@ -128,12 +172,13 @@ type Call = (
 
 async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
   const { default: app } = await import("../app");
+  app.set("trust proxy", 1);
   const server = app.listen(0);
   const { port } = server.address() as AddressInfo;
   const call: Call = async (method, path, token, body, headers = {}) => {
     const res = await fetch(`http://127.0.0.1:${port}/api${path}`, {
       method,
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers },
+      headers: { ...callerAddress, authorization: `Bearer ${token}`, "content-type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -556,6 +601,237 @@ test("an SOS during an active trip or e-jeep run is linked and leaves the work u
     });
     assert.deepEqual(await snapshot(), before, "the trip and the driver's shift are untouched");
     assert.deepEqual(await runState(), runBefore, "the run is untouched");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+/** The SOS as this admin reads it: the same in the list, where it stands once, and on its own page. */
+async function readSos(call: Call, admin: { token: string }, id: number) {
+  const { items } = (await call("GET", "/admin/sos/active", admin.token)).json;
+  const listed = items.filter((sos: { id: number }) => sos.id === id);
+  assert.equal(listed.length, 1, "once in the list");
+  const { sos } = (await call("GET", `/admin/sos/${id}`, admin.token)).json;
+  // The age of the position runs on between the two.
+  assert.deepEqual({ ...listed[0], latestLocation: null }, { ...sos, latestLocation: null });
+  return sos;
+}
+
+test("the office reads the ride from the road that was going on when the SOS came, not the one before or after", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admin = await t.createUser("admin");
+    await t.createWalkUp(driver.id, 4, "60 minutes", "30 minutes");
+    const during = await t.createWalkUp(driver.id, 2, "10 minutes");
+    await withApi(async (call) => {
+      const id = (await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() })).json.sos.id as number;
+      const ride = async () => {
+        const { walkUp, people, trip, run, service } = await readSos(call, admin, id);
+        assert.deepEqual([trip, run, service], [null, null, "etrike"]);
+        return [walkUp, people];
+      };
+      assert.deepEqual(await ride(), [{ id: during, status: "in_progress" }, { count: 2, state: "on_board" }]);
+
+      // The driver ends it and takes the next people from the road.
+      await t.db.execute(t.sql`update walk_up_trips set status = 'completed', ended_at = now(), fare = 20 where id = ${during}`);
+      const next = await t.createWalkUp(driver.id, 1, "0 minutes");
+      assert.deepEqual(await ride(), [{ id: during, status: "completed" }, { count: 2, state: "ended" }]);
+
+      // One ended and the next began in the very moment of the SOS: still one SOS.
+      await t.db.execute(t.sql`
+        update walk_up_trips w set started_at = case when w.id = ${next} then i.created_at else w.started_at end,
+                                   ended_at = case when w.id = ${during} then i.created_at else w.ended_at end
+          from incident_reports i where i.id = ${id} and w.driver_id = ${driver.id}`);
+      assert.deepEqual(await ride(), [{ id: next, status: "in_progress" }, { count: 1, state: "on_board" }]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the office reads as many people on an e-jeep as the driver's phone shows", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admin = await t.createUser("admin");
+    const runId = await t.createRun(driver.id, "on_route");
+    const family = await t.createBooking(runId, driver.id, "boarded", [1, 2, 3]);
+    await t.createBooking(runId, driver.id, "boarded", [4]);
+    await t.createBooking(runId, driver.id, "confirmed", [5, 6]);
+    const { runLoad } = await import("./fixed-loop-hops");
+    await withApi(async (call) => {
+      const id = (await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() })).json.sos.id as number;
+      const people = async () => (await readSos(call, admin, id)).people;
+      const onPhone = async () => (await runLoad(t.db, { id: runId, currentStopIndex: 0 })).onBoard;
+      assert.deepEqual([await people(), await onPhone()], [{ count: 4, state: "on_board" }, 4]);
+
+      // One of the three gets off.
+      await t.db.execute(t.sql`update fixed_loop_places set released_at = now() where reservation_id = ${family} and place_number = 2`);
+      assert.deepEqual([await people(), await onPhone()], [{ count: 3, state: "on_board" }, 3]);
+
+      await t.db.execute(t.sql`update fixed_loop_runs set status = 'completed', ended_at = now() where id = ${runId}`);
+      assert.equal(await people(), null, "after the trip nobody knows");
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("who ordered the trip is for the province, and only as long as this driver has the trip", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver("Luna");
+    const nextDriver = await t.createDriver("Luna");
+    const passenger = await t.createUser("passenger", null, "Carla Bangayan");
+    const admin = await t.createUser("admin");
+    const lunaAdmin = await t.createUser("municipal_admin", "Luna");
+    const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, passenger_count, status, matched_at, accepted_at)
+      values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 3, 'accepted', now(), now()) returning id`);
+    await withApi(async (call) => {
+      const id = (await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() })).json.sos.id as number;
+      const province = await readSos(call, admin, id);
+      assert.deepEqual([province.orderedBy, province.people], ["Carla Bangayan", { count: 3, state: "not_picked_up" }]);
+      const town = await readSos(call, lunaAdmin, id);
+      assert.deepEqual([town.orderedBy, town.people], [null, { count: 3, state: "not_picked_up" }]);
+      assert.doesNotMatch(JSON.stringify(town), /Carla|Bangayan/);
+
+      // The driver gave the trip back and somebody else has the passengers.
+      await t.db.execute(t.sql`update trips set driver_id = ${nextDriver.id} where id = ${trip!.id}`);
+      const after = await readSos(call, admin, id);
+      assert.deepEqual([after.trip, after.orderedBy, after.people], [{ id: trip!.id, status: "accepted" }, null, null]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the place in words comes from the whole province's list, without the hidden ones", { skip }, async () => {
+  const t = await setup();
+  try {
+    // In the sea, far from every real place of the list.
+    const at = { lat: 19.5, lon: 122.5 };
+    await t.createPlace("Hidden", "Luna", at.lat, at.lon, false);
+    const shown = await t.createPlace("Pudtol market", "Pudtol", at.lat + 0.009, at.lon);
+    const driver = await t.createDriver("Luna");
+    const far = await t.createDriver("Luna");
+    const lunaAdmin = await t.createUser("municipal_admin", "Luna");
+    await withApi(async (call) => {
+      const raise = async (who: { token: string }, lat: number) =>
+        (await call("POST", "/drivers/me/sos", who.token, { sosRequestId: randomUUID(), ...at, lat, capturedAt: iso(0) })).json.sos.id as number;
+      const { near, lat } = (await readSos(call, lunaAdmin, await raise(driver, at.lat))).latestLocation;
+      const { distanceM, ...words } = near;
+      assert.deepEqual(words, { name: shown, municipality: "Pudtol", direction: "south" });
+      assert.ok(Math.abs(distanceM - 1001) <= 2, String(distanceM));
+      assert.equal(lat, at.lat);
+
+      const nothingNear = (await readSos(call, lunaAdmin, await raise(far, at.lat - 1))).latestLocation;
+      assert.deepEqual([nothingNear.near, nothingNear.lat], [null, at.lat - 1], "the numbers stay");
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("closing an SOS: how it ended is written once, for the office only", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver("Luna");
+    const admin = await t.createUser("admin", null, "Ana Reyes");
+    const second = await t.createUser("superadmin");
+    const lunaAdmin = await t.createUser("municipal_admin", "Luna");
+    await withApi(async (call) => {
+      const id = (await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() })).json.sos.id as number;
+      const close = (who: { token: string }, body: unknown) => call("PATCH", `/incidents/${id}`, who.token, body);
+      const help = { status: "resolved", closingResult: "help_came", closingNote: "  The police took him home. " };
+
+      assert.equal((await close(lunaAdmin, help)).status, 403, "closing stays with the province");
+      assert.equal((await close(admin, { ...help, status: "reviewing" })).status, 400);
+      assert.equal((await close(admin, { status: "resolved", closingNote: "No result." })).status, 400);
+      assert.equal((await t.sosRows(driver.id))[0]!.status, "open", "a refused one changes nothing");
+
+      const words = (answer: { status: number; json: any }) => [answer.status, answer.json.report.closingResult, answer.json.report.closingNote];
+      assert.deepEqual(words(await close(admin, help)), [200, "help_came", "The police took him home."]);
+      // Pressed again, and pressed by somebody else: the first words stay.
+      assert.deepEqual(words(await close(admin, { ...help, closingResult: "other", closingNote: "Again." })), [200, "help_came", "The police took him home."]);
+      const late = await close(second, { status: "resolved", closingResult: "false_alarm" });
+      assert.deepEqual([...words(late), late.json.code], [409, "help_came", "The police took him home.", "SOS_CLOSED"]);
+
+      const { sos } = (await call("GET", `/admin/sos/${id}`, lunaAdmin.token)).json;
+      assert.deepEqual([sos.resolvedBy, sos.closingResult, sos.closingNote], [{ id: admin.id, name: "Ana Reyes" }, "help_came", "The police took him home."]);
+      const { rows: audits } = await t.db.execute<{ metadata: Record<string, unknown> }>(
+        t.sql`select metadata from audit_logs where action = 'sos.resolved' and target_user_id = ${driver.id}`,
+      );
+      assert.deepEqual(audits.map(({ metadata }) => [metadata.closingResult, metadata.hasNote]), [["help_came", true]]);
+      assert.doesNotMatch(JSON.stringify(audits), /police/);
+
+      // The driver learns that it is closed, and nothing of what the office wrote.
+      const list = await call("GET", "/incidents?type=sos", driver.token);
+      const own = await call("GET", `/incidents/${id}`, driver.token);
+      const cancel = await call("POST", `/drivers/me/sos/${id}/cancel`, driver.token, {});
+      assert.deepEqual([list.json.reports.length, own.json.report.status, cancel.status], [1, "resolved", 409]);
+      for (const { json } of [list, own, cancel]) assert.doesNotMatch(JSON.stringify(json), /police|help_came/);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("two admins close the same SOS at the same moment: one wins, the other reads the words of the first", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admins = [await t.createUser("admin"), await t.createUser("admin")];
+    await withApi(async (call) => {
+      const id = (await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() })).json.sos.id as number;
+      const answers = await Promise.all(admins.map((admin, i) =>
+        call("PATCH", `/incidents/${id}`, admin.token, { status: "resolved", closingResult: "driver_safe", closingNote: `Admin ${i} spoke with him.` })));
+      assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409]);
+      const winner = answers.findIndex((a) => a.status === 200);
+      for (const { json } of answers) assert.deepEqual([json.report.resolvedBy, json.report.closingNote], [admins[winner]!.id, `Admin ${winner} spoke with him.`]);
+      assert.equal(await t.audits(driver.id, "sos.resolved"), 1);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a report that is no SOS does not say how it ended; without that it is resolved as before", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admin = await t.createUser("admin");
+    await withApi(async (call) => {
+      const { rows: [report] } = await t.db.execute<{ id: number }>(
+        t.sql`insert into incident_reports (reporter_id, type, severity, lat, lon) values (${driver.id}, 'accident', 'high', 18.2, 121.1) returning id`,
+      );
+      const patch = (body: unknown) => call("PATCH", `/incidents/${report!.id}`, admin.token, body);
+      const refused = await patch({ status: "resolved", closingResult: "other" });
+      assert.deepEqual([refused.status, refused.json.error], [400, "Only an SOS can say how it ended."]);
+      assert.equal((await call("GET", `/incidents/${report!.id}`, admin.token)).json.report.status, "open");
+      const resolved = await patch({ status: "resolved" });
+      assert.deepEqual([resolved.status, resolved.json.report.status, resolved.json.report.closingResult], [200, "resolved", null]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the test of the SOS e-mail is for the office; without a mail account it says so", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const lunaAdmin = await t.createUser("municipal_admin", "Luna");
+    await withApi(async (call) => {
+      const press = async (token: string) => {
+        const { status, json } = await call("POST", "/admin/sos/test-email", token, {});
+        return [status, json.code];
+      };
+      assert.equal((await press("nobody"))[0], 401);
+      assert.equal((await press(driver.token))[0], 403);
+      assert.deepEqual(await press(lunaAdmin.token), [503, "SOS_EMAIL_NOT_SET_UP"]);
+    });
   } finally {
     await t.cleanup();
   }

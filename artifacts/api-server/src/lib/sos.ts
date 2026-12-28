@@ -22,8 +22,8 @@ export function isSosOpen(status: string): boolean {
 /**
  * I3 (controller ruling): at most this many created-SOS push waves per
  * driver in SOS_PUSH_WINDOW_MS. The SOS itself is always created and shows
- * on the dashboard; only the push is skipped (and audited). The first SOS is
- * never suppressed.
+ * on the dashboard; only the push and the e-mail are skipped (and audited).
+ * The first SOS is never suppressed.
  */
 export const SOS_PUSH_MAX_PER_WINDOW = 3;
 export const SOS_PUSH_WINDOW_MS = 10 * 60_000;
@@ -60,6 +60,8 @@ export const SOS_CLOSED = "SOS_CLOSED";
 export const SOS_NOT_FOUND = "SOS_NOT_FOUND";
 export const SOS_ALREADY_ACKNOWLEDGED = "SOS_ALREADY_ACKNOWLEDGED";
 export const SOS_DRIVER_PROFILE_REQUIRED = "SOS_DRIVER_PROFILE_REQUIRED";
+export const SOS_EMAIL_NOT_SET_UP = "SOS_EMAIL_NOT_SET_UP";
+export const SOS_EMAIL_FAILED = "SOS_EMAIL_FAILED";
 
 type SosLike = { status: string; createdAt: Date };
 
@@ -133,10 +135,10 @@ export function canRaiseSos(user: { role: string }, profile: { approvalStatus: s
 }
 
 /**
- * Part 17 push recipients: every admin and superadmin, plus the municipal
- * admins of the driver's town (Part 14). A driver with no town reaches only
- * the provincial admins. Users without a device are skipped by the push
- * layer.
+ * Part 17 recipients of the push and the e-mail: every admin and superadmin,
+ * plus the municipal admins of the driver's town (Part 14). A driver with no
+ * town reaches only the provincial admins. Users without a device are skipped
+ * by the push layer.
  */
 export function sosPushRecipients(
   admins: ReadonlyArray<{ id: string; role: string; municipality: string | null }>,

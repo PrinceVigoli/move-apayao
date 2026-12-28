@@ -1,19 +1,24 @@
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { requireAdminScope, type ScopedRequest } from "../lib/admin-scope";
+import { adminSiteUrl } from "../lib/admin-site";
 import { appFromRequest } from "../lib/app-variant";
 import { parseIdParam } from "../lib/http";
-import { sosLocationLimiter } from "../lib/rate-limit";
+import { isMailConfigured, mailErrorCode, sendOfficeEmail } from "../lib/mailer";
+import { sensitiveActionLimiter, sosLocationLimiter } from "../lib/rate-limit";
 import {
   CancelSosBody,
   RaiseSosBody,
   SOS_ALREADY_ACKNOWLEDGED,
   SOS_CLOSED,
   SOS_DRIVER_PROFILE_REQUIRED,
+  SOS_EMAIL_FAILED,
+  SOS_EMAIL_NOT_SET_UP,
   SOS_NOT_FOUND,
   SosLocationBody,
 } from "../lib/sos";
+import { sosTestEmail, type OfficeEmail } from "../lib/sos-email";
 import {
   activeDriverSos,
   adminActiveSos,
@@ -54,10 +59,10 @@ const NOT_FOUND_BODY = { error: "SOS not found.", code: SOS_NOT_FOUND };
 
 /**
  * POST /api/drivers/me/sos — `{ sosRequestId?, lat?, lon?, accuracyM?, capturedAt?, sentAt?, note? }`.
- * 201 a new SOS (staff are pushed after commit, at most 3 pushes per driver
- * per 10 min); 200 an open SOS reused, or a replay of the same sosRequestId
- * (A8). Without a key and with no open SOS it always creates (I1). Not behind
- * the API-wide per-IP limiter (I4).
+ * 201 a new SOS (staff get a push and an e-mail after commit, at most 3 times
+ * per driver per 10 min; the answer waits for neither); 200 an open SOS
+ * reused, or a replay of the same sosRequestId (A8). Without a key and with no
+ * open SOS it always creates (I1). Not behind the API-wide per-IP limiter (I4).
  */
 router.post("/drivers/me/sos", requireAuth, requireRole(...DRIVER_ROLES), async (req, res): Promise<void> => {
   noStore(res);
@@ -78,7 +83,7 @@ router.post("/drivers/me/sos", requireAuth, requireRole(...DRIVER_ROLES), async 
   }
   if (result.kind === "created") {
     // After commit, only from the request that inserted it (rule 22); not
-    // when the per-driver push throttle skipped it (I3, audited).
+    // when the per-driver throttle skipped it (I3, audited).
     if (result.notify) void notifyStaffOfSos(result.sos.id, result.notify);
     req.log.warn(
       { sosId: result.sos.id, tripId: result.sos.tripId, runId: result.sos.fixedLoopRunId, pushed: result.notify != null },
@@ -177,6 +182,39 @@ router.get("/admin/sos/active", requireAuth, requireAdminScope(), async (req, re
   res.json({ items, serverTime: new Date().toISOString() });
 });
 
+/** What the test e-mail does besides HTTP; tests swap it. */
+export interface TestEmailDeps {
+  configured(): boolean;
+  send(to: string, email: OfficeEmail): Promise<void>;
+}
+
+/**
+ * POST /api/admin/sos/test-email — the SOS e-mail as a test, so that an admin
+ * sees whether a real one would arrive. Only to the address of the signed-in
+ * account, never to one from the request. 200 once the mail server took it;
+ * 503 SOS_EMAIL_NOT_SET_UP without a mail account; 502 SOS_EMAIL_FAILED.
+ */
+export function sosTestEmailHandler(deps: TestEmailDeps = { configured: isMailConfigured, send: sendOfficeEmail }) {
+  return async (req: Request, res: Response): Promise<void> => {
+    noStore(res);
+    const to = (req as AuthenticatedRequest).user.email;
+    if (!deps.configured()) {
+      res.status(503).json({ error: "The server can't send e-mails yet.", code: SOS_EMAIL_NOT_SET_UP });
+      return;
+    }
+    try {
+      await deps.send(to, sosTestEmail({ sentAt: new Date(), url: adminSiteUrl("/sos") }));
+    } catch (err) {
+      req.log.warn({ code: mailErrorCode(err) }, "The test of the SOS e-mail was not sent");
+      res.status(502).json({ error: "The e-mail could not be sent. Try again in a minute.", code: SOS_EMAIL_FAILED });
+      return;
+    }
+    res.json({ to });
+  };
+}
+
+router.post("/admin/sos/test-email", requireAuth, requireAdminScope(), sensitiveActionLimiter, sosTestEmailHandler());
+
 /** GET /api/admin/sos/:id — one SOS in any status (the push deep link). 404 when out of scope. */
 router.get("/admin/sos/:id", requireAuth, requireAdminScope(), async (req, res): Promise<void> => {
   noStore(res);
@@ -239,7 +277,7 @@ router.post("/admin/sos/:id/acknowledge", requireAuth, requireAdminScope(), asyn
     return;
   }
   if (result.kind === "conflict") {
-    res.status(409).json({ error: "Another admin already acknowledged this SOS.", code: SOS_ALREADY_ACKNOWLEDGED, sos });
+    res.status(409).json({ error: "Another admin has already taken this SOS.", code: SOS_ALREADY_ACKNOWLEDGED, sos });
     return;
   }
   res.json({ sos, ...(result.replay ? { idempotentReplay: true } : {}) });

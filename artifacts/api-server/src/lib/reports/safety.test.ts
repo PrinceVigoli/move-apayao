@@ -43,6 +43,8 @@ function incident(over: Partial<IncidentSource> = {}): IncidentSource {
     acknowledgedByName: null,
     resolvedAt: null,
     resolvedByName: null,
+    closingResult: null,
+    closingNote: null,
     cancelledByReporter: false,
     ...over,
   };
@@ -92,6 +94,32 @@ test("incidentRow: every field but the photo, reporter masked when a passenger, 
   assert.equal(incidentRow(incident({ photoUrl: "data:image/png;base64,AAAA" })).photoUrl, "(embedded image, not exported)");
   assert.equal(incidentRow(incident({ lat: null, lon: null })).position, null);
   assert.equal(Object.values(row).some((v) => String(v).includes(PASSENGER)), false);
+});
+
+test("a closed SOS says in words how it ended, and what the office wrote, right after who closed it", () => {
+  const read = (over: Partial<IncidentSource>) => {
+    const none = { rows: [], total: 0, truncated: false };
+    const doc = safetyDocument({
+      period: { from: "2027-03-01", to: "2027-03-09" },
+      incidents: { rows: [incidentRow(incident({ type: "sos", status: "resolved", resolvedByName: "Ana Reyes", ...over }))], total: 1, truncated: false },
+      ratings: none,
+      feedback: none,
+      alerts: none,
+      summary: createSafetySummary().result(),
+    });
+    const { columns, rows } = doc.sheets[0]!;
+    const from = columns.findIndex((c) => c.header === "Resolved by");
+    return columns.slice(from, from + 3).map((c) => [c.header, rows[0]![c.key]]);
+  };
+  assert.deepEqual(read({ closingResult: "help_came", closingNote: "The police took him home." }), [
+    ["Resolved by", "Ana Reyes"],
+    ["How it ended", "Help came"],
+    ["Office note", "The police took him home."],
+  ]);
+  assert.deepEqual(
+    (["driver_safe", "false_alarm", "other", null] as const).map((closingResult) => read({ closingResult })[1]![1]),
+    ["The driver is safe", "False alarm", "Something else", null],
+  );
 });
 
 test("ratingRow: passengers as references, drivers by name", () => {

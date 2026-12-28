@@ -1,10 +1,10 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, eq, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { auditLogsTable, incidentReportsTable, tripsTable } from "@workspace/db";
+import { auditLogsTable, incidentReportsTable, SOS_CLOSING_NOTE_MAX, SOS_CLOSING_RESULTS, tripsTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import type { AdminScope, ScopedRequest } from "../lib/admin-scope";
-import { incidentVisibilityFor, townSosTypeMatches } from "../lib/incident-access";
+import { incidentVisibilityFor, townSosTypeMatches, withoutOfficeNotes } from "../lib/incident-access";
 import { listTownSos, townSosById } from "../lib/incidents-read-db";
 import { auditMunicipalView } from "./drivers";
 import { parseIdParam, parsePagination } from "../lib/http";
@@ -113,9 +113,10 @@ const appReadDeps: IncidentReadDeps = {
  * GET /api/incidents
  *
  * Province: every report. Municipal admin: only SOS in their own town (see
- * lib/incident-access.ts), audited. Anyone else: their own reports. The
- * `type` filter narrows a view, never widens it; the town comes from the
- * account, never from the query.
+ * lib/incident-access.ts), audited. Anyone else: their own reports, without
+ * what the office wrote when it closed them. The `type` filter narrows a
+ * view, never widens it; the town comes from the account, never from the
+ * query.
  */
 export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
   return async (req: Request, res: Response): Promise<void> => {
@@ -135,7 +136,7 @@ export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
         reports = await deps.listAll(type.data, limit, offset);
         break;
       case "own":
-        reports = await deps.listOwn(authReq.user.id, type.data, limit, offset);
+        reports = (await deps.listOwn(authReq.user.id, type.data, limit, offset)).map(withoutOfficeNotes);
         break;
       case "town_sos": {
         const scopedReq = authReq as ScopedRequest;
@@ -199,19 +200,33 @@ export function getIncidentHandler(deps: IncidentReadDeps = appReadDeps) {
       return;
     }
 
-    res.json({ report });
+    res.json({ report: view.kind === "own" ? withoutOfficeNotes(report) : report });
   };
 }
 
 router.get("/incidents", requireAuth, listIncidentsHandler());
 router.get("/incidents/:id", requireAuth, getIncidentHandler());
 
+const CHOOSE_RESULT = "Choose how the SOS ended.";
+
 /**
  * PATCH /api/incidents/:id  (admin only)
+ *
+ * An SOS can say how it ended, together with `resolved`; a page that knows
+ * nothing of it sends only the status. An empty note is none.
  */
-const UpdateIncidentBody = z.object({
-  status: z.enum(["reviewing", "resolved"]),
-});
+export const UpdateIncidentBody = z
+  .object({
+    status: z.enum(["reviewing", "resolved"]),
+    closingResult: z.enum(SOS_CLOSING_RESULTS, { errorMap: () => ({ message: CHOOSE_RESULT }) }).optional(),
+    closingNote: z.string().trim().max(SOS_CLOSING_NOTE_MAX, `Write at most ${SOS_CLOSING_NOTE_MAX} letters.`).optional(),
+  })
+  .refine((body) => body.status === "resolved" || !(body.closingResult || body.closingNote), "Say how the SOS ended when you close it.")
+  .refine((body) => body.closingResult || !body.closingNote, CHOOSE_RESULT)
+  .transform(({ status, closingResult, closingNote }) => ({
+    status,
+    closing: closingResult ? { result: closingResult, note: closingNote || null } : null,
+  }));
 
 router.patch(
   "/incidents/:id",
@@ -227,13 +242,15 @@ router.patch(
 
     const parsed = UpdateIncidentBody.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid incident update." });
       return;
     }
+    const { status, closing } = parsed.data;
 
     type Outcome =
       | { kind: "ok"; report: typeof incidentReportsTable.$inferSelect }
       | { kind: "not_found" }
+      | { kind: "not_an_sos" }
       | { kind: "sos_closed" | "sos_conflict"; report: typeof incidentReportsTable.$inferSelect };
     const outcome = await db.transaction(async (trx): Promise<Outcome> => {
       // The type never changes, so it is read before any lock: an SOS takes
@@ -251,17 +268,18 @@ router.patch(
           scope: { kind: "province" },
           actorId: authReq.user.id,
           id: incidentId,
-          action: parsed.data.status === "resolved" ? "resolve" : "acknowledge",
           via: "incident_patch",
+          ...(status === "resolved" ? { action: "resolve", closing } : { action: "acknowledge" }),
         });
         if (result.kind === "not_found") return { kind: "not_found" };
         if (result.kind === "closed") return { kind: "sos_closed", report: result.sos };
         if (result.kind === "conflict") return { kind: "sos_conflict", report: result.sos };
-        if (!result.replay && parsed.data.status === "resolved" && kind.tripId != null) {
+        if (!result.replay && status === "resolved" && kind.tripId != null) {
           await blankPendingChatMessages(trx, kind.tripId);
         }
         return { kind: "ok", report: result.sos };
       }
+      if (closing) return { kind: "not_an_sos" };
       const [existing] = await trx
         .select()
         .from(incidentReportsTable)
@@ -271,9 +289,9 @@ router.patch(
       const [updated] = await trx
         .update(incidentReportsTable)
         .set({
-          status: parsed.data.status,
-          resolvedAt: parsed.data.status === "resolved" ? new Date() : null,
-          resolvedBy: parsed.data.status === "resolved" ? authReq.user.id : null,
+          status,
+          resolvedAt: status === "resolved" ? new Date() : null,
+          resolvedBy: status === "resolved" ? authReq.user.id : null,
         })
         .where(eq(incidentReportsTable.id, incidentId))
         .returning();
@@ -284,12 +302,12 @@ router.patch(
         metadata: {
           incidentId,
           previousStatus: existing.status,
-          newStatus: parsed.data.status,
+          newStatus: status,
         },
       });
       // Part 26 (review m12): a deleted account's chat kept as evidence for
       // this trip is blanked once its last open incident is resolved.
-      if (parsed.data.status === "resolved" && existing.tripId != null) {
+      if (status === "resolved" && existing.tripId != null) {
         await blankPendingChatMessages(trx, existing.tripId);
       }
       return { kind: "ok", report: updated! };
@@ -299,12 +317,16 @@ router.patch(
       res.status(404).json({ error: "Incident not found" });
       return;
     }
+    if (outcome.kind === "not_an_sos") {
+      res.status(400).json({ error: "Only an SOS can say how it ended." });
+      return;
+    }
     if (outcome.kind === "sos_closed") {
-      res.status(409).json({ error: "This SOS is already resolved.", code: SOS_CLOSED, report: outcome.report });
+      res.status(409).json({ error: "This SOS is already closed.", code: SOS_CLOSED, report: outcome.report });
       return;
     }
     if (outcome.kind === "sos_conflict") {
-      res.status(409).json({ error: "Another admin already acknowledged this SOS.", code: SOS_ALREADY_ACKNOWLEDGED, report: outcome.report });
+      res.status(409).json({ error: "Another admin has already taken this SOS.", code: SOS_ALREADY_ACKNOWLEDGED, report: outcome.report });
       return;
     }
 

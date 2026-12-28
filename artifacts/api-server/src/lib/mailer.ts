@@ -1,9 +1,12 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { signInText } from "./app-variant";
 import { logger } from "./logger";
+import type { OfficeEmail } from "./sos-email";
 
 /**
- * Outbound email, used only for password resets.
+ * Outbound email: the link for a new password, the decision about a driver's
+ * application, the receipt of a trip, and to the admins an SOS from a driver
+ * (lib/sos-email.ts).
  *
  * Configuration (api-server/.env.local):
  *   SMTP_HOST=smtp.gmail.com
@@ -17,6 +20,9 @@ import { logger } from "./logger";
  * never be written to logs. Production configuration validation requires SMTP.
  */
 
+/** A mail server that does not answer is given up: the second try of an SOS e-mail and the admin's test wait for it. */
+const TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 };
+
 let _transport: Transporter | null = null;
 let _checked = false;
 
@@ -29,7 +35,7 @@ function getTransport(): Transporter | null {
   const pass = process.env.SMTP_PASS;
 
   if (!host || !user || !pass) {
-    logger.warn("SMTP not configured - password reset email will not be delivered");
+    logger.warn("SMTP not configured - no email will be delivered");
     return null;
   }
 
@@ -39,12 +45,19 @@ function getTransport(): Transporter | null {
     port,
     secure: port === 465, // 465 is implicit TLS; 587 upgrades via STARTTLS
     auth: { user, pass },
+    ...TIMEOUTS,
   });
   return _transport;
 }
 
 export function isMailConfigured(): boolean {
   return getTransport() !== null;
+}
+
+/** What may be logged of a failed e-mail: the answer of a mail server repeats the address. */
+export function mailErrorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" ? code : "unknown";
 }
 
 export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {
@@ -117,6 +130,17 @@ export async function sendTripReceiptEmail(
     ].join("\n\n"),
     attachments: [{ filename: receipt.filename, content: receipt.pdf, contentType: "application/pdf" }],
   });
+}
+
+/**
+ * An e-mail to one admin about an SOS, or the test of it. Marked as important,
+ * the test too, so that both take the same way. Throws without a mail account
+ * and when the mail server refuses.
+ */
+export async function sendOfficeEmail(to: string, email: OfficeEmail): Promise<void> {
+  const transport = getTransport();
+  if (!transport) throw new Error("SMTP not configured");
+  await transport.sendMail({ from: process.env.SMTP_FROM ?? process.env.SMTP_USER!, to, ...email, priority: "high" });
 }
 
 export async function sendDriverApplicationDecisionEmail(
