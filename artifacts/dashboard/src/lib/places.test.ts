@@ -2,7 +2,7 @@ import { elementsIn, textOf } from "../test-support/render"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { createElement, type SyntheticEvent } from "react"
+import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { getListPlacesQueryKey, PlaceKind, type Place, type PlacesResponse } from "@workspace/api-client-react"
@@ -251,13 +251,14 @@ test("the list: count, rows with two buttons of their own, and how many passenge
   assert.deepEqual(names(filterPlaces(places, { ...NO_FILTER, search: "outside the area" })), ["Kabugao Municipal Hall"])
 })
 
-test("each new search or filter gives a new list, which starts at its first hit", async () => {
-  const { PlaceList } = await import("../components/place-list")
-  const props = { places: [place("Balluyan")], openId: null, townFilter: true, onFilter() {}, onChoose() {}, onChange() {} }
-  const listKey = (filter: PlaceFilter) => elementsIn(PlaceList({ ...props, filter })).find((e) => e.type === "ul")!.key
-  const filters: PlaceFilter[] = [NO_FILTER, { ...NO_FILTER, search: "b" }, { ...NO_FILTER, town: "Luna" }, { ...NO_FILTER, kind: "school" }]
-  assert.equal(new Set(filters.map(listKey)).size, 4)
-  assert.equal(listKey({ ...NO_FILTER }), listKey(NO_FILTER), "or it would jump to the top while someone reads it")
+test("each new search or filter starts at its first hit, and the rows stay: drawing all again made typing slow", async () => {
+  const { parts } = await list([place("Balluyan")])
+  const rows = parts.find((e) => e.type === "ul")!
+  assert.equal(rows.key, null)
+  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
+  const toTop = source.indexOf(`getElementById("${rows.props.id}")?.scrollTo(0, 0)\n  }, [filter])`)
+  assert.ok(toTop > 0)
+  assert.ok(toTop < source.indexOf("list.scrollTop += "), "a saved place clears the filter and is shown after that")
 })
 
 test("a filtered list says how many of all, and that nothing fits", async () => {
@@ -429,19 +430,11 @@ test("the box on the map: the chosen place, or what a tap does", async () => {
   assert.deepEqual(calls, [[chosen, change.props.id]])
 })
 
-test("the second click of a double click does nothing: list and form change places under it", async () => {
-  const { stopSecondClick } = await import("../pages/places")
-  const stopped = (timeStamp: number) => {
-    const calls: string[] = []
-    const event = { timeStamp, preventDefault: () => calls.push("default"), stopPropagation: () => calls.push("propagation") }
-    stopSecondClick(event as unknown as SyntheticEvent, 1000)
-    return calls.join()
-  }
-  assert.equal(stopped(1150), "default,propagation")
-  assert.equal(stopped(980), "default,propagation", "clicked while the form was still being drawn")
-  assert.equal(stopped(1601), "")
+test("the second half of a double click is stopped: list and form change places under it", () => {
   const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
-  assert.match(source, /onPointerDownCapture=\{stopSecond\}\s+onClickCapture=\{stopSecond\}/, "around the map and the form")
+  assert.match(source, /useLayoutEffect\(\(\) => \{\s+guard\.switched\(\)\s+\}, \[guard, formOpen\]\)/)
+  const guarded = source.search(/<div\s+className="[^"]+"\s+onPointerDownCapture=\{guard\.onPointerDownCapture\}\s+onClickCapture=\{guard\.onClickCapture\}/)
+  assert.ok(guarded > 0 && guarded < source.indexOf("<PageHeader"), "around Add place too: on a phone the page moves to the form under the finger")
 })
 
 test("the page asks before an unsaved form is left, and reading the list never touches the form", () => {
@@ -452,8 +445,8 @@ test("the page asks before an unsaved form is left, and reading the list never t
   assert.match(source, /setForm\(\(now\) => afterSave\(form, now, place\)\)/)
   // The form is filled when it is opened, from the row that was pressed, and nowhere else.
   assert.equal(source.split("openForm(").length - 1, 1)
-  const effects = source.split("useEffect(").slice(1).map((text) => text.slice(0, text.indexOf("}, [")))
-  assert.equal(effects.length, 2)
+  const effects = source.split(/use(?:Layout)?Effect\(/).slice(1).map((text) => text.slice(0, text.indexOf("}, [")))
+  assert.equal(effects.length, 4)
   for (const effect of effects) assert.doesNotMatch(effect, /setForm/)
   assert.doesNotMatch(source, /google/i)
 })

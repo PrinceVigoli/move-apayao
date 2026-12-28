@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   createPlace,
@@ -11,6 +11,7 @@ import {
 import { Map as MapIcon, PlusCircle } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { isMunicipality } from "@/lib/create-admin"
+import { doubleClickGuard } from "@/lib/double-click"
 import {
   LEAVE_MESSAGE,
   NO_FILTER,
@@ -58,7 +59,8 @@ export default function PlacesPage() {
   const [goTo, setGoTo] = useState<{ lat: number; lon: number; seq: number } | null>(null)
   const [form, setForm] = useState<PlaceForm | null>(null)
   const openerId = useRef("")
-  const switchedAt = useRef(0)
+  // List and form change places under the pointer, and on a phone the page moves to the form.
+  const [guard] = useState(doubleClickGuard)
   useUnsavedChangesGuard(hasUnsavedPlace(form, ownTown), LEAVE_MESSAGE)
 
   const items = data?.items
@@ -73,6 +75,11 @@ export default function PlacesPage() {
   )
   const chosen = formOpen ? undefined : visible.find((place) => place.id === openId)
 
+  // A new search or filter starts at its first hit, not where the list stood before.
+  useEffect(() => {
+    document.getElementById("place-rows")?.scrollTo(0, 0)
+  }, [filter])
+
   // The chosen row comes into view inside the list. scrollIntoView would move the page too, away from the map.
   useEffect(() => {
     const row = document.getElementById(`place-${openId}`)
@@ -84,10 +91,11 @@ export default function PlacesPage() {
   }, [open, formOpen])
 
   useEffect(() => {
-    switchedAt.current = performance.now()
     document.getElementById(formOpen ? "place-form-title" : openerId.current)?.focus()
   }, [formOpen])
-  const stopSecond = (event: SyntheticEvent) => stopSecondClick(event, switchedAt.current)
+  useLayoutEffect(() => {
+    guard.switched()
+  }, [guard, formOpen])
 
   const choose = (place: Place) => {
     setOpen({ id: place.id })
@@ -125,7 +133,11 @@ export default function PlacesPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-4"
+      onPointerDownCapture={guard.onPointerDownCapture}
+      onClickCapture={guard.onClickCapture}
+    >
       <PageHeader
         title="Places"
         icon={navIcon("/places")}
@@ -147,15 +159,11 @@ export default function PlacesPage() {
         />
       )}
       {(data || isLoading) && (
-        <div
-          className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row"
-          onPointerDownCapture={stopSecond}
-          onClickCapture={stopSecond}
-        >
+        <div className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row">
           <div
             className={cn(
               "order-2 flex flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-1 md:max-h-none md:min-h-0 md:w-80 md:shrink-0",
-              !formOpen && "max-h-[60vh] min-h-[16rem]",
+              !formOpen && "max-h-[60vh] min-h-[24rem]", // or, with large text, filters and foot leave no list
             )}
           >
             {!data ? (
@@ -183,7 +191,7 @@ export default function PlacesPage() {
           </div>
           <section
             aria-label="Map of the places"
-            className="relative order-1 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-2 md:min-h-0"
+            className="@container relative order-1 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-2 md:min-h-0"
           >
             {data ? (
               <>
@@ -211,16 +219,6 @@ export default function PlacesPage() {
   )
 }
 
-/**
- * List and form change places under the pointer. The second click of a double
- * click on "Change" would then move the pin or hide the place.
- */
-export function stopSecondClick(event: SyntheticEvent, switchedAt: number) {
-  if (event.timeStamp - switchedAt > 600) return
-  event.preventDefault()
-  event.stopPropagation()
-}
-
 /** At the top left of the map: the chosen place, or what a tap does. */
 export function MapBox({ place, placing, onChange }: {
   place: Place | null
@@ -228,14 +226,14 @@ export function MapBox({ place, placing, onChange }: {
   onChange: (place: Place, openerId: string) => void
 }) {
   return (
-    // As wide as the zoom buttons on the right allow.
-    <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-4.75rem)] items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm font-medium shadow-sm">
+    // As wide as the zoom buttons on the right allow. With large text on a phone the button goes below a long name.
+    <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-4.75rem)] items-center gap-x-3 gap-y-2 rounded-lg @max-[18rem]:flex-wrap border bg-card px-3 py-2 text-sm font-medium shadow-sm">
       {placing ? (
         "Tap the map where the place is. Drag the pin to move it."
       ) : place ? (
         <>
           <div className="min-w-0">
-            <p className="break-words font-semibold">{place.name}</p>
+            <p className="line-clamp-4 break-words font-semibold">{place.name}</p>
             <p className="text-xs font-normal text-muted-foreground">{placeLine(place)}</p>
           </div>
           <Button id="places-map-change" type="button" variant="outline" className="shrink-0 px-3" onClick={() => onChange(place, "places-map-change")}>

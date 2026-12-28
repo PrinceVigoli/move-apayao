@@ -78,8 +78,7 @@ export function PlaceList({ places, filter, openId, townFilter, onFilter, onChoo
           description={places.length === 0 ? "Add the first one." : "Change the filters or the search to see more."}
         />
       ) : (
-        // The key: a new search or filter starts at its first hit, not where the list stood before.
-        <ul key={JSON.stringify(filter)} className="relative min-h-0 flex-1 divide-y overflow-y-auto">
+        <ul id="place-rows" className="relative min-h-0 flex-1 divide-y overflow-y-auto">
           {visible.map((place) => (
             <li key={place.id} id={`place-${place.id}`} className={cn("flex items-center pr-1", place.id === openId && "bg-primary/10")}>
               <button
