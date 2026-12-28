@@ -349,6 +349,25 @@ export interface SessionResponse {
   expiresIn: number;
 }
 
+export interface ResetPasswordResponse {
+  message: string;
+  /** For an office account, the address of the admin page's sign-in. Null for passengers and drivers, who sign in in the app. */
+  officeSignInUrl: string | null;
+}
+
+export interface OfficeAccountAccessBody {
+  active: boolean;
+}
+
+export type OfficeAccountAccessResponseUser = {
+  id: string;
+  isActive: boolean;
+};
+
+export interface OfficeAccountAccessResponse {
+  user: OfficeAccountAccessResponseUser;
+}
+
 export interface MessageResponse {
   message: string;
 }
@@ -687,6 +706,31 @@ export interface OfficePhonesResponse {
 export interface OfficePhoneBody {
   /** The number as typed; null or an empty text removes it. */
   phone: string | null;
+}
+
+export type EmergencyPhoneKind = typeof EmergencyPhoneKind[keyof typeof EmergencyPhoneKind];
+
+
+export const EmergencyPhoneKind = {
+  police: 'police',
+  rescue: 'rescue',
+  hospital: 'hospital',
+} as const;
+
+export interface EmergencyPhone {
+  area: OfficePhoneArea;
+  kind: EmergencyPhoneKind;
+  /** Digits only (09171234567, 0781234567 or a short number like 911). Null when it was removed. */
+  phone: string | null;
+  updatedAt: string | null;
+  /** `province` or the town of the admin who last changed the number. */
+  updatedByArea: string | null;
+}
+
+export interface EmergencyPhonesResponse {
+  items: EmergencyPhone[];
+  /** The areas the caller may change. */
+  canEdit: OfficePhoneArea[];
 }
 
 export interface DriverOfficePhoneResponse {
@@ -3598,6 +3642,19 @@ export const IncidentReportStatus = {
   resolved: 'resolved',
 } as const;
 
+/**
+ * How an SOS ended, as the office wrote it down when closing it.
+ */
+export type SosClosingResult = typeof SosClosingResult[keyof typeof SosClosingResult];
+
+
+export const SosClosingResult = {
+  help_came: 'help_came',
+  driver_safe: 'driver_safe',
+  false_alarm: 'false_alarm',
+  other: 'other',
+} as const;
+
 export interface IncidentReport {
   id: number;
   reporterId: string;
@@ -3612,6 +3669,10 @@ export interface IncidentReport {
   vehiclePlate?: string | null;
   /** SOS only — capture time of lat/lon. */
   lastLocationAt?: string | null;
+  /** SOS only, and only for the office. */
+  closingResult?: SosClosingResult | null;
+  /** SOS only, and only for the office. */
+  closingNote?: string | null;
   acknowledgedBy?: string | null;
   acknowledgedAt?: string | null;
   /** SOS only — the driver cancelled it ("I'm safe"). */
@@ -3789,6 +3850,54 @@ export interface SosClosedResponse {
   sos: DriverSos;
 }
 
+export interface SosTestEmailResponse {
+  /** The caller's own address, where the test went. */
+  to: string;
+}
+
+export type AdminSosNearDirection = typeof AdminSosNearDirection[keyof typeof AdminSosNearDirection];
+
+
+export const AdminSosNearDirection = {
+  north: 'north',
+  northeast: 'northeast',
+  east: 'east',
+  southeast: 'southeast',
+  south: 'south',
+  southwest: 'southwest',
+  west: 'west',
+  northwest: 'northwest',
+} as const;
+
+/**
+ * The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: "south" means the driver is south of it.
+ */
+export interface AdminSosNear {
+  name: string;
+  municipality: Municipality;
+  /** @minimum 0 */
+  distanceM: number;
+  direction: AdminSosNearDirection;
+}
+
+export type AdminSosPeopleState = typeof AdminSosPeopleState[keyof typeof AdminSosPeopleState];
+
+
+export const AdminSosPeopleState = {
+  not_picked_up: 'not_picked_up',
+  on_board: 'on_board',
+  ended: 'ended',
+} as const;
+
+/**
+ * The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded.
+ */
+export interface AdminSosPeople {
+  /** @minimum 0 */
+  count: number;
+  state: AdminSosPeopleState;
+}
+
 export interface AdminSosLocation {
   lat: number;
   lon: number;
@@ -3796,6 +3905,8 @@ export interface AdminSosLocation {
   ageSeconds: number | null;
   /** Older than 2 minutes (or of unknown age). */
   stale: boolean;
+  /** Null when no place of our list is near. */
+  near: AdminSosNear | null;
 }
 
 export type AdminSosDriver = {
@@ -3804,6 +3915,18 @@ export type AdminSosDriver = {
   phone: string | null;
   municipality: string | null;
 };
+
+/**
+ * What the driver drives (from the driver's profile).
+ */
+export type AdminSosService = typeof AdminSosService[keyof typeof AdminSosService] | null;
+
+
+export const AdminSosService = {
+  ejeep: 'ejeep',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
 
 export type AdminSosTrip = {
   id: number;
@@ -3816,7 +3939,23 @@ export type AdminSosRun = {
   status: string | null;
 } | null;
 
+/**
+ * The ride from the road (a passenger without the app) the driver had when the SOS came.
+ */
+export type AdminSosWalkUp = {
+  id: number;
+  status: string;
+} | null;
+
 export type AdminSosAcknowledgedBy = {
+  id: string;
+  name: string | null;
+} | null;
+
+/**
+ * Who closed it; the driver when `cancelledByReporter`.
+ */
+export type AdminSosResolvedBy = {
   id: string;
   name: string | null;
 } | null;
@@ -3827,14 +3966,26 @@ export interface AdminSos {
   createdAt: string;
   note: string | null;
   driver: AdminSosDriver;
+  /** What the driver drives (from the driver's profile). */
+  service: AdminSosService;
   plate: string | null;
   trip: AdminSosTrip;
   run: AdminSosRun;
+  /** The ride from the road (a passenger without the app) the driver had when the SOS came. */
+  walkUp: AdminSosWalkUp;
+  /** Null when the system does not know who is on board. */
+  people: AdminSosPeople | null;
+  /** The name of the passenger who ordered `trip`. Always null for a municipal admin. */
+  orderedBy: string | null;
   latestLocation: AdminSosLocation | null;
   acknowledgedBy: AdminSosAcknowledgedBy;
   acknowledgedAt: string | null;
   resolvedAt: string | null;
+  /** Who closed it; the driver when `cancelledByReporter`. */
+  resolvedBy: AdminSosResolvedBy;
   cancelledByReporter: boolean;
+  closingResult: SosClosingResult | null;
+  closingNote: string | null;
 }
 
 export interface AdminSosListResponse {
@@ -4494,6 +4645,12 @@ export const UpdateIncidentBodyStatus = {
 
 export interface UpdateIncidentBody {
   status: UpdateIncidentBodyStatus;
+  closingResult?: SosClosingResult;
+  /**
+     * What happened, in the office's own words. SOS only.
+     * @maxLength 300
+     */
+  closingNote?: string;
 }
 
 export interface DailyTripMetric {

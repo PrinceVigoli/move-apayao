@@ -253,6 +253,13 @@
       "when": 1798427334896,
       "tag": "0035_first_places",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798456938967,
+      "tag": "0036_sos_upgrade",
+      "breakpoints": true
     }
   ]
 }

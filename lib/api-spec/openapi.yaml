@@ -281,7 +281,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MessageResponse"
+                $ref: "#/components/schemas/ResetPasswordResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
 
@@ -1026,6 +1026,87 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /admin/emergency-phones:
+    get:
+      operationId: listEmergencyPhones
+      tags: [office-phone]
+      summary: The numbers of the police, the rescue team and the hospital (admin or municipal admin)
+      description: >-
+        One item for each area and kind that has a number, in list order. Every
+        admin reads all of them, because a driver in need can be in another
+        town. `canEdit` lists the areas the caller may change: all for a
+        provincial admin, only their own town for a municipal admin.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The saved numbers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyPhonesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+
+  /admin/emergency-phones/{area}/{kind}:
+    put:
+      operationId: updateEmergencyPhone
+      tags: [office-phone]
+      summary: Change or remove one emergency number (admin or municipal admin)
+      description: >-
+        A provincial admin may change every area, a municipal admin only their
+        own town. The number may be typed with spaces, dashes, dots and
+        brackets: a mobile, a landline with its area code, or a short number
+        of 3 or 4 digits such as 911. It is stored as digits. Null or an empty
+        text removes it. Audited `emergency_phone.updated` when the number
+        changes.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: area
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/OfficePhoneArea"
+        - name: kind
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/EmergencyPhoneKind"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfficePhoneBody"
+      responses:
+        "200":
+          description: The number as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyPhone"
+        "400":
+          description: Not a number that can be called (EMERGENCY_PHONE_INVALID); `error` is a sentence to show under the field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required, or another town's number (EMERGENCY_PHONE_NOT_YOURS)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such area or kind (EMERGENCY_PHONE_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /driver/office-phone:
     get:
       operationId: getDriverOfficePhone
@@ -1252,6 +1333,41 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Administrator or municipal admin role required
+
+  /admin/sos/test-email:
+    post:
+      operationId: sendSosTestEmail
+      tags: [incidents]
+      summary: Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+      description: >-
+        Says in its first words that it is a test. Goes only to the signed-in
+        admin. Waits for the mail server, so 200 means that it took the e-mail.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosTestEmailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "429":
+          description: Too many attempts
+        "502":
+          description: The mail server did not take it (SOS_EMAIL_FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The server has no mail account (SOS_EMAIL_NOT_SET_UP)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /admin/sos/{id}:
     get:
@@ -4299,6 +4415,56 @@ paths:
         "429":
           description: Too many attempts
 
+  /admin/users/{id}/access:
+    patch:
+      operationId: setOfficeAccountAccess
+      tags: [users]
+      summary: Switch an office account off or on again (superadmin)
+      description: >-
+        Superadmin only, and only for `admin` and `municipal_admin` accounts.
+        Off: every session ends at once and the person can't sign in or ask
+        for a new password. On: they can sign in again with their old
+        password. Audited `user.access_changed` when the value changes.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfficeAccountAccessBody"
+      responses:
+        "200":
+          description: The account as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfficeAccountAccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a superadmin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not an office account (ACCOUNT_NOT_OFFICE) or a deleted one (ACCOUNT_DELETED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /admin/users/{id}/wellness-access:
     patch:
       operationId: setUserWellnessAccess
@@ -5835,6 +6001,9 @@ paths:
         resolves an open or reviewing one (audited `sos.resolved`). A resolved
         SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin
         acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
+        `closingResult` and `closingNote` say how an SOS ended; they are
+        taken only together with `resolved` and only for an SOS (400
+        otherwise).
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -7785,6 +7954,34 @@ components:
           type: integer
       required: [user, accessToken, refreshToken, expiresIn]
 
+    ResetPasswordResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        officeSignInUrl:
+          type: string
+          nullable: true
+          description: For an office account, the address of the admin page's sign-in. Null for passengers and drivers, who sign in in the app.
+      required: [message, officeSignInUrl]
+
+    OfficeAccountAccessBody:
+      type: object
+      properties:
+        active: { type: boolean }
+      required: [active]
+
+    OfficeAccountAccessResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            isActive: { type: boolean }
+          required: [id, isActive]
+      required: [user]
+
     MessageResponse:
       type: object
       properties:
@@ -8229,6 +8426,45 @@ components:
           nullable: true
           description: The number as typed; null or an empty text removes it.
       required: [phone]
+
+    EmergencyPhoneKind:
+      type: string
+      enum: [police, rescue, hospital]
+
+    EmergencyPhone:
+      type: object
+      properties:
+        area:
+          $ref: "#/components/schemas/OfficePhoneArea"
+        kind:
+          $ref: "#/components/schemas/EmergencyPhoneKind"
+        phone:
+          type: string
+          nullable: true
+          description: Digits only (09171234567, 0781234567 or a short number like 911). Null when it was removed.
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedByArea:
+          type: string
+          nullable: true
+          description: "`province` or the town of the admin who last changed the number."
+      required: [area, kind, phone, updatedAt, updatedByArea]
+
+    EmergencyPhonesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergencyPhone"
+        canEdit:
+          type: array
+          description: The areas the caller may change.
+          items:
+            $ref: "#/components/schemas/OfficePhoneArea"
+      required: [items, canEdit]
 
     DriverOfficePhoneResponse:
       type: object
@@ -12027,6 +12263,15 @@ components:
           format: date-time
           nullable: true
           description: SOS only — capture time of lat/lon.
+        closingResult:
+          allOf:
+            - $ref: "#/components/schemas/SosClosingResult"
+          nullable: true
+          description: SOS only, and only for the office.
+        closingNote:
+          type: string
+          nullable: true
+          description: SOS only, and only for the office.
         acknowledgedBy:
           type: string
           format: uuid
@@ -12207,6 +12452,47 @@ components:
           $ref: "#/components/schemas/DriverSos"
       required: [error, code, sos]
 
+    SosTestEmailResponse:
+      type: object
+      properties:
+        to:
+          type: string
+          description: The caller's own address, where the test went.
+      required: [to]
+
+    SosClosingResult:
+      type: string
+      description: How an SOS ended, as the office wrote it down when closing it.
+      enum: [help_came, driver_safe, false_alarm, other]
+
+    AdminSosNear:
+      type: object
+      description: >-
+        The nearest place of our own list, at most 5 km from the phone, in a
+        straight line. `direction` goes from the place to the phone: "south"
+        means the driver is south of it.
+      properties:
+        name: { type: string }
+        municipality:
+          $ref: "#/components/schemas/Municipality"
+        distanceM: { type: integer, minimum: 0 }
+        direction:
+          type: string
+          enum: [north, northeast, east, southeast, south, southwest, west, northwest]
+      required: [name, municipality, distanceM, direction]
+
+    AdminSosPeople:
+      type: object
+      description: >-
+        The passengers of the ride the driver had when the SOS came. For the
+        e-jeep these are the seats the driver marked as boarded.
+      properties:
+        count: { type: integer, minimum: 0 }
+        state:
+          type: string
+          enum: [not_picked_up, on_board, ended]
+      required: [count, state]
+
     AdminSosLocation:
       type: object
       properties:
@@ -12217,7 +12503,12 @@ components:
         stale:
           type: boolean
           description: Older than 2 minutes (or of unknown age).
-      required: [lat, lon, capturedAt, ageSeconds, stale]
+        near:
+          allOf:
+            - $ref: "#/components/schemas/AdminSosNear"
+          nullable: true
+          description: Null when no place of our list is near.
+      required: [lat, lon, capturedAt, ageSeconds, stale, near]
 
     AdminSos:
       type: object
@@ -12235,6 +12526,11 @@ components:
             phone: { type: string, nullable: true }
             municipality: { type: string, nullable: true }
           required: [id, name, phone, municipality]
+        service:
+          type: string
+          nullable: true
+          description: What the driver drives (from the driver's profile).
+          enum: [ejeep, etrike, ctrike]
         plate: { type: string, nullable: true }
         trip:
           type: object
@@ -12251,6 +12547,23 @@ components:
             unitLabel: { type: string, nullable: true }
             status: { type: string, nullable: true }
           required: [id, unitLabel, status]
+        walkUp:
+          type: object
+          nullable: true
+          description: The ride from the road (a passenger without the app) the driver had when the SOS came.
+          properties:
+            id: { type: integer }
+            status: { type: string }
+          required: [id, status]
+        people:
+          allOf:
+            - $ref: "#/components/schemas/AdminSosPeople"
+          nullable: true
+          description: Null when the system does not know who is on board.
+        orderedBy:
+          type: string
+          nullable: true
+          description: The name of the passenger who ordered `trip`. Always null for a municipal admin.
         latestLocation:
           allOf:
             - $ref: "#/components/schemas/AdminSosLocation"
@@ -12264,8 +12577,21 @@ components:
           required: [id, name]
         acknowledgedAt: { type: string, format: date-time, nullable: true }
         resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy:
+          type: object
+          nullable: true
+          description: Who closed it; the driver when `cancelledByReporter`.
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+          required: [id, name]
         cancelledByReporter: { type: boolean }
-      required: [id, status, createdAt, note, driver, plate, trip, run, latestLocation, acknowledgedBy, acknowledgedAt, resolvedAt, cancelledByReporter]
+        closingResult:
+          allOf:
+            - $ref: "#/components/schemas/SosClosingResult"
+          nullable: true
+        closingNote: { type: string, nullable: true }
+      required: [id, status, createdAt, note, driver, service, plate, trip, run, walkUp, people, orderedBy, latestLocation, acknowledgedBy, acknowledgedAt, resolvedAt, resolvedBy, cancelledByReporter, closingResult, closingNote]
 
     AdminSosListResponse:
       type: object
@@ -13104,6 +13430,12 @@ components:
         status:
           type: string
           enum: [reviewing, resolved]
+        closingResult:
+          $ref: "#/components/schemas/SosClosingResult"
+        closingNote:
+          type: string
+          maxLength: 300
+          description: What happened, in the office's own words. SOS only.
       required: [status]
 
     # ── Analytics ────────────────────────────────────────────────────────────

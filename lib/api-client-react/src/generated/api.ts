@@ -101,6 +101,9 @@ import type {
   DriverWorkSummaryResponse,
   DrivingRouteResponse,
   EarningsResponse,
+  EmergencyPhone,
+  EmergencyPhoneKind,
+  EmergencyPhonesResponse,
   EnvironmentalFactorSetList,
   EnvironmentalFactorSetResponse,
   EnvironmentalImpactSummary,
@@ -212,6 +215,8 @@ import type {
   NavigationUnavailableResponse,
   NearbyDriversResponse,
   NotFoundResponse,
+  OfficeAccountAccessBody,
+  OfficeAccountAccessResponse,
   OfficePhone,
   OfficePhoneArea,
   OfficePhoneBody,
@@ -244,6 +249,7 @@ import type {
   ReplaceEtrikeStopsBody,
   ReservationReceipt,
   ResetPasswordBody,
+  ResetPasswordResponse,
   ReviewAccountDeletionBody,
   ReviewGisCandidate200,
   ReviewGisCandidateBody,
@@ -262,6 +268,7 @@ import type {
   SosErrorResponse,
   SosLocationBody,
   SosLocationResponse,
+  SosTestEmailResponse,
   SosTrailResponse,
   StartFixedLoopPickupSharing201,
   StartTripBody,
@@ -1020,9 +1027,9 @@ export const getResetPasswordUrl = () => {
 /**
  * @summary Set a new password using a reset token
  */
-export const resetPassword = async (resetPasswordBody: ResetPasswordBody, options?: RequestInit): Promise<MessageResponse> => {
+export const resetPassword = async (resetPasswordBody: ResetPasswordBody, options?: RequestInit): Promise<ResetPasswordResponse> => {
 
-  return customFetch<MessageResponse>(getResetPasswordUrl(),
+  return customFetch<ResetPasswordResponse>(getResetPasswordUrl(),
   {
     ...options,
     method: 'POST',
@@ -2872,6 +2879,158 @@ export const useUpdatePlace = <TError = ErrorType<ErrorResponse | UnauthorizedRe
       return useMutation(getUpdatePlaceMutationOptions(options));
     }
 
+export const getListEmergencyPhonesUrl = () => {
+
+
+
+
+  return `/api/admin/emergency-phones`
+}
+
+/**
+ * One item for each area and kind that has a number, in list order. Every admin reads all of them, because a driver in need can be in another town. `canEdit` lists the areas the caller may change: all for a provincial admin, only their own town for a municipal admin.
+ * @summary The numbers of the police, the rescue team and the hospital (admin or municipal admin)
+ */
+export const listEmergencyPhones = async ( options?: RequestInit): Promise<EmergencyPhonesResponse> => {
+
+  return customFetch<EmergencyPhonesResponse>(getListEmergencyPhonesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEmergencyPhonesQueryKey = () => {
+    return [
+    `/api/admin/emergency-phones`
+    ] as const;
+    }
+
+
+export const getListEmergencyPhonesQueryOptions = <TData = Awaited<ReturnType<typeof listEmergencyPhones>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEmergencyPhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEmergencyPhonesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEmergencyPhones>>> = ({ signal }) => listEmergencyPhones({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEmergencyPhones>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEmergencyPhonesQueryResult = NonNullable<Awaited<ReturnType<typeof listEmergencyPhones>>>
+export type ListEmergencyPhonesQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The numbers of the police, the rescue team and the hospital (admin or municipal admin)
+ */
+
+export function useListEmergencyPhones<TData = Awaited<ReturnType<typeof listEmergencyPhones>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEmergencyPhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEmergencyPhonesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateEmergencyPhoneUrl = (area: OfficePhoneArea,
+    kind: EmergencyPhoneKind,) => {
+
+
+
+
+  return `/api/admin/emergency-phones/${area}/${kind}`
+}
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets: a mobile, a landline with its area code, or a short number of 3 or 4 digits such as 911. It is stored as digits. Null or an empty text removes it. Audited `emergency_phone.updated` when the number changes.
+ * @summary Change or remove one emergency number (admin or municipal admin)
+ */
+export const updateEmergencyPhone = async (area: OfficePhoneArea,
+    kind: EmergencyPhoneKind,
+    officePhoneBody: OfficePhoneBody, options?: RequestInit): Promise<EmergencyPhone> => {
+
+  return customFetch<EmergencyPhone>(getUpdateEmergencyPhoneUrl(area,kind),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(officePhoneBody)
+  }
+);}
+
+
+
+
+export const getUpdateEmergencyPhoneMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEmergencyPhone>>, TError,{area: OfficePhoneArea;kind: EmergencyPhoneKind;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateEmergencyPhone>>, TError,{area: OfficePhoneArea;kind: EmergencyPhoneKind;data: BodyType<OfficePhoneBody>}, TContext> => {
+
+const mutationKey = ['updateEmergencyPhone'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateEmergencyPhone>>, {area: OfficePhoneArea;kind: EmergencyPhoneKind;data: BodyType<OfficePhoneBody>}> = (props) => {
+          const {area,kind,data} = props ?? {};
+
+          return  updateEmergencyPhone(area,kind,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateEmergencyPhoneMutationResult = NonNullable<Awaited<ReturnType<typeof updateEmergencyPhone>>>
+    export type UpdateEmergencyPhoneMutationBody = BodyType<OfficePhoneBody>
+    export type UpdateEmergencyPhoneMutationError = ErrorType<ErrorResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Change or remove one emergency number (admin or municipal admin)
+ */
+export const useUpdateEmergencyPhone = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEmergencyPhone>>, TError,{area: OfficePhoneArea;kind: EmergencyPhoneKind;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateEmergencyPhone>>,
+        TError,
+        {area: OfficePhoneArea;kind: EmergencyPhoneKind;data: BodyType<OfficePhoneBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateEmergencyPhoneMutationOptions(options));
+    }
+
 export const getGetDriverOfficePhoneUrl = () => {
 
 
@@ -3320,6 +3479,77 @@ export function useListActiveSos<TData = Awaited<ReturnType<typeof listActiveSos
 
 
 
+
+export const getSendSosTestEmailUrl = () => {
+
+
+
+
+  return `/api/admin/sos/test-email`
+}
+
+/**
+ * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the e-mail.
+ * @summary Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+ */
+export const sendSosTestEmail = async ( options?: RequestInit): Promise<SosTestEmailResponse> => {
+
+  return customFetch<SosTestEmailResponse>(getSendSosTestEmailUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getSendSosTestEmailMutationOptions = <TError = ErrorType<UnauthorizedResponse | void | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSosTestEmail>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendSosTestEmail>>, TError,void, TContext> => {
+
+const mutationKey = ['sendSosTestEmail'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendSosTestEmail>>, void> = () => {
+
+
+          return  sendSosTestEmail(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendSosTestEmailMutationResult = NonNullable<Awaited<ReturnType<typeof sendSosTestEmail>>>
+
+    export type SendSosTestEmailMutationError = ErrorType<UnauthorizedResponse | void | ErrorResponse>
+
+    /**
+ * @summary Send the SOS e-mail as a test to the caller's own address (admin or municipal admin)
+ */
+export const useSendSosTestEmail = <TError = ErrorType<UnauthorizedResponse | void | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSosTestEmail>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendSosTestEmail>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSendSosTestEmailMutationOptions(options));
+    }
 
 export const getGetAdminSosUrl = (id: number,) => {
 
@@ -9730,6 +9960,78 @@ export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | Un
       return useMutation(getSetWellnessSettingMutationOptions(options));
     }
 
+export const getSetOfficeAccountAccessUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/users/${id}/access`
+}
+
+/**
+ * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
+ * @summary Switch an office account off or on again (superadmin)
+ */
+export const setOfficeAccountAccess = async (id: string,
+    officeAccountAccessBody: OfficeAccountAccessBody, options?: RequestInit): Promise<OfficeAccountAccessResponse> => {
+
+  return customFetch<OfficeAccountAccessResponse>(getSetOfficeAccountAccessUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(officeAccountAccessBody)
+  }
+);}
+
+
+
+
+export const getSetOfficeAccountAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setOfficeAccountAccess>>, TError,{id: string;data: BodyType<OfficeAccountAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setOfficeAccountAccess>>, TError,{id: string;data: BodyType<OfficeAccountAccessBody>}, TContext> => {
+
+const mutationKey = ['setOfficeAccountAccess'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setOfficeAccountAccess>>, {id: string;data: BodyType<OfficeAccountAccessBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setOfficeAccountAccess(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetOfficeAccountAccessMutationResult = NonNullable<Awaited<ReturnType<typeof setOfficeAccountAccess>>>
+    export type SetOfficeAccountAccessMutationBody = BodyType<OfficeAccountAccessBody>
+    export type SetOfficeAccountAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse>
+
+    /**
+ * @summary Switch an office account off or on again (superadmin)
+ */
+export const useSetOfficeAccountAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setOfficeAccountAccess>>, TError,{id: string;data: BodyType<OfficeAccountAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setOfficeAccountAccess>>,
+        TError,
+        {id: string;data: BodyType<OfficeAccountAccessBody>},
+        TContext
+      > => {
+      return useMutation(getSetOfficeAccountAccessMutationOptions(options));
+    }
+
 export const getSetUserWellnessAccessUrl = (id: string,) => {
 
 
@@ -13416,7 +13718,7 @@ export const getUpdateIncidentUrl = (id: number,) => {
 }
 
 /**
- * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only. `closingResult` and `closingNote` say how an SOS ended; they are taken only together with `resolved` and only for an SOS (400 otherwise).
  * @summary Update incident status (admin only)
  */
 export const updateIncident = async (id: number,

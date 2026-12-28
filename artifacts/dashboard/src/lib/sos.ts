@@ -188,7 +188,7 @@ export function sosSoundDecision(input: {
 }
 
 /** While an SOS is unacknowledged, the tone repeats this long after the last play. */
-export const SOS_REPEAT_MS = 60_000
+export const SOS_REPEAT_MS = 20_000
 
 /**
  * Whether the tone should play again now. It repeats every minute while at

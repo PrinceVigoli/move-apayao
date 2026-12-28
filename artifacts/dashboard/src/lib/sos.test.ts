@@ -107,11 +107,11 @@ test("sound decision: play, wait for a click, or stay quiet", () => {
   assert.equal(sosSoundDecision({ newOpenIds: [1], muted: true, unlocked: false }), "none")
 })
 
-test("repeat: the tone is due again at exactly 60 s, not at 59.9 s", () => {
+test("repeat: the tone is due again at exactly 20 s, not at 19.9 s", () => {
   const base = { openCount: 1, muted: false, unlocked: true, lastPlayedAt: 1_000_000 }
-  assert.equal(SOS_REPEAT_MS, 60_000)
-  assert.equal(sosRepeatDue({ ...base, now: 1_000_000 + 59_900 }), false)
-  assert.equal(sosRepeatDue({ ...base, now: 1_000_000 + 60_000 }), true)
+  assert.equal(SOS_REPEAT_MS, 20_000)
+  assert.equal(sosRepeatDue({ ...base, now: 1_000_000 + 19_900 }), false)
+  assert.equal(sosRepeatDue({ ...base, now: 1_000_000 + 20_000 }), true)
   assert.equal(sosRepeatDue({ ...base, now: 1_000_000 + 125_000 }), true)
 })
 
@@ -129,11 +129,11 @@ test("repeat: no play yet means not due (unmuting waits, never bursts)", () => {
 
 test("repeat: a new-SOS play resets the clock, so there is no double beep", () => {
   const input = { openCount: 1, muted: false, unlocked: true }
-  // Played at t=0; a new SOS rings at t=50 s and becomes the last play.
-  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 0, now: 60_000 }), true)
-  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 50_000, now: 60_000 }), false)
-  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 50_000, now: 109_999 }), false)
-  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 50_000, now: 110_000 }), true)
+  // Played at t=0; a new SOS rings at t=15 s and becomes the last play.
+  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 0, now: 20_000 }), true)
+  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 15_000, now: 20_000 }), false)
+  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 15_000, now: 34_999 }), false)
+  assert.equal(sosRepeatDue({ ...input, lastPlayedAt: 15_000, now: 35_000 }), true)
 })
 
 // --- banner -------------------------------------------------------------------
