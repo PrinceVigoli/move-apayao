@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react"
+import { useSearch } from "wouter"
 import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
 import type { Trip } from "@workspace/api-client-react"
 import {
@@ -50,7 +51,9 @@ export default function Trips() {
 
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
-  const [search, setSearch] = useState("")
+  // Read once: the page of an SOS leads here with the number of its ride.
+  const address = useSearch()
+  const [search, setSearch] = useState(() => new URLSearchParams(address).get("find") ?? "")
 
   const filterParams = buildTripFilterParams(
     { status: statusFilter, cancelledBy, reason: reasonFilter },

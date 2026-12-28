@@ -2,51 +2,39 @@ import { useState } from "react"
 import { Link } from "wouter"
 import type { AdminSos } from "@workspace/api-client-react"
 import { History, ShieldCheck, Siren } from "lucide-react"
-import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
+import { OsmCredit } from "@/components/osm-credit"
+import { PageHeader } from "@/components/page-header"
+import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { SectionCard } from "@/components/section-card"
+import { ServerAway } from "@/components/server-away"
+import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
+import { SosEmailTest } from "@/components/sos-email-test"
+import { useSosFeed } from "@/components/sos-feed"
 import { SosStatusBadge } from "@/components/sos-status-badge"
 import { Button } from "@/components/ui/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
-import { PageHeader } from "@/components/page-header"
-import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { useAuth } from "@/lib/auth-context"
+import { when } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { canResolveSos, sosDetailPath } from "@/lib/sos"
+import { agoWords, placeAge, placeWords, serverNow, sosFrom, sosLine, timeWords, vehicleWords } from "@/lib/sos-words"
+import { formatCoordinates } from "@/lib/trip-chat"
 import { cn } from "@/lib/utils"
-import {
-  canResolveSos,
-  formatLocationAge,
-  formatSosPosition,
-  sosBannerLine,
-  sosDetailPath,
-  sosTime,
-} from "@/lib/sos"
-
-const COLUMN_COUNT = 5
 
 /**
- * Open and acknowledged SOS, newest first. The global banner (always mounted
- * for roles that reach this page) drives the 10 s poll; this page reads the
- * same cache and warns when the feed is not updating.
+ * Every SOS that is not closed yet, newest first. The bar on top of every page
+ * asks the server every 10 seconds; this page reads the same answers.
  */
 export default function SosAlerts() {
   const { user } = useAuth()
-  const provincial = canResolveSos(user?.role)
-  const { data, isLoading, isError, isFetching, refetch, health } = useSosFeed({ drive: false })
+  const feed = useSosFeed({ drive: false })
+  const { data, dataUpdatedAt, now, health } = feed
   const [action, setAction] = useState<SosActionRequest | null>(null)
   const items = data?.items ?? []
-  const serverTime = data?.serverTime ?? new Date().toISOString()
-  const openCount = items.filter((item) => item.status === "open").length
-  const handlingCount = items.filter((item) => item.status === "reviewing").length
-  const scope = user?.role === "municipal_admin" && user.municipality ? ` in ${user.municipality}` : ""
-
-  const acknowledge = (sos: AdminSos) =>
-    setAction({ id: sos.id, action: "acknowledge", label: sosBannerLine(sos, serverTime) })
-
-  const emptyText = health.ok
-    ? "No open SOS. Drivers' SOS alerts appear here and in a red banner on every page."
-    : "No open SOS at the last successful check. The feed is not updating, so this list may be out of date."
-
-  const loadFailed = isError && !data
+  const at = new Date(serverNow(data, dataUpdatedAt, now))
+  const readAt = timeWords(new Date(serverNow(data, dataUpdatedAt, dataUpdatedAt)), at)
+  const waiting = items.filter((item) => item.status === "open").length
+  const town = user?.role === "municipal_admin" ? user.municipality : null
+  const load = loadState(feed)
 
   return (
     <div className="space-y-6">
@@ -54,11 +42,11 @@ export default function SosAlerts() {
         title="SOS alerts"
         icon={Siren}
         iconTone="danger"
-        description={`Open and acknowledged driver SOS${scope}.`}
+        description={`Every SOS of a driver${town ? ` in ${town}` : ""} that is not closed yet.`}
         meta={["Updated every 10 seconds", "Times are Manila time"]}
         actions={
-          provincial ? (
-            <Button asChild variant="outline" className="gap-1.5">
+          canResolveSos(user?.role) ? (
+            <Button asChild variant="outline" className="h-11 gap-1.5 sm:h-10">
               <Link href="/incidents?type=sos">
                 <History className="h-4 w-4" aria-hidden="true" />
                 SOS history
@@ -68,173 +56,100 @@ export default function SosAlerts() {
         }
       />
 
-      <SosFeedWarning message={health.message} className="rounded-md border" />
+      {data && !health.ok && <ServerAway since={readAt} />}
 
       <SectionCard
-        title="Active SOS"
+        title="Open SOS"
         description={
-          data
-            ? `${openCount} not acknowledged · ${handlingCount} acknowledged and still being handled`
-            : "Waiting for the SOS feed"
+          items.length > 0 &&
+          `Nobody has taken it yet: ${waiting} · Somebody takes care of it: ${items.length - waiting}`
         }
+        footer={items.some((sos) => placeWords(sos.latestLocation?.near)) && <OsmCredit />}
         flush
       >
-        {/* Phones and narrow tablets: one card per SOS. */}
-        <div className="sm:hidden">
-          {isLoading ? (
-            <LoadingState label="Loading SOS alerts" rows={2} className="p-4" />
-          ) : loadFailed ? (
-            <ErrorState
-              className="m-4"
-              title="Could not load SOS alerts"
-              message="The banner keeps retrying every 10 seconds."
-              onRetry={() => refetch()}
-              retrying={isFetching}
-            />
-          ) : items.length === 0 ? (
-            <EmptyState compact icon={ShieldCheck} title="No open SOS" description={emptyText} />
-          ) : (
-            <ul className="divide-y">
-              {items.map((sos) => (
-                <li key={sos.id} className={cn("space-y-3 p-4", sos.status === "open" && "bg-destructive/5")}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium">{sos.driver.name ?? "Unknown driver"}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {sos.plate ?? "No plate"}
-                        {sos.driver.municipality ? ` · ${sos.driver.municipality}` : ""}
-                      </p>
-                    </div>
-                    <SosStatusBadge sos={sos} />
-                  </div>
-                  <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1 text-sm">
-                    <dt className="text-muted-foreground">Raised</dt>
-                    <dd>{sosTime(sos.createdAt)}</dd>
-                    <dt className="text-muted-foreground">Location</dt>
-                    <dd className="min-w-0">
-                      <LocationCell sos={sos} />
-                    </dd>
-                    {sos.acknowledgedBy && (
-                      <>
-                        <dt className="text-muted-foreground">Acknowledged</dt>
-                        <dd>by {sos.acknowledgedBy.name ?? "an admin"}</dd>
-                      </>
-                    )}
-                  </dl>
-                  <RowActions sos={sos} onAcknowledge={() => acknowledge(sos)} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {/* Wider screens: the table. */}
-        <div className="hidden sm:block">
-          <Table className="min-w-[720px]">
-            <TableHeader className="bg-surface-sunken">
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="col">Driver</TableHead>
-                <TableHead scope="col">Raised</TableHead>
-                <TableHead scope="col">Latest location</TableHead>
-                <TableHead scope="col">Status</TableHead>
-                <TableHead scope="col" className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableSkeletonRows columns={COLUMN_COUNT} rows={2} label="Loading SOS alerts" />
-              ) : loadFailed ? (
-                <TableStateRow colSpan={COLUMN_COUNT}>
-                  <ErrorState
-                    className="m-4"
-                    title="Could not load SOS alerts"
-                    message="The banner keeps retrying every 10 seconds."
-                    onRetry={() => refetch()}
-                    retrying={isFetching}
-                  />
-                </TableStateRow>
-              ) : items.length === 0 ? (
-                <TableStateRow colSpan={COLUMN_COUNT}>
-                  <EmptyState compact icon={ShieldCheck} title="No open SOS" description={emptyText} />
-                </TableStateRow>
-              ) : (
-                items.map((sos) => (
-                  <TableRow key={sos.id} className={cn(sos.status === "open" && "bg-destructive/5 hover:bg-destructive/10")}>
-                    <TableCell>
-                      <p className="font-medium">{sos.driver.name ?? "Unknown driver"}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {sos.plate ?? "No plate"}
-                        {sos.driver.municipality ? ` · ${sos.driver.municipality}` : ""}
-                      </p>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{sosTime(sos.createdAt)}</TableCell>
-                    <TableCell className="text-sm">
-                      <LocationCell sos={sos} />
-                    </TableCell>
-                    <TableCell>
-                      <SosStatusBadge sos={sos} />
-                      {sos.acknowledgedBy && (
-                        <p className="mt-1 text-xs text-muted-foreground">by {sos.acknowledgedBy.name ?? "an admin"}</p>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <RowActions sos={sos} onAcknowledge={() => acknowledge(sos)} align="end" />
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        {load === "loading" ? (
+          <LoadingState label="Loading the SOS" rows={2} className="p-5 md:px-6" />
+        ) : load === "failed" ? (
+          <ErrorState
+            className="m-4"
+            title="The SOS could not be loaded"
+            message="This page can't reach the server. It tries again by itself."
+            onRetry={() => feed.refetch()}
+            retrying={feed.isFetching}
+          />
+        ) : items.length === 0 ? (
+          <EmptyState
+            compact
+            icon={ShieldCheck}
+            title={health.ok ? "No open SOS" : "No answer from the server"}
+            description={
+              health.ok
+                ? "When a driver presses SOS, it appears here and in a red bar on every page."
+                : `There was no open SOS at ${readAt}. A newer one would not be shown here.`
+            }
+          />
+        ) : (
+          // One list for every width: a table would hide its buttons at the right edge of a tablet.
+          <ul className="divide-y">
+            {items.map((sos) => (
+              <li
+                key={sos.id}
+                className={cn(
+                  "space-y-3 px-5 py-4 md:px-6 xl:flex xl:items-center xl:gap-6 xl:space-y-0",
+                  sos.status === "open" && "bg-destructive/5",
+                )}
+              >
+                <div className="min-w-0 break-words text-sm xl:flex-1">
+                  <p className="text-base font-semibold">{sos.driver.name?.trim() || "A driver without a name"}</p>
+                  <p>{`${vehicleWords(sos)}${sos.driver.municipality ? `, ${sos.driver.municipality}` : ""}`}</p>
+                  <p className="text-muted-foreground">
+                    {`${when(sos.createdAt, at)}, ${agoWords((at.getTime() - Date.parse(sos.createdAt)) / 1000)}`}
+                  </p>
+                </div>
+                <div className="min-w-0 break-words text-sm xl:flex-[1.4]">
+                  <Place location={sos.latestLocation} sinceRead={(now - dataUpdatedAt) / 1000} />
+                </div>
+                <div className="xl:w-52">
+                  <SosStatusBadge sos={sos} />
+                </div>
+                <div className="flex shrink-0 gap-2 xl:w-44 xl:justify-end">
+                  {sos.status === "open" && (
+                    <Button
+                      className="h-11 sm:h-10"
+                      onClick={() => setAction({ id: sos.id, action: "acknowledge", label: sosLine(sos) })}
+                      aria-label={`I take it: the ${sosFrom(sos.driver.name)}`}
+                    >
+                      I take it
+                    </Button>
+                  )}
+                  <Button asChild variant="outline" className="h-11 sm:h-10">
+                    <Link href={sosDetailPath(sos.id)} aria-label={`Open the ${sosFrom(sos.driver.name)}`}>
+                      Open
+                    </Link>
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </SectionCard>
+
+      <SosEmailTest />
       <SosActionDialog request={action} onClose={() => setAction(null)} />
     </div>
   )
 }
 
-function LocationCell({ sos }: { sos: AdminSos }) {
+/** The place in words, or the numbers when no known place is near, and how old it is. */
+function Place({ location, sinceRead }: { location: AdminSos["latestLocation"]; sinceRead: number }) {
+  if (!location) return <p>The phone has not sent a place.</p>
+  const words = placeWords(location.near)
+  const age = placeAge(location, sinceRead)
   return (
     <>
-      <span className="font-mono tabular-nums">
-        {formatSosPosition(sos.latestLocation?.lat, sos.latestLocation?.lon)}
-      </span>
-      {sos.latestLocation && (
-        <span
-          className={cn(
-            "block text-xs",
-            sos.latestLocation.stale ? "font-medium text-warning" : "text-muted-foreground",
-          )}
-        >
-          {formatLocationAge(sos.latestLocation.ageSeconds)}
-          {sos.latestLocation.stale ? " (stale)" : ""}
-        </span>
-      )}
+      <p className="font-medium">{words ?? "No known place is near."}</p>
+      {!words && <p className="tabular-nums">{formatCoordinates(location.lat, location.lon)}</p>}
+      <p className={age.old ? "font-medium text-warning" : "text-muted-foreground"}>{age.text}</p>
     </>
-  )
-}
-
-function RowActions({
-  sos,
-  onAcknowledge,
-  align = "start",
-}: {
-  sos: AdminSos
-  onAcknowledge: () => void
-  align?: "start" | "end"
-}) {
-  const driverName = sos.driver.name ?? "unknown driver"
-  return (
-    <div className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
-      {sos.status === "open" && (
-        <Button size="sm" onClick={onAcknowledge} aria-label={`Acknowledge SOS from ${driverName}`}>
-          Acknowledge
-        </Button>
-      )}
-      <Button asChild size="sm" variant="outline">
-        <Link href={sosDetailPath(sos.id)} aria-label={`View details of the SOS from ${driverName}`}>
-          View details
-        </Link>
-      </Button>
-    </div>
   )
 }
