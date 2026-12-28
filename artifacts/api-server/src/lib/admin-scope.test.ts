@@ -195,6 +195,10 @@ const MUNICIPAL_ROUTES = [
   // town's; the route refuses a change to any other area (office-phone.db.test.ts).
   "GET /admin/office-phones",
   "PUT /admin/office-phones/:area",
+  // Our own list of places: only those of their own town (admin-places.db.test.ts).
+  "GET /admin/places",
+  "POST /admin/places",
+  "PUT /admin/places/:id",
 ];
 
 type Layer = {

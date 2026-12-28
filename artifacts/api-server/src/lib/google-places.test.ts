@@ -36,11 +36,11 @@ const suggestion = (placeId: string, main: string, second?: string) => ({
   placePrediction: { placeId, structuredFormat: { mainText: { text: main }, ...(second ? { secondaryText: { text: second } } : {}) } },
 });
 
-test("a search asks Google's new service, in the service area only", async () => {
+test("a search asks Google's new service, in the service area only, and its rows name Google Maps", async () => {
   const asked = google({ suggestions: [suggestion("p1", "Pudtol Municipal Hall", "Pudtol, Apayao, Philippines")] });
   const found = await searchPlaces("KEY", "municipal hall", TOKEN);
 
-  assert.deepEqual(found, [{ placeId: "p1~Pudtol Municipal Hall", primary: "Pudtol Municipal Hall", secondary: "Pudtol, Apayao, Philippines" }]);
+  assert.deepEqual(found, [{ placeId: "p1~Pudtol Municipal Hall", primary: "Pudtol Municipal Hall", secondary: "Google Maps · Pudtol, Apayao, Philippines" }]);
   assert.equal(asked.length, 1);
   assert.equal(asked[0]!.url, "https://places.googleapis.com/v1/places:autocomplete");
   assert.equal(asked[0]!.method, "POST");
@@ -89,8 +89,8 @@ test("at most six places; one without a second line stays, one without a name or
   ] });
   const found = await searchPlaces("KEY", "p", TOKEN);
   assert.deepEqual(found.map((p) => p.primary), ["Pudtol", "Luna, Apayao", "C", "D", "E", "F"]);
-  assert.deepEqual(found[0], { placeId: "a~Pudtol", primary: "Pudtol", secondary: "" });
-  assert.deepEqual(found[1], { placeId: "b~Luna, Apayao", primary: "Luna, Apayao", secondary: "" });
+  assert.deepEqual(found[0], { placeId: "a~Pudtol", primary: "Pudtol", secondary: "Google Maps" });
+  assert.deepEqual(found[1], { placeId: "b~Luna, Apayao", primary: "Luna, Apayao", secondary: "Google Maps" });
 });
 
 test("a session token Google would refuse is left out, the search still works", async () => {
