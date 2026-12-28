@@ -72,7 +72,7 @@ As with the office phones: provincial admins see and change every place, a town 
 
 As drawn: menu entry after "C-trike terminals", list on the left, one map on the right that stays while the form is open. The form opens in the place of the list. Typed coordinates always work, also when the map does not load. A pin outside the area where the app works is allowed, with the note "Passengers can't book there yet"; in the list such a place says "outside the area" and is not counted as shown.
 
-List and form change places under the pointer. For 0.6 seconds after that the page skips every click, or the second click of a double click on "Change" would move the pin or switch "Shown in the app" off.
+List and form change places under the pointer. The second half of a double click then does nothing, or a double click on "Change" would move the pin or switch "Shown in the app" off. It is known by time and place: within 0.6 seconds of the change and within 40 pixels of the press before. Every other quick press, dragging, and the keyboard work at once.
 
 The form says: "Everybody can see this list. No private homes, nothing copied from Google."
 
