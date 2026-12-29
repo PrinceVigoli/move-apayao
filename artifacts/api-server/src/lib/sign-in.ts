@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 /** At least 7 digits, whatever stands between them. */
 export const WHOLE_PHONE = /(\d\D*){7}/;
 
-/** Stored normalised so "0908 924 9750" and "09089249750" are one account. */
+/** Stored normalised so "0917 123 4567" and "09171234567" are one account. */
 export function normalisePhone(phone: string): string {
   return phone.replace(/[^\d+]/g, "");
 }
