@@ -53,7 +53,11 @@ for (const [noun, load] of pages) {
     }
     const type = (id: string, value: string) =>
       act(async () => (parts().find((el) => el.props.id === id)!.props.onChange as (event: Event) => void)({ target: { value } }))
-    const save = () => press(parts().filter((el) => el.props.onClick !== undefined && textOf(el).includes(`Add ${noun}`)).at(-1)!)
+    const saveButton = () => parts().filter((el) => el.props.onClick !== undefined && textOf(el).includes(`Add ${noun}`)).at(-1)!
+    const save = async () => {
+      assert.equal(saveButton().props.disabled, false)
+      await press(saveButton())
+    }
     const trouble = () => parts().filter((el) => el.props.role === "alert").map((el) => textOf(el)).join()
     const typed = () => ["name", "lat", "lon", "notes"].map((field) => parts().find((el) => el.props.id === `${noun}-${field}`)!.props.value)
     const newButton = () => parts().find((el) => el.type === PageHeader)!.props.actions as ReturnType<typeof parts>[number]
@@ -81,6 +85,7 @@ for (const [noun, load] of pages) {
     assert.deepEqual(saved.map(({ name }) => name), ["Luna Public Market"])
     assert.equal(trouble(), `It is not sure that the ${noun} was saved. Close this window and look in the list before you press again. What you typed stays.`)
     assert.ok(read > readBefore, "the list behind the window is read again")
+    assert.equal(saveButton().props.disabled, true, "nobody presses again before the look in the list")
     await type(`${noun}-notes`, "Beside the church")
     for (const time of ["it is not in the list, and nobody types it twice", "also after a second look"]) {
       await openAgain()

@@ -38,25 +38,30 @@ test("a new plan is saved, but the answer gets lost: a second press would end it
   /** In the window: a message in the corner is gone before somebody looks up. */
   const trouble = () => elementsIn(parts().find((el) => el.type === Dialog)).filter((el) => el.type === ErrorState).map((el) => `${el.props.title}: ${el.props.message}`).join()
   await settle()
+  const createButton = () => parts().filter((el) => el.props.onClick !== undefined && /^Create/.test(textOf(el))).at(-1)!.props as { disabled: boolean; onClick: () => void }
   const create = async () => {
     await act(async () => (parts().find((el) => el.type === CommandItem)!.props.onSelect as () => void)())
-    await act(async () => (parts().filter((el) => el.props.onClick !== undefined && /^Create/.test(textOf(el))).at(-1)!.props.onClick as () => void)())
+    assert.equal(createButton().disabled, false)
+    await act(async () => createButton().onClick())
     await settle()
   }
+  const window = () => parts().find((el) => el.type === Dialog)!.props as { open: boolean; onOpenChange: (open: boolean) => void }
+  const newButton = () => parts().find((el) => el.type === PageHeader)!.props.actions as ReactElement<{ waits: boolean; onClick: (event: unknown) => void }>
+  const open = () => act(async () => newButton().props.onClick({ currentTarget: null }))
   const readBefore = plans
   await create()
   assert.equal(trouble(), "It is not sure that the plan was made: Close this window and look in the list before you press again.")
   assert.ok(plans > readBefore, "the list behind the window is read again")
+  assert.equal(createButton().disabled, true, "nobody presses again before the look in the list")
+  await act(async () => window().onOpenChange(false))
+  await open()
   answer = () => Response.json({ error: "This account was deleted." }, { status: 409 })
   await create()
   assert.equal(trouble(), "Could not create subscription: This account was deleted.")
-  const newButton = () => parts().find((el) => el.type === PageHeader)!.props.actions as ReactElement<{ waits: boolean; onClick: (event: unknown) => void }>
-  const open = () => act(async () => newButton().props.onClick({ currentTarget: null }))
   await open()
   assert.equal(trouble(), "", "opened again, the window says nothing old")
 
   // While it is on its way the window stays: a message in a closed one is read by nobody.
-  const window = () => parts().find((el) => el.type === Dialog)!.props as { open: boolean; onOpenChange: (open: boolean) => void }
   const cancel = () => parts().find((el) => el.props.onClick !== undefined && textOf(el) === "Cancel")!.props
   let arrive = () => {}
   answer = () => new Promise<Response>((_, reject) => (arrive = () => reject(new TypeError("Failed to fetch"))))

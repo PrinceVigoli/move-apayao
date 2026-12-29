@@ -16,9 +16,9 @@ export function changeLoaded<T>(queryClient: QueryClient, filters: QueryFilters,
 }
 
 /**
- * Reads lists again after the answer to a change got lost. A reading that is on
- * its way can be from before the change, so it is stopped: the first one of a
- * page would otherwise be waited for and count as the newest.
+ * Reads lists again after a change, also when its answer got lost. A reading that
+ * is on its way can be from before the change, so it is stopped: the first one of
+ * a page would otherwise be waited for and count as the newest.
  */
 export function readAgain(queryClient: QueryClient, filters: QueryFilters): void {
   void queryClient.cancelQueries(filters)

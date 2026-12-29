@@ -97,6 +97,9 @@ function parseCoord(value: string): number | null {
 
 const emptyToNull = (value: string) => (value.trim() === "" ? null : value.trim())
 
+/** The answer for a new one got lost. Nobody presses again before the look in the list. */
+const NOT_SURE = `It is not sure that the station was saved. ${NEW_NOT_SURE}`
+
 export default function ChargingStations() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
@@ -181,7 +184,7 @@ export default function ChargingStations() {
     }
     const callbacks = {
       onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
+        readAgain(queryClient, { queryKey: getListAdminChargingStationsQueryKey() })
         if (!editing) setUnsure(null)
         setDialogOpen(false)
         toast({ title: editing ? "Station updated" : "Station added" })
@@ -191,7 +194,7 @@ export default function ChargingStations() {
         // Pressed again, a new one that was saved after all would be made twice.
         readAgain(queryClient, { queryKey: getListAdminChargingStationsQueryKey() })
         setUnsure({ name: body.name, listFrom: queryClient.getQueryState(getListAdminChargingStationsQueryKey())?.dataUpdatedAt ?? 0, form })
-        setFormError(`It is not sure that the station was saved. ${NEW_NOT_SURE}`)
+        setFormError(NOT_SURE)
       },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
@@ -395,7 +398,7 @@ export default function ChargingStations() {
 
           <DialogFooter>
             <Button variant="outline" onClick={close} disabled={isSaving}>Cancel</Button>
-            <Button onClick={handleSave} disabled={isSaving}>
+            <Button onClick={handleSave} disabled={isSaving || formError === NOT_SURE}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add station"}
             </Button>

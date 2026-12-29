@@ -109,7 +109,7 @@ export default function Subscriptions() {
       onSuccess: () => {
         setIsCreateOpen(false)
         setSelectedUserId("")
-        refetch()
+        readAgain(queryClient, { queryKey: LIST_KEY })
         toast({ title: "Subscription created", description: "The plan is now listed below." })
       },
       onError: (error) => {
@@ -249,7 +249,8 @@ export default function Subscriptions() {
           {problem && <ErrorState compact title={problem.title} message={problem.message} />}
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsCreateOpen(false)} disabled={createMutation.isPending}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={createMutation.isPending}>
+            {/* After a lost answer nobody presses again before the look in the list. */}
+            <Button onClick={handleCreate} disabled={createMutation.isPending || problem?.listFrom !== undefined}>
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {createMutation.isPending ? "Creating…" : "Create subscription"}
             </Button>

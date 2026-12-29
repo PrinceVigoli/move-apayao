@@ -80,6 +80,9 @@ function lastDates(today: string, days: number): string[] {
   return Array.from({ length: days }, (_, i) => new Date(end - i * 86_400_000).toISOString().slice(0, 10))
 }
 
+/** The answer for a new one got lost. Nobody presses again before the look in the list. */
+const NOT_SURE = `It is not sure that the terminal was saved. ${NEW_NOT_SURE}`
+
 export default function Terminals() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
@@ -146,7 +149,7 @@ export default function Terminals() {
     }
     const callbacks = {
       onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
+        readAgain(queryClient, { queryKey: getListAdminTerminalsQueryKey() })
         void queryClient.invalidateQueries({ queryKey: getGetTerminalStatsQueryKey({ days: STATS_DAYS }) })
         if (!editing) setUnsure(null)
         setDialogOpen(false)
@@ -157,7 +160,7 @@ export default function Terminals() {
         // Pressed again, a new one that was saved after all would be made twice.
         readAgain(queryClient, { queryKey: getListAdminTerminalsQueryKey() })
         setUnsure({ name: body.name, listFrom: queryClient.getQueryState(getListAdminTerminalsQueryKey())?.dataUpdatedAt ?? 0, form })
-        setFormError(`It is not sure that the terminal was saved. ${NEW_NOT_SURE}`)
+        setFormError(NOT_SURE)
       },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
@@ -421,7 +424,7 @@ export default function Terminals() {
 
           <DialogFooter>
             <Button variant="outline" onClick={close} disabled={isSaving}>Cancel</Button>
-            <Button onClick={handleSave} disabled={isSaving}>
+            <Button onClick={handleSave} disabled={isSaving || formError === NOT_SURE}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add terminal"}
             </Button>

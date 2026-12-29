@@ -155,6 +155,8 @@ export default function EtrikeRoutes() {
           manageReturnFocus.remember(createOpener.current)
           setIsCreateOpen(false)
           resetForm()
+          // First, or it would take the change back. A first reading of the page would not have the new route.
+          void queryClient.cancelQueries({ queryKey: listKey })
           changeLoaded(queryClient, { queryKey: listKey }, (old: AdminListEtrikeRoutesResponse) => upsertRouteInList(old, created))
           void queryClient.invalidateQueries({ queryKey: listKey })
           setSelectedRouteId(created.id)
@@ -337,7 +339,8 @@ export default function EtrikeRoutes() {
             <Button type="button" variant="outline" onClick={closeCreate} disabled={createMutation.isPending}>
               Cancel
             </Button>
-            <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending}>
+            {/* After a lost answer nobody presses again before the look in the list. */}
+            <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending || createProblem?.listFrom !== undefined}>
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {createMutation.isPending ? "Creating…" : "Create route"}
             </Button>
