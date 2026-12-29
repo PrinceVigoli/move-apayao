@@ -322,7 +322,8 @@ export function EjeepStopsEditor() {
     setReloading(true)
     try {
       const result = await query.refetch()
-      if (result.data?.service) {
+      // After a failed try `data` still holds the stops from before.
+      if (result.isSuccess) {
         loadService(result.data.service)
         setNotice(null)
         setAnnouncement("Loaded the latest e-jeep stops.")
@@ -425,7 +426,7 @@ export function EjeepStopsEditor() {
         <NotUpToDate
           query={query}
           title="The newest stops could not be loaded"
-          message="You can go on with your changes. The page keeps trying."
+          message={dirty && !stale ? "You can go on with your changes. The page keeps trying." : "The page keeps trying."}
         />
 
         <DepartureCounts byDirection={byDirection} directions={changed} />

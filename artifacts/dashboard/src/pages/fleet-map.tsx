@@ -7,7 +7,7 @@ import {
   useMap,
 } from "@vis.gl/react-google-maps"
 import { Link } from "wouter"
-import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
+import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
 import { loadState } from "@/lib/load-state"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useAuth } from "@/lib/auth-context"
@@ -128,6 +128,7 @@ export default function FleetMapPage() {
   const live = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
   const { data, isFetching, refetch, dataUpdatedAt } = live
   const state = loadState(live)
+  const listAge = isOld(state, secondsSince(dataUpdatedAt)) ? secondsSince(dataUpdatedAt) : 0
   const [filter, setFilter] = useState<Filter>("all")
   const [vehicle, setVehicle] = useState<FleetVehicleFilter>("all")
   const [search, setSearch] = useState("")
@@ -271,6 +272,7 @@ export default function FleetMapPage() {
                   <li key={driver.userId}>
                     <DriverRow
                       driver={driver}
+                      listAge={listAge}
                       selected={selectedDriver?.userId === driver.userId}
                       onPick={mapAvailable && driver.lat != null && driver.lon != null ? () => pickFromList(driver) : undefined}
                     />
@@ -331,7 +333,7 @@ export default function FleetMapPage() {
                         shouldFocus={hasMoved ? false : undefined}
                         onCloseClick={() => setPicked(null)}
                       >
-                        <DriverPopup driver={selectedDriver} provincial={provincial} />
+                        <DriverPopup driver={selectedDriver} listAge={listAge} provincial={provincial} />
                       </InfoWindow>
                     )}
                   </GoogleMap>
@@ -370,7 +372,7 @@ function MapLegend() {
   )
 }
 
-function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: boolean }) {
+function DriverPopup({ driver, listAge, provincial }: { driver: FleetDriver; listAge: number; provincial: boolean }) {
   const tripLine = activeTripLine(driver.activeTrip, { provincial })
   return (
     <div className="min-w-44 space-y-1.5 text-sm text-foreground">
@@ -380,7 +382,7 @@ function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: 
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <StatusBadge domain="fleetDriver" status={driver.status} dot />
-        <span className="text-muted-foreground">{seenText(driver.lastSeenSecondsAgo)}</span>
+        <span className="text-muted-foreground">{seenText(driver.lastSeenSecondsAgo, listAge)}</span>
       </div>
       <div className="text-xs text-muted-foreground">{positionSourceText(driver.locationSource)}</div>
       {driver.lat != null && driver.lon != null && (
@@ -409,10 +411,13 @@ function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: 
 
 function DriverRow({
   driver,
+  listAge,
   selected,
   onPick,
 }: {
   driver: FleetDriver
+  /** Seconds since the list came, when it is not updating any more. */
+  listAge: number
   selected: boolean
   /** Shows the driver on the map; absent when there is no map or no position. */
   onPick?: () => void
@@ -434,7 +439,7 @@ function DriverRow({
           </span>
         </span>
         <span className="block text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{display.label}</span> · {seenText(driver.lastSeenSecondsAgo)}
+          <span className="font-medium text-foreground">{display.label}</span> · {seenText(driver.lastSeenSecondsAgo, listAge)}
         </span>
         <span className="block text-[11px] text-muted-foreground">{positionSourceText(driver.locationSource)}</span>
       </span>
@@ -470,6 +475,7 @@ function DriverRow({
  * failed yet: each may take half a minute, and there are more tries.
  */
 const OLD_AFTER_SECONDS = (3 * FLEET_REFRESH_MS) / 1000
+const isOld = (state: ReturnType<typeof loadState>, seconds: number) => state === "old" || seconds > OLD_AFTER_SECONDS
 
 /** "Live · updated 12s ago", or that the positions are loading, old or not there. */
 function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; since: number }) {
@@ -483,7 +489,7 @@ function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; sin
       </span>
     )
   }
-  const old = state === "old" || seconds > OLD_AFTER_SECONDS
+  const old = isOld(state, seconds)
   return (
     <span className={cn("inline-flex items-center gap-1.5", old && "font-medium text-warning")}>
       {old ? (
@@ -506,5 +512,5 @@ function useSecondsSince(since: number): number {
     const timer = setInterval(() => force((value) => value + 1), 1000)
     return () => clearInterval(timer)
   }, [])
-  return Math.max(0, Math.round((Date.now() - since) / 1000))
+  return secondsSince(since)
 }

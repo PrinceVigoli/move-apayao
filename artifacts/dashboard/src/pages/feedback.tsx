@@ -4,6 +4,7 @@ import { getListFeedbackQueryKey, useListFeedback, useUpdateFeedback } from "@wo
 import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { dateTime } from "@/lib/dates";
 import { loadState } from "@/lib/load-state";
+import { failedTitle, requestErrorText } from "@/lib/request-error";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -32,7 +33,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
 export default function Feedback() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [offset, setOffset] = useState(0);
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
   const client = useQueryClient();
   const list = useListFeedback({
     limit: PAGE_SIZE,
@@ -45,19 +46,29 @@ export default function Feedback() {
 
   const changeStatus = (id: number, value: string) => {
     if (value !== "open" && value !== "reviewing" && value !== "resolved") return;
-    setError("");
+    setProblem(null);
     update.mutate(
       { id, data: { status: value } },
       {
-        onSuccess: () => client.invalidateQueries({ queryKey: getListFeedbackQueryKey() }),
-        onError: () => setError("Could not update the feedback status. Please try again."),
+        onError: (error) =>
+          setProblem({
+            title: failedTitle(error, "Status not changed", "the status was changed"),
+            message: requestErrorText(error),
+          }),
+        // Also after an error: a change without an answer may be saved.
+        onSettled: () => client.invalidateQueries({ queryKey: getListFeedbackQueryKey() }),
       },
     );
   };
 
+  const turnTo = (first: number) => {
+    setOffset(first);
+    setProblem(null);
+  };
+
   const changeFilter = (value: StatusFilter) => {
     setStatus(value);
-    setOffset(0);
+    turnTo(0);
   };
 
   const page = Math.floor(offset / PAGE_SIZE) + 1;
@@ -103,7 +114,7 @@ export default function Feedback() {
                 size="sm"
                 className="h-8 bg-card"
                 disabled={offset === 0 || state === "loading"}
-                onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
+                onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}
               >
                 <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
                 Previous
@@ -113,7 +124,7 @@ export default function Feedback() {
                 size="sm"
                 className="h-8 bg-card"
                 disabled={!canGoNext}
-                onClick={() => setOffset((value) => value + PAGE_SIZE)}
+                onClick={() => turnTo(offset + PAGE_SIZE)}
               >
                 Next
                 <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
@@ -122,9 +133,9 @@ export default function Feedback() {
           </div>
         }
       >
-        {error && (
+        {problem && (
           <div className="border-b p-4">
-            <ErrorState compact title="Status not changed" message={error} />
+            <ErrorState compact {...problem} />
           </div>
         )}
         <NotUpToDate query={list} className="m-4" />

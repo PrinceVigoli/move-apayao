@@ -270,7 +270,10 @@ test("fieldId is a stable DOM id", () => {
 })
 
 test("saveErrorMessage", () => {
-  assert.match(saveErrorMessage({ status: 409 }), /already exists/)
+  assert.equal(
+    saveErrorMessage({ status: 409 }),
+    "A factor set already exists for that effective date. Look in the history: it may be the one that you just saved. If not, pick another date.",
+  )
   assert.equal(saveErrorMessage({ status: 400, data: { error: "Bad date" } }), "Bad date")
   assert.equal(saveErrorMessage(null), "The server did not answer. Check your connection and try again.")
   assert.equal(saveErrorMessage(new Error("x")), "The server did not answer. Check your connection and try again.")

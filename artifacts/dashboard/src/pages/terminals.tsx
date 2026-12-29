@@ -12,7 +12,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { maybeSaved, requestErrorText } from "@/lib/request-error"
+import { maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
@@ -90,6 +90,8 @@ export default function Terminals() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AdminTerminal | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  // A new one whose answer got lost.
+  const [unsure, setUnsure] = useState<FormState | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const terminals = data ?? []
@@ -102,7 +104,9 @@ export default function Terminals() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm(EMPTY_FORM)
+    // Is it in the list, then it was saved. Else nobody types it twice.
+    setForm(unsure && !terminals.some((terminal) => terminal.name === unsure.name.trim()) ? unsure : EMPTY_FORM)
+    setUnsure(null)
     setFormError(null)
     setDialogOpen(true)
   }
@@ -140,7 +144,8 @@ export default function Terminals() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
-        setFormError("It is not sure that the terminal was saved. Close this window and look in the list before you press again.")
+        setUnsure(form)
+        setFormError(`It is not sure that the terminal was saved. ${NEW_NOT_SURE}`)
       },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)
@@ -261,7 +266,6 @@ export default function Terminals() {
         <NotUpToDate
           query={stats}
           title="The trip counts are not up to date"
-          message="The last try to load them did not work. The page keeps trying."
           className="m-4"
         />
         {statsState === "loading" || state === "loading" ? (
@@ -270,12 +274,15 @@ export default function Terminals() {
               <TableSkeletonRows columns={4} rows={3} label="Loading trip counts" />
             </TableBody>
           </Table>
-        ) : statsState === "failed" ? (
+        ) : statsState === "failed" || state === "failed" ? (
           <ErrorState
             className="m-4"
             title="Trip counts could not be loaded"
-            onRetry={() => stats.refetch()}
-            retrying={stats.isFetching}
+            onRetry={() => {
+              void stats.refetch()
+              void refetch()
+            }}
+            retrying={stats.isFetching || isFetching}
           />
         ) : terminals.length === 0 ? (
           <EmptyState compact icon={BarChart3} title="No terminals yet" description="Daily counts appear once a terminal exists." />

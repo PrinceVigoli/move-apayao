@@ -32,8 +32,8 @@ export function positionSourceText(source: FleetDriver["locationSource"]): strin
   return "No position yet"
 }
 
-export function seenText(secondsAgo: number | null): string {
-  return secondsAgo == null ? "never seen" : `seen ${formatLastSeen(secondsAgo)}`
+export function seenText(secondsAgo: number | null, listAge = 0): string {
+  return secondsAgo == null ? "never seen" : `seen ${formatLastSeen(secondsAgo, listAge)}`
 }
 
 /** The line under the Fleet Map title: whose drivers the map shows. */

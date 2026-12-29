@@ -11,7 +11,8 @@
 
 import type { AdminSosLocation } from "@workspace/api-client-react"
 import { maybeSaved } from "./request-error"
-import { callName, moment, placeLine, timeWords } from "./sos-words"
+import { timeWords } from "./dates"
+import { callName, moment, placeLine } from "./sos-words"
 
 export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"

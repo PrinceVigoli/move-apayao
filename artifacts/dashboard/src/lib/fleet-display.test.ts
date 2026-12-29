@@ -33,6 +33,9 @@ test("where a position comes from, and when it was last seen, in words the offic
   assert.equal(positionSourceText(null), "No position yet")
   assert.equal(seenText(20), "seen 20s ago")
   assert.equal(seenText(null), "never seen")
+  // The server counted up to its answer. In a list from ten minutes ago the time has gone on.
+  assert.equal(seenText(20, 600), "seen 10m ago")
+  assert.equal(seenText(null, 600), "never seen")
 })
 
 test("the Fleet Map names the municipal admin's town; provincial roles get no scope line", () => {

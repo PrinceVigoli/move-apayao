@@ -28,6 +28,7 @@ let path: string
 let open: (request: SosActionRequest | null) => void
 let news: string | undefined
 let dialog: Awaited<ReturnType<typeof run>>
+let me: { id: string; name: string }
 const inList = (...items: AdminSos[]) =>
   client.setQueryData(getListActiveSosQueryKey(), { items, serverTime: new Date(SOS_NOW).toISOString() })
 const about = (id: number, action: SosActionRequest["action"]): SosActionRequest => ({ id, action, label: `SOS ${id}` })
@@ -39,17 +40,23 @@ beforeEach(async () => {
   path = "/"
   client = new QueryClient()
   inList(anSos(), anSos({ id: 8, driver: { ...anSos().driver, name: "Ben Agustin" } }))
+  // Each test has a person of its own: what somebody typed stays for them.
+  me = { id: `admin-${++people}`, name: "Rosa Tamayo" }
+  await openPage()
+})
+let people = 0
+async function openPage() {
   dialog = await run(
     () => {
       const [request, setRequest] = useState<SosActionRequest | null>(null)
       open = setRequest
       news = useToast().toasts.map((toast) => `${toast.title}. ${toast.description}`)[0]
-      return SosActionDialog({ request, onClose: () => setRequest(null), me: { id: "admin-1", name: "Rosa Tamayo" } })
+      return SosActionDialog({ request, onClose: () => setRequest(null), me })
     },
     (node) =>
       createElement(QueryClientProvider, { client }, createElement(Router, { hook: () => [path, () => {}] }, node)),
   )
-})
+}
 afterEach(async () => {
   await dialog.end()
   client.clear()
@@ -200,6 +207,33 @@ test("gone back and opened again: the words are still there, but never in anothe
   await ask(about(8, "resolve"))
   assert.deepEqual(view().draft, { result: null, note: "" })
   assert.equal(view().driver, "Ben Agustin")
+})
+
+test("the window sends somebody to another SOS: the words are there after the way back, until the SOS is closed", async () => {
+  await ask(about(7, "resolve"))
+  await type("help_came", "The police came.")
+  await act(async () => view().onBack())
+  await dialog.end()
+  await openPage()
+  await ask(about(7, "resolve"))
+  assert.deepEqual(view().draft, { result: "help_came", note: "The police came." })
+
+  const rosa = me
+  me = { id: "somebody-else", name: "Ben Uy" }
+  await dialog.end()
+  await openPage()
+  await ask(about(7, "resolve"))
+  assert.deepEqual(view().draft, { result: null, note: "" }, "another person signed in")
+
+  me = rosa
+  await dialog.end()
+  await openPage()
+  await ask(about(7, "resolve"))
+  answers = [() => json(200, closed)]
+  await send()
+  assert.deepEqual(sent.at(-1), { status: "resolved", closingResult: "help_came", closingNote: "The police came." })
+  await ask(about(7, "resolve"))
+  assert.deepEqual(view().draft, { result: null, note: "" })
 })
 
 test("the SOS leaves the list while the question is open: the question still says whose it is", async () => {

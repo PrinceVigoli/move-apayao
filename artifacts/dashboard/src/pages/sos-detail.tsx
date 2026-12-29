@@ -30,10 +30,10 @@ import { SosPlaceCard } from "@/components/sos-place-card"
 import { SosStatusBadge } from "@/components/sos-status-badge"
 import { SosSteps } from "@/components/sos-steps"
 import { useAuth } from "@/lib/auth-context"
-import { when } from "@/lib/dates"
+import { timeWords, when } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { SOS_LIST_PATH, SOS_POLL_MS, canResolveSos, feedHealth, parseSosId, type SosAction } from "@/lib/sos"
-import { agoWords, helpNumbers, serverNow, sosFrom, sosLine, sosTown, timeWords } from "@/lib/sos-words"
+import { agoWords, helpNumbers, serverNow, sosFrom, sosLine, sosTown } from "@/lib/sos-words"
 
 const BACK = { href: SOS_LIST_PATH, label: "SOS alerts" }
 
@@ -206,7 +206,11 @@ function SosDetail({ id }: { id: number }) {
                       : "loading"
                 }
                 mayChangeNumbers={emergency.data?.canEdit.includes(town) ?? false}
-                provincePhone={officePhones.data?.items.find((row) => row.area === "province")?.phone ?? null}
+                provincePhone={
+                  loadState(officePhones) === "loading"
+                    ? undefined
+                    : (officePhones.data?.items.find((row) => row.area === "province")?.phone ?? null)
+                }
                 onAct={act}
               />
             )}

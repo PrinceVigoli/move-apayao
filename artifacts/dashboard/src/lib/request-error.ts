@@ -22,6 +22,9 @@ export function failedTitle(error: unknown, no: string, done: string): string {
   return maybeSaved(error) ? `It is not sure that ${done}` : no
 }
 
+/** What to do about a new thing whose answer got lost. Its window must keep what was typed. */
+export const NEW_NOT_SURE = "Close this window and look in the list before you press again. What you typed stays."
+
 /**
  * Why a change did not work, for the person who pressed the button. The
  * server's own sentence wins. Without a status no answer came at all.

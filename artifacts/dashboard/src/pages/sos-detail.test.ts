@@ -157,6 +157,20 @@ test("a town admin tells the provincial office, and gets no way to the ride", as
   assert.doesNotMatch(html, /\/trips|>Close the SOS</)
 })
 
+test("a town admin reads that the number of the provincial office still comes, or that it is not here", async (t) => {
+  const PHONES = getListOfficePhonesQueryKey()
+  const NOT_HERE = "|The number of the provincial office is not here. Use the one that you know.|"
+  const LOADING = "|Loading the number…|"
+  for (const [state, prepare, words, other] of [
+    ["on its way", () => {}, LOADING, NOT_HERE],
+    ["nobody saved it", (client: QueryClient) => client.setQueryData(PHONES, { items: [{ area: "province", phone: null }], canEdit: [] }), NOT_HERE, LOADING],
+    ["the server gave no answer", (client: QueryClient) => failed(client, PHONES), NOT_HERE, LOADING],
+  ] as const) {
+    const { text } = await sosPage(t, read(anSos({ orderedBy: null }), prepare), LUNA)
+    assert.ok(text.includes(words) && !text.includes(other), `${state}: ${text}`)
+  }
+})
+
 test("the driver has no town and no place: the numbers of the province are shown", async (t) => {
   const lost = anSos({ driver: { ...anSos().driver, municipality: null }, latestLocation: null })
   const { html, text } = await sosPage(t, read(lost))

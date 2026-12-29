@@ -276,7 +276,9 @@ export function validateFactorForm(form: FactorFormState, today: string): FormRe
 /** A readable message for a failed save: 409 means the date already has a set. */
 export function saveErrorMessage(error: unknown): string {
   const e = error as { status?: number } | null
-  if (e?.status === 409) return "A factor set already exists for that effective date. Pick another date."
+  if (e?.status === 409) {
+    return "A factor set already exists for that effective date. Look in the history: it may be the one that you just saved. If not, pick another date."
+  }
   return requestErrorText(error)
 }
 

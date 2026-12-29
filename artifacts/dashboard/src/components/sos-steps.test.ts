@@ -181,6 +181,7 @@ test("a town admin calls the provincial office, which closes the SOS", () => {
     text(steps({ mayClose: false })),
     /\|Tell the provincial office\. It closes the SOS\. Until then Wilma can't send a new one\.\|The number of the provincial office is not here\. Use the one that you know\.\|/,
   )
+  assert.match(text(steps({ mayClose: false, provincePhone: undefined })), /can't send a new one\.\|Loading the number…\|/, "not known yet")
 })
 
 const outcome = (sos: ComponentProps<typeof SosOutcome>["sos"]) =>

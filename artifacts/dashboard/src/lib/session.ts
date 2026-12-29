@@ -35,7 +35,7 @@ const LAST_USE_MS = 5_000
  */
 const FIRST_TRY_LIMIT_MS = 12_000
 /**
- * The longest a refresh may take: the one after a try that failed. Not
+ * The longest a refresh may take: the one after a try that got lost. Not
  * shorter: on a very slow line no answer would come in time, and the old cookie
  * would be sent until the server takes it for stolen and ends every session.
  */
@@ -76,7 +76,7 @@ let accessToken: string | null = null
 let expiresAt = 0
 let refreshPromise: Promise<string | null> | null = null
 let stopRefresh = new AbortController()
-/** The last question here got no answer: the line may be very slow, so a refresh now gets more time. */
+/** The last question here got no answer in its time: the line may be very slow, so a refresh now gets more. */
 let lastGotLost = false
 let signOutPromise: Promise<void> | null = null
 /** Whose session this tab works with: the owner of the access token. */
@@ -98,20 +98,26 @@ function apiUrl(path: string): string {
 /** Asks the sign-in part of the server. Rejects when no answer comes; `data` is null when it is no JSON. */
 async function authPost(path: string, body: object, limitMs = ANSWER_LIMIT_MS, stopped?: AbortSignal) {
   const askedAt = Date.now()
-  lastGotLost = true
-  const answer = await limited(async (signal) => {
-    const resp = await fetch(apiUrl(`/api/auth/${path}`), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify(body),
-      signal,
-    })
-    const data = (await resp.json().catch(() => null)) as (Partial<SessionPayload> & { error?: unknown }) | null
-    return { status: resp.status, data, askedAt }
-  }, limitMs, stopped)
-  lastGotLost = false
-  return answer
+  try {
+    const answer = await limited(async (signal) => {
+      const resp = await fetch(apiUrl(`/api/auth/${path}`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+        signal,
+      })
+      const data = (await resp.json().catch(() => null)) as (Partial<SessionPayload> & { error?: unknown }) | null
+      return { status: resp.status, data, askedAt }
+    }, limitMs, stopped)
+    lastGotLost = false
+    return answer
+  } catch (error) {
+    // One that fails at once says nothing about a slow line: after a sleep the
+    // Wi-Fi is often away for a moment.
+    if (Date.now() - askedAt >= limitMs) lastGotLost = true
+    throw error
+  }
 }
 
 /** The token lives from the moment the server made it. When that was is not known, only that it was not before `askedAt`. */

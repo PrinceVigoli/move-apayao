@@ -243,7 +243,9 @@ export function EtrikeStopsEditor({
     setReloading(true)
     try {
       await queryClient.refetchQueries({ queryKey: listKey })
-      const latest = queryClient.getQueryData<AdminListEtrikeRoutesResponse>(listKey)?.routes.find((r) => r.id === route.id)
+      const list = queryClient.getQueryState<AdminListEtrikeRoutesResponse>(listKey)
+      // After a failed try the list still holds the stops from before.
+      const latest = list?.status === "success" ? list.data?.routes.find((r) => r.id === route.id) : undefined
       if (latest) {
         loadRoute(latest)
         setNotice(null)

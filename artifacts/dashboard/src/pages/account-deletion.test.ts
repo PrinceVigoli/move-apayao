@@ -1,65 +1,128 @@
 import { elementsIn, textOf } from "../test-support/render"
 import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
-import test from "node:test"
+import test, { type TestContext } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { getListAccountDeletionRequestsQueryKey } from "@workspace/api-client-react"
 import { ErrorState } from "../components/query-state"
+import { useToast } from "../hooks/use-toast"
 
-const LIST = getListAccountDeletionRequestsQueryKey({ status: "pending", limit: 50, offset: 0 })
-const requests = {
-  requests: [{ reference: "r1", name: "Rosa Cruz", email: "rosa@example.ph", role: "passenger", status: "pending", requestedAt: "2026-12-28T01:00:00.000Z" }],
-  limit: 50,
-  offset: 0,
+const NO_ANSWER = "The server did not answer. Check your connection and try again."
+
+/** The page with the requests of Rosa and Joel, and a server that keeps what it is told. */
+async function openPage(t: TestContext) {
+  const rows = [["r1", "Rosa Cruz"], ["r2", "Joel Malana"]].map(([reference, name]) => ({ reference: reference!, name: name!, email: `${reference}@example.ph`, role: "passenger", status: "pending", requestedAt: "2026-12-28T01:00:00.000Z" }))
+  const sent: unknown[] = []
+  const server = { losesAnswers: false, isAway: false }
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
+    if (server.isAway) throw new TypeError("Failed to fetch")
+    const at = new URL(url, "https://x")
+    if (init.method !== "PATCH") return Response.json({ requests: rows.filter((row) => row.status === at.searchParams.get("status")), limit: 50, offset: 0 })
+    const body = JSON.parse(String(init.body))
+    sent.push(body)
+    const row = rows.find((one) => at.pathname.endsWith(one.reference))!
+    if (row.status !== "completed") row.status = body.action === "complete" ? "completed" : "reviewing"
+    if (server.losesAnswers) throw new TypeError("Failed to fetch")
+    return Response.json({ request: row })
+  })
+  const { default: AccountDeletion } = await import("./account-deletion")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
+  const page = await run(() => AccountDeletion(), (node: ReactNode) => createElement(QueryClientProvider, { client }, node))
+  const corner = await run(() => {
+    const [message] = useToast().toasts
+    return message ? `${message.title}: ${message.description}` : null
+  })
+  t.after(async () => {
+    for (const end of [corner.end, page.end]) await end()
+    client.clear()
+  })
+  const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+  await settle()
+  const all = () => elementsIn(page.tree())
+  const request = (name: string) => all().find((el) => el.type === "section" && textOf(el).includes(name))
+  const happens = async (work: () => void) => {
+    await act(async () => work())
+    await settle()
+  }
+  return {
+    sent,
+    server,
+    rows,
+    text: () => textOf(page.tree()),
+    message: () => corner.tree(),
+    names: () => all().filter((el) => el.type === "h3").map((el) => textOf(el).split(" · ")[0]),
+    press: (words: string, name: string) =>
+      happens(elementsIn(request(name)).find((el) => el.props.onClick !== undefined && textOf(el).includes(words))!.props.onClick as () => void),
+    change: (match: (props: Record<string, unknown>) => boolean, target: object) =>
+      happens(() => (all().find((el) => match(el.props))!.props.onChange as (event: unknown) => void)({ target })),
+    look: (status: string) =>
+      happens(() => ((all().find((el) => el.props.toolbar !== undefined)!.props.toolbar as { props: { onValueChange: (value: string) => void } }).props.onValueChange)(status)),
+    /** What went wrong, in whose request it stands and which button is above it. */
+    problems: () =>
+      all().filter((el) => el.type === ErrorState).map((box) => {
+        const section = all().find((el) => el.type === "section" && elementsIn(el).includes(box))
+        const parts = elementsIn(section)
+        const before = parts.slice(0, parts.indexOf(box)).findLast((el) => el.props.onClick !== undefined)
+        const after = parts.slice(parts.indexOf(box)).find((el) => el.props.onClick !== undefined)
+        return [section && textOf(parts.find((el) => el.type === "h3")).split(" · ")[0], box.props.title, box.props.message, before && textOf(before), after && textOf(after)]
+      }),
+  }
 }
 
 test("a legal reason that is too short is said on the page, before anything is sent", async (t) => {
-  const { default: AccountDeletion } = await import("./account-deletion")
-  const sent: unknown[] = []
-  globalThis.fetch = (async (_: unknown, init: RequestInit = {}) => {
-    if (init.body) sent.push(JSON.parse(String(init.body)))
-    return new Response(JSON.stringify({ requests: [] }), { status: 200, headers: { "content-type": "application/json" } })
-  }) as typeof fetch
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
-  client.setQueryData(LIST, requests)
-  const page = await run(() => AccountDeletion(), (node: ReactNode) => createElement(QueryClientProvider, { client }, node))
-  t.after(async () => {
-    await page.end()
-    client.clear()
-  })
-  const all = () => elementsIn(page.tree())
-  const press = (words: string) =>
-    act(async () => (all().find((one) => one.props.onClick && textOf(one).includes(words))!.props.onClick as () => void)())
-  const change = (match: (props: Record<string, unknown>) => boolean, target: object) =>
-    act(async () => (all().find((one) => match(one.props))!.props.onChange as (event: unknown) => void)({ target }))
-  /** What went wrong, and where it stands: right above the button that was pressed, or above the whole list. */
-  const problem = () => {
-    const parts = all()
-    const at = parts.findIndex((one) => one.type === ErrorState)
-    const next = parts.slice(at).find((one) => one.props.onClick)
-    return at < 0 ? null : [parts[at]!.props.title, parts[at]!.props.message, next && textOf(next)]
-  }
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Rosa Cruz")
+  assert.match(page.text(), /If you write a reason: at least 20 letters\./)
+  await page.change((props) => props.id === "deletion-r1-reason", { value: " Tax law " })
+  await page.change((props) => props.type === "checkbox", { checked: true })
+  await page.press("Delete the personal data for good", "Rosa Cruz")
+  assert.deepEqual(page.problems(), [["Rosa Cruz", "The request of Rosa Cruz could not be updated", "Write the legal reason in at least 20 letters.", "Review permanent deletion", "Delete the personal data for good"]])
+  assert.deepEqual(page.sent, [])
 
-  await press("Review permanent deletion")
-  assert.match(textOf(page.tree()), /If you write a reason: at least 20 letters\./)
-  await change((props) => props.id === "deletion-r1-reason", { value: " Tax law " })
-  await change((props) => props.type === "checkbox", { checked: true })
-  await press("Delete the personal data for good")
-  assert.deepEqual(problem(), ["The request could not be updated", "Write the legal reason in at least 20 letters.", "Delete the personal data for good"])
-  assert.deepEqual(sent, [])
+  await page.change((props) => props.id === "deletion-r1-reason", { value: "The tax law asks for the ride receipts." })
+  await page.press("Delete the personal data for good", "Rosa Cruz")
+  assert.deepEqual(page.sent, [{ action: "complete", confirmDeletion: true, retentionReason: "The tax law asks for the ride receipts." }])
+  assert.deepEqual([page.problems(), page.names()], [[], ["Joel Malana"]])
+  assert.equal(page.message(), "Personal data deleted: You find Rosa Cruz under “Completed” now.")
+})
 
-  await change((props) => props.id === "deletion-r1-reason", { value: "The tax law asks for the ride receipts." })
-  await press("Delete the personal data for good")
-  assert.deepEqual(sent, [{ action: "complete", confirmDeletion: true, retentionReason: "The tax law asks for the ride receipts." }])
-  assert.equal(problem(), null)
+test("a problem with one request never stands in the request of somebody else", async (t) => {
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Rosa Cruz")
+  await page.change((props) => props.id === "deletion-r1-reason", { value: "The tax law asks for the ride receipts." })
+  page.server.isAway = true
+  await page.press("Mark as reviewing", "Joel Malana")
+  assert.deepEqual(page.problems(), [["Joel Malana", "It is not sure that the request of Joel Malana was updated", NO_ANSWER, "Review permanent deletion", undefined]])
 
-  // The answer is lost: it can be done all the same.
-  globalThis.fetch = (async () => { throw new TypeError("Failed to fetch") }) as typeof fetch
-  await act(async () => {
-    client.setQueryData(LIST, requests)
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  })
-  await press("Mark as reviewing")
-  assert.deepEqual(problem(), ["It is not sure that the request was updated", "The server did not answer. Check your connection and try again.", "Mark as reviewing"])
+  // It works at the second try, and what is typed for Rosa stays.
+  page.server.isAway = false
+  await page.press("Mark as reviewing", "Joel Malana")
+  assert.deepEqual([page.problems(), page.names()], [[], ["Rosa Cruz"]])
+  assert.equal(page.message(), "Marked as reviewing: You find Joel Malana under “Reviewing” now.")
+  assert.match(page.text(), /This removes for good/, "her request is still open")
+})
+
+test("somebody else was faster: the page says where the request is now", async (t) => {
+  const page = await openPage(t)
+  page.rows[1]!.status = "completed"
+  await page.press("Mark as reviewing", "Joel Malana")
+  assert.equal(page.message(), "Personal data deleted: You find Joel Malana under “Completed” now.")
+
+  page.rows[0]!.status = "completed"
+  page.server.losesAnswers = true
+  await page.press("Mark as reviewing", "Rosa Cruz")
+  assert.match(page.text(), /The request of Rosa Cruz is not in this list any more\. Look under “Reviewing” or “Completed”\./)
+})
+
+test("an account is deleted, but the answer gets lost: the list is read again and says where to look", async (t) => {
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Rosa Cruz")
+  await page.change((props) => props.type === "checkbox", { checked: true })
+  page.server.losesAnswers = true
+  await page.press("Delete the personal data for good", "Rosa Cruz")
+  assert.deepEqual([page.problems(), page.names()], [[], ["Joel Malana"]])
+  assert.match(page.text(), /The request of Rosa Cruz is not in this list any more\. Look under “Completed”\./)
+  await page.look("completed")
+  assert.deepEqual(page.names(), ["Rosa Cruz"])
+  assert.doesNotMatch(page.text(), /not in this list/)
 })

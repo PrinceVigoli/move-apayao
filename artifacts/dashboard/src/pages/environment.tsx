@@ -273,12 +273,15 @@ function AddFactorSet({
             description: `In effect from ${day(res.set.effectiveFrom)}.`,
           })
         },
-        onError: (error) =>
+        onError: (error) => {
+          // Without an answer it may be saved: the history shows it then.
+          void queryClient.invalidateQueries({ queryKey: getListEnvironmentalFactorSetsQueryKey() })
           toast({
             title: failedTitle(error, "Could not save", "the factor set was saved"),
             description: saveErrorMessage(error),
             variant: "destructive",
-          }),
+          })
+        },
         onSettled: () => {
           inFlight.current = false
         },

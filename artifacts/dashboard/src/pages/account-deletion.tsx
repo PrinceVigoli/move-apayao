@@ -15,6 +15,7 @@ import { FilterChips } from "@/components/filter-chips"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
+import { useToast } from "@/hooks/use-toast"
 import { dateTime, day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { failedTitle, requestErrorText } from "@/lib/request-error"
@@ -24,7 +25,8 @@ type RequestStatus = "pending" | "reviewing" | "completed"
 const PAGE_SIZE = 50
 /** The server takes no shorter one. */
 const REASON_MIN_LETTERS = 20
-const NOT_UPDATED = "The request could not be updated"
+
+type Action = "review" | "complete"
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "pending", label: "Pending" },
@@ -53,13 +55,25 @@ export default function AccountDeletion() {
   const [reason, setReason] = useState("")
   const [until, setUntil] = useState("")
   const [confirmed, setConfirmed] = useState(false)
-  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null)
+  /** What did not work, for whose request and after which button. */
+  const [problem, setProblem] = useState<{ item: AccountDeletionAdminItem; action: Action; title: string; message: string } | null>(null)
+  const { toast } = useToast()
 
-  function act(item: AccountDeletionAdminItem, action: "review" | "complete") {
+  /** Opens the request of one person with nothing typed, or closes the open one. */
+  function open(item: AccountDeletionAdminItem | null) {
+    setSelected(item)
+    setReason("")
+    setUntil("")
+    setConfirmed(false)
+    setProblem(null)
+  }
+
+  function act(item: AccountDeletionAdminItem, action: Action) {
     if (action === "complete" && !confirmed) return
+    const no = `The request of ${item.name} could not be updated`
     const why = reason.trim()
     if (action === "complete" && why && why.length < REASON_MIN_LETTERS) {
-      setProblem({ title: NOT_UPDATED, message: `Write the legal reason in at least ${REASON_MIN_LETTERS} letters.` })
+      setProblem({ item, action, title: no, message: `Write the legal reason in at least ${REASON_MIN_LETTERS} letters.` })
       return
     }
     setProblem(null)
@@ -78,34 +92,43 @@ export default function AccountDeletion() {
         },
       },
       {
-        onSuccess: () => {
-          setSelected(null)
-          setReason("")
-          setUntil("")
-          setConfirmed(false)
-          query.refetch()
+        onSuccess: ({ request }) => {
+          if (selected?.reference === item.reference) open(null)
+          // Not what was asked for but what is true: somebody else can have been faster.
+          const [title, list] = request.status === "completed" ? ["Personal data deleted", "Completed"] : ["Marked as reviewing", "Reviewing"]
+          toast({ title, description: `You find ${item.name} under “${list}” now.` })
         },
         onError: (error) =>
           setProblem({
-            title: failedTitle(error, NOT_UPDATED, "the request was updated"),
+            item,
+            action,
+            title: failedTitle(error, no, `the request of ${item.name} was updated`),
             message: requestErrorText(error),
           }),
+        // Also after an error: a change without an answer may be done.
+        onSettled: () => void query.refetch(),
       },
     )
   }
 
   function changeStatus(value: RequestStatus) {
     setStatus(value)
-    setOffset(0)
-    setSelected(null)
+    turnTo(0)
+  }
+
+  function turnTo(first: number) {
+    setOffset(first)
+    open(null)
   }
 
   const requests = query.data?.requests ?? []
   const state = loadState(query)
   const page = Math.floor(offset / PAGE_SIZE) + 1
-  const problemBox = problem && <ErrorState compact {...problem} />
-  /** The open request is long: a message above the list would be out of sight for who presses its button. */
-  const openHere = requests.some((item) => item.reference === selected?.reference)
+  /** Right at the button that was pressed: the list is long, and no other person's button may be near. */
+  const problemAt = (item: AccountDeletionAdminItem, action: Action) =>
+    problem?.item.reference === item.reference && problem.action === action && <ErrorState compact title={problem.title} message={problem.message} />
+  /** Its answer got lost, but the newest list shows that it was done. */
+  const isGone = problem && state === "ready" && !requests.some((item) => item.reference === problem.item.reference)
 
   return (
     <div className="space-y-6">
@@ -149,7 +172,7 @@ export default function AccountDeletion() {
                 variant="outline"
                 size="sm"
                 disabled={offset === 0 || state === "loading"}
-                onClick={() => setOffset((n) => Math.max(0, n - PAGE_SIZE))}
+                onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}
               >
                 <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
                 Previous
@@ -158,7 +181,7 @@ export default function AccountDeletion() {
                 variant="outline"
                 size="sm"
                 disabled={requests.length < PAGE_SIZE}
-                onClick={() => setOffset((n) => n + PAGE_SIZE)}
+                onClick={() => turnTo(offset + PAGE_SIZE)}
               >
                 Next
                 <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
@@ -168,7 +191,12 @@ export default function AccountDeletion() {
         }
       >
         <div className="space-y-4">
-          {!openHere && problemBox}
+          {isGone && (
+            <p role="status" className="rounded-lg border bg-surface-sunken p-3 text-sm">
+              The request of {problem.item.name} is not in this list any more. Look under{" "}
+              {problem.action === "review" ? "“Reviewing” or “Completed”" : "“Completed”"}.
+            </p>
+          )}
           <NotUpToDate query={query} />
           {state === "loading" ? (
             <LoadingState label="Loading account deletion requests" rows={3} />
@@ -262,18 +290,13 @@ export default function AccountDeletion() {
                             disabled={mutation.isPending}
                             variant="destructive"
                             aria-expanded={isOpen}
-                            onClick={() => {
-                              setSelected(item)
-                              setReason("")
-                              setUntil("")
-                              setConfirmed(false)
-                              setProblem(null)
-                            }}
+                            onClick={() => open(item)}
                           >
                             Review permanent deletion
                           </Button>
                         </div>
                       )}
+                      {problemAt(item, "review")}
 
                       {isOpen && (
                         <div className="space-y-4 border-t pt-4 text-sm">
@@ -332,7 +355,7 @@ export default function AccountDeletion() {
                               keep and why. I approve that the personal data of this account is deleted for good.
                             </span>
                           </label>
-                          {problemBox}
+                          {problemAt(item, "complete")}
                           <div className="flex flex-wrap gap-2">
                             <Button
                               variant="destructive"
@@ -342,7 +365,7 @@ export default function AccountDeletion() {
                               {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                               {mutation.isPending ? "Deleting…" : "Delete the personal data for good"}
                             </Button>
-                            <Button variant="outline" disabled={mutation.isPending} onClick={() => setSelected(null)}>
+                            <Button variant="outline" disabled={mutation.isPending} onClick={() => open(null)}>
                               Close
                             </Button>
                           </div>

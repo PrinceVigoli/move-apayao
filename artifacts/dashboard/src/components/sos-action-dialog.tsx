@@ -32,6 +32,11 @@ interface Draft {
   note: string
 }
 const NOTHING_TYPED: Draft = { result: null, note: "" }
+/**
+ * What each admin typed to close an SOS, until it is closed. The window itself
+ * sends people away when another driver needs help.
+ */
+const typed = new Map<string, Draft>()
 
 /** The server's limit. */
 const NOTE_MAX = 300
@@ -64,6 +69,7 @@ export function SosActionDialog({
   // What was asked last stays while the window fades out, so that its words do not vanish first.
   const [shown, setShown] = useState<{ request: SosActionRequest; driver: string | null } | null>(null)
   const [draft, setDraft] = useState(NOTHING_TYPED)
+  const mine = (id: number) => `${me?.id} ${id}`
   const [problem, setProblem] = useState<Problem | null>(null)
   const [sending, setSending] = useState(false)
   const [taken, setTaken] = useState<{ title: string; phone: string | null } | null>(null)
@@ -75,7 +81,7 @@ export function SosActionDialog({
     setShown({ request, driver: cachedSos(queryClient, request.id)?.driver.name ?? null })
     setProblem(null)
     setTaken(null)
-    if (request.id !== shown?.request.id) setDraft(NOTHING_TYPED)
+    setDraft(typed.get(mine(request.id)) ?? NOTHING_TYPED)
   }
 
   // The pressed button is gone: the keyboard goes on at the number.
@@ -107,6 +113,7 @@ export function SosActionDialog({
       else setTaken({ title: result.copy.title, phone: cachedSos(queryClient, id)?.driver.phone ?? null })
       return
     }
+    if (result.ok) typed.delete(mine(id))
     toast(result.copy)
     onClose()
   }
@@ -156,7 +163,10 @@ export function SosActionDialog({
             anotherWaits={anotherWaits(queryClient, shown.request.id)}
             noPhone={cachedSos(queryClient, shown.request.id)?.driver.phone === null}
             draft={draft}
-            onDraft={setDraft}
+            onDraft={(next) => {
+              setDraft(next)
+              typed.set(mine(shown.request.id), next)
+            }}
             sending={sending}
             problem={problem}
             onSend={() => void send()}

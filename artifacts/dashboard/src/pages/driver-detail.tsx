@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, LoadingState, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { cancelActorLabel } from "@/lib/cancellation"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
@@ -84,10 +84,11 @@ export default function DriverDetail() {
   }
   const { user } = useAuth()
   const provincial = isProvincialAdmin(user?.role)
-  const { data, isLoading, isError, isFetching, error, refetch } = useGetAdminDriver(id, {
+  const query = useGetAdminDriver(id, {
     // Audited for a municipal admin: no focus or remount refetch (D-I2).
     query: { queryKey: getGetAdminDriverQueryKey(id), enabled: id !== "", ...AUDITED_READ_QUERY_OPTIONS },
   })
+  const { data, isLoading, isFetching, error, refetch } = query
 
   const [approval, setApproval] = useState<ApprovalRequest | null>(null)
   const [municipalityEdit, setMunicipalityEdit] = useState<MunicipalityTarget | null>(null)
@@ -108,7 +109,8 @@ export default function DriverDetail() {
   }
 
   const status = (error as { status?: number } | null)?.status
-  if (!id || isError || !data) {
+  // Without internet the page stays, with the phone number and what is typed in an open window.
+  if (!id || !data || status === 403 || status === 404) {
     const notFound = status === 404 || !id
     return (
       <div className="space-y-6">
@@ -217,6 +219,8 @@ export default function DriverDetail() {
           </>
         }
       />
+
+      <NotUpToDate query={query} title="This page is not up to date" keepsTrying={false} />
 
       <Tabs defaultValue="overview" className="space-y-6">
         <TabsList aria-label="Driver sections">

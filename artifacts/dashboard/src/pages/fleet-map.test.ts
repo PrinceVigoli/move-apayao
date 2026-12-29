@@ -68,6 +68,7 @@ test("positions that are not updating any more are not called live", async (t) =
   })
   assert.match(old, /Rosa Tamayo/)
   assert.match(old, /Not updating · last update/)
+  assert.match(old, /seen 5m ago/, "20 seconds before a list that is five minutes old")
   assert.doesNotMatch(old, /Live · updated/)
 })
 

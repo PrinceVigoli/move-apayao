@@ -11,7 +11,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { maybeSaved, requestErrorText } from "@/lib/request-error"
+import { maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
@@ -105,6 +105,8 @@ export default function ChargingStations() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ChargingStation | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  // A new one whose answer got lost.
+  const [unsure, setUnsure] = useState<FormState | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const stations = data ?? []
@@ -114,7 +116,9 @@ export default function ChargingStations() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm(EMPTY_FORM)
+    // Is it in the list, then it was saved. Else nobody types it twice.
+    setForm(unsure && !stations.some((station) => station.name === unsure.name.trim()) ? unsure : EMPTY_FORM)
+    setUnsure(null)
     setFormError(null)
     setDialogOpen(true)
   }
@@ -170,7 +174,8 @@ export default function ChargingStations() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
-        setFormError("It is not sure that the station was saved. Close this window and look in the list before you press again.")
+        setUnsure(form)
+        setFormError(`It is not sure that the station was saved. ${NEW_NOT_SURE}`)
       },
     }
     if (editing) updateMutation.mutate({ id: editing.id, data: body }, callbacks)

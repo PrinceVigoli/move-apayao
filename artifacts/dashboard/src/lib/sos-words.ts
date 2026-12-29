@@ -14,7 +14,7 @@ import {
   type SosClosingResult,
   type SosTrailPoint,
 } from "@workspace/api-client-react"
-import { clock, dateTime, day, when } from "./dates"
+import { clock, dateTime, day, timeWords, when } from "./dates"
 import { spacedPhone } from "./office-phone"
 import { serviceClassLabel } from "./service-class"
 import { formatCoordinates, mapLink } from "./trip-chat"
@@ -65,11 +65,6 @@ export function agoWords(seconds: number): string {
   if (hours >= 24) return `${counted(Math.floor(hours / 24), "day")} ago`
   const rest = minutes % 60
   return `${counted(hours, "hour")}${rest ? ` ${counted(rest, "minute")}` : ""} ago`
-}
-
-/** "6:05 PM", with the day in front when it was not today. */
-export function timeWords(value: string | Date, now: Date): string {
-  return day(value) === day(now) ? clock(value) : dateTime(value)
 }
 
 /** " at 6:07 PM", " on 27 Dec 2026, 6:07 PM", or nothing when the time is not known. */

@@ -50,13 +50,15 @@ export function DriverMunicipalityDialog({
 
   const mutation = useUpdateDriverMunicipality({
     mutation: {
-      onSuccess: async (data) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(data.userId) }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
+      // Also after an error: a change without an answer may be saved. The
+      // window does not wait for the lists: on a slow line that takes long.
+      onSettled: (_data, _error, { id }) => {
+        void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
+        void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(id) })
+        void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
+      },
+      onSuccess: (data) => {
         toast({ title: "Municipality updated", description: `Driver is now registered in ${data.municipality}.` })
         onClose()
       },

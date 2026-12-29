@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useLocation, useSearch } from "wouter"
 import { AlertTriangle, Bell, Loader2 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
@@ -18,7 +18,12 @@ export default function Login() {
   const [, navigate] = useLocation()
   // `?next=` keeps a deep link (e.g. an SOS) across sign-in; same-dashboard paths only.
   const search = useSearch()
-  const { signIn } = useAuth()
+  const { signIn, isAuthenticated } = useAuth()
+
+  // Signed in here or in another tab: the pages open, and with them the alarm.
+  useEffect(() => {
+    if (isAuthenticated) navigate(returnPathAfterLogin(search), { replace: true })
+  }, [isAuthenticated, navigate, search])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -33,13 +38,7 @@ export default function Login() {
     const { error } = await signIn(identifier, password)
 
     setIsSubmitting(false)
-
-    if (error) {
-      setError(error)
-      return
-    }
-
-    navigate(returnPathAfterLogin(search))
+    setError(error)
   }
 
   return (

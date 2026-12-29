@@ -132,8 +132,8 @@ export function SosSteps({
   help: readonly HelpNumber[] | "loading" | "failed"
   /** This admin can save the missing numbers of `town`. */
   mayChangeNumbers: boolean
-  /** The number of the provincial office, for a town admin. */
-  provincePhone: string | null
+  /** The number of the provincial office, for a town admin. Undefined while it loads. */
+  provincePhone: string | null | undefined
   onAct: (action: SosAction) => void
 }) {
   const name = callName(sos.driver.name)
@@ -235,8 +235,10 @@ export function SosSteps({
               <p>{`Tell the provincial office. It closes the SOS. ${whyClose}`}</p>
               {provincePhone ? (
                 <CallRow whom="the provincial office" label="Provincial office" phone={provincePhone} />
-              ) : (
+              ) : provincePhone === null ? (
                 <p>The number of the provincial office is not here. Use the one that you know.</p>
+              ) : (
+                <p className="text-sm text-muted-foreground">Loading the number…</p>
               )}
             </>
           )}

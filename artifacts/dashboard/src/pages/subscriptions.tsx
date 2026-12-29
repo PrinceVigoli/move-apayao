@@ -46,6 +46,7 @@ export default function Subscriptions() {
   const [selectedUserId, setSelectedUserId] = useState<string>("")
   const [selectedPlan, setSelectedPlan] = useState<string>("premium_monthly")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null)
   const [userPickerOpen, setUserPickerOpen] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
@@ -81,6 +82,7 @@ export default function Subscriptions() {
 
   const openCreate = () => {
     setUserError(null)
+    setProblem(null)
     setIsCreateOpen(true)
   }
 
@@ -90,6 +92,7 @@ export default function Subscriptions() {
       return
     }
     setUserError(null)
+    setProblem(null)
 
     createMutation.mutate({
       data: { userId: selectedUserId, plan: selectedPlan }
@@ -101,13 +104,12 @@ export default function Subscriptions() {
         toast({ title: "Subscription created", description: "The plan is now listed below." })
       },
       onError: (error) => {
-        toast({
+        // In the window, where it stays: a second press ends the plan that is there and makes another one.
+        setProblem({
           title: failedTitle(error, "Could not create subscription", "the plan was made"),
-          // A second press ends the plan that is there and makes another one.
-          description: maybeSaved(error)
+          message: maybeSaved(error)
             ? "Close this window and look in the list before you press again."
             : requestErrorText(error),
-          variant: "destructive",
         })
         refetch()
       }
@@ -180,7 +182,9 @@ export default function Subscriptions() {
                   <Command>
                     <CommandInput placeholder="Name or email…" />
                     <CommandList>
-                      <CommandEmpty>No user matches.</CommandEmpty>
+                      <CommandEmpty>
+                        {userList.data ? "No user matches." : "The users could not be loaded. The page keeps trying."}
+                      </CommandEmpty>
                       <CommandGroup>
                         {users.map(u => (
                           <CommandItem
@@ -228,6 +232,7 @@ export default function Subscriptions() {
               </Select>
             </div>
           </div>
+          {problem && <ErrorState compact {...problem} />}
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
             <Button onClick={handleCreate} disabled={createMutation.isPending}>

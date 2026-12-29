@@ -161,6 +161,24 @@ test("a very slow line: the second question has 45 seconds, or no answer would e
   }
 })
 
+test("after a sleep the Wi-Fi is away for a moment: the question after that is still given up after 12 seconds", async () => {
+  const tab = await openTab()
+  answers.refresh = noConnection
+  await assert.rejects(tab.getAccessToken())
+  answers.refresh = noAnswer
+  const waiting = assert.rejects(tab.getAccessToken(), /Could not reach the server\./)
+  mock.timers.tick(12_000)
+  await waiting
+
+  // Now the line is known to be slow, also when it breaks once more.
+  answers.refresh = noConnection
+  await assert.rejects(tab.getAccessToken())
+  answers.refresh = answerAfter(44, "token-2")
+  const slow = tab.getAccessToken()
+  mock.timers.tick(44_000)
+  assert.equal(await slow, "token-2")
+})
+
 test("many requests at once share one renewal, also when it fails", async () => {
   const tab = await openTab()
   answers.refresh = noConnection

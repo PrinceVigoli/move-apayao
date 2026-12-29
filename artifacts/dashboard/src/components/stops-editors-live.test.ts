@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, test } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import type { AdminEtrikeRoute, AdminFixedLoopServiceResponse } from "@workspace/api-client-react"
+import { useAdminListEtrikeRoutes, type AdminEtrikeRoute, type AdminFixedLoopServiceResponse } from "@workspace/api-client-react"
 
 const NOT_SURE =
   "It is not sure that the stops were saved: The server did not answer. What you typed is still here: check your connection and save again. If the page then says that the stops were changed, that was probably your first save."
@@ -66,10 +66,15 @@ const nothing = () => {}
 async function saveIn(kind: "e-jeep" | "e-trike") {
   const { EjeepStopsEditor } = await import("./ejeep-stops-editor")
   const { EtrikeStopsEditor } = await import("./etrike-stops-editor")
-  const { ErrorState } = await import("./query-state")
+  const { ErrorState, NotUpToDate } = await import("./query-state")
   const { useToast } = await import("../hooks/use-toast")
+  const Etrike = () => {
+    // As on the page, the list of all routes is open behind the editor.
+    useAdminListEtrikeRoutes()
+    return EtrikeStopsEditor({ route: { ...etrike, stopsVersion: changed ? 5 : 4 }, onDirtyChange: nothing })
+  }
   const view = await run(
-    () => (kind === "e-jeep" ? EjeepStopsEditor() : EtrikeStopsEditor({ route: { ...etrike, stopsVersion: changed ? 5 : 4 }, onDirtyChange: nothing })),
+    kind === "e-jeep" ? () => EjeepStopsEditor() : Etrike,
     (node: ReactNode) => createElement(QueryClientProvider, { client }, node),
   )
   const messages = await run(() => {
@@ -84,12 +89,15 @@ async function saveIn(kind: "e-jeep" | "e-trike") {
     await act(async () => (button.props.onClick as () => void)())
     await settle()
   }
-  const saveButtons = () => parts().filter((part) => part.props.onClick !== undefined && textOf(part) === "Save changes")
+  const buttons = (words: string) => parts().filter((part) => part.props.onClick !== undefined && textOf(part) === words)
+  const saveButtons = () => buttons("Save changes")
   // One part holds all the e-jeep stops of a direction; each e-trike stop is a part of its own.
-  const { stops, onRename } = parts().find((part) => part.props.onRename !== undefined)!.props as {
-    stops?: unknown[]
+  const list = () => parts().find((part) => part.props.onRename !== undefined)!.props as {
+    stops?: { name: string }[]
+    stop?: { name: string }
     onRename: (...change: unknown[]) => void
   }
+  const { stops, onRename } = list()
   await act(async () => onRename(...(stops ? [stops[0]] : []), "Pudtol Public Market"))
   await press(saveButtons()[0]!)
   await press(saveButtons()[1]!)
@@ -102,6 +110,15 @@ async function saveIn(kind: "e-jeep" | "e-trike") {
     async again() {
       await press(saveButtons()[0]!)
       return textOf(view.tree())
+    },
+    async loadLatest() {
+      await press(buttons(kind === "e-jeep" ? "Reload latest stops" : "Load latest")[0]!)
+      const old = parts().find((part) => part.type === NotUpToDate)
+      return {
+        first: (list().stops?.[0] ?? list().stop)?.name,
+        message: messages.tree(),
+        old: old && elementsIn(NotUpToDate(old.props as never))[0]?.props.message,
+      }
     },
   }
 }
@@ -123,6 +140,20 @@ for (const kind of ["e-jeep", "e-trike"] as const) {
     assert.match(text, /stops were changed after you opened them/)
     assert.match(text, /The stops have just been changed\. Saving will be refused; (re)?load the latest stops instead\./)
     assert.doesNotMatch(text, /another admin/i)
+  })
+
+  test(`${kind}: the newest stops can't be loaded after a refused save: what was typed stays`, async () => {
+    save = () => Response.json({ error: "Stops changed", code: "STOPS_VERSION_CONFLICT" }, { status: 409 })
+    const page = await saveIn(kind)
+    instead = () => Promise.reject(new TypeError("Failed to fetch"))
+    const failed = await page.loadLatest()
+    assert.equal(failed.first, "Pudtol Public Market")
+    assert.equal(failed.message, `Could not ${kind === "e-jeep" ? "reload the stops" : "load the latest stops"}: Try again in a moment.`)
+    // They can't be saved over the newer stops: no line may say that the work can go on.
+    if (kind === "e-jeep") assert.equal(failed.old, "The page keeps trying.")
+
+    instead = null
+    assert.equal((await page.loadLatest()).first, "Pudtol Market")
   })
 
   test(`${kind}: a fault on the server is said in plain words, and that the stops can be saved all the same`, async () => {

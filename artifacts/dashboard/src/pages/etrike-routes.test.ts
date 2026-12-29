@@ -2,44 +2,60 @@ import { elementsIn, textOf } from "../test-support/render"
 import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { act, createElement } from "react"
+import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { useToast } from "../hooks/use-toast"
+import { PageHeader } from "../components/page-header"
+import { ErrorState, NotUpToDate } from "../components/query-state"
+import { Dialog } from "../components/ui/dialog"
 
 test("a new route is saved, but the answer gets lost: a second press would make another one", async (t) => {
   const saved: { name: string }[] = []
   let answer = (): Response => { throw new TypeError("Failed to fetch") }
   let read = 0
+  let routes: object[] = []
+  const asked = t.mock.fn(() => true)
+  Object.assign(window, { confirm: asked })
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) => {
     if (init.method === "POST") {
       saved.push(JSON.parse(String(init.body)))
       return answer()
     }
     read++
-    return Response.json({ routes: [] })
+    return Response.json({ routes })
   })
   const { default: EtrikeRoutes } = await import("./etrike-routes")
   const { EtrikeRouteFields } = await import("../components/etrike-route-panels")
   const { RouteMapPicker } = await import("../components/route-map-picker")
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
   const page = await run(() => EtrikeRoutes(), (node) => createElement(QueryClientProvider, { client }, node))
-  const messages = await run(() => useToast().toasts[0]?.title ?? null)
   t.after(async () => {
-    for (const end of [messages.end, page.end]) await end()
+    await page.end()
     client.clear()
   })
   const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
   const parts = () => elementsIn(page.tree())
   await settle()
   const fields = () => parts().find((el) => el.type === EtrikeRouteFields)!.props
-  await act(async () => {
+  const map = () => parts().find((el) => el.type === RouteMapPicker)!.props
+  const fill = () => act(async () => {
     ;(fields().onChange as (field: string, value: string) => void)("name", "Luna Loop")
     ;(fields().onChange as (field: string, value: string) => void)("fare", "15")
-    ;(parts().find((el) => el.type === RouteMapPicker)!.props.onChange as (stops: unknown) => void)([
+    ;(map().onChange as (stops: unknown) => void)([
       { name: "Stop 1", lat: 18.31, lon: 121.31 },
       { name: "Stop 2", lat: 18.32, lon: 121.32 },
     ])
   })
+  /** The name and how many stops are on the map. */
+  const typed = () => [(fields().form as { name: string }).name, (map().stops as unknown[]).length]
+  const trouble = () => parts().filter((el) => el.type === ErrorState).map((el) => `${el.props.title}: ${el.props.message}`).join()
+  /** Closes the window and opens it again. */
+  const openAgain = async () => {
+    const setOpen = parts().find((el) => el.type === Dialog)!.props.onOpenChange as (open: boolean) => void
+    await act(async () => setOpen(false))
+    const newRoute = elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
+    await act(async () => (newRoute.props.onClick as (event: unknown) => void)({ currentTarget: null }))
+  }
+  await fill()
   const create = async () => {
     await act(async () => (parts().find((el) => el.type === "form")!.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }))
     await settle()
@@ -47,9 +63,51 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   const readBefore = read
   await create()
   assert.deepEqual(saved.map(({ name }) => name), ["Luna Loop"], textOf(page.tree()))
-  assert.equal(messages.tree(), "It is not sure that this was saved. Look in the list before you press again.")
+  assert.equal(trouble(), "It is not sure that the route was saved: Close this window and look in the list before you press again. What you typed stays.")
   assert.ok(read > readBefore, "the list behind the window is read again")
+  await openAgain()
+  assert.deepEqual([typed(), trouble()], [["Luna Loop", 2], ""], "it is not in the list, and nobody places its stops twice")
+  assert.equal(asked.mock.callCount(), 0, "nothing gets lost, so nothing is asked")
+  await openAgain()
+  assert.deepEqual([typed(), asked.mock.callCount()], [["", 0], 1], "closed a second time it is gone, after a question")
+
+  // This time the server saved it, and the list shows it.
+  await fill()
+  await create()
+  routes = [{ id: 8, name: "Luna Loop", fare: 15, municipality: null, description: null, isActive: true, stopsVersion: 1, stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [], stops: [] }]
+  await act(async () => void client.invalidateQueries())
+  await settle()
+  await openAgain()
+  assert.deepEqual(typed(), ["", 0], "the next one starts empty")
+
+  await fill()
   answer = () => Response.json({ error: "Luna already has a route with this name." }, { status: 409 })
   await create()
-  assert.equal(messages.tree(), "Luna already has a route with this name.")
+  assert.equal(trouble(), "The route was not created: Luna already has a route with this name.")
+})
+
+test("the internet goes away while a route is open: its window says from when it is", async (t) => {
+  let away = false
+  t.mock.method(globalThis, "fetch", async () => {
+    if (away) throw new TypeError("Failed to fetch")
+    return Response.json({ routes: [{ id: 8, name: "Luna Loop", fare: 15, municipality: "Luna", description: null, isActive: true, stopsVersion: 1, stopCount: 0, liveVehicleCount: 0, polyline: null, assignments: [], stops: [] }] })
+  })
+  const { default: EtrikeRoutes } = await import("./etrike-routes")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  const page = await run(() => EtrikeRoutes(), (node) => createElement(QueryClientProvider, { client }, node))
+  t.after(async () => {
+    await page.end()
+    client.clear()
+  })
+  const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+  const parts = () => elementsIn(page.tree())
+  await settle()
+  await act(async () => (parts().find((el) => el.props["aria-label"] === "Manage: Luna Loop")!.props.onClick as (event: unknown) => void)({ currentTarget: null }))
+  away = true
+  await act(async () => void client.refetchQueries())
+  await settle()
+  const window = parts().filter((el) => el.type === Dialog).at(-1)!
+  assert.equal(window.props.open, true)
+  const lines = elementsIn(window).filter((el) => el.type === NotUpToDate)
+  assert.deepEqual(lines.map((el) => elementsIn(NotUpToDate(el.props as never))[0]?.props.title), ["The routes are not up to date"])
 })

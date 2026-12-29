@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react"
+import { timeWords } from "@/lib/dates"
 import { loadState, type LoadLike } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
@@ -91,7 +92,6 @@ export function ErrorState({
 }: ErrorStateProps) {
   return (
     <div
-      role="alert"
       className={cn(
         "flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/5 text-sm sm:flex-row sm:items-start",
         compact ? "p-3" : "p-4",
@@ -99,7 +99,8 @@ export function ErrorState({
       )}
     >
       <AlertTriangle className="h-5 w-5 shrink-0 text-destructive-strong" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1">
+      {/* Without the button: a screen reader reads all of it again when a word in it changes. */}
+      <div role="alert" className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold text-destructive-strong">{title}</p>
         {message && <div className="text-foreground/80">{message}</div>}
       </div>
@@ -131,12 +132,16 @@ export function ErrorState({
 export function NotUpToDate({
   query,
   title = "The list is not up to date",
-  message = "The last try to load it did not work. The page keeps trying.",
+  keepsTrying = true,
+  message = `What you see is from ${timeWords(new Date(query.dataUpdatedAt), new Date())}.${keepsTrying ? " The page keeps trying." : ""}`,
   className,
 }: {
   /** The result of the query hook. */
-  query: LoadLike & { isFetching: boolean; refetch: () => unknown }
+  query: LoadLike & { dataUpdatedAt: number; isFetching: boolean; refetch: () => unknown }
   title?: string
+  /** False for a reading that is noted on the server: only the button asks again. */
+  keepsTrying?: boolean
+  /** In place of the time from which the list is. */
   message?: string
   className?: string
 }) {

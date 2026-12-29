@@ -19,7 +19,7 @@ import type {
 } from "@workspace/api-client-react"
 import { isMunicipality } from "./create-admin"
 import { normaliseName } from "./ejeep-stops"
-import { maybeSaved } from "./request-error"
+import { maybeSaved, requestErrorText } from "./request-error"
 
 /** The list refreshes as often as the Fleet map. */
 export const ETRIKE_ROUTES_POLL_MS = 15_000
@@ -254,12 +254,9 @@ export function etrikeAdminErrorText(error: unknown, fallback: string): string {
 }
 
 /**
- * What a failed change of a route, or a new one, says. Without an answer
- * nobody knows whether it was saved. The list is read again and shows it; a
- * new route that is sent twice would be there twice.
+ * What a failed change of a route says. Without an answer nobody knows whether
+ * it was saved; sending the same change again does no harm.
  */
 export function etrikeChangeErrorText(error: unknown, fallback: string): string {
-  return maybeSaved(error)
-    ? "It is not sure that this was saved. Look in the list before you press again."
-    : etrikeAdminErrorText(error, fallback)
+  return maybeSaved(error) ? `It is not sure that this was saved. ${requestErrorText(error)}` : etrikeAdminErrorText(error, fallback)
 }

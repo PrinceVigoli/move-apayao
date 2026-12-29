@@ -77,6 +77,7 @@ export default function Wellness() {
 }
 
 function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
+  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null)
 
   const list = useListWellnessDrivers({
@@ -123,7 +124,11 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void list.refetch()}
+            onClick={() => {
+              void list.refetch()
+              // The switch above the list must not say something else.
+              if (isSuperadmin) void queryClient.refetchQueries({ queryKey: getGetWellnessSettingQueryKey() })
+            }}
             disabled={list.isFetching || cooldown > 0}
             title={cooldown > 0 ? `You can refresh again in ${cooldown} s` : undefined}
             aria-label={cooldown > 0 ? `Refresh driver wellness, available in ${cooldown} seconds` : "Refresh driver wellness"}
@@ -422,7 +427,7 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
         </div>
         <Switch
           checked={enabled}
-          disabled={!setting.data || saving}
+          disabled={!setting.data || setting.isError || saving}
           onCheckedChange={(next) => setPending(next)}
           aria-labelledby="wellness-switch-label"
           aria-describedby="wellness-switch-help"

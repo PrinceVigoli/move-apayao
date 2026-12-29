@@ -66,9 +66,12 @@ test("a fault on the server: the person reads what could not be done, not 'Inter
 const r = { id: 3, name: "Luna Loop", fare: 15.5, municipality: "Luna", description: null, isActive: true, stopsVersion: 2,
   stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [],
   stops: [{ waitingCount: 2 }, { waitingCount: 0 }] } as unknown as AdminEtrikeRoute
-test("a change of a route without an answer may be saved: the person looks before pressing again", () => {
-  for (const error of [new TypeError("Failed to fetch"), { status: 500, data: { error: "Internal server error" } }]) {
-    assert.equal(etrikeChangeErrorText(error, "Could not assign this driver."), "It is not sure that this was saved. Look in the list before you press again.")
+test("a change of a route without an answer may be saved, and sending it again does no harm", () => {
+  for (const [error, why] of [
+    [new TypeError("Failed to fetch"), "The server did not answer. Check your connection and try again."],
+    [{ status: 500, data: { error: "Internal server error" } }, "The server has a problem. Try again in a moment."],
+  ] as const) {
+    assert.equal(etrikeChangeErrorText(error, "Could not assign this driver."), `It is not sure that this was saved. ${why}`)
   }
   assert.equal(etrikeChangeErrorText({ status: 409, data: { code: "ALREADY_ASSIGNED" } }, "f"), "This driver already serves an e-trike route. Remove them from that route first.")
   assert.equal(etrikeChangeErrorText({ status: 403, data: null }, "Could not assign this driver."), "Could not assign this driver.")

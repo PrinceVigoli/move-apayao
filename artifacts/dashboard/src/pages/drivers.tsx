@@ -72,7 +72,7 @@ import {
   type MunicipalityFilter,
 } from "@/lib/admin-access"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
-import { useLiveDrivers, formatLastSeen, type FleetDriver } from "@/lib/fleet"
+import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver } from "@/lib/fleet"
 import {
   ArrowRight,
   Check,
@@ -244,6 +244,7 @@ export default function Drivers() {
 
   const fleet = useLiveDrivers({ pollMs: 15000 })
   const fleetState = loadState(fleet)
+  const fleetAge = fleetState === "old" ? secondsSince(fleet.dataUpdatedAt) : 0
   const applicationList = useListDriverApplications({
     query: {
       queryKey: getListDriverApplicationsQueryKey(),
@@ -254,13 +255,15 @@ export default function Drivers() {
 
   const classMutation = useUpdateDriverServiceClass({
     mutation: {
-      onSuccess: async (_, variables) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: getAdminListEtrikeRoutesQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
+      // Also after an error: a change without an answer may be saved. The
+      // window does not wait for the lists: on a slow line that takes long.
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
+        void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: getAdminListEtrikeRoutesQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
+      },
+      onSuccess: (_, variables) => {
         setClassEdit(null)
         toast({
           title: "Service class updated",
@@ -420,6 +423,16 @@ export default function Drivers() {
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
+      )}
+
+      {activeTab === "fleet" && applicationState === "failed" && (
+        <ErrorState
+          compact
+          title="It is not known who is waiting for approval"
+          message="The driver applications could not be loaded. The page keeps trying."
+          onRetry={() => applicationList.refetch()}
+          retrying={applicationList.isFetching}
+        />
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
@@ -595,7 +608,7 @@ export default function Drivers() {
                         <TableCell>
                           <span className="inline-flex items-center gap-1 whitespace-nowrap text-sm text-muted-foreground">
                             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                            {formatLastSeen(driver.lastSeenSecondsAgo)}
+                            {formatLastSeen(driver.lastSeenSecondsAgo, fleetAge)}
                           </span>
                           <div className="mt-1 text-[11px] text-muted-foreground">
                             {positionSourceText(driver.locationSource)}

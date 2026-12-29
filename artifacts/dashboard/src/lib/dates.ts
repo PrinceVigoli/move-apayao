@@ -40,6 +40,11 @@ export function dateTime(value: Moment): string {
   return at ? `${at.day}, ${at.clock}` : ""
 }
 
+/** "6:05 PM", with the day in front when it was not today. */
+export function timeWords(value: Moment, now: Date): string {
+  return day(value) === day(now) ? clock(value) : dateTime(value)
+}
+
 const DAY_MS = 86_400_000
 
 /** "Today, 6:05 PM", "Yesterday, 6:05 PM", else the full form. */

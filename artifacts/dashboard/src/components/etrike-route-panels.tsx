@@ -421,7 +421,6 @@ export function EtrikeRouteWaits({ route }: { route: AdminEtrikeRoute }) {
       <NotUpToDate
         query={stats}
         title="The waiting counts are not up to date"
-        message="The last try to load them did not work. The page keeps trying."
       />
 
       {date === "" ? (

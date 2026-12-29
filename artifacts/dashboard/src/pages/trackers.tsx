@@ -400,7 +400,14 @@ export default function Trackers() {
             <div className="space-y-2">
               <Label htmlFor="tracker-vehicle">Vehicle</Label>
               <Select value={vehicleId} onValueChange={setVehicleId}>
-                <SelectTrigger id="tracker-vehicle"><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles…" : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
+                <SelectTrigger id="tracker-vehicle"><SelectValue
+                  placeholder={
+                    fleetQuery.isLoading ? "Loading vehicles…"
+                      : !fleetQuery.data ? "The vehicles could not be loaded"
+                      : vehicleOptions.length ? "Pick a vehicle"
+                      : "No vehicles without a tracker"
+                  }
+                /></SelectTrigger>
                 <SelectContent>
                   {vehicleOptions.map((v) => (
                     <SelectItem key={v.id} value={v.id}>

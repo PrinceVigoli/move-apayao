@@ -4,8 +4,9 @@ import assert from "node:assert/strict"
 import test, { after, before } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { Router } from "wouter"
+import { Route, Router } from "wouter"
 import type { AdminEtrikeRoute } from "@workspace/api-client-react"
+import { timeWords } from "../lib/dates"
 
 const ana = { id: "u1", email: "ana@x.ph", fullName: "Ana Cruz", role: "admin", municipality: null, canViewWellness: false }
 const at = "2026-12-28T02:00:00.000Z"
@@ -14,11 +15,19 @@ const day = (date: string) => ({ date, trips: 14, walkUps: 6 })
 
 type Page = {
   open: () => Promise<() => ReactNode>
+  /** The address, when the page reads it, and its pattern. */
+  at?: [address: string, pattern: string]
   /** What the server says, by the end of the address. */
   answers: Record<string, unknown>
   /** Must stay on the page. */
   stays: string[]
+  /** Must be there when the list is ten minutes old. */
+  later?: string[]
   failures: string[]
+  /** Said besides when there is nothing at all to show. */
+  alsoFails?: string[]
+  /** Each reading is noted on the server, so the page does not ask again by itself. */
+  asksOnce?: boolean
 }
 const pages: Record<string, Page> = {
   drivers: {
@@ -28,7 +37,31 @@ const pages: Record<string, Page> = {
       "/admin/drivers/applications": { applications: [{ ...driver, userId: "d2", fullName: "Romy Ventura", email: "romy@x.ph", isActive: true, approvalStatus: "pending", createdAt: at, updatedAt: at }], counts: {} },
     },
     stays: ["0917 000 1109", "1 approved driver.", "Romy Ventura", "Review applications"],
+    later: ["10m ago"],
     failures: ["The approved drivers could not be loaded", "Driver applications could not be loaded"],
+    alsoFails: ["It is not known who is waiting for approval"],
+  },
+  "one driver": {
+    open: async () => (await import("./driver-detail")).default,
+    at: ["/drivers/d1", "/drivers/:id"],
+    answers: {
+      "/admin/drivers/d1": {
+        driver: { ...driver, email: "wilma@x.ph", licenseNumber: "N01-22", approvalStatus: "approved", isActive: true, createdAt: at, status: "available" },
+        ratings: { average: 4.7, count: 3, byStars: {}, tags: [] },
+        trips: [],
+      },
+    },
+    stays: ["Wilma Accad", "0917 000 1109", "Revoke access"],
+    failures: ["Could not load this driver"],
+    asksOnce: true,
+  },
+  "e-trike routes": {
+    open: async () => (await import("./etrike-routes")).default,
+    answers: {
+      "/admin/etrike/routes": { routes: [{ id: 3, name: "Pudtol town loop", fare: 15, municipality: "Pudtol", description: null, isActive: true, stopsVersion: 1, stopCount: 9, liveVehicleCount: 2, polyline: null, assignments: [], stops: [] }] },
+    },
+    stays: ["Pudtol town loop"],
+    failures: ["E-trike routes could not be loaded"],
   },
   terminals: {
     open: async () => (await import("./terminals")).default,
@@ -117,7 +150,7 @@ before(() =>
 )
 after(() => realStorage && Object.defineProperty(globalThis, "localStorage", realStorage))
 
-for (const [name, { open, answers, stays, failures }] of Object.entries(pages)) {
+for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, later = [], failures, alsoFails = [], asksOnce }] of Object.entries(pages)) {
   test(`the internet goes away while a page is open (${name}): the list stays, and the page says that it is old`, async (t) => {
     let away = false
     t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -136,7 +169,11 @@ for (const [name, { open, answers, stays, failures }] of Object.entries(pages)) 
       createElement(
         QueryClientProvider,
         { client },
-        createElement(AuthProvider, null, createElement(Router, { hook: () => ["/", () => {}], searchHook: () => "" } as never, node)),
+        createElement(
+          AuthProvider,
+          null,
+          createElement(Router, { hook: () => [address, () => {}], searchHook: () => "" } as never, createElement(Route, { path: pattern } as never, node)),
+        ),
       ),
     )
     t.after(async () => {
@@ -149,26 +186,33 @@ for (const [name, { open, answers, stays, failures }] of Object.entries(pages)) 
       const all = elementsIn(view.tree())
       return [...all, ...all.flatMap((el) => [el.props.footer, el.props.title, el.props.actions].flatMap((part) => elementsIn(part as ReactNode)))]
     }
-    const text = () => parts().map((el) => [textOf(el), textOf(el.props.footer as ReactNode)].join("|")).join("|")
+    const text = () => parts().flatMap((el) => [textOf(el), textOf(el.props.footer as ReactNode), el.props.title, el.props.value]).filter((part) => typeof part === "string").join("|")
     const troubles = () => parts().filter((el) => el.props.onRetry !== undefined).map((el) => el.props.title)
     const numbers = () => parts().filter((el) => el.type === StatCard).map((el) => el.props.value)
-    const old = () => parts().filter((el) => el.type === NotUpToDate && NotUpToDate(el.props as never) !== null).length
+    const old = () =>
+      parts()
+        .filter((el) => el.type === NotUpToDate)
+        .flatMap((el) => elementsIn(NotUpToDate(el.props as never)))
+        .map((el) => el.props.message)
 
     await settle()
     for (const words of stays) assert.ok(text().includes(words), `at first: ${words}`)
-    assert.deepEqual([troubles(), old()], [[], 0])
+    assert.deepEqual([troubles(), old()], [[], []])
 
     away = true
+    const tenMinutesAgo = Date.now() - 600_000
+    for (const query of client.getQueryCache().getAll()) query.setState({ dataUpdatedAt: tenMinutesAgo })
     await act(async () => void client.refetchQueries())
     await settle()
-    for (const words of stays) assert.ok(text().includes(words), `without internet: ${words}`)
-    assert.deepEqual([troubles(), old()], [[], failures.length])
+    for (const words of [...stays, ...later]) assert.ok(text().includes(words), `without internet: ${words}`)
+    const says = `What you see is from ${timeWords(new Date(tenMinutesAgo), new Date())}.${asksOnce ? "" : " The page keeps trying."}`
+    assert.deepEqual([troubles(), old()], [[], failures.map(() => says)])
 
     // Opened without internet there is nothing to show, and that is no empty list.
     await act(async () => void client.resetQueries())
     await settle()
-    assert.deepEqual(troubles().sort(), [...failures].sort())
-    assert.equal(old(), 0)
+    assert.deepEqual(troubles().sort(), [...failures, ...alsoFails].sort())
+    assert.deepEqual(old(), [])
     assert.deepEqual(numbers().filter((number) => number !== "—"), [], "nor a zero")
   })
 }
