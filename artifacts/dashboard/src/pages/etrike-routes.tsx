@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   adminCreateEtrikeRoute,
@@ -23,7 +23,7 @@ import {
   type RouteDetailsErrors,
   type RouteDetailsForm,
 } from "@/lib/etrike-routes"
-import { changeLoaded } from "@/lib/change-loaded"
+import { changeLoaded, readAgain } from "@/lib/change-loaded"
 import { useToast } from "@/hooks/use-toast"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import {
@@ -53,6 +53,12 @@ import { NewButton } from "@/components/new-button"
 
 const EMPTY_FORM: RouteDetailsForm = { name: "", fare: "", description: "", municipality: "" }
 
+/**
+ * The server asks for the road before it saves a new route, 13 seconds at most
+ * (`legsFor`). So long after a lost answer the route can still come.
+ */
+const MAY_STILL_COME_MS = 15_000
+
 export default function EtrikeRoutes() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [form, setForm] = useState<RouteDetailsForm>(EMPTY_FORM)
@@ -60,7 +66,8 @@ export default function EtrikeRoutes() {
   const [errors, setErrors] = useState<RouteDetailsErrors>({})
   const [stopsError, setStopsError] = useState<string | null>(null)
   // Why the new route was not made. `listFrom`: its answer got lost, so it may be there all the same; from when the list was.
-  const [createProblem, setCreateProblem] = useState<{ title: string; message: string; listFrom?: number } | null>(null)
+  // `mayCome`: the server may still be at it, so a list without it says nothing yet.
+  const [createProblem, setCreateProblem] = useState<{ title: string; message: string; listFrom?: number; mayCome?: boolean } | null>(null)
   // The route whose Manage dialog is open.
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   // A route just created: its stops still have the map picker's "Stop N" names and no ends.
@@ -155,19 +162,30 @@ export default function EtrikeRoutes() {
           toast({ title: "Route created" })
         },
         onError: (error) => {
-          void queryClient.invalidateQueries({ queryKey: listKey })
+          readAgain(queryClient, { queryKey: listKey })
           const unsure = maybeSaved(error)
           setCreateProblem({
             title: failedTitle(error, "The route was not created", "the route was saved"),
             message: unsure ? NEW_NOT_SURE : etrikeAdminErrorText(error, "Please try again."),
             listFrom: unsure ? (queryClient.getQueryState(listKey)?.dataUpdatedAt ?? 0) : undefined,
+            mayCome: unsure,
           })
         },
       },
     )
   }
 
-  const waits = isListFromBefore(createProblem?.listFrom, list)
+  useEffect(() => {
+    if (!createProblem?.mayCome) return
+    const timer = setTimeout(() => {
+      const queryKey = getAdminListEtrikeRoutesQueryKey()
+      setCreateProblem({ ...createProblem, mayCome: false, listFrom: queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0 })
+      readAgain(queryClient, { queryKey })
+    }, MAY_STILL_COME_MS)
+    return () => clearTimeout(timer)
+  }, [createProblem, queryClient])
+
+  const waits = createProblem?.mayCome === true || isListFromBefore(createProblem?.listFrom, list)
   const newRouteButton = (variant: "default" | "outline") => (
     <NewButton
       variant={variant}

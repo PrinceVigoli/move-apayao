@@ -220,7 +220,7 @@ function chunkPoints(points: RoutePoint[]): RoutePoint[][] {
 }
 
 /** One chunk's per-leg road times and polyline, or null when Google gave anything unusable. */
-async function fetchChunkLegs(chunk: RoutePoint[], apiKey: string):
+async function fetchChunkLegs(chunk: RoutePoint[], apiKey: string, signal: AbortSignal):
   Promise<{ legs: DrivingLegs["legs"]; encodedPolyline: string } | null> {
   const response = await fetch(ROUTES_ENDPOINT, {
     method: "POST",
@@ -242,7 +242,7 @@ async function fetchChunkLegs(chunk: RoutePoint[], apiKey: string):
       languageCode: "en-PH",
       units: "METRIC",
     }),
-    signal: AbortSignal.timeout(8_000),
+    signal,
   });
   if (!response.ok) {
     logger.warn({ status: response.status }, "Google Routes legs request failed; using fallback");
@@ -278,6 +278,7 @@ async function fetchChunkLegs(chunk: RoutePoint[], apiKey: string):
  * (`points.length - 1` legs), for e-trike routes. Never cached: it runs only
  * when an admin saves stops. Any failure in any chunk makes the whole result
  * the straight-line fallback, so legs are never a mix of road and air figures.
+ * All chunks together get 8 seconds: an admin waits for the answer.
  */
 export async function computeDrivingLegs(points: RoutePoint[]): Promise<DrivingLegs> {
   if (points.length < 2) {
@@ -292,8 +293,9 @@ export async function computeDrivingLegs(points: RoutePoint[]): Promise<DrivingL
   try {
     const legs: DrivingLegs["legs"] = [];
     const vertices: [number, number][] = [];
+    const signal = AbortSignal.timeout(8_000);
     for (const chunk of chunkPoints(points)) {
-      const result = await fetchChunkLegs(chunk, apiKey);
+      const result = await fetchChunkLegs(chunk, apiKey, signal);
       if (!result) return legsFallback(points);
       legs.push(...result.legs);
       const decoded = decodePolyline(result.encodedPolyline, 5);

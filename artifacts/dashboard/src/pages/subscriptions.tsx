@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { createSubscription, useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
+import { readAgain } from "@/lib/change-loaded"
 import { failedTitle, givesUp, isListFromBefore, maybeSaved, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -119,7 +120,7 @@ export default function Subscriptions() {
           message: unsure ? "Close this window and look in the list before you press again." : requestErrorText(error),
           listFrom: unsure ? (queryClient.getQueryState(LIST_KEY)?.dataUpdatedAt ?? 0) : undefined,
         })
-        refetch()
+        readAgain(queryClient, { queryKey: LIST_KEY })
       }
     })
   }

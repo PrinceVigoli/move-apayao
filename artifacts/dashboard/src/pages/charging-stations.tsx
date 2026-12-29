@@ -13,6 +13,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
+import { readAgain } from "@/lib/change-loaded"
 import { givesUp, isListFromBefore, maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
@@ -188,7 +189,7 @@ export default function ChargingStations() {
       onError: (error: unknown) => {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
-        void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
+        readAgain(queryClient, { queryKey: getListAdminChargingStationsQueryKey() })
         setUnsure({ name: body.name, listFrom: queryClient.getQueryState(getListAdminChargingStationsQueryKey())?.dataUpdatedAt ?? 0, form })
         setFormError(`It is not sure that the station was saved. ${NEW_NOT_SURE}`)
       },

@@ -253,7 +253,9 @@ export async function listAdminEtrikeRoutes(): Promise<AdminEtrikeRoute[]> {
 /**
  * Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back
  * to the first. From Google, else from our own road service. With neither, the
- * legs are straight-line guesses and there is no line.
+ * legs are straight-line guesses and there is no line. It takes 13 seconds at
+ * most (8 and 5): the admin page relies on that when its answer gets lost
+ * (MAY_STILL_COME_MS in pages/etrike-routes.tsx).
  */
 async function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
   const loop = [...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon }));

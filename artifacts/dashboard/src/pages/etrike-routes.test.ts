@@ -20,6 +20,7 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   let fast = 3_600_000
   const { now } = Date
   t.mock.method(Date, "now", () => now() + fast)
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] })
   Object.assign(window, { confirm: asked })
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) => {
     if (init.method === "POST") {
@@ -39,7 +40,12 @@ test("a new route is saved, but the answer gets lost: a second press would make 
     await page.end()
     client.clear()
   })
-  const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+  const settle = () => act(async () => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise(setImmediate)
+      t.mock.timers.tick(0)
+    }
+  })
   const parts = () => elementsIn(page.tree())
   await settle()
   const fields = () => parts().find((el) => el.type === EtrikeRouteFields)!.props
@@ -55,12 +61,19 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   /** The name and how many stops are on the map. */
   const typed = () => [(fields().form as { name: string }).name, (map().stops as unknown[]).length]
   const trouble = () => parts().filter((el) => el.type === ErrorState).map((el) => `${el.props.title}: ${el.props.message}`).join()
-  /** Closes the window and opens it again. */
+  const newButton = () => elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
+  /** Until the server must have finished with a route whose answer got lost. */
+  const untilSure = async () => {
+    await act(async () => t.mock.timers.tick(15_000))
+    await settle()
+  }
+  /** Closes the window and opens it again, as soon as the button works. */
   const openAgain = async () => {
     const setOpen = parts().find((el) => el.type === Dialog)!.props.onOpenChange as (open: boolean) => void
     await act(async () => setOpen(false))
-    const newRoute = elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
-    await act(async () => (newRoute.props.onClick as (event: unknown) => void)({ currentTarget: null }))
+    if (newButton().props.waits) await untilSure()
+    assert.equal(newButton().props.waits, false)
+    await act(async () => (newButton().props.onClick as (event: unknown) => void)({ currentTarget: null }))
   }
   await fill()
   const create = async () => {
@@ -103,8 +116,9 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   await act(async () => arrive())
   await settle()
   await act(async () => (dialog().props.onOpenChange as (open: boolean) => void)(false))
-  const newButton = () => elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
   assert.deepEqual([dialog().props.open, newButton().type, newButton().props.waits], [false, NewButton, true])
+  await untilSure()
+  assert.equal(newButton().props.waits, true)
   fast = 0
   listArrives()
   line = null
@@ -117,6 +131,60 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   answer = () => Response.json({ error: "Luna already has a route with this name." }, { status: 409 })
   await create()
   assert.equal(trouble(), "The route was not created: Luna already has a route with this name.")
+})
+
+test("the server is still asking for the road when the page gives up: nobody makes the route again before it can be in the list", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.parse("2026-12-28T02:00:00Z") })
+  const routes: object[] = []
+  let read = 0
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) => {
+    if (init.method !== "POST") {
+      read++
+      return Response.json({ routes: [...routes] })
+    }
+    // Saved 12 seconds after the page has given up. Its answer reaches nobody.
+    setTimeout(() => routes.push({ id: 8, name: "Luna Loop", fare: 15, municipality: null, description: null, isActive: true, stopsVersion: 1, stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [], stops: [] }), 32_000)
+    return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))))
+  })
+  const { default: EtrikeRoutes } = await import("./etrike-routes")
+  const { EtrikeRouteFields } = await import("../components/etrike-route-panels")
+  const { RouteMapPicker } = await import("../components/route-map-picker")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
+  const page = await run(() => EtrikeRoutes(), (node) => createElement(QueryClientProvider, { client }, node))
+  t.after(async () => {
+    await page.end()
+    client.clear()
+  })
+  const parts = () => elementsIn(page.tree())
+  const after = (seconds: number) => act(async () => {
+    for (let i = 0; i < Math.max(1, seconds); i++) {
+      t.mock.timers.tick(seconds && 1_000)
+      for (let j = 0; j < 4; j++) {
+        await new Promise(setImmediate)
+        t.mock.timers.tick(0)
+      }
+    }
+  })
+  await after(0)
+  await act(async () => {
+    const change = parts().find((el) => el.type === EtrikeRouteFields)!.props.onChange as (field: string, value: string) => void
+    change("name", "Luna Loop")
+    change("fare", "15")
+    ;(parts().find((el) => el.type === RouteMapPicker)!.props.onChange as (stops: unknown) => void)([
+      { name: "Stop 1", lat: 18.31, lon: 121.31 },
+      { name: "Stop 2", lat: 18.32, lon: 121.32 },
+    ])
+  })
+  await act(async () => (parts().find((el) => el.type === "form")!.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }))
+  await after(20)
+  const names = () => parts().filter((el) => el.type === "h2").map(textOf)
+  const waits = () => elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!.props.waits
+  assert.match(parts().filter((el) => el.type === ErrorState).map((el) => String(el.props.title)).join(), /^It is not sure that the route was saved$/)
+  assert.deepEqual([read > 1, names(), waits()], [true, [], true], "the list was read again, and the route is not in it yet")
+  await after(14)
+  assert.equal(waits(), true)
+  await after(2)
+  assert.deepEqual([names(), waits()], [["Luna Loop"], false])
 })
 
 test("the internet goes away while a route is open: its window says from when it is", async (t) => {
