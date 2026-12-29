@@ -303,14 +303,17 @@ test("admin earnings and work summary are scoped: another town's municipal admin
     const passenger = await t.createUser("passenger");
     await withApi(async (call) => {
       const own = await call(`/drivers/me/earnings?${WEEK}`, driver.token);
-      assert.ok(own.json.trips.some((r: any) => r.dropoffLabel === "Apayao State College"), "the driver sees where the passenger got off");
+      assert.ok(
+        own.json.trips.some((r: any) => r.pickupLabel === "Luna Public Market" && r.dropoffLabel === "Apayao State College"),
+        "the driver sees where the passenger got in and off",
+      );
       const asProvince = await call(`/admin/drivers/${driver.id}/earnings?${WEEK}`, province.token);
       assert.equal(asProvince.status, 200);
       assert.deepEqual(asProvince.json, own.json, "the province gets the same response");
       const asLuna = await call(`/admin/drivers/${driver.id}/earnings?${WEEK}`, luna.token);
       assert.equal(asLuna.status, 200, asLuna.text);
-      assert.deepEqual(asLuna.json, { ...own.json, trips: own.json.trips.map((r: any) => ({ ...r, dropoffLabel: null })) });
-      assert.doesNotMatch(asLuna.text, /Apayao State College/, "a town never reads where a passenger got off");
+      assert.deepEqual(asLuna.json, { ...own.json, trips: own.json.trips.map((r: any) => ({ ...r, pickupLabel: null, dropoffLabel: null })) });
+      assert.doesNotMatch(asLuna.text, /Luna Public Market|Apayao State College/, "a town never reads where a passenger got in or off");
 
       for (const path of [`/admin/drivers/${driver.id}/earnings?${WEEK}`, `/admin/drivers/${driver.id}/work-summary?${WEEK}`]) {
         const out = await call(path, pudtol.token);

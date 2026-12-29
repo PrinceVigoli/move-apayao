@@ -14,7 +14,7 @@ When a driver presses SOS, every admin who must know gets an email at once, ever
 
 **Phone numbers.** The page "Office phone" is now "Phone numbers" and holds the police, the rescue team and the hospital of each town.
 
-**Town admins.** They no longer see where a passenger got off in "Earnings" and in two files, and their file "Incidents, feedback and tracker alerts" holds only SOS of their own drivers.
+**Town admins.** They no longer see where a passenger got off in "Earnings" and in two files (since the owner's answer of 30 December 2026 also not where a passenger got in, in "Earnings"; the files show the pickup only as a terminal or as a point rounded to about 1 km, and the comments of passengers stay readable for the town), and their file "Incidents, feedback and tracker alerts" holds only SOS of their own drivers.
 
 **Accounts.** A superadmin can switch an office account off and on; an SOS that this person had taken is open again and rings. The sign-in page has "Forgot your password?". A new password of an office account needs 12 characters, ends all sessions of the account, and gives at most three links an hour. A phone number with fewer than 7 digits no longer signs in, so nobody can block an account with a number like "1". Signing in is limited to 10 tries a minute for one name from one address, and to 60 for one address.
 
