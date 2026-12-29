@@ -138,7 +138,9 @@ test("without a link that works nobody learns that it is an office account", { s
       const { status, json } = await kit.setPassword(link, chars(length));
       assert.deepEqual([status, json], [400, { error: INVALID }], `${name}, ${length} characters`);
     }
-    assert.deepEqual((await kit.setPassword(link, chars(7))).json, { error: "Password must be at least 8 characters" }, name);
+    // Half a link is told first: a longer password would not help.
+    const tooShort = name === "half of one" ? INVALID : "Password must be at least 8 characters";
+    assert.deepEqual((await kit.setPassword(link, chars(7))).json, { error: tooShort }, name);
   }
 });
 

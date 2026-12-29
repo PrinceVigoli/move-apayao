@@ -63,8 +63,10 @@ export async function createTripKit(spot: LatLon) {
 
   const rows = async <T = any>(query: SQL): Promise<T[]> => (await db.execute(query)).rows as T[];
 
+  // Counted at once, so that accounts made at the same moment have addresses of their own.
+  let emails = 0;
   const createUser = async (role: string, fullName = `Rider ${run}`): Promise<Account> => {
-    const email = `trip-kit-${run}-${userIds.length}@example.test`;
+    const email = `trip-kit-${run}-${emails++}@example.test`;
     const [user] = await rows<{ id: string }>(
       sql`insert into users (email, role, full_name) values (${email}, ${role}, ${fullName}) returning id`,
     );
