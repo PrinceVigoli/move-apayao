@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import { signInText } from "./app-variant";
 import { logger } from "./logger";
-import { mailAllowance, OFFICE_LINKS_PER_DAY, ordinaryEmailsPerDay } from "./mail-allowance";
+import { mailAllowance, officeLinksPerDay, ordinaryEmailsPerDay } from "./mail-allowance";
 import type { OfficeEmail } from "./sos-email";
 
 /**
@@ -65,7 +65,8 @@ export function mailErrorCode(err: unknown): string {
 
 let _day: ReturnType<typeof mailAllowance> | null = null;
 const emailsOfTheDay = () => (_day ??= mailAllowance(ordinaryEmailsPerDay(process.env.SMTP_DAILY_LIMIT)));
-const officeLinksOfTheDay = mailAllowance(OFFICE_LINKS_PER_DAY);
+let _links: ReturnType<typeof mailAllowance> | null = null;
+const officeLinksOfTheDay = () => (_links ??= mailAllowance(officeLinksPerDay(process.env.SMTP_DAILY_LIMIT)));
 
 /**
  * Every email that is not about an SOS goes out through here. When the
@@ -75,7 +76,7 @@ const officeLinksOfTheDay = mailAllowance(OFFICE_LINKS_PER_DAY);
  */
 async function sendOrdinaryEmail(transport: Transporter, mail: SendMailOptions, { office = false } = {}): Promise<void> {
   const now = Date.now();
-  if (!emailsOfTheDay().mayGoOut(now) && !(office && officeLinksOfTheDay.mayGoOut(now))) {
+  if (!emailsOfTheDay().mayGoOut(now) && !(office && officeLinksOfTheDay().mayGoOut(now))) {
     logger.error("An email was not sent: the last emails of the day are kept for an SOS (SMTP_DAILY_LIMIT)");
     throw new Error("The last emails of the day are kept for an SOS");
   }

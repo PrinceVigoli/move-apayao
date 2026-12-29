@@ -155,7 +155,8 @@ After the update with `0036_sos_upgrade` do five things, so that an SOS is heard
 
 - Set `SMTP_DAILY_LIMIT` in `deploy/.env.production` to the number of emails the
   mail account may send in a day (300 when it is not set). The last 100 are kept
-  for an SOS, or half of them when the account sends fewer than 200. Then run
+  for an SOS, or half of them when the account sends fewer than 200; a few of
+  these can still go to links for a new password of office accounts. Then run
   `docker compose --env-file deploy/.env.production -f compose.production.yml up -d api`:
   a restart does not read the file again.
 - Open SOS alerts in the dashboard and press "Send me a test". The email must arrive.

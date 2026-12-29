@@ -130,9 +130,13 @@ sessions so the driver must sign in again with the new permissions.
 
 Sessions use two tokens: a 15-minute access JWT sent with every request, and a
 30-day refresh token that is stored only as a hash and **rotated on every use**.
-Because a refresh token is single-use, presenting a spent one means it was
-stolen, so every session for that user is revoked. Clients share one in-flight
-refresh so parallel requests can't trip that defence during normal startup.
+A refresh token that comes a second time counts as copied, and every session of
+that user is revoked. There are two exceptions. Within an hour (ten minutes for
+an office account) it can be a retry after a lost answer and gets a new pair, as
+long as the pair before was never used. And a token that was ended on purpose (by
+a sign-out, a new password or a switched-off account) signs out only the device
+that sent it. Clients share one in-flight refresh so parallel requests can't trip
+that defence during normal startup.
 
 **Fares are collected in cash.** The digital wallet and QR/NFC tap-to-pay code exists but
 is switched off pending reader hardware procurement (`FEATURE_QR_FARE_COLLECTION`, default

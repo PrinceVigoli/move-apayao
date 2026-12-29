@@ -71,7 +71,7 @@ test("the other emails stop while enough of the day is left for an SOS, those ab
 });
 
 test("when the day is used up an office account still gets its password link: who can't sign in sees no SOS", async (t) => {
-  process.env.SMTP_DAILY_LIMIT = "4";
+  process.env.SMTP_DAILY_LIMIT = "50";
   t.after(() => { delete process.env.SMTP_DAILY_LIMIT; });
   t.mock.method(logger, "error", () => {});
   const mailer = await import("./mailer?office-links" as "./mailer");
@@ -80,8 +80,8 @@ test("when the day is used up an office account still gets its password link: wh
     for (let i = 0; i < times; i++) await send().catch(() => {});
     return mails.splice(0).length;
   };
-  assert.equal(await count(5, () => mailer.sendPasswordResetEmail("ana@example.test", link)), 2);
-  assert.equal(await count(25, () => mailer.sendPasswordResetEmail("rosa@example.test", link, { office: true })), 20, "twenty in a day, so that the rest stays for an SOS");
+  assert.equal(await count(30, () => mailer.sendPasswordResetEmail("ana@example.test", link)), 25);
+  assert.equal(await count(25, () => mailer.sendPasswordResetEmail("rosa@example.test", link, { office: true })), 5, "a few in a day, so that the rest stays for an SOS");
 });
 
 test("many SOS in a day: the other emails stop earlier, so that the last ones stay for an SOS", async (t) => {

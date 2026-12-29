@@ -7,8 +7,9 @@ import { usersTable } from "./users";
  * Only a SHA-256 hash of the token is stored — a database leak must not hand
  * an attacker usable sessions. Tokens are single-use: each refresh revokes the
  * presented token and issues a new one (rotation), with `replacedBy` linking
- * the chain. If a revoked token is ever presented again it means the token was
- * stolen and replayed, so the whole chain is killed.
+ * the chain. An exchanged token that comes again was copied, so every session
+ * of the user is killed. The two exceptions are in the api-server's
+ * lib/tokens.ts.
  */
 export const refreshTokensTable = pgTable(
   "refresh_tokens",

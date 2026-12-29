@@ -9,6 +9,7 @@ import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
 import { startChatRetentionSweeper } from "./lib/chat-db";
 import { startWellnessRetentionSweeper } from "./lib/wellness-db";
+import { stayUp } from "./lib/stay-up";
 import { runExclusive } from "./lib/sweeper-lock";
 import { TRACCAR_SECRET_MIN_LENGTH, traccarSecretTooShort } from "./lib/traccar";
 
@@ -42,6 +43,7 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  stayUp();
 
   // An SOS that was saved right before this start: the office is told now.
   void notifyStaffOfMissedSos();

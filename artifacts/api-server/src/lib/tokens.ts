@@ -14,12 +14,13 @@ import { logger } from "./logger";
  *    Exchanged for a new access token, and ROTATED on every use.
  *
  * Rotation matters: because each refresh token can only be redeemed once, a
- * stolen token is detectable. If a token that has already been revoked is
- * presented, that means two parties hold it — the legitimate client and an
+ * stolen token is detectable. If a token that was exchanged already comes
+ * again, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine. The one exception is a retry within the grace window
- * of the rotation whose successor is still unused: that is a lost response,
- * not theft (see classifyRefresh).
+ * which one is genuine. Two exceptions (see classifyRefresh): a retry within
+ * the grace window whose successor is still unused is a lost response, not
+ * theft; and a token that was ended on purpose (a sign-out, a new password, a
+ * switched-off account) signs out only the device that sent it.
  */
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes

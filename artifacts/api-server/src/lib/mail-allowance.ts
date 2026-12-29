@@ -11,12 +11,6 @@ const KEPT_FOR_SOS = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Of those kept for an SOS: links for a new password of office accounts. Who
- * can't sign in can't help a driver either.
- */
-export const OFFICE_LINKS_PER_DAY = 20;
-
-/**
  * How many ordinary emails a day has, from SMTP_DAILY_LIMIT. A small mail
  * account keeps the half of its emails for an SOS. A value that is no number
  * of emails counts as missing.
@@ -25,6 +19,14 @@ export function ordinaryEmailsPerDay(dailyLimit: string | undefined): number {
   const limit = Number(dailyLimit);
   const perDay = Number.isInteger(limit) && limit > 0 ? limit : EMAILS_PER_DAY;
   return perDay - Math.min(KEPT_FOR_SOS, Math.ceil(perDay / 2));
+}
+
+/**
+ * Of those kept for an SOS: links for a new password of office accounts. Who
+ * can't sign in can't help a driver either.
+ */
+export function officeLinksPerDay(dailyLimit: string | undefined): number {
+  return Math.min(20, Math.ceil(ordinaryEmailsPerDay(dailyLimit) / 5));
 }
 
 /**
