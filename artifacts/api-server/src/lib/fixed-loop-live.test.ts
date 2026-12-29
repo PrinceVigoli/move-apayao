@@ -90,3 +90,32 @@ test("removing a listener leaves nothing behind", () => {
   off();
   assert.equal(hub.listenerCount(), 0);
 });
+
+test("Redis forgets every channel when it goes away: the hub asks for all of them each time it is back", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  hub.addListener(listener(3, "d1").l);
+  await hub.settled();
+  for (const time of ["first", "second"]) {
+    sub.patterns = [];
+    sub.channels = [];
+    sub.emit("ready");
+    await hub.settled();
+    assert.deepEqual([sub.patterns, sub.channels], [["fixedloop:updates:*"], ["driver:location:d1"]], time);
+  }
+});
+
+test("Redis is away again before it took the channels: the hub goes on and asks at the next start", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  hub.addListener(listener(3, "d1").l);
+  await hub.settled();
+  const { psubscribe, subscribe } = sub;
+  sub.psubscribe = sub.subscribe = async () => { throw new Error("Reached the max retries per request limit"); };
+  sub.emit("ready");
+  await hub.settled();
+  Object.assign(sub, { psubscribe, subscribe, patterns: [], channels: [] });
+  sub.emit("ready");
+  await hub.settled();
+  assert.deepEqual([sub.patterns, sub.channels], [["fixedloop:updates:*"], ["driver:location:d1"]]);
+});

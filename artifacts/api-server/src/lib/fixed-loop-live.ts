@@ -91,7 +91,17 @@ export class FixedLoopLiveHub {
       if (!location) return;
       for (const l of [...this.listeners]) if (l.driverId === driverId) safeCall(() => l.onLocation(location));
     });
-    this.readyPromise = Promise.resolve(sub.psubscribe(CHANGE_PATTERN))
+    // Redis knows the channels only as long as the line to it holds. See openSubscriber in redis.ts.
+    sub.on("ready", () => {
+      this.subscribedDrivers.clear();
+      void this.listen();
+      void this.sync();
+    });
+    this.readyPromise = this.listen();
+  }
+
+  private listen(): Promise<void> {
+    return Promise.resolve(this.sub.psubscribe(CHANGE_PATTERN))
       .then(() => undefined)
       .catch((err) => logger.warn({ err }, "fixed-loop live subscribe failed"));
   }

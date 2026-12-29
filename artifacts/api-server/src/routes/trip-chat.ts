@@ -7,7 +7,7 @@ import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewa
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { chatPhotoLimiter } from "../lib/rate-limit";
-import { getRedisSub } from "../lib/redis";
+import { openSubscriber } from "../lib/redis";
 import { signChatTicket, verifyChatTicket } from "../lib/tokens";
 import {
   CHAT_DB_POLL_MS,
@@ -395,7 +395,7 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
   let presenceUserId: string | null = null;
   let lastOtherRead = -1;
   const timers: NodeJS.Timeout[] = [];
-  let redisSub: ReturnType<typeof getRedisSub> | null = null;
+  let redisSub: ReturnType<typeof openSubscriber> | null = null;
   const channels = [chatChannel(tripId), tripUpdatesChannel(tripId)];
 
   const cleanup = () => {
@@ -495,7 +495,7 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
 
   if (process.env.REDIS_URL && !gone()) {
     try {
-      redisSub = getRedisSub().duplicate();
+      redisSub = openSubscriber(() => channels);
       redisSub.on("message", (channel: string, raw: string) => {
         if (ended) return;
         if (channel === tripUpdatesChannel(tripId)) {
