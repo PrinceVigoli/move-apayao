@@ -6,6 +6,7 @@ import {
   type AdminDriverDetailResponse,
   type DriverApplicationsResponse,
 } from "@workspace/api-client-react"
+import { changeLoaded } from "./change-loaded"
 import type { LiveDriversResponse } from "./fleet"
 
 /**
@@ -16,18 +17,17 @@ import type { LiveDriversResponse } from "./fleet"
 export function showDriverChange(
   queryClient: QueryClient,
   userId: string,
-  change: Partial<Pick<AdminDriverDetail, "municipality" | "serviceClass" | "approvalStatus">>,
+  change: Partial<Pick<AdminDriverDetail, "municipality" | "serviceClass" | "approvalStatus" | "reviewReason" | "reviewedAt">>,
 ): void {
-  const put = <T>(queryKey: readonly unknown[], next: (old: T) => T) =>
-    queryClient.setQueryData<T>(
-      queryKey,
-      (old) => old && next(old),
-      // Everything else in the list is still as old as it was.
-      { updatedAt: queryClient.getQueryState(queryKey)?.dataUpdatedAt },
-    )
   const inRows = <Row extends { userId: string }>(rows: Row[]) =>
     rows.map((row) => (row.userId === userId ? { ...row, ...change } : row))
-  put<LiveDriversResponse>(["admin-drivers-live"], (old) => ({ ...old, drivers: inRows(old.drivers) }))
-  put<DriverApplicationsResponse>(getListDriverApplicationsQueryKey(), (old) => ({ ...old, applications: inRows(old.applications) }))
-  put<AdminDriverDetailResponse>(getGetAdminDriverQueryKey(userId), (old) => ({ ...old, driver: { ...old.driver, ...change } }))
+  changeLoaded(queryClient, { queryKey: ["admin-drivers-live"] }, (old: LiveDriversResponse) => ({ ...old, drivers: inRows(old.drivers) }))
+  changeLoaded(queryClient, { queryKey: getListDriverApplicationsQueryKey() }, (old: DriverApplicationsResponse) => ({
+    ...old,
+    applications: inRows(old.applications),
+  }))
+  changeLoaded(queryClient, { queryKey: getGetAdminDriverQueryKey(userId) }, (old: AdminDriverDetailResponse) => ({
+    ...old,
+    driver: { ...old.driver, ...change },
+  }))
 }

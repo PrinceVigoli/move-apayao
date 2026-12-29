@@ -57,8 +57,10 @@ async function openPage(t: TestContext, prepare: (client: QueryClient) => void) 
       }
       const field = (name: string) => now().find((el) => el.props.name === name || (el.props.id !== undefined && String(el.props.id).endsWith(name)))!.props
       return {
-        type: (name: string, value: string) => act(async () => (field(name).onChange as (event: unknown) => void)(name.startsWith("grid") ? value : { target: { value } })),
+        // The box of a number gives the value itself.
+        type: (name: string, value: string) => act(async () => (field(name).onChange as (event: unknown) => void)(/Per/.test(name) ? value : { target: { value } })),
         typed: () => ["effectiveFrom", "gridEmissionKgPerKwh", "sourceNote"].map((name) => field(name).value),
+        value: (name: string) => field(name).value,
         save: async () => {
           await act(async () => (now().find((el) => el.type === "form")!.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }))
           await settle()
@@ -135,6 +137,35 @@ test("another admin saved a set for the same day first: “pick another date” 
   page.server.saves = () => Response.json({ set: { ...newer.sets[0], id: 3, effectiveFrom: "2026-12-29" } })
   await form.save()
   assert.deepEqual(form.typed(), ["2026-12-28", "0.75", ""])
+})
+
+test("another admin adds a set while somebody types: what was typed stays, and the rest does not go back to the old values", async (t) => {
+  const page = await openPage(t, (client) => client.setQueryData(getListEnvironmentalFactorSetsQueryKey(), sets))
+  const form = await page.openForm()
+  await form.type("sourceNote", "DOST memo 12, page 3")
+  await form.type("fuelEmissionKgPerLitre.diesel", "2.7")
+  page.server.list = newer
+  await page.readAgain()
+  await form.follow()
+  assert.deepEqual([...form.typed(), form.value("fuelEmissionKgPerLitre.diesel")], ["2026-12-28", "0.75", "DOST memo 12, page 3", "2.7"])
+})
+
+test("a set is saved while the list can't be read: the next one starts from the saved values", async (t) => {
+  const page = await openPage(t, (client) => client.setQueryData(getListEnvironmentalFactorSetsQueryKey(), sets))
+  const form = await page.openForm()
+  await form.type("gridEmissionKgPerKwh", "0.71")
+  await form.type("sourceNote", "DOST memo 12, page 3")
+  const saved = { ...newer.sets[0]!, id: 3, factors: { ...newer.sets[0]!.factors, gridEmissionKgPerKwh: 0.71 } }
+  page.server.saves = () => Response.json({ set: saved })
+  await form.save()
+  assert.deepEqual(form.typed(), ["2026-12-28", "0.71", ""])
+  await form.type("effectiveFrom", "2027-01-01")
+
+  // Now the list comes, and the date that was typed meanwhile stays.
+  page.server.list = { ...newer, currentId: 3, sets: [saved, ...sets.sets] }
+  await page.readAgain()
+  await form.follow()
+  assert.deepEqual(form.typed(), ["2027-01-01", "0.71", ""])
 })
 
 test("another admin adds a set while nobody types: the form starts from the values that are in effect now", async (t) => {

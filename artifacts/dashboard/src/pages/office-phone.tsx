@@ -35,6 +35,7 @@ import {
   type OfficePhoneEdits,
 } from "@/lib/office-phone"
 import { GIVE_UP_MS } from "@/lib/request-error"
+import { changeLoaded } from "@/lib/change-loaded"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { EMERGENCY_CARD_TITLE, EmergencyPhonesCard } from "@/components/emergency-phones-card"
 import { navIcon } from "@/components/nav-icons"
@@ -73,7 +74,7 @@ export default function PhoneNumbersPage() {
       const row = await limited((signal) => updateOfficePhone(area, { phone }, { signal }), GIVE_UP_MS)
       // A read that started before the save must not put the old number back.
       await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData<OfficePhonesResponse>(queryKey, (old) => withSavedRow(old, row))
+      changeLoaded(queryClient, { queryKey }, (old: OfficePhonesResponse) => withSavedRow(old, row))
       setEdits((current) => saved(current, area, row.updatedAt))
       setAnnouncement(`${areaName(area)}: ${row.phone ? "the number is saved" : "the number is removed"}.`)
     } catch (failure) {
@@ -93,7 +94,7 @@ export default function PhoneNumbersPage() {
         try {
           const row = await limited((signal) => updateEmergencyPhone(area, kind, { phone }, { signal }), GIVE_UP_MS)
           await queryClient.cancelQueries({ queryKey: emergencyKey })
-          queryClient.setQueryData<EmergencyPhonesResponse>(emergencyKey, (old) => withSavedEmergencyNumber(old, row))
+          changeLoaded(queryClient, { queryKey: emergencyKey }, (old: EmergencyPhonesResponse) => withSavedEmergencyNumber(old, row))
           setEmergencyEdits((current) => saved(current, key, row.updatedAt))
           return true
         } catch (failure) {

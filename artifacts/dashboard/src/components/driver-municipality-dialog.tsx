@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminDriverQueryKey,
   getListDriverApplicationsQueryKey,
+  updateDriverMunicipality,
   useUpdateDriverMunicipality,
   type Municipality,
 } from "@workspace/api-client-react"
@@ -20,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast"
 import { MUNICIPALITY_OPTIONS, isMunicipality } from "@/lib/create-admin"
 import { showDriverChange } from "@/lib/driver-lists"
-import { failedTitle, requestErrorText } from "@/lib/request-error"
+import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 
 export interface MunicipalityTarget {
   userId: string
@@ -51,6 +52,7 @@ export function DriverMunicipalityDialog({
 
   const mutation = useUpdateDriverMunicipality({
     mutation: {
+      mutationFn: givesUp(({ id, data }, options) => updateDriverMunicipality(id, data, options)),
       // Also after an error: a change without an answer may be saved. The
       // window does not wait for the lists: on a slow line that takes long.
       onSettled: (_data, _error, { id }) => {

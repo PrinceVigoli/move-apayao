@@ -28,6 +28,7 @@ import { CancellationsDialog } from "@/components/cancellation-card"
 import { OfficeAccountSwitch } from "@/components/office-account-switch"
 import { WellnessAccessToggle } from "@/components/wellness-access-toggle"
 import { canManageWellness } from "@/lib/admin-access"
+import { changeLoaded } from "@/lib/change-loaded"
 import { 
   Table, 
   TableBody, 
@@ -116,10 +117,10 @@ export default function Users() {
     if (isActive !== null) {
       // The row changes with the answer. A list that was asked for before it must not put the old state back.
       await queryClient.cancelQueries({ queryKey: USERS_KEY })
-      queryClient.setQueriesData<ListUsersResponse>(
-        { queryKey: USERS_KEY },
-        (old) => old && { ...old, users: old.users.map((one) => (one.id === id ? { ...one, isActive } : one)) },
-      )
+      changeLoaded(queryClient, { queryKey: USERS_KEY }, (old: ListUsersResponse) => ({
+        ...old,
+        users: old.users.map((one) => (one.id === id ? { ...one, isActive } : one)),
+      }))
     }
     readAgain()
   }

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminFixedLoopServiceQueryKey,
   getListAdminFixedLoopRunsQueryKey,
+  updateAdminFixedLoopStops,
   useGetAdminFixedLoopService,
   useUpdateAdminFixedLoopStops,
 } from "@workspace/api-client-react"
@@ -64,7 +65,7 @@ import {
   type StopLimits,
   type StopsDraft,
 } from "@/lib/ejeep-stops"
-import { requestErrorText } from "@/lib/request-error"
+import { givesUp, requestErrorText } from "@/lib/request-error"
 import { stopsSaveError, type StopsSaveError } from "@/lib/stops-save-error"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
@@ -97,6 +98,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
+import { changeLoaded } from "@/lib/change-loaded"
 
 /** Fallback until the server sends its own box (it always does). */
 const DEFAULT_BOUNDS: PinBounds = { minLat: 17.5, maxLat: 18.7, minLon: 120.6, maxLon: 121.8 }
@@ -148,7 +150,9 @@ export function EjeepStopsEditor() {
       },
     },
   })
-  const save = useUpdateAdminFixedLoopStops()
+  const save = useUpdateAdminFixedLoopStops({
+    mutation: { mutationFn: givesUp(({ data }, options) => updateAdminFixedLoopStops(data, options)) },
+  })
 
   const [base, setBase] = useState<AdminFixedLoopService | null>(null)
   const [draft, setDraft] = useState<StopsDraft | null>(null)
@@ -349,9 +353,10 @@ export function EjeepStopsEditor() {
         onSuccess: (result) => {
           // Put the saved stops in the cache first, so the sync effect does
           // not see the pre-save response and load the old stops again.
-          queryClient.setQueryData<AdminFixedLoopServiceResponse>(getGetAdminFixedLoopServiceQueryKey(), (old) =>
-            old ? { ...old, service: result.service } : old,
-          )
+          changeLoaded(queryClient, { queryKey: getGetAdminFixedLoopServiceQueryKey() }, (old: AdminFixedLoopServiceResponse) => ({
+            ...old,
+            service: result.service,
+          }))
           loadService(result.service)
           const text = savedText(result)
           setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${clock(new Date())}` : "No changes saved", text })

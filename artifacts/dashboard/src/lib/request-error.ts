@@ -1,5 +1,15 @@
+import { limited } from "@workspace/api-client-react"
+
 /** A change without an answer is given up after this time (`limited`), so that the button works again. */
 export const GIVE_UP_MS = 20_000
+
+/**
+ * The `mutationFn` of a change that is given up after that time. For every
+ * window that stays open until there is an answer: it covers the red SOS bar.
+ */
+export function givesUp<Args, Answer>(send: (args: Args, options: { signal: AbortSignal }) => Promise<Answer>) {
+  return (args: Args): Promise<Answer> => limited((signal) => send(args, { signal }), GIVE_UP_MS)
+}
 
 /** What the server says about a fault that it did not expect: no help for the person who reads it. */
 const UNEXPECTED = "Internal server error"
@@ -28,9 +38,13 @@ export const NEW_NOT_SURE = "Close this window and look in the list before you p
 /** On the button for a new one meanwhile. */
 export const READING_AGAIN = "Reading the list again…"
 
-/** An answer got lost at the time `lostAt`, and the list is still from before: it can't show whether the new one was saved. */
-export function isListFromBefore(lostAt: number | undefined, list: { dataUpdatedAt: number }): boolean {
-  return lostAt !== undefined && list.dataUpdatedAt < lostAt
+/**
+ * An answer got lost while the list was from `listFrom` (its `dataUpdatedAt`).
+ * It still is: it can't show whether the new one was saved. The time itself says
+ * nothing, because the clock of a computer can be put back.
+ */
+export function isListFromBefore(listFrom: number | undefined, list: { dataUpdatedAt: number }): boolean {
+  return listFrom !== undefined && list.dataUpdatedAt === listFrom
 }
 
 /**

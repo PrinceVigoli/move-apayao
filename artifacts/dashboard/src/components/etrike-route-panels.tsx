@@ -1,6 +1,9 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  adminAssignEtrikeDriver,
+  adminUnassignEtrikeDriver,
+  adminUpdateEtrikeRoute,
   getAdminGetEtrikeWaitStatsQueryKey,
   getAdminListEtrikeRoutesQueryKey,
   useAdminAssignEtrikeDriver,
@@ -30,6 +33,7 @@ import {
   type RouteDetailsErrors,
   type RouteDetailsForm,
 } from "@/lib/etrike-routes"
+import { givesUp } from "@/lib/request-error"
 import { useToast } from "@/hooks/use-toast"
 import {
   AlertDialog,
@@ -167,7 +171,9 @@ export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
   const [confirmOff, setConfirmOff] = useState(false)
   const { toast } = useToast()
   const refreshRoutes = useRefreshRoutes()
-  const update = useAdminUpdateEtrikeRoute()
+  const update = useAdminUpdateEtrikeRoute({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminUpdateEtrikeRoute(id, data, options)) },
+  })
 
   const parsed = validateRouteDetails(form)
   const body = parsed.ok ? updateRouteBody(baseline, parsed.value) : undefined
@@ -284,8 +290,12 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
   const { toast } = useToast()
   const refreshRoutes = useRefreshRoutes()
   const applications = useListDriverApplications()
-  const assign = useAdminAssignEtrikeDriver()
-  const unassign = useAdminUnassignEtrikeDriver()
+  const assign = useAdminAssignEtrikeDriver({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminAssignEtrikeDriver(id, data, options)) },
+  })
+  const unassign = useAdminUnassignEtrikeDriver({
+    mutation: { mutationFn: givesUp(({ id, vehicleId }, options) => adminUnassignEtrikeDriver(id, vehicleId, options)) },
+  })
 
   const assignable = assignableEtrikeDrivers(applications.data?.applications ?? [], routes)
 

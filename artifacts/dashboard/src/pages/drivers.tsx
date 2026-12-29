@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getAdminListEtrikeRoutesQueryKey,
   getListDriverApplicationsQueryKey,
+  updateDriverServiceClass,
   useListDriverApplications,
   useUpdateDriverServiceClass,
   type DriverApplication,
@@ -61,7 +62,7 @@ import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { dateTime } from "@/lib/dates"
 import { NOT_LOADED, loadState } from "@/lib/load-state"
-import { failedTitle, requestErrorText } from "@/lib/request-error"
+import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 import { useAuth } from "@/lib/auth-context"
 import {
   canOpenPath,
@@ -256,6 +257,7 @@ export default function Drivers() {
 
   const classMutation = useUpdateDriverServiceClass({
     mutation: {
+      mutationFn: givesUp(({ id, data }, options) => updateDriverServiceClass(id, data, options)),
       // Also after an error: a change without an answer may be saved. The
       // window does not wait for the lists: on a slow line that takes long.
       onSettled: () => {

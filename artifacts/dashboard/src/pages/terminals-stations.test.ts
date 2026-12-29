@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { NewButton } from "../components/new-button"
 import { PageHeader } from "../components/page-header"
 import { EmptyState } from "../components/query-state"
 import { Dialog } from "../components/ui/dialog"
@@ -23,6 +24,10 @@ for (const [noun, load] of pages) {
     let known: object[] = []
     let line: Promise<void> | null = null
     let answer = (): Response => { throw new TypeError("Failed to fetch") }
+    // The clock of the computer is an hour fast. While the answer gets lost, Windows puts it right.
+    let fast = 3_600_000
+    const { now } = Date
+    t.mock.method(Date, "now", () => now() + fast)
     t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
       if (init.method === "POST" || init.method === "PUT" || init.method === "PATCH") {
         saved.push(JSON.parse(String(init.body)))
@@ -109,18 +114,23 @@ for (const [noun, load] of pages) {
     line = new Promise((resolve) => (arrive = resolve))
     await save()
     await close()
-    const state = (button: unknown) => [textOf(button).trim(), (button as ReturnType<typeof newButton>).props.disabled]
-    assert.deepEqual(state(newButton()), ["Reading the list again…", true])
-    assert.deepEqual(state(parts().find((el) => el.type === EmptyState && el.props.action !== undefined)!.props.action), ["Reading the list again…", true], "also the one in the empty list")
+    const waits = (button: unknown) => {
+      const { type, props } = button as ReturnType<typeof newButton>
+      assert.equal(type, NewButton)
+      return props.waits
+    }
+    assert.equal(waits(newButton()), true)
+    assert.equal(waits(parts().find((el) => el.type === EmptyState && el.props.action !== undefined)!.props.action), true, "also the one in the empty list")
+    fast = 0
     known = [luna]
     arrive()
     line = null
     await settle()
-    assert.deepEqual(state(newButton()), [`Add ${noun}`, false], "the list shows it")
+    assert.equal(waits(newButton()), false, "the list shows it")
     // The next round of the list is no reason to wait.
     line = new Promise((resolve) => (arrive = resolve))
     await act(async () => void client.invalidateQueries())
-    assert.deepEqual(state(newButton()), [`Add ${noun}`, false])
+    assert.equal(waits(newButton()), false)
     arrive()
     line = null
     await settle()
@@ -136,11 +146,11 @@ for (const [noun, load] of pages) {
     line.catch(() => {})
     await save()
     await close()
-    assert.deepEqual(state(newButton()), ["Reading the list again…", true])
+    assert.equal(waits(newButton()), true)
     line = null
     await act(async () => void client.invalidateQueries())
     await settle()
-    assert.deepEqual(state(newButton()), [`Add ${noun}`, false])
+    assert.equal(waits(newButton()), false)
 
     // It was not saved. Now it works, and what was typed for it is used up.
     await open()

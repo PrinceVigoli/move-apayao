@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { useSetUserWellnessAccess } from "@workspace/api-client-react"
+import { setUserWellnessAccess, useSetUserWellnessAccess } from "@workspace/api-client-react"
 
 import {
   AlertDialog,
@@ -14,7 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { ToneBadge } from "@/components/status-badge"
 import { wellnessAccessTarget } from "@/lib/admin-access"
-import { maybeSaved } from "@/lib/request-error"
+import { givesUp, maybeSaved } from "@/lib/request-error"
 import { accessConfirmCopy, mutationErrorMessage } from "@/lib/wellness"
 
 /**
@@ -31,7 +31,9 @@ export function WellnessAccessToggle({
   onChanged: () => void
 }) {
   const target = wellnessAccessTarget(user.role)
-  const mutation = useSetUserWellnessAccess()
+  const mutation = useSetUserWellnessAccess({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => setUserWellnessAccess(id, data, options)) },
+  })
   const [pending, setPending] = useState<boolean | null>(null)
   const [override, setOverride] = useState<boolean | null>(null)
   const [error, setError] = useState("")

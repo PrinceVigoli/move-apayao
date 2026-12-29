@@ -12,6 +12,7 @@ import {
   initialForm,
   isPastEffectiveDate,
   isRealDate,
+  keepTyped,
   needsFactorPrompt,
   noClassNote,
   parseFactorNumber,
@@ -170,6 +171,34 @@ test("initialForm starts from the current set, blank where null", () => {
   assert.equal(g.grid, "0.7")
   const none = initialForm(TODAY, null)
   assert.equal(none.gasoline, "")
+})
+
+test("keepTyped: another set is in effect by now, and only what somebody typed stays", () => {
+  const before = initialForm(TODAY, FULL)
+  const newer = structuredClone(FULL)
+  newer.gridEmissionKgPerKwh = 0.75
+  newer.fuelEmissionKgPerLitre.gasoline = 2.4
+  newer.classes.ejeep.kwhPerKm = 0.6
+  newer.classes.etrike = { kwhPerKm: 0.2, baselineFuel: "diesel", baselineLitresPerKm: 0.04 }
+  const next = initialForm("2026-12-18", newer)
+  assert.deepEqual(keepTyped(before, before, next), next, "nothing was typed")
+
+  const form = structuredClone(before)
+  form.grid = "0.71"
+  form.sourceNote = "DOST memo 12"
+  form.classes.ejeep.baselineLitresPerKm = "0.25"
+  form.classes.etrike.baselineLitresPerKm = "0.06"
+  assert.deepEqual(keepTyped(form, before, next), {
+    ...next,
+    grid: "0.71",
+    sourceNote: "DOST memo 12",
+    classes: {
+      ...next.classes,
+      ejeep: { kwhPerKm: "0.6", baselineFuel: "diesel", baselineLitresPerKm: "0.25" },
+      // Litres that were typed for gasoline are not the litres of diesel.
+      etrike: { kwhPerKm: "0.2", baselineFuel: "gasoline", baselineLitresPerKm: "0.06" },
+    },
+  })
 })
 
 test("validateFactorForm: a valid form builds the body", () => {

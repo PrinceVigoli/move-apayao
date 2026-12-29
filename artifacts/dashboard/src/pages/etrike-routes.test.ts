@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { NewButton } from "../components/new-button"
 import { PageHeader } from "../components/page-header"
 import { ErrorState, NotUpToDate } from "../components/query-state"
 import { Dialog } from "../components/ui/dialog"
@@ -15,6 +16,10 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   let line: Promise<void> | null = null
   let routes: object[] = []
   const asked = t.mock.fn(() => true)
+  // The clock of the computer is an hour fast. While the answer gets lost, Windows puts it right.
+  let fast = 3_600_000
+  const { now } = Date
+  t.mock.method(Date, "now", () => now() + fast)
   Object.assign(window, { confirm: asked })
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) => {
     if (init.method === "POST") {
@@ -99,11 +104,12 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   await settle()
   await act(async () => (dialog().props.onOpenChange as (open: boolean) => void)(false))
   const newButton = () => elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
-  assert.deepEqual([dialog().props.open, textOf(newButton()).trim(), newButton().props.disabled], [false, "Reading the list again…", true])
+  assert.deepEqual([dialog().props.open, newButton().type, newButton().props.waits], [false, NewButton, true])
+  fast = 0
   listArrives()
   line = null
   await settle()
-  assert.deepEqual([textOf(newButton()).trim(), newButton().props.disabled], ["New e-trike route", false])
+  assert.equal(newButton().props.waits, false)
   answer = atOnce
   await act(async () => (newButton().props.onClick as (event: unknown) => void)({ currentTarget: null }))
 

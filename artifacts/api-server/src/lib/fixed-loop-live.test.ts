@@ -105,6 +105,39 @@ test("Redis forgets every channel when it goes away: the hub asks for all of the
   }
 });
 
+test("a channel could not be given back while Redis was away: the hub gives it back when Redis is there again", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  const off = hub.addListener(listener(3, "d1").l);
+  hub.addListener(listener(3, "d2").l);
+  await hub.settled();
+  const { unsubscribe } = sub;
+  sub.unsubscribe = async () => { throw new Error("Connection is closed."); };
+  off();
+  await hub.settled();
+  sub.unsubscribe = unsubscribe;
+  // The client itself asks again for every channel it still has.
+  sub.emit("ready");
+  await hub.settled();
+  assert.deepEqual([...new Set(sub.channels)], ["driver:location:d2"]);
+});
+
+test("a channel that Redis did not take is asked for again with the next change", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  hub.addListener(listener(3, "d1").l);
+  await hub.settled();
+  const { subscribe } = sub;
+  sub.channels = [];
+  sub.subscribe = async () => { throw new Error("LOADING Redis is loading the dataset in memory"); };
+  sub.emit("ready");
+  await hub.settled();
+  sub.subscribe = subscribe;
+  hub.addListener(listener(3).l);
+  await hub.settled();
+  assert.deepEqual(sub.channels, ["driver:location:d1"]);
+});
+
 test("Redis is away again before it took the channels: the hub goes on and asks at the next start", async () => {
   const sub = new FakeSub();
   const hub = new FixedLoopLiveHub(sub);

@@ -6,6 +6,7 @@ import { act, createElement, type ReactElement } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { CommandEmpty, CommandItem } from "../components/ui/command"
 import { Dialog } from "../components/ui/dialog"
+import { NewButton } from "../components/new-button"
 import { PageHeader } from "../components/page-header"
 import { ErrorState } from "../components/query-state"
 
@@ -14,6 +15,10 @@ test("a new plan is saved, but the answer gets lost: a second press would end it
   let answer = (): Response | Promise<Response> => { throw new TypeError("Failed to fetch") }
   let plans = 0
   let line: Promise<void> | null = null
+  // The clock of the computer is an hour fast. While the answer gets lost, Windows puts it right.
+  let fast = 3_600_000
+  const { now } = Date
+  t.mock.method(Date, "now", () => now() + fast)
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     if (init.method === "POST") return answer()
     if (url.includes("users")) return Response.json({ users: [wilma] })
@@ -45,7 +50,7 @@ test("a new plan is saved, but the answer gets lost: a second press would end it
   answer = () => Response.json({ error: "This account was deleted." }, { status: 409 })
   await create()
   assert.equal(trouble(), "Could not create subscription: This account was deleted.")
-  const newButton = () => parts().find((el) => el.type === PageHeader)!.props.actions as ReactElement<{ disabled?: boolean; onClick: (event: unknown) => void }>
+  const newButton = () => parts().find((el) => el.type === PageHeader)!.props.actions as ReactElement<{ waits: boolean; onClick: (event: unknown) => void }>
   const open = () => act(async () => newButton().props.onClick({ currentTarget: null }))
   await open()
   assert.equal(trouble(), "", "opened again, the window says nothing old")
@@ -64,11 +69,12 @@ test("a new plan is saved, but the answer gets lost: a second press would end it
   await act(async () => arrive())
   await settle()
   await act(async () => window().onOpenChange(false))
-  assert.deepEqual([window().open, textOf(newButton()).trim(), newButton().props.disabled], [false, "Reading the list again…", true])
+  assert.deepEqual([window().open, newButton().type, newButton().props.waits], [false, NewButton, true])
+  fast = 0
   listArrives()
   line = null
   await settle()
-  assert.deepEqual([textOf(newButton()).trim(), newButton().props.disabled], ["New subscription", false])
+  assert.equal(newButton().props.waits, false)
 })
 
 test("the list of users says that it is loading, and only after a failure that it could not be loaded", async (t) => {

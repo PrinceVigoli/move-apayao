@@ -30,7 +30,7 @@ const OPEN_ANYWAY_MS = 5_000
 const PROFILE_LIMIT_MS = 15_000
 /** For every other question of a page. React Query waits for an answer before it asks again. */
 const READ_LIMIT_MS = 30_000
-/** For a change. Its window stays open until there is an answer, and covers the SOS bar. */
+/** For a change. The ones that a window waits for are given up earlier (`givesUp`): it covers the SOS bar. */
 const CHANGE_LIMIT_MS = 60_000
 
 /**

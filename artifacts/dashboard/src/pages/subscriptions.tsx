@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
+import { useQueryClient } from "@tanstack/react-query"
+import { createSubscription, useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { failedTitle, isListFromBefore, maybeSaved, READING_AGAIN, requestErrorText } from "@/lib/request-error"
+import { failedTitle, givesUp, isListFromBefore, maybeSaved, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -24,7 +25,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Check, ChevronsUpDown, CreditCard, Loader2, PlusCircle } from "lucide-react"
+import { Check, ChevronsUpDown, CreditCard, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/page-header"
@@ -32,8 +33,10 @@ import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge } from "@/components/status-badge"
+import { NewButton } from "@/components/new-button"
 
 const PAGE_SIZE = 50
+const LIST_KEY = ["list-subscriptions", PAGE_SIZE, 0]
 const USER_LIMIT = 100
 const COLUMN_COUNT = 5
 
@@ -46,11 +49,12 @@ export default function Subscriptions() {
   const [selectedUserId, setSelectedUserId] = useState<string>("")
   const [selectedPlan, setSelectedPlan] = useState<string>("premium_monthly")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  /** `lostAt`: when the answer got lost, so the plan may be there all the same. */
-  const [problem, setProblem] = useState<{ title: string; message: string; lostAt?: number } | null>(null)
+  /** `listFrom`: the answer got lost, so the plan may be there all the same; from when the list was. */
+  const [problem, setProblem] = useState<{ title: string; message: string; listFrom?: number } | null>(null)
   const [userPickerOpen, setUserPickerOpen] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
+  const queryClient = useQueryClient()
 
   const userList = useListUsers(
     { limit: USER_LIMIT, offset: 0 },
@@ -59,13 +63,15 @@ export default function Subscriptions() {
 
   const list = useListSubscriptions(
     { limit: PAGE_SIZE, offset: 0 },
-    { query: { queryKey: ["list-subscriptions", 50, 0] } }
+    { query: { queryKey: LIST_KEY } }
   )
 
   const { isFetching, refetch } = list
   const state = loadState(list)
 
-  const createMutation = useCreateSubscription()
+  const createMutation = useCreateSubscription({
+    mutation: { mutationFn: givesUp(({ data }, options) => createSubscription(data, options)) },
+  })
 
   const subs = list.data?.subscriptions ?? []
   const users = userList.data?.users ?? []
@@ -111,7 +117,7 @@ export default function Subscriptions() {
         setProblem({
           title: failedTitle(error, "Could not create subscription", "the plan was made"),
           message: unsure ? "Close this window and look in the list before you press again." : requestErrorText(error),
-          lostAt: unsure ? Date.now() : undefined,
+          listFrom: unsure ? (queryClient.getQueryState(LIST_KEY)?.dataUpdatedAt ?? 0) : undefined,
         })
         refetch()
       }
@@ -126,7 +132,7 @@ export default function Subscriptions() {
         ? `Showing the latest ${PAGE_SIZE} subscriptions. Older ones are not listed here.`
         : `Showing ${subs.length} ${subs.length === 1 ? "subscription" : "subscriptions"}.`
 
-  const waits = isListFromBefore(problem?.lostAt, list)
+  const waits = isListFromBefore(problem?.listFrom, list)
 
   return (
     <div className="space-y-6">
@@ -136,17 +142,15 @@ export default function Subscriptions() {
         description="Manage passenger and driver recurring plans."
         meta={[`Latest ${PAGE_SIZE} subscriptions`]}
         actions={
-          <Button
-            className="gap-2"
-            disabled={waits}
+          <NewButton
+            waits={waits}
             onClick={(event) => {
               createReturnFocus.remember(event.currentTarget)
               openCreate()
             }}
           >
-            <PlusCircle className="h-4 w-4" aria-hidden="true" />
-            {waits ? READING_AGAIN : "New subscription"}
-          </Button>
+            New subscription
+          </NewButton>
         }
       />
 

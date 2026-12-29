@@ -253,5 +253,5 @@ test("the page asks before it is left with a number that is not saved", () => {
   assert.match(page, /useUnsavedChangesGuard\(/)
   assert.match(page, /aria-live="polite"/)
   // A read that began before the save must not put the old number back.
-  assert.match(page, /cancelQueries\(\{ queryKey \}\)[\s\S]*setQueryData/)
+  assert.match(page, /cancelQueries\(\{ queryKey \}\)[\s\S]*changeLoaded\(/)
 })

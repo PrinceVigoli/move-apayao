@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminDriverQueryKey,
   getListDriverApplicationsQueryKey,
+  updateDriverApproval,
   useUpdateDriverApproval,
+  type DriverApprovalResponse,
 } from "@workspace/api-client-react"
 import {
   AlertDialog,
@@ -28,6 +30,7 @@ import {
   type ApprovalStatus,
 } from "@/lib/driver-approval"
 import { showDriverChange } from "@/lib/driver-lists"
+import { givesUp } from "@/lib/request-error"
 
 export interface ApprovalTarget {
   userId: string
@@ -67,7 +70,9 @@ export function DriverApprovalDialog({
   const provincial = isProvincialAdmin(user?.role)
   const [reason, setReason] = useState("")
   const [errorText, setErrorText] = useState<string | null>(null)
-  const mutation = useUpdateDriverApproval()
+  const mutation = useUpdateDriverApproval({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => updateDriverApproval(id, data, options)) },
+  })
   const { mutateAsync } = mutation
 
   // Keep the last request while the close animation runs, so the copy never blanks.
@@ -89,8 +94,9 @@ export function DriverApprovalDialog({
       singleFlight(async (req: ApprovalRequest, reasonText: string) => {
         const { mutateAsync, provincial, queryClient, toast, onClose } = latest.current
         const { target, status } = req
+        let answer: DriverApprovalResponse
         try {
-          await mutateAsync({
+          answer = await mutateAsync({
             id: target.userId,
             data: { status, reason: status === "approved" ? undefined : reasonText.trim() },
           })
@@ -103,7 +109,8 @@ export function DriverApprovalDialog({
           void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
           return
         }
-        showDriverChange(queryClient, target.userId, { approvalStatus: status })
+        const { approvalStatus, reviewReason, reviewedAt } = answer.profile
+        showDriverChange(queryClient, target.userId, { approvalStatus, reviewReason, reviewedAt })
         toast({
           title:
             status === "approved"

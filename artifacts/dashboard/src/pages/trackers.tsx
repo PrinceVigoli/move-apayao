@@ -4,6 +4,7 @@ import {
   getListFleetVehiclesQueryKey,
   getListTrackerAlertsQueryKey,
   getListTrackersQueryKey,
+  registerTracker,
   useAcknowledgeTrackerAlert,
   useListFleetVehicles,
   useListTrackerAlerts,
@@ -22,7 +23,7 @@ import {
 } from "@/lib/tracker-display"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { failedTitle, requestErrorText } from "@/lib/request-error"
+import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -86,7 +87,9 @@ export default function Trackers() {
   const fleetQuery = useListFleetVehicles(fleetParams, {
     query: { queryKey: getListFleetVehiclesQueryKey(fleetParams), enabled: dialogOpen },
   })
-  const registerMutation = useRegisterTracker()
+  const registerMutation = useRegisterTracker({
+    mutation: { mutationFn: givesUp(({ data }, options) => registerTracker(data, options)) },
+  })
   const acknowledgeMutation = useAcknowledgeTrackerAlert()
 
   const trackers = trackersQuery.data?.trackers ?? []

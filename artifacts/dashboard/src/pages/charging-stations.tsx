@@ -1,7 +1,9 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  createChargingStation,
   getListAdminChargingStationsQueryKey,
+  updateChargingStation,
   useCreateChargingStation,
   useListAdminChargingStations,
   useUpdateChargingStation,
@@ -11,7 +13,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { isListFromBefore, maybeSaved, NEW_NOT_SURE, READING_AGAIN, requestErrorText } from "@/lib/request-error"
+import { givesUp, isListFromBefore, maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
@@ -33,7 +35,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { BatteryCharging, Loader2, Pencil, PlusCircle } from "lucide-react"
+import { NewButton } from "@/components/new-button"
+import { BatteryCharging, Loader2, Pencil } from "lucide-react"
 
 const COLUMN_COUNT = 7
 
@@ -99,14 +102,18 @@ export default function ChargingStations() {
   const list = useListAdminChargingStations()
   const { data, isFetching, refetch } = list
   const state = loadState(list)
-  const createMutation = useCreateChargingStation()
-  const updateMutation = useUpdateChargingStation()
+  const createMutation = useCreateChargingStation({
+    mutation: { mutationFn: givesUp(({ data }, options) => createChargingStation(data, options)) },
+  })
+  const updateMutation = useUpdateChargingStation({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => updateChargingStation(id, data, options)) },
+  })
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ChargingStation | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
-  // A new one whose answer got lost: under which name it was sent, when, and what stands in the form by now.
-  const [unsure, setUnsure] = useState<{ name: string; lostAt: number; form: FormState } | null>(null)
+  // A new one whose answer got lost: under which name it was sent, from when the list was, and what stands in the form by now.
+  const [unsure, setUnsure] = useState<{ name: string; listFrom: number; form: FormState } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const stations = data ?? []
@@ -182,7 +189,7 @@ export default function ChargingStations() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
-        setUnsure({ name: body.name, lostAt: Date.now(), form })
+        setUnsure({ name: body.name, listFrom: queryClient.getQueryState(getListAdminChargingStationsQueryKey())?.dataUpdatedAt ?? 0, form })
         setFormError(`It is not sure that the station was saved. ${NEW_NOT_SURE}`)
       },
     }
@@ -192,11 +199,11 @@ export default function ChargingStations() {
 
   const activeCount = stations.filter((station) => station.isActive).length
 
-  const waits = isListFromBefore(unsure?.lostAt, list)
+  const waits = isListFromBefore(unsure?.listFrom, list)
   const newButton = (small = false) => (
-    <Button variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} disabled={waits}>
-      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> {waits ? READING_AGAIN : "Add station"}
-    </Button>
+    <NewButton variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} waits={waits}>
+      Add station
+    </NewButton>
   )
 
   return (

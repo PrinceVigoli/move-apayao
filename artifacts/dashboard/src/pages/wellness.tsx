@@ -4,6 +4,7 @@ import {
   getGetWellnessDriverHistoryQueryKey,
   getGetWellnessSettingQueryKey,
   getListWellnessDriversQueryKey,
+  setWellnessSetting,
   useGetWellnessDriverHistory,
   useGetWellnessSetting,
   useListWellnessDrivers,
@@ -34,7 +35,7 @@ import NotAvailable from "@/pages/not-available"
 import { canManageWellness, hasWellnessAccess } from "@/lib/admin-access"
 import { useAuth } from "@/lib/auth-context"
 import { clock, dateTime } from "@/lib/dates"
-import { maybeSaved } from "@/lib/request-error"
+import { givesUp, maybeSaved } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { STICKY_FIRST_CELL } from "@/components/table-styles"
 import {
@@ -373,7 +374,9 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
   const setting = useGetWellnessSetting({
     query: { queryKey: getGetWellnessSettingQueryKey(), ...WELLNESS_QUERY_OPTIONS },
   })
-  const mutation = useSetWellnessSetting()
+  const mutation = useSetWellnessSetting({
+    mutation: { mutationFn: givesUp(({ data }, options) => setWellnessSetting(data, options)) },
+  })
   const [pending, setPending] = useState<boolean | null>(null)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)

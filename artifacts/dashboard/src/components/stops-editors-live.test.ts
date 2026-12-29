@@ -4,7 +4,13 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, test } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { useAdminListEtrikeRoutes, type AdminEtrikeRoute, type AdminFixedLoopServiceResponse } from "@workspace/api-client-react"
+import {
+  getAdminListEtrikeRoutesQueryKey,
+  getGetAdminFixedLoopServiceQueryKey,
+  useAdminListEtrikeRoutes,
+  type AdminEtrikeRoute,
+  type AdminFixedLoopServiceResponse,
+} from "@workspace/api-client-react"
 
 const NOT_SURE =
   "It is not sure that the stops were saved: The server did not answer. What you typed is still here: check your connection and save again. If the page then says that the stops were changed, that was probably your first save."
@@ -154,6 +160,24 @@ for (const kind of ["e-jeep", "e-trike"] as const) {
 
     instead = null
     assert.equal((await page.loadLatest()).first, "Pudtol Market")
+  })
+
+  test(`${kind}: stops are saved while the page can't be read again: it does not pass for up to date`, async () => {
+    const key = kind === "e-jeep" ? getGetAdminFixedLoopServiceQueryKey() : getAdminListEtrikeRoutesQueryKey()
+    let before: number | undefined
+    save = () => {
+      before = client.getQueryState(key)?.dataUpdatedAt
+      instead = () => Promise.reject(new TypeError("Failed to fetch"))
+      return Response.json(
+        kind === "e-jeep"
+          ? { ...ejeep, changed: true, departures: { updated: 0, kept: 0 }, service: { ...ejeep.service, version: "v2" } }
+          : { ...etrike, stopsVersion: 5 },
+      )
+    }
+    await saveIn(kind)
+    const { data, dataUpdatedAt, status } = client.getQueryState<{ service?: { version: string }; routes?: AdminEtrikeRoute[] }>(key)!
+    assert.equal(data?.service?.version ?? data?.routes?.[0]!.stopsVersion, kind === "e-jeep" ? "v2" : 5)
+    assert.deepEqual([dataUpdatedAt, status], [before, "error"])
   })
 
   test(`${kind}: a fault on the server is said in plain words, and that the stops can be saved all the same`, async () => {

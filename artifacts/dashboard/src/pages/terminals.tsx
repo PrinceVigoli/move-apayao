@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  createTerminal,
   getGetTerminalStatsQueryKey,
   getListAdminTerminalsQueryKey,
+  updateTerminal,
   useCreateTerminal,
   useGetTerminalStats,
   useListAdminTerminals,
@@ -12,7 +14,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { isListFromBefore, maybeSaved, NEW_NOT_SURE, READING_AGAIN, requestErrorText } from "@/lib/request-error"
+import { givesUp, isListFromBefore, maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
@@ -33,7 +35,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { AlertTriangle, BarChart3, Loader2, MapPinned, Pencil, PlusCircle } from "lucide-react"
+import { NewButton } from "@/components/new-button"
+import { AlertTriangle, BarChart3, Loader2, MapPinned, Pencil } from "lucide-react"
 
 const COLUMN_COUNT = 5
 
@@ -84,14 +87,14 @@ export default function Terminals() {
   const state = loadState(list)
   const stats = useGetTerminalStats({ days: STATS_DAYS })
   const statsState = loadState(stats)
-  const createMutation = useCreateTerminal()
-  const updateMutation = useUpdateTerminal()
+  const createMutation = useCreateTerminal({ mutation: { mutationFn: givesUp(({ data }, options) => createTerminal(data, options)) } })
+  const updateMutation = useUpdateTerminal({ mutation: { mutationFn: givesUp(({ id, data }, options) => updateTerminal(id, data, options)) } })
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AdminTerminal | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
-  // A new one whose answer got lost: under which name it was sent, when, and what stands in the form by now.
-  const [unsure, setUnsure] = useState<{ name: string; lostAt: number; form: FormState } | null>(null)
+  // A new one whose answer got lost: under which name it was sent, from when the list was, and what stands in the form by now.
+  const [unsure, setUnsure] = useState<{ name: string; listFrom: number; form: FormState } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const terminals = data ?? []
@@ -152,7 +155,7 @@ export default function Terminals() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
-        setUnsure({ name: body.name, lostAt: Date.now(), form })
+        setUnsure({ name: body.name, listFrom: queryClient.getQueryState(getListAdminTerminalsQueryKey())?.dataUpdatedAt ?? 0, form })
         setFormError(`It is not sure that the terminal was saved. ${NEW_NOT_SURE}`)
       },
     }
@@ -175,11 +178,11 @@ export default function Terminals() {
   const waitingTotal = terminals.reduce((sum, terminal) => sum + terminal.waitingCount, 0)
   const openCount = terminals.filter((terminal) => terminal.status === "open").length
 
-  const waits = isListFromBefore(unsure?.lostAt, list)
+  const waits = isListFromBefore(unsure?.listFrom, list)
   const newButton = (small = false) => (
-    <Button variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} disabled={waits}>
-      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> {waits ? READING_AGAIN : "Add terminal"}
-    </Button>
+    <NewButton variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} waits={waits}>
+      Add terminal
+    </NewButton>
   )
 
   return (

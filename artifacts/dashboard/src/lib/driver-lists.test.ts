@@ -24,6 +24,15 @@ test("a saved change stands in every list at once, only at this driver, and the 
   for (const key of [LIVE, APPLICATIONS, getGetAdminDriverQueryKey("d1")]) assert.equal(client.getQueryState(key)?.dataUpdatedAt, updatedAt)
 })
 
+test("the list could not be read, then a change is saved: it still says that it is not up to date", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  client.setQueryData(LIVE, { drivers: [wilma], generatedAt: "then" }, { updatedAt: 1 })
+  await client.fetchQuery({ queryKey: LIVE, queryFn: () => Promise.reject(new TypeError("Failed to fetch")) }).catch(() => {})
+  showDriverChange(client, "d1", { municipality: "Flora" })
+  assert.deepEqual(client.getQueryData(LIVE), { drivers: [{ ...wilma, municipality: "Flora" }], generatedAt: "then" })
+  assert.equal(client.getQueryState(LIVE)?.status, "error")
+})
+
 test("a list that nobody has opened yet is not made up", () => {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
   showDriverChange(client, "d1", { serviceClass: "etrike" })

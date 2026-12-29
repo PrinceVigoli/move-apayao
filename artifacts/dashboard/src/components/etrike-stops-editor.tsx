@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  adminReplaceEtrikeStops,
   getAdminListEtrikeRoutesQueryKey,
   useAdminReplaceEtrikeStops,
   type AdminEtrikeRoute,
@@ -49,7 +50,7 @@ import {
   type EtrikeDraftStop,
 } from "@/lib/etrike-stops"
 import { etrikeAdminErrorText, upsertRouteInList } from "@/lib/etrike-routes"
-import { requestErrorText } from "@/lib/request-error"
+import { givesUp, requestErrorText } from "@/lib/request-error"
 import { stopsSaveError, type StopsSaveError } from "@/lib/stops-save-error"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
@@ -80,6 +81,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
+import { changeLoaded } from "@/lib/change-loaded"
 
 const formatPin = (stop: { lat: number | null; lon: number | null }) =>
   stop.lat === null || stop.lon === null ? "" : `${stop.lat.toFixed(5)}, ${stop.lon.toFixed(5)}`
@@ -119,7 +121,9 @@ export function EtrikeStopsEditor({
 }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const save = useAdminReplaceEtrikeStops()
+  const save = useAdminReplaceEtrikeStops({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminReplaceEtrikeStops(id, data, options)) },
+  })
   const listKey = getAdminListEtrikeRoutesQueryKey()
 
   const [base, setBase] = useState<AdminEtrikeRoute>(route)
@@ -272,7 +276,7 @@ export function EtrikeStopsEditor({
         onSuccess: (result) => {
           // Put the saved route in the cache first, so the sync effect never
           // sees the pre-save list and flags or reloads the old stops.
-          queryClient.setQueryData<AdminListEtrikeRoutesResponse>(listKey, (old) => upsertRouteInList(old, result))
+          changeLoaded(queryClient, { queryKey: listKey }, (old: AdminListEtrikeRoutesResponse) => upsertRouteInList(old, result))
           loadRoute(result)
           setNotice({ kind: "saved", title: `Stops saved at ${clock(new Date())}`, text: "The saved stops are shown below." })
           afterSaveFocus.current = "notice"

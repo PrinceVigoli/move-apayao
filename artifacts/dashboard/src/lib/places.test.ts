@@ -442,7 +442,7 @@ test("the second half of a double click is stopped: list and form change places 
 test("the page asks before an unsaved form is left, and reading the list never touches the form", () => {
   const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n")
   assert.match(source, /useUnsavedChangesGuard\(hasUnsavedPlace\(form, ownTown\), LEAVE_MESSAGE\)/)
-  assert.match(source, /cancelQueries\(\{ queryKey \}\)[\s\S]*setQueryData[\s\S]*finally[\s\S]*invalidateQueries/)
+  assert.match(source, /cancelQueries\(\{ queryKey \}\)[\s\S]*changeLoaded\([\s\S]*finally[\s\S]*invalidateQueries/)
   assert.match(source, /checkForm\(withNewest\(form, /)
   assert.match(source, /setForm\(\(now\) => afterSave\(form, now, place\)\)/)
   // The form is filled when it is opened, from the row that was pressed, and nowhere else.

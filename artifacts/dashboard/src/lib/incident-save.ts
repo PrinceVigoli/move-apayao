@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query"
 import { getListIncidentsQueryKey, limited, updateIncident, type ListIncidentsResponse } from "@workspace/api-client-react"
+import { changeLoaded } from "./change-loaded"
 import type { NewStatus } from "./incidents-view"
 import { GIVE_UP_MS } from "./request-error"
 
@@ -12,9 +13,10 @@ export function saveStatus(queryClient: QueryClient) {
     // Without internet it fails at once. A change that waits would be made much later, when nobody thinks of it.
     networkMode: "always" as const,
     onSuccess: ({ report }: Awaited<ReturnType<typeof updateIncident>>) => {
-      queryClient.setQueriesData<ListIncidentsResponse>(lists, (list) =>
-        list && { ...list, reports: list.reports.map((row) => (row.id === report.id ? { ...row, ...report } : row)) },
-      )
+      changeLoaded(queryClient, lists, (list: ListIncidentsResponse) => ({
+        ...list,
+        reports: list.reports.map((row) => (row.id === report.id ? { ...row, ...report } : row)),
+      }))
     },
     onSettled: () => void queryClient.invalidateQueries(lists),
   }

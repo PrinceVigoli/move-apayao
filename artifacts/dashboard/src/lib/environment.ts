@@ -181,6 +181,23 @@ export function initialForm(today: string, current?: EnvironmentalFactors | null
   }
 }
 
+/**
+ * Another set is in effect by now. What somebody typed stays, everything else
+ * takes its values: or the old ones would be saved again with the new number.
+ * `before` is what the form started from.
+ */
+export function keepTyped(form: FactorFormState, before: FactorFormState, next: FactorFormState): FactorFormState {
+  const cls = (c: ServiceClass): ClassFormState => {
+    const [typed, old, now] = [form.classes[c], before.classes[c], next.classes[c]]
+    // The litres are those of the fuel beside them.
+    const isBaselineTyped = typed.baselineFuel !== old.baselineFuel || typed.baselineLitresPerKm !== old.baselineLitresPerKm
+    const { baselineFuel, baselineLitresPerKm } = isBaselineTyped ? typed : now
+    return { kwhPerKm: typed.kwhPerKm === old.kwhPerKm ? now.kwhPerKm : typed.kwhPerKm, baselineFuel, baselineLitresPerKm }
+  }
+  const fields = (Object.keys(form) as (keyof FactorFormState)[]).map((key) => [key, form[key] === before[key] ? next[key] : form[key]])
+  return { ...Object.fromEntries(fields), classes: { ejeep: cls("ejeep"), ctrike: cls("ctrike"), etrike: cls("etrike") } }
+}
+
 /** True when the effective date is a valid date before today (Manila). */
 export function isPastEffectiveDate(effectiveFrom: string, today: string): boolean {
   return isRealDate(effectiveFrom) && effectiveFrom < today
