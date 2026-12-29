@@ -25,6 +25,14 @@ export function failedTitle(error: unknown, no: string, done: string): string {
 /** What to do about a new thing whose answer got lost. Its window must keep what was typed. */
 export const NEW_NOT_SURE = "Close this window and look in the list before you press again. What you typed stays."
 
+/** On the button for a new one meanwhile. */
+export const READING_AGAIN = "Reading the list again…"
+
+/** An answer got lost at the time `lostAt`, and the list is still from before: it can't show whether the new one was saved. */
+export function isListFromBefore(lostAt: number | undefined, list: { dataUpdatedAt: number }): boolean {
+  return lostAt !== undefined && list.dataUpdatedAt < lostAt
+}
+
 /**
  * Why a change did not work, for the person who pressed the button. The
  * server's own sentence wins. Without a status no answer came at all.

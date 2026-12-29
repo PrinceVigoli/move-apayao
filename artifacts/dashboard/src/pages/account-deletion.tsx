@@ -18,7 +18,7 @@ import { navIcon } from "@/components/nav-icons"
 import { useToast } from "@/hooks/use-toast"
 import { dateTime, day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { failedTitle, requestErrorText } from "@/lib/request-error"
+import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
 
 type RequestStatus = "pending" | "reviewing" | "completed"
 
@@ -27,6 +27,15 @@ const PAGE_SIZE = 50
 const REASON_MIN_LETTERS = 20
 
 type Action = "review" | "complete"
+
+/** What did not work, for whose request and after which button. `unsure`: no answer came, so it may be done. */
+interface Problem {
+  item: AccountDeletionAdminItem
+  action: Action
+  title: string
+  message: string
+  unsure?: boolean
+}
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "pending", label: "Pending" },
@@ -55,9 +64,9 @@ export default function AccountDeletion() {
   const [reason, setReason] = useState("")
   const [until, setUntil] = useState("")
   const [confirmed, setConfirmed] = useState(false)
-  /** What did not work, for whose request and after which button. */
-  const [problem, setProblem] = useState<{ item: AccountDeletionAdminItem; action: Action; title: string; message: string } | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
   const { toast } = useToast()
+  const isDeleting = mutation.isPending && mutation.variables?.data.action === "complete"
 
   /** Opens the request of one person with nothing typed, or closes the open one. */
   function open(item: AccountDeletionAdminItem | null) {
@@ -95,8 +104,11 @@ export default function AccountDeletion() {
         onSuccess: ({ request }) => {
           if (selected?.reference === item.reference) open(null)
           // Not what was asked for but what is true: somebody else can have been faster.
-          const [title, list] = request.status === "completed" ? ["Personal data deleted", "Completed"] : ["Marked as reviewing", "Reviewing"]
-          toast({ title, description: `You find ${item.name} under “${list}” now.` })
+          const done = request.status === "completed"
+          toast({
+            title: done ? "Personal data deleted" : "Marked as reviewing",
+            description: `The request of ${item.name} stands under ${done ? "“Completed” now, without the name" : "“Reviewing” now"}.`,
+          })
         },
         onError: (error) =>
           setProblem({
@@ -104,6 +116,7 @@ export default function AccountDeletion() {
             action,
             title: failedTitle(error, no, `the request of ${item.name} was updated`),
             message: requestErrorText(error),
+            unsure: maybeSaved(error),
           }),
         // Also after an error: a change without an answer may be done.
         onSettled: () => void query.refetch(),
@@ -127,8 +140,21 @@ export default function AccountDeletion() {
   /** Right at the button that was pressed: the list is long, and no other person's button may be near. */
   const problemAt = (item: AccountDeletionAdminItem, action: Action) =>
     problem?.item.reference === item.reference && problem.action === action && <ErrorState compact title={problem.title} message={problem.message} />
-  /** Its answer got lost, but the newest list shows that it was done. */
-  const isGone = problem && state === "ready" && !requests.some((item) => item.reference === problem.item.reference)
+  const place = problem && requests.find((item) => item.reference === problem.item.reference)
+  /** Somebody looks at another list since, or the request has left this one: then it stands above the list. */
+  const isElsewhere = problem && !(place && (problem.action === "review" || selected?.reference === place.reference))
+  /** A deleted account has no name any more, but every request keeps its reference. */
+  function whereToLook({ item, message, unsure }: Problem) {
+    if (state !== "ready" || (place && !unsure)) return message
+    const others = STATUS_OPTIONS.filter((option) => option.value !== status).map((option) => `“${option.label}”`).join(" or ")
+    const hasMorePages = offset > 0 || requests.length === PAGE_SIZE
+    const look = place
+      ? `Look for the reference ${item.reference} in this list.`
+      : hasMorePages
+        ? `It is not on this page. Look for the reference ${item.reference} on the other pages, or under ${others}.`
+        : `It is not in this list. Look for the reference ${item.reference} under ${others}.`
+    return unsure ? look : `${message} ${look}`
+  }
 
   return (
     <div className="space-y-6">
@@ -191,12 +217,7 @@ export default function AccountDeletion() {
         }
       >
         <div className="space-y-4">
-          {isGone && (
-            <p role="status" className="rounded-lg border bg-surface-sunken p-3 text-sm">
-              The request of {problem.item.name} is not in this list any more. Look under{" "}
-              {problem.action === "review" ? "“Reviewing” or “Completed”" : "“Completed”"}.
-            </p>
-          )}
+          {isElsewhere && <ErrorState compact title={problem.title} message={whereToLook(problem)} />}
           <NotUpToDate query={query} />
           {state === "loading" ? (
             <LoadingState label="Loading account deletion requests" rows={3} />
@@ -290,7 +311,8 @@ export default function AccountDeletion() {
                             disabled={mutation.isPending}
                             variant="destructive"
                             aria-expanded={isOpen}
-                            onClick={() => open(item)}
+                            // Opened again it would lose what is typed in it.
+                            onClick={() => isOpen || open(item)}
                           >
                             Review permanent deletion
                           </Button>
@@ -362,8 +384,8 @@ export default function AccountDeletion() {
                               disabled={!confirmed || mutation.isPending}
                               onClick={() => act(item, "complete")}
                             >
-                              {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                              {mutation.isPending ? "Deleting…" : "Delete the personal data for good"}
+                              {isDeleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                              {isDeleting ? "Deleting…" : "Delete the personal data for good"}
                             </Button>
                             <Button variant="outline" disabled={mutation.isPending} onClick={() => open(null)}>
                               Close

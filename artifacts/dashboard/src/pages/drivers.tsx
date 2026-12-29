@@ -72,6 +72,7 @@ import {
   type MunicipalityFilter,
 } from "@/lib/admin-access"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
+import { showDriverChange } from "@/lib/driver-lists"
 import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver } from "@/lib/fleet"
 import {
   ArrowRight,
@@ -264,10 +265,12 @@ export default function Drivers() {
         void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
       },
       onSuccess: (_, variables) => {
+        showDriverChange(queryClient, variables.id, { serviceClass: variables.data.serviceClass })
         setClassEdit(null)
+        const name = drivers.find((driver) => driver.userId === variables.id)?.fullName
         toast({
           title: "Service class updated",
-          description: `Driver is now ${SERVICE_CLASS_LABEL[variables.data.serviceClass]}.`,
+          description: `${name ?? "The driver"} is now ${SERVICE_CLASS_LABEL[variables.data.serviceClass]}.`,
         })
       },
       onError: (error) => {
@@ -941,7 +944,8 @@ export default function Drivers() {
       <Dialog
         open={classEdit !== null}
         onOpenChange={(open) => {
-          if (!open) setClassEdit(null)
+          // The answer closes this window: it must not be the one of another driver by then.
+          if (!open && !classMutation.isPending) setClassEdit(null)
         }}
       >
         <DialogContent>
@@ -978,7 +982,7 @@ export default function Drivers() {
             </ul>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setClassEdit(null)}>
+            <Button variant="outline" onClick={() => setClassEdit(null)} disabled={classMutation.isPending}>
               Cancel
             </Button>
             <Button

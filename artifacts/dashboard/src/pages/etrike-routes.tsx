@@ -8,7 +8,7 @@ import {
 } from "@workspace/api-client-react"
 import { Info, Loader2, MapPin, PlusCircle } from "lucide-react"
 import { loadState } from "@/lib/load-state"
-import { failedTitle, maybeSaved, NEW_NOT_SURE } from "@/lib/request-error"
+import { failedTitle, isListFromBefore, maybeSaved, NEW_NOT_SURE, READING_AGAIN } from "@/lib/request-error"
 import { formatPHP } from "@/lib/utils"
 import { ETRIKE_STOPS_LEAVE_MESSAGE, draftFromPicker, toStopInputs, validateEtrikeDraft } from "@/lib/etrike-stops"
 import {
@@ -56,8 +56,8 @@ export default function EtrikeRoutes() {
   const [stops, setStops] = useState<RouteStop[]>([])
   const [errors, setErrors] = useState<RouteDetailsErrors>({})
   const [stopsError, setStopsError] = useState<string | null>(null)
-  // Why the new route was not made. `unsure`: its answer got lost, so it may be there all the same.
-  const [createProblem, setCreateProblem] = useState<{ title: string; message: string; unsure: boolean } | null>(null)
+  // Why the new route was not made. `lostAt`: when its answer got lost, so it may be there all the same.
+  const [createProblem, setCreateProblem] = useState<{ title: string; message: string; lostAt?: number } | null>(null)
   // The route whose Manage dialog is open.
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   // A route just created: its stops still have the map picker's "Stop N" names and no ends.
@@ -116,7 +116,8 @@ export default function EtrikeRoutes() {
   // draft, after asking first when stops are already placed on the map. Only
   // who has to look in the list whether it was saved keeps the draft.
   const closeCreate = () => {
-    if (!createProblem?.unsure) {
+    if (createMutation.isPending) return
+    if (!createProblem?.lostAt) {
       const warning = discardNewRouteWarning(stops.length)
       if (warning && !window.confirm(warning)) return
       resetForm()
@@ -154,22 +155,24 @@ export default function EtrikeRoutes() {
           setCreateProblem({
             title: failedTitle(error, "The route was not created", "the route was saved"),
             message: unsure ? NEW_NOT_SURE : etrikeAdminErrorText(error, "Please try again."),
-            unsure,
+            lostAt: unsure ? Date.now() : undefined,
           })
         },
       },
     )
   }
 
+  const waits = isListFromBefore(createProblem?.lostAt, list)
   const newRouteButton = (variant: "default" | "outline") => (
     <Button
       variant={variant}
       size={variant === "outline" ? "sm" : "default"}
       className="gap-2"
+      disabled={waits}
       onClick={(event) => openCreate(event.currentTarget)}
     >
       <PlusCircle className="h-4 w-4" aria-hidden="true" />
-      New e-trike route
+      {waits ? READING_AGAIN : "New e-trike route"}
     </Button>
   )
 
@@ -310,7 +313,7 @@ export default function EtrikeRoutes() {
           </form>
           {createProblem && <ErrorState compact title={createProblem.title} message={createProblem.message} />}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeCreate}>
+            <Button type="button" variant="outline" onClick={closeCreate} disabled={createMutation.isPending}>
               Cancel
             </Button>
             <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending}>

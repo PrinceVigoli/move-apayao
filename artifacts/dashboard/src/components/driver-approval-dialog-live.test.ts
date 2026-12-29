@@ -28,6 +28,7 @@ test("a saved approval closes the window at once, also when the list behind it t
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
   let lists = 0
   let news: string | undefined
+  let behind: string | undefined
   const dialog = await run(
     () => {
       const [request, setRequest] = useState<ApprovalRequest | null>({
@@ -35,12 +36,13 @@ test("a saved approval closes the window at once, also when the list behind it t
         status: "approved",
       })
       // The page behind it: its list is asked for again, and no answer comes.
-      useQuery({
+      const { data } = useQuery({
         queryKey: getListDriverApplicationsQueryKey(),
-        queryFn: () => (lists++, new Promise(() => {})),
-        initialData: { applications: [] },
+        queryFn: () => (lists++, new Promise<{ applications: { userId: string; approvalStatus: string }[] }>(() => {})),
+        initialData: { applications: [{ userId: "d1", approvalStatus: "pending" }] },
         staleTime: Infinity,
       })
+      behind = data.applications[0]!.approvalStatus
       news = useToast().toasts[0]?.title as string | undefined
       return DriverApprovalDialog({ request, onClose: () => setRequest(null) })
     },
@@ -59,4 +61,5 @@ createElement(QueryClientProvider, { client }, createElement(AuthProvider, null,
   assert.equal(isOpen(), false)
   assert.equal(news, "Driver access granted")
   assert.equal(lists, 1, "the list is read again")
+  assert.equal(behind, "approved", "and shows it already")
 })

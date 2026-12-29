@@ -11,7 +11,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
+import { isListFromBefore, maybeSaved, NEW_NOT_SURE, READING_AGAIN, requestErrorText } from "@/lib/request-error"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
@@ -105,8 +105,8 @@ export default function ChargingStations() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ChargingStation | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
-  // A new one whose answer got lost.
-  const [unsure, setUnsure] = useState<FormState | null>(null)
+  // A new one whose answer got lost: under which name it was sent, when, and what stands in the form by now.
+  const [unsure, setUnsure] = useState<{ name: string; lostAt: number; form: FormState } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const stations = data ?? []
@@ -117,10 +117,17 @@ export default function ChargingStations() {
   const openCreate = () => {
     setEditing(null)
     // Is it in the list, then it was saved. Else nobody types it twice.
-    setForm(unsure && !stations.some((station) => station.name === unsure.name.trim()) ? unsure : EMPTY_FORM)
-    setUnsure(null)
+    const isSaved = stations.some((station) => station.name === unsure?.name)
+    if (isSaved) setUnsure(null)
+    setForm(unsure && !isSaved ? unsure.form : EMPTY_FORM)
     setFormError(null)
     setDialogOpen(true)
+  }
+
+  const close = () => {
+    if (isSaving) return
+    if (unsure && !editing) setUnsure({ ...unsure, form })
+    setDialogOpen(false)
   }
 
   const openEdit = (station: ChargingStation) => {
@@ -167,6 +174,7 @@ export default function ChargingStations() {
     const callbacks = {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
+        if (!editing) setUnsure(null)
         setDialogOpen(false)
         toast({ title: editing ? "Station updated" : "Station added" })
       },
@@ -174,7 +182,7 @@ export default function ChargingStations() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminChargingStationsQueryKey() })
-        setUnsure(form)
+        setUnsure({ name: body.name, lostAt: Date.now(), form })
         setFormError(`It is not sure that the station was saved. ${NEW_NOT_SURE}`)
       },
     }
@@ -184,17 +192,20 @@ export default function ChargingStations() {
 
   const activeCount = stations.filter((station) => station.isActive).length
 
+  const waits = isListFromBefore(unsure?.lostAt, list)
+  const newButton = (small = false) => (
+    <Button variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} disabled={waits}>
+      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> {waits ? READING_AGAIN : "Add station"}
+    </Button>
+  )
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Charging stations"
         icon={BatteryCharging}
         description="Pin where E-jeep and trike drivers can charge."
-        actions={
-          <Button onClick={openCreate}>
-            <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add station
-          </Button>
-        }
+        actions={newButton()}
       />
 
       <SectionCard
@@ -241,11 +252,7 @@ export default function ChargingStations() {
                   icon={BatteryCharging}
                   title="No charging stations yet"
                   description="Add the first station so drivers know where to charge."
-                  action={
-                    <Button variant="outline" size="sm" onClick={openCreate}>
-                      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add station
-                    </Button>
-                  }
+                  action={newButton(true)}
                 />
               </TableStateRow>
             ) : (
@@ -286,7 +293,7 @@ export default function ChargingStations() {
         </Table>
       </SectionCard>
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => !isSaving && setDialogOpen(open)}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => !open && close()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit charging station" : "Add charging station"}</DialogTitle>
@@ -379,7 +386,7 @@ export default function ChargingStations() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isSaving}>Cancel</Button>
+            <Button variant="outline" onClick={close} disabled={isSaving}>Cancel</Button>
             <Button onClick={handleSave} disabled={isSaving}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add station"}

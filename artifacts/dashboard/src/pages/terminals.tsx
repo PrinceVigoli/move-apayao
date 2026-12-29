@@ -12,7 +12,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { maybeSaved, NEW_NOT_SURE, requestErrorText } from "@/lib/request-error"
+import { isListFromBefore, maybeSaved, NEW_NOT_SURE, READING_AGAIN, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
@@ -90,8 +90,8 @@ export default function Terminals() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AdminTerminal | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
-  // A new one whose answer got lost.
-  const [unsure, setUnsure] = useState<FormState | null>(null)
+  // A new one whose answer got lost: under which name it was sent, when, and what stands in the form by now.
+  const [unsure, setUnsure] = useState<{ name: string; lostAt: number; form: FormState } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const terminals = data ?? []
@@ -105,10 +105,17 @@ export default function Terminals() {
   const openCreate = () => {
     setEditing(null)
     // Is it in the list, then it was saved. Else nobody types it twice.
-    setForm(unsure && !terminals.some((terminal) => terminal.name === unsure.name.trim()) ? unsure : EMPTY_FORM)
-    setUnsure(null)
+    const isSaved = terminals.some((terminal) => terminal.name === unsure?.name)
+    if (isSaved) setUnsure(null)
+    setForm(unsure && !isSaved ? unsure.form : EMPTY_FORM)
     setFormError(null)
     setDialogOpen(true)
+  }
+
+  const close = () => {
+    if (isSaving) return
+    if (unsure && !editing) setUnsure({ ...unsure, form })
+    setDialogOpen(false)
   }
 
   const openEdit = (terminal: AdminTerminal) => {
@@ -137,6 +144,7 @@ export default function Terminals() {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
         void queryClient.invalidateQueries({ queryKey: getGetTerminalStatsQueryKey({ days: STATS_DAYS }) })
+        if (!editing) setUnsure(null)
         setDialogOpen(false)
         toast({ title: editing ? "Terminal updated" : "Terminal added" })
       },
@@ -144,7 +152,7 @@ export default function Terminals() {
         if (editing || !maybeSaved(error)) return setFormError(requestErrorText(error))
         // Pressed again, a new one that was saved after all would be made twice.
         void queryClient.invalidateQueries({ queryKey: getListAdminTerminalsQueryKey() })
-        setUnsure(form)
+        setUnsure({ name: body.name, lostAt: Date.now(), form })
         setFormError(`It is not sure that the terminal was saved. ${NEW_NOT_SURE}`)
       },
     }
@@ -167,6 +175,13 @@ export default function Terminals() {
   const waitingTotal = terminals.reduce((sum, terminal) => sum + terminal.waitingCount, 0)
   const openCount = terminals.filter((terminal) => terminal.status === "open").length
 
+  const waits = isListFromBefore(unsure?.lostAt, list)
+  const newButton = (small = false) => (
+    <Button variant={small ? "outline" : "default"} size={small ? "sm" : "default"} onClick={openCreate} disabled={waits}>
+      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> {waits ? READING_AGAIN : "Add terminal"}
+    </Button>
+  )
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -174,11 +189,7 @@ export default function Terminals() {
         icon={MapPinned}
         description="C-trike terminals, their driver queues and how busy they are."
         meta={["Queues refresh every 30 s", "Dates are Manila dates"]}
-        actions={
-          <Button onClick={openCreate}>
-            <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add terminal
-          </Button>
-        }
+        actions={newButton()}
       />
 
       <SectionCard
@@ -223,11 +234,7 @@ export default function Terminals() {
                   icon={MapPinned}
                   title="No terminals yet"
                   description="Add a terminal so c-trike drivers can queue there."
-                  action={
-                    <Button variant="outline" size="sm" onClick={openCreate}>
-                      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add terminal
-                    </Button>
-                  }
+                  action={newButton(true)}
                 />
               </TableStateRow>
             ) : (
@@ -344,7 +351,7 @@ export default function Terminals() {
         )}
       </SectionCard>
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => !isSaving && setDialogOpen(open)}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => !open && close()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit terminal" : "Add terminal"}</DialogTitle>
@@ -409,7 +416,7 @@ export default function Terminals() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isSaving}>Cancel</Button>
+            <Button variant="outline" onClick={close} disabled={isSaving}>Cancel</Button>
             <Button onClick={handleSave} disabled={isSaving}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add terminal"}

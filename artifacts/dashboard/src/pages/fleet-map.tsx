@@ -129,6 +129,14 @@ export default function FleetMapPage() {
   const { data, isFetching, refetch, dataUpdatedAt } = live
   const state = loadState(live)
   const listAge = isOld(state, secondsSince(dataUpdatedAt)) ? secondsSince(dataUpdatedAt) : 0
+  // Nothing else draws the page while a question waits for its answer: in an old list the rows would not count on.
+  const [, drawAgain] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (dataUpdatedAt && secondsSince(dataUpdatedAt) > OLD_AFTER_SECONDS) drawAgain((times) => times + 1)
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [dataUpdatedAt])
   const [filter, setFilter] = useState<Filter>("all")
   const [vehicle, setVehicle] = useState<FleetVehicleFilter>("all")
   const [search, setSearch] = useState("")

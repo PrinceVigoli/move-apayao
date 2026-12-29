@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { MUNICIPALITY_OPTIONS, isMunicipality } from "@/lib/create-admin"
+import { showDriverChange } from "@/lib/driver-lists"
 import { failedTitle, requestErrorText } from "@/lib/request-error"
 
 export interface MunicipalityTarget {
@@ -58,8 +59,9 @@ export function DriverMunicipalityDialog({
         void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(id) })
         void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
       },
-      onSuccess: (data) => {
-        toast({ title: "Municipality updated", description: `Driver is now registered in ${data.municipality}.` })
+      onSuccess: (data, { id }) => {
+        showDriverChange(queryClient, id, { municipality: data.municipality })
+        toast({ title: "Municipality updated", description: `${target?.name ?? "The driver"} is now registered in ${data.municipality}.` })
         onClose()
       },
       onError: (error) => {

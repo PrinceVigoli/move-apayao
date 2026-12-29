@@ -42,7 +42,7 @@ export interface FleetDriver {
   activeTrip: { id: number; status: string; dropoffAddress: string | null } | null
 }
 
-interface LiveDriversResponse {
+export interface LiveDriversResponse {
   drivers: FleetDriver[]
   generatedAt: string
 }

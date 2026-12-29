@@ -10,8 +10,9 @@ import { Dialog } from "../components/ui/dialog"
 
 test("a new route is saved, but the answer gets lost: a second press would make another one", async (t) => {
   const saved: { name: string }[] = []
-  let answer = (): Response => { throw new TypeError("Failed to fetch") }
+  let answer = (): Response | Promise<Response> => { throw new TypeError("Failed to fetch") }
   let read = 0
+  let line: Promise<void> | null = null
   let routes: object[] = []
   const asked = t.mock.fn(() => true)
   Object.assign(window, { confirm: asked })
@@ -21,6 +22,7 @@ test("a new route is saved, but the answer gets lost: a second press would make 
       return answer()
     }
     read++
+    await line
     return Response.json({ routes })
   })
   const { default: EtrikeRoutes } = await import("./etrike-routes")
@@ -79,6 +81,31 @@ test("a new route is saved, but the answer gets lost: a second press would make 
   await settle()
   await openAgain()
   assert.deepEqual(typed(), ["", 0], "the next one starts empty")
+
+  // While it is on its way the window stays: a message in a closed one is read by nobody.
+  await fill()
+  const dialog = () => parts().find((el) => el.type === Dialog)!
+  const button = (words: RegExp) => parts().filter((el) => (el.type as { displayName?: string }).displayName === "Button" && words.test(textOf(el).trim())).at(-1)!
+  let arrive = () => {}
+  const atOnce = answer
+  answer = () => new Promise<Response>((resolve) => (arrive = () => resolve(Response.json({}, { status: 502 }))))
+  await create()
+  await act(async () => (dialog().props.onOpenChange as (open: boolean) => void)(false))
+  assert.deepEqual([dialog().props.open, button(/^Cancel/).props.disabled, typed()], [true, true, ["Luna Loop", 2]])
+  // Then the list takes long: until it is here nobody can see whether the route was saved.
+  let listArrives = () => {}
+  line = new Promise((resolve) => (listArrives = resolve))
+  await act(async () => arrive())
+  await settle()
+  await act(async () => (dialog().props.onOpenChange as (open: boolean) => void)(false))
+  const newButton = () => elementsIn(parts().find((el) => el.type === PageHeader)!.props.actions as ReactNode)[0]!
+  assert.deepEqual([dialog().props.open, textOf(newButton()).trim(), newButton().props.disabled], [false, "Reading the list again…", true])
+  listArrives()
+  line = null
+  await settle()
+  assert.deepEqual([textOf(newButton()).trim(), newButton().props.disabled], ["New e-trike route", false])
+  answer = atOnce
+  await act(async () => (newButton().props.onClick as (event: unknown) => void)({ currentTarget: null }))
 
   await fill()
   answer = () => Response.json({ error: "Luna already has a route with this name." }, { status: 409 })

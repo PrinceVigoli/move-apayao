@@ -232,21 +232,22 @@ function AddFactorSet({
   const [errors, setErrors] = useState<FormErrors>({})
   // Single flight: a second click or Enter before the first request settles is ignored.
   const inFlight = useRef(false)
-  const seeded = useRef(current !== null)
+  const isTyped = useRef(false)
+  const change = (next: (form: FactorFormState) => FactorFormState) => {
+    isTyped.current = true
+    setForm(next)
+  }
 
-  // The current set can arrive after first render; seed the form once from it.
+  // Another set can be in effect by now. Who has typed something keeps it.
   useEffect(() => {
-    if (!seeded.current && current) {
-      seeded.current = true
-      setForm((f) => (f.sourceNote === "" ? initialForm(f.effectiveFrom, current.factors) : f))
-    }
-  }, [current])
+    if (!isTyped.current) setForm(initialForm(today, current?.factors))
+  }, [today, current])
 
   const past = isPastEffectiveDate(form.effectiveFrom, today)
   const pending = create.isPending
 
   const setClass = (cls: ServiceClass, patch: Partial<FactorFormState["classes"][ServiceClass]>) =>
-    setForm((f) => ({ ...f, classes: { ...f.classes, [cls]: { ...f.classes[cls], ...patch } } }))
+    change((f) => ({ ...f, classes: { ...f.classes, [cls]: { ...f.classes[cls], ...patch } } }))
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -267,7 +268,8 @@ function AddFactorSet({
         onSuccess: (res) => {
           void queryClient.invalidateQueries({ queryKey: getListEnvironmentalFactorSetsQueryKey() })
           void queryClient.invalidateQueries({ queryKey: ["/api/admin/environment/summary"] })
-          setForm(initialForm(today, res.set.factors))
+          isTyped.current = false
+          setForm(initialForm(today, current?.factors))
           toast({
             title: result.isCorrection ? "Correction saved" : "Factor set added",
             description: `In effect from ${day(res.set.effectiveFrom)}.`,
@@ -316,7 +318,7 @@ function AddFactorSet({
                 value={form.effectiveFrom}
                 aria-invalid={errors.effectiveFrom ? true : undefined}
                 aria-describedby={errors.effectiveFrom ? `${dateId}-error` : undefined}
-                onChange={(e) => setForm((f) => ({ ...f, effectiveFrom: e.target.value, correctionConfirmed: false }))}
+                onChange={(e) => change((f) => ({ ...f, effectiveFrom: e.target.value, correctionConfirmed: false }))}
               />
               <FieldError id={dateId} message={errors.effectiveFrom} />
             </div>
@@ -334,7 +336,7 @@ function AddFactorSet({
                   checked={form.correctionConfirmed}
                   aria-invalid={errors.correction ? true : undefined}
                   aria-describedby={errors.correction ? `${corrId}-error` : undefined}
-                  onCheckedChange={(v) => setForm((f) => ({ ...f, correctionConfirmed: v === true }))}
+                  onCheckedChange={(v) => change((f) => ({ ...f, correctionConfirmed: v === true }))}
                 />
                 <Label htmlFor={corrId} className="text-sm leading-snug">
                   This is a correction. Apply these factors from {day(form.effectiveFrom)}.
@@ -399,7 +401,7 @@ function AddFactorSet({
                 value={form.gasoline}
                 max={FACTOR_MAX.fuelEmissionKgPerLitre}
                 error={errors["fuelEmissionKgPerLitre.gasoline"]}
-                onChange={(v) => setForm((s) => ({ ...s, gasoline: v }))}
+                onChange={(v) => change((s) => ({ ...s, gasoline: v }))}
               />
               <NumberField
                 name="fuelEmissionKgPerLitre.diesel"
@@ -408,7 +410,7 @@ function AddFactorSet({
                 value={form.diesel}
                 max={FACTOR_MAX.fuelEmissionKgPerLitre}
                 error={errors["fuelEmissionKgPerLitre.diesel"]}
-                onChange={(v) => setForm((s) => ({ ...s, diesel: v }))}
+                onChange={(v) => change((s) => ({ ...s, diesel: v }))}
               />
               <NumberField
                 name="gridEmissionKgPerKwh"
@@ -417,7 +419,7 @@ function AddFactorSet({
                 value={form.grid}
                 max={FACTOR_MAX.gridEmissionKgPerKwh}
                 error={errors.gridEmissionKgPerKwh}
-                onChange={(v) => setForm((s) => ({ ...s, grid: v }))}
+                onChange={(v) => change((s) => ({ ...s, grid: v }))}
               />
             </div>
           </fieldset>
@@ -433,7 +435,7 @@ function AddFactorSet({
               aria-invalid={errors.sourceNote ? true : undefined}
               aria-describedby={errors.sourceNote ? `${noteId}-error` : `${noteId}-help`}
               placeholder="e.g. DOST memo no. …, page …"
-              onChange={(e) => setForm((f) => ({ ...f, sourceNote: e.target.value }))}
+              onChange={(e) => change((f) => ({ ...f, sourceNote: e.target.value }))}
             />
             <p id={`${noteId}-help`} className="text-xs text-muted-foreground">
               Where these numbers come from. It is kept with the set and shown in reports.
@@ -533,7 +535,6 @@ export default function EnvironmentPage() {
           <History sets={data.sets} currentId={data.currentId} />
           <div id="add-factor-set" ref={formRef} hidden={!showForm} className="scroll-mt-6">
             <AddFactorSet
-              key={data.sets[0]?.id ?? "none"}
               today={today}
               current={current}
               onHide={current ? () => setFormOpen(false) : undefined}

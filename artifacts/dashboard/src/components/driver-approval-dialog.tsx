@@ -27,6 +27,7 @@ import {
   singleFlight,
   type ApprovalStatus,
 } from "@/lib/driver-approval"
+import { showDriverChange } from "@/lib/driver-lists"
 
 export interface ApprovalTarget {
   userId: string
@@ -102,6 +103,7 @@ export function DriverApprovalDialog({
           void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
           return
         }
+        showDriverChange(queryClient, target.userId, { approvalStatus: status })
         toast({
           title:
             status === "approved"

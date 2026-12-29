@@ -36,11 +36,14 @@ const rosaLater = { ...rosa, lat: 18.5, lon: 121.4, status: "offline", lastSeenS
 
 /** The drivers the server knows at the moment. */
 let drivers: unknown[]
+/** The line takes every question and brings no answer. */
+let hangs = false
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const path = new URL(String(input), "https://office.example").pathname
   if (path === "/api/auth/refresh") return Response.json({ accessToken: "t", expiresIn: 900 })
   if (path === "/api/auth/profile") return Response.json({ user: ANA })
   assert.equal(path, "/api/admin/drivers/live")
+  if (hangs) return new Promise(() => {})
   return Response.json({ drivers, generatedAt: "2026-12-28T10:00:00.000Z" })
 }) as typeof fetch
 
@@ -60,6 +63,7 @@ beforeEach(async () => {
   mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: Date.parse("2026-12-28T10:00:00Z") })
   client = new QueryClient()
   drivers = [nilo, rosa]
+  hangs = false
   const { default: FleetMapPage } = await import("./fleet-map")
   const { AuthProvider } = await import("../lib/auth-context")
   view = await run(
@@ -71,6 +75,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await view.end()
   client.clear()
+  // A question on its way ends only now, and sets one more timer.
+  await new Promise(setImmediate)
   mock.timers.reset()
 })
 
@@ -95,6 +101,18 @@ test("an open pop-up on the map shows where the driver is now and the newest sta
   drivers = [nilo]
   await seconds(16)
   assert.equal(popup(), undefined)
+})
+
+test("the line hangs and no question has failed yet: the rows of the list count on, like the line above them", async () => {
+  const listAge = () => find((props) => props.onPick !== undefined)!.listAge as number
+  hangs = true
+  await seconds(40)
+  assert.equal(listAge(), 0)
+  await seconds(10)
+  const age = listAge()
+  assert.ok(age > 45, `${age} seconds`)
+  await seconds(10)
+  assert.ok(listAge() > age + 4, `${listAge()} seconds`)
 })
 
 test("the driver of an open pop-up drives on: the map stays where somebody moved it, until the driver is picked again", async () => {

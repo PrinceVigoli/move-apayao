@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
-import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
+import { failedTitle, isListFromBefore, maybeSaved, READING_AGAIN, requestErrorText } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -46,7 +46,8 @@ export default function Subscriptions() {
   const [selectedUserId, setSelectedUserId] = useState<string>("")
   const [selectedPlan, setSelectedPlan] = useState<string>("premium_monthly")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null)
+  /** `lostAt`: when the answer got lost, so the plan may be there all the same. */
+  const [problem, setProblem] = useState<{ title: string; message: string; lostAt?: number } | null>(null)
   const [userPickerOpen, setUserPickerOpen] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
@@ -68,6 +69,7 @@ export default function Subscriptions() {
 
   const subs = list.data?.subscriptions ?? []
   const users = userList.data?.users ?? []
+  const usersState = loadState(userList)
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
   // Names come from the newest 100 accounts only; the others show a short code.
@@ -105,11 +107,11 @@ export default function Subscriptions() {
       },
       onError: (error) => {
         // In the window, where it stays: a second press ends the plan that is there and makes another one.
+        const unsure = maybeSaved(error)
         setProblem({
           title: failedTitle(error, "Could not create subscription", "the plan was made"),
-          message: maybeSaved(error)
-            ? "Close this window and look in the list before you press again."
-            : requestErrorText(error),
+          message: unsure ? "Close this window and look in the list before you press again." : requestErrorText(error),
+          lostAt: unsure ? Date.now() : undefined,
         })
         refetch()
       }
@@ -124,6 +126,8 @@ export default function Subscriptions() {
         ? `Showing the latest ${PAGE_SIZE} subscriptions. Older ones are not listed here.`
         : `Showing ${subs.length} ${subs.length === 1 ? "subscription" : "subscriptions"}.`
 
+  const waits = isListFromBefore(problem?.lostAt, list)
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -134,18 +138,19 @@ export default function Subscriptions() {
         actions={
           <Button
             className="gap-2"
+            disabled={waits}
             onClick={(event) => {
               createReturnFocus.remember(event.currentTarget)
               openCreate()
             }}
           >
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
-            New subscription
+            {waits ? READING_AGAIN : "New subscription"}
           </Button>
         }
       />
 
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={isCreateOpen} onOpenChange={(open) => !createMutation.isPending && setIsCreateOpen(open)}>
         <DialogContent onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>New subscription</DialogTitle>
@@ -171,7 +176,7 @@ export default function Subscriptions() {
                     <span className="truncate">
                       {selectedUser
                         ? [selectedUser.fullName, selectedUser.email].filter(Boolean).join(" · ")
-                        : userList.isLoading
+                        : usersState === "loading"
                           ? "Loading users…"
                           : "Search and select a user…"}
                     </span>
@@ -183,7 +188,11 @@ export default function Subscriptions() {
                     <CommandInput placeholder="Name or email…" />
                     <CommandList>
                       <CommandEmpty>
-                        {userList.data ? "No user matches." : "The users could not be loaded. The page keeps trying."}
+                        {usersState === "loading"
+                          ? "Loading users…"
+                          : usersState === "failed"
+                            ? "The users could not be loaded. The page keeps trying."
+                            : "No user matches."}
                       </CommandEmpty>
                       <CommandGroup>
                         {users.map(u => (
@@ -232,9 +241,9 @@ export default function Subscriptions() {
               </Select>
             </div>
           </div>
-          {problem && <ErrorState compact {...problem} />}
+          {problem && <ErrorState compact title={problem.title} message={problem.message} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)} disabled={createMutation.isPending}>Cancel</Button>
             <Button onClick={handleCreate} disabled={createMutation.isPending}>
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {createMutation.isPending ? "Creating…" : "Create subscription"}
@@ -243,7 +252,7 @@ export default function Subscriptions() {
         </DialogContent>
       </Dialog>
 
-      {loadState(userList) === "failed" && state !== "failed" && (
+      {usersState === "failed" && state !== "failed" && (
         <ErrorState
           compact
           title="User names could not be loaded"
