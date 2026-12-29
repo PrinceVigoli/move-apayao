@@ -253,7 +253,9 @@ export async function listAdminEtrikeRoutes(): Promise<AdminEtrikeRoute[]> {
 /**
  * Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back
  * to the first. From Google, else from our own road service. With neither, the
- * legs are straight-line guesses and there is no line.
+ * legs are straight-line guesses and there is no line. It takes 13 seconds at
+ * most (8 and 5): the admin page relies on that when its answer gets lost
+ * (MAY_STILL_COME_MS in pages/etrike-routes.tsx).
  */
 async function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
   const loop = [...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon }));
@@ -315,7 +317,7 @@ export async function updateEtrikeRoute(actorId: string, routeId: number, body: 
   const changed = (Object.keys(body) as (keyof UpdateEtrikeRouteInput)[]).filter((k) => body[k] !== undefined).sort();
   await db.transaction(async (trx) => {
     const [route] = await trx
-      .select({ id: loopRoutesTable.id })
+      .select({ name: loopRoutesTable.name })
       .from(loopRoutesTable)
       .where(and(eq(loopRoutesTable.id, routeId), isEtrike))
       .for("update");
@@ -332,7 +334,7 @@ export async function updateEtrikeRoute(actorId: string, routeId: number, body: 
       })
       .where(eq(loopRoutesTable.id, routeId));
     if (body.isActive === false) await endWaits(trx, { routeId }, "route_inactive");
-    await audit(trx, actorId, "etrike.route_updated", { routeId, changed });
+    await audit(trx, actorId, "etrike.route_updated", { routeId, name: route.name, changed });
   });
 
   if (body.isActive !== undefined) {
@@ -365,7 +367,7 @@ export async function replaceEtrikeStops(actorId: string, routeId: number, body:
 
   await db.transaction(async (trx) => {
     const [route] = await trx
-      .select({ stopsVersion: loopRoutesTable.stopsVersion })
+      .select({ name: loopRoutesTable.name, stopsVersion: loopRoutesTable.stopsVersion })
       .from(loopRoutesTable)
       .where(and(eq(loopRoutesTable.id, routeId), isEtrike))
       .for("update");
@@ -411,7 +413,7 @@ export async function replaceEtrikeStops(actorId: string, routeId: number, body:
       .update(loopRoutesTable)
       .set({ stopsVersion: version, ...routeGeometry(legs), updatedAt: sql`now()` })
       .where(eq(loopRoutesTable.id, routeId));
-    await audit(trx, actorId, "etrike.stops_replaced", { routeId, version, kept, added, retired });
+    await audit(trx, actorId, "etrike.stops_replaced", { routeId, name: route.name, version, kept, added, retired });
   });
   return adminEtrikeRoute(routeId);
 }

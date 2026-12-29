@@ -7,11 +7,12 @@ import {
   useMap,
 } from "@vis.gl/react-google-maps"
 import { Link } from "wouter"
-import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
+import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
+import { loadState } from "@/lib/load-state"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
-import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, ratingText, type FleetVehicleFilter } from "@/lib/fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, positionSourceText, ratingText, seenText, type FleetVehicleFilter } from "@/lib/fleet-display"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { cn } from "@/lib/utils"
 import { statusDisplay, type StatusTone } from "@/lib/status-display"
@@ -65,12 +66,6 @@ function googleDriverIcon(status: FleetDriverStatus, kind: VehicleKind) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
 }
 
-/** Where a driver's position comes from, in the words staff use. */
-function locationSourceLabel(source: FleetDriver["locationSource"]): string {
-  if (source === "iot_gps") return "Vehicle IoT GPS"
-  if (source === "smartphone_gps") return "Driver phone GPS"
-  return "No GPS data"
-}
 
 function statusTone(status: FleetDriverStatus): StatusTone {
   return statusDisplay("fleetDriver", status).tone
@@ -130,13 +125,31 @@ export default function FleetMapPage() {
   const { user } = useAuth()
   const provincial = isProvincialAdmin(user?.role)
   const scopeLine = fleetScopeLine(user)
-  const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
+  const live = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
+  const { data, isFetching, refetch, dataUpdatedAt } = live
+  const state = loadState(live)
+  const listAge = isOld(state, secondsSince(dataUpdatedAt)) ? secondsSince(dataUpdatedAt) : 0
+  // Nothing else draws the page while a question waits for its answer: in an old list the rows would not count on.
+  const [, drawAgain] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (dataUpdatedAt && secondsSince(dataUpdatedAt) > OLD_AFTER_SECONDS) drawAgain((times) => times + 1)
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [dataUpdatedAt])
   const [filter, setFilter] = useState<Filter>("all")
   const [vehicle, setVehicle] = useState<FleetVehicleFilter>("all")
   const [search, setSearch] = useState("")
-  const [selectedDriver, setSelectedDriver] = useState<FleetDriver | null>(null)
+  /** As the driver was when picked. The pop-up shows the driver as in the newest list. */
+  const [picked, setPicked] = useState<(FleetDriver & { hasMoved?: boolean }) | null>(null)
   const [pick, setPick] = useState<{ lat: number; lng: number; seq: number } | null>(null)
   const drivers = data?.drivers ?? []
+  const selectedDriver = drivers.find((driver) => driver.userId === picked?.userId) ?? null
+  // The map library opens the pop-up again at each new place. Only the first
+  // time may that move the map and take the keyboard. A move is remembered: the
+  // place of a parked vehicle goes back and forth.
+  const hasMoved = picked?.hasMoved || selectedDriver?.lat !== picked?.lat || selectedDriver?.lon !== picked?.lon
+  if (picked && hasMoved && !picked.hasMoved) setPicked({ ...picked, hasMoved })
   const mapAvailable = Boolean(googleMapsBrowserKey)
 
   const filtered = useMemo(() => {
@@ -159,7 +172,7 @@ export default function FleetMapPage() {
 
   const pickFromList = (driver: FleetDriver) => {
     if (driver.lat == null || driver.lon == null) return
-    setSelectedDriver(driver)
+    setPicked(driver)
     setPick((previous) => ({ lat: driver.lat as number, lng: driver.lon as number, seq: (previous?.seq ?? 0) + 1 }))
   }
 
@@ -170,10 +183,10 @@ export default function FleetMapPage() {
       <PageHeader
         title="Fleet map"
         icon={navIcon("/fleet")}
-        description="Where every driver is right now, with their status and GPS source."
+        description="Where every driver is right now, and who is available, on a trip or offline."
         meta={[
-          <FeedStatus key="feed" loading={isLoading} failed={isError} since={dataUpdatedAt} />,
-          "Positions refresh every 15 seconds",
+          <FeedStatus key="feed" state={state} since={dataUpdatedAt} />,
+          "New positions every 15 seconds",
           scopeLine,
         ]}
         actions={
@@ -184,10 +197,10 @@ export default function FleetMapPage() {
               value={vehicle}
               onValueChange={setVehicle}
               options={[
-                { value: "all", label: "All", count: isLoading ? undefined : vehicleCounts.all },
-                { value: "ejeep", label: SERVICE_CLASS_LABEL.ejeep, count: isLoading ? undefined : vehicleCounts.ejeep },
-                { value: "etrike", label: SERVICE_CLASS_LABEL.etrike, count: isLoading ? undefined : vehicleCounts.etrike },
-                { value: "ctrike", label: SERVICE_CLASS_LABEL.ctrike, count: isLoading ? undefined : vehicleCounts.ctrike },
+                { value: "all", label: "All", count: data && vehicleCounts.all },
+                { value: "ejeep", label: SERVICE_CLASS_LABEL.ejeep, count: data && vehicleCounts.ejeep },
+                { value: "etrike", label: SERVICE_CLASS_LABEL.etrike, count: data && vehicleCounts.etrike },
+                { value: "ctrike", label: SERVICE_CLASS_LABEL.ctrike, count: data && vehicleCounts.ctrike },
               ]}
             />
             <FilterChips<Filter>
@@ -196,41 +209,42 @@ export default function FleetMapPage() {
               value={filter}
               onValueChange={setFilter}
               options={[
-                { value: "all", label: "All", count: isLoading ? undefined : statusCounts.all },
-                { value: "available", label: "Available", count: isLoading ? undefined : statusCounts.available },
-                { value: "on_trip", label: "On trip", count: isLoading ? undefined : statusCounts.on_trip },
-                { value: "offline", label: "Offline", count: isLoading ? undefined : statusCounts.offline },
+                { value: "all", label: "All", count: data && statusCounts.all },
+                { value: "available", label: "Available", count: data && statusCounts.available },
+                { value: "on_trip", label: "On trip", count: data && statusCounts.on_trip },
+                { value: "offline", label: "Offline", count: data && statusCounts.offline },
               ]}
             />
           </div>
         }
       />
 
-      {isError && (
+      {(state === "old" || state === "failed") && (
         <ErrorState
           compact
-          title={data ? "Live positions are not updating" : "Live positions could not be loaded"}
+          title={state === "old" ? "The positions are not updating" : "The positions could not be loaded"}
           message={
-            data
-              ? "The map and list show the last positions received. They will update again once the connection is back."
-              : "No driver positions are shown until the feed loads. Nothing on the map is placeholder data."
+            state === "old"
+              ? "The map and the list show the last positions that arrived. The page keeps trying."
+              : "The map and the list stay empty until the server answers. The page keeps trying."
           }
           onRetry={() => refetch()}
           retrying={isFetching}
         />
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row">
+      {/* Side by side only from lg on: before that the menu and the list leave no room for a map. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 lg:min-h-[28rem] lg:flex-row">
         <section
           aria-labelledby="fleet-driver-list-title"
-          className="order-2 flex max-h-[60vh] min-h-[16rem] flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-1 md:max-h-none md:min-h-0 md:w-80 md:shrink-0"
+          className="order-2 flex max-h-[60vh] min-h-[16rem] flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm lg:order-1 lg:max-h-none lg:min-h-0 lg:w-80 lg:shrink-0"
         >
           <div className="space-y-3 border-b p-4">
             <div className="flex items-baseline justify-between gap-2">
               <h2 id="fleet-driver-list-title" className="text-base font-semibold tracking-tight">
                 Drivers
               </h2>
-              {!isLoading && (
+              {data && (
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {filtered.length} of {drivers.length}
                 </span>
@@ -245,10 +259,10 @@ export default function FleetMapPage() {
             />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {isLoading ? (
+            {state === "loading" ? (
               <LoadingState label="Loading drivers" rows={4} />
-            ) : isError && !data ? (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">Driver list unavailable until the feed loads.</p>
+            ) : state === "failed" ? (
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">Could not be loaded.</p>
             ) : filtered.length === 0 ? (
               <EmptyState
                 compact
@@ -266,6 +280,7 @@ export default function FleetMapPage() {
                   <li key={driver.userId}>
                     <DriverRow
                       driver={driver}
+                      listAge={listAge}
                       selected={selectedDriver?.userId === driver.userId}
                       onPick={mapAvailable && driver.lat != null && driver.lon != null ? () => pickFromList(driver) : undefined}
                     />
@@ -274,7 +289,7 @@ export default function FleetMapPage() {
               </ul>
             )}
           </div>
-          {filtersActive && !isLoading && drivers.length > 0 && (
+          {filtersActive && drivers.length > 0 && (
             <p className="border-t bg-surface-sunken px-4 py-2 text-xs text-muted-foreground">
               The map shows only the drivers in this list.
             </p>
@@ -283,48 +298,56 @@ export default function FleetMapPage() {
 
         <section
           aria-label="Fleet map"
-          className="order-1 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-2 md:min-h-0"
+          className="order-1 flex shrink-0 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm lg:order-2 lg:min-h-0 lg:flex-1"
         >
           {mapAvailable ? (
-            <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
-              <GoogleMap
-                defaultCenter={{ lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] }}
-                defaultZoom={DEFAULT_ZOOM}
-                gestureHandling="greedy"
-                disableDefaultUI={false}
-                zoomControl
-                mapTypeId="roadmap"
-                mapTypeControl
-                streetViewControl
-                fullscreenControl
-                scaleControl
-                clickableIcons
-                reuseMaps
-              >
-                <FitFleetBounds drivers={located} />
-                <PanToPicked pick={pick} />
-                {located.map((driver) => {
-                  const kind = vehicleKind(driver.serviceClass, driver.vehicleType)
-                  return (
-                    <GoogleMarker
-                      key={driver.userId}
-                      position={{ lat: driver.lat as number, lng: driver.lon as number }}
-                      title={`${driver.fullName ?? "Driver"} · ${VEHICLE_KIND_LABEL[kind]}`}
-                      icon={googleDriverIcon(driver.status, kind)}
-                      onClick={() => setSelectedDriver(driver)}
-                    />
-                  )
-                })}
-                {selectedDriver?.lat != null && selectedDriver.lon != null && (
-                  <InfoWindow
-                    position={{ lat: selectedDriver.lat, lng: selectedDriver.lon }}
-                    onCloseClick={() => setSelectedDriver(null)}
+            // The map is as high as the box it stands in, so the box needs a height of its own:
+            // on a phone the page scrolls and gives none, on a low laptop screen little is left.
+            <div className="relative h-[420px] lg:h-auto lg:min-h-[20rem] lg:flex-1">
+              <div className="absolute inset-0">
+                <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
+                  <GoogleMap
+                    defaultCenter={{ lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] }}
+                    defaultZoom={DEFAULT_ZOOM}
+                    gestureHandling="greedy"
+                    disableDefaultUI={false}
+                    zoomControl
+                    mapTypeId="roadmap"
+                    mapTypeControl
+                    streetViewControl
+                    fullscreenControl
+                    scaleControl
+                    clickableIcons
+                    reuseMaps
                   >
-                    <DriverPopup driver={selectedDriver} provincial={provincial} />
-                  </InfoWindow>
-                )}
-              </GoogleMap>
-            </APIProvider>
+                    <FitFleetBounds drivers={located} />
+                    <PanToPicked pick={pick} />
+                    {located.map((driver) => {
+                      const kind = vehicleKind(driver.serviceClass, driver.vehicleType)
+                      return (
+                        <GoogleMarker
+                          key={driver.userId}
+                          position={{ lat: driver.lat as number, lng: driver.lon as number }}
+                          title={`${driver.fullName ?? "Driver"} · ${VEHICLE_KIND_LABEL[kind]}`}
+                          icon={googleDriverIcon(driver.status, kind)}
+                          onClick={() => setPicked(driver)}
+                        />
+                      )
+                    })}
+                    {selectedDriver?.lat != null && selectedDriver.lon != null && (
+                      <InfoWindow
+                        position={{ lat: selectedDriver.lat, lng: selectedDriver.lon }}
+                        disableAutoPan={hasMoved}
+                        shouldFocus={hasMoved ? false : undefined}
+                        onCloseClick={() => setPicked(null)}
+                      >
+                        <DriverPopup driver={selectedDriver} listAge={listAge} provincial={provincial} />
+                      </InfoWindow>
+                    )}
+                  </GoogleMap>
+                </APIProvider>
+              </div>
+            </div>
           ) : (
             <MapUnavailable title="Fleet map unavailable" className="min-h-[420px] rounded-none border-0">
               <p className="max-w-sm text-sm text-muted-foreground">
@@ -357,7 +380,7 @@ function MapLegend() {
   )
 }
 
-function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: boolean }) {
+function DriverPopup({ driver, listAge, provincial }: { driver: FleetDriver; listAge: number; provincial: boolean }) {
   const tripLine = activeTripLine(driver.activeTrip, { provincial })
   return (
     <div className="min-w-44 space-y-1.5 text-sm text-foreground">
@@ -367,9 +390,9 @@ function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: 
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <StatusBadge domain="fleetDriver" status={driver.status} dot />
-        <span className="text-muted-foreground">seen {formatLastSeen(driver.lastSeenSecondsAgo)}</span>
+        <span className="text-muted-foreground">{seenText(driver.lastSeenSecondsAgo, listAge)}</span>
       </div>
-      <div className="text-xs text-muted-foreground">Source: {locationSourceLabel(driver.locationSource)}</div>
+      <div className="text-xs text-muted-foreground">{positionSourceText(driver.locationSource)}</div>
       {driver.lat != null && driver.lon != null && (
         <a
           href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${driver.lat},${driver.lon}`}
@@ -396,10 +419,13 @@ function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: 
 
 function DriverRow({
   driver,
+  listAge,
   selected,
   onPick,
 }: {
   driver: FleetDriver
+  /** Seconds since the list came, when it is not updating any more. */
+  listAge: number
   selected: boolean
   /** Shows the driver on the map; absent when there is no map or no position. */
   onPick?: () => void
@@ -421,10 +447,9 @@ function DriverRow({
           </span>
         </span>
         <span className="block text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{display.label}</span> · seen{" "}
-          {formatLastSeen(driver.lastSeenSecondsAgo)}
+          <span className="font-medium text-foreground">{display.label}</span> · {seenText(driver.lastSeenSecondsAgo, listAge)}
         </span>
-        <span className="block text-[11px] text-muted-foreground">{locationSourceLabel(driver.locationSource)}</span>
+        <span className="block text-[11px] text-muted-foreground">{positionSourceText(driver.locationSource)}</span>
       </span>
       <ToneBadge tone="neutral" className="shrink-0" aria-label={ratingText(driver.rating).spoken}>
         <Star className="h-3 w-3" aria-hidden="true" />
@@ -453,21 +478,29 @@ function DriverRow({
   )
 }
 
-/** "Live · updated 12 s ago", "Loading…" before the first answer, or a warning when the feed fails. */
-function FeedStatus({ loading, failed, since }: { loading: boolean; failed: boolean; since: number }) {
-  if (loading || since === 0) {
-    return failed ? (
+/**
+ * Three rounds without an answer. The line hangs then, though no question has
+ * failed yet: each may take half a minute, and there are more tries.
+ */
+const OLD_AFTER_SECONDS = (3 * FLEET_REFRESH_MS) / 1000
+const isOld = (state: ReturnType<typeof loadState>, seconds: number) => state === "old" || seconds > OLD_AFTER_SECONDS
+
+/** "Live · updated 12s ago", or that the positions are loading, old or not there. */
+function FeedStatus({ state, since }: { state: ReturnType<typeof loadState>; since: number }) {
+  const seconds = useSecondsSince(since)
+  if (state === "loading") return <span>Loading the positions…</span>
+  if (state === "failed") {
+    return (
       <span className="inline-flex items-center gap-1.5 font-medium text-destructive-strong">
         <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden="true" />
-        Feed unavailable
+        Could not be loaded
       </span>
-    ) : (
-      <span>Loading live positions…</span>
     )
   }
+  const old = isOld(state, seconds)
   return (
-    <span className={cn("inline-flex items-center gap-1.5", failed && "font-medium text-warning")}>
-      {failed ? (
+    <span className={cn("inline-flex items-center gap-1.5", old && "font-medium text-warning")}>
+      {old ? (
         <span className="h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
       ) : (
         <span className="relative flex h-2 w-2" aria-hidden="true">
@@ -475,17 +508,17 @@ function FeedStatus({ loading, failed, since }: { loading: boolean; failed: bool
           <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
         </span>
       )}
-      {failed ? "Not updating · last update" : "Live · updated"} <LiveClock since={since} />
+      {old ? "Not updating · last update" : "Live · updated"}{" "}
+      <span className="tabular-nums">{formatLastSeen(seconds)}</span>
     </span>
   )
 }
 
-function LiveClock({ since }: { since: number }) {
+function useSecondsSince(since: number): number {
   const [, force] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => force((value) => value + 1), 1000)
     return () => clearInterval(timer)
   }, [])
-  const seconds = Math.max(0, Math.round((Date.now() - since) / 1000))
-  return <span className="tabular-nums">{formatLastSeen(seconds)}</span>
+  return secondsSince(since)
 }

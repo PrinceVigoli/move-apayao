@@ -46,5 +46,9 @@ test("error wording", () => {
   assert.equal(driverExportErrorMessage(429, null), "Too many downloads. Wait a while and try again.")
   assert.equal(driverExportErrorMessage(429, { error: "Slow down" }), "Slow down")
   assert.equal(driverExportErrorMessage(400, { error: "from is in the future" }), "from is in the future")
-  assert.match(driverExportErrorMessage(500, null), /error 500/)
+  assert.equal(driverExportErrorMessage(500, null), "The trip history could not be made. Try again in a moment.")
+})
+
+test("a fault on the server: the person reads that the trip history could not be made, not 'Internal server error'", () => {
+  assert.equal(driverExportErrorMessage(500, { error: "Internal server error" }), "The trip history could not be made. Try again in a moment.")
 })

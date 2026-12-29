@@ -196,6 +196,22 @@ test("an admin and the asked driver still get the position while the offer is ou
   }
 });
 
+test("an admin whose account is switched off stops seeing the ride", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const admin = await kit.createUser("admin");
+  const { id } = await kit.createTrip("in_progress", driver);
+  const stream = await openStream(id, admin.token);
+  try {
+    await kit.waitFor(() => stream.of("location")[0], "the position at open");
+    await kit.db.execute(kit.sql`update users set is_active = false where id = ${admin.id}`);
+    await kit.waitFor(() => stream.of("end")[0], "the end", 6_000);
+    await stream.ended;
+    assert.deepEqual(stream.of("end"), [{ reason: "signed_out" }]);
+  } finally {
+    await stream.stop();
+  }
+});
+
 test("a driver who declined stops following the ride: the next driver's id and position never reach them", { skip }, async () => {
   const asked = await kit.createDriver();
   const next = await kit.createDriver();

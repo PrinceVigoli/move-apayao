@@ -65,7 +65,8 @@ export function parseDriverLocation(message: string, driverId: string): LiveLoca
 
 export class FixedLoopLiveHub {
   private listeners = new Set<HubListener>();
-  private subscribedDrivers = new Set<string>();
+  // The drivers Redis was asked for, and whether it took the newest asking.
+  private drivers = new Map<string, boolean>();
   private readyPromise: Promise<void>;
   // Subscription changes run one at a time and always converge on the set of
   // drivers that open streams are watching: subscribe on the first, drop on the last.
@@ -91,7 +92,17 @@ export class FixedLoopLiveHub {
       if (!location) return;
       for (const l of [...this.listeners]) if (l.driverId === driverId) safeCall(() => l.onLocation(location));
     });
-    this.readyPromise = Promise.resolve(sub.psubscribe(CHANGE_PATTERN))
+    // Redis knows the channels only as long as the line to it holds. See openSubscriber in redis.ts.
+    sub.on("ready", () => {
+      for (const id of this.drivers.keys()) this.drivers.set(id, false);
+      void this.listen();
+      void this.sync();
+    });
+    this.readyPromise = this.listen();
+  }
+
+  private listen(): Promise<void> {
+    return Promise.resolve(this.sub.psubscribe(CHANGE_PATTERN))
       .then(() => undefined)
       .catch((err) => logger.warn({ err }, "fixed-loop live subscribe failed"));
   }
@@ -127,21 +138,22 @@ export class FixedLoopLiveHub {
     this.chain = this.chain.then(async () => {
       const wanted = new Set<string>();
       for (const l of this.listeners) if (l.driverId) wanted.add(l.driverId);
-      for (const id of [...this.subscribedDrivers]) {
+      for (const id of [...this.drivers.keys()]) {
         if (wanted.has(id)) continue;
         try {
           await this.sub.unsubscribe(`${DRIVER_PREFIX}${id}`);
-          this.subscribedDrivers.delete(id);
+          this.drivers.delete(id);
         } catch (err) {
           logger.warn({ err }, "fixed-loop live driver unsubscribe failed");
         }
       }
       for (const id of wanted) {
-        if (this.subscribedDrivers.has(id)) continue;
+        if (this.drivers.get(id)) continue;
         try {
           await this.sub.subscribe(`${DRIVER_PREFIX}${id}`);
-          this.subscribedDrivers.add(id);
+          this.drivers.set(id, true);
         } catch (err) {
+          this.drivers.set(id, false);
           logger.warn({ err }, "fixed-loop live driver subscribe failed");
         }
       }

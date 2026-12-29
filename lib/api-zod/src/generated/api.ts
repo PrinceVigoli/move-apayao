@@ -198,7 +198,8 @@ export const ResetPasswordBody = zod.object({
 })
 
 export const ResetPasswordResponse = zod.object({
-  "message": zod.string()
+  "message": zod.string(),
+  "officeSignInUrl": zod.string().nullable().describe('For an office account, the address of the admin page\'s sign-in. Null for passengers and drivers, who sign in in the app.')
 })
 
 
@@ -413,14 +414,15 @@ export const CreateAdminResponse = zod.object({
 
 
 /**
- * @summary List all users (admin only)
+ * @summary List all users, newest first (admin only)
  */
 export const listUsersQueryLimitDefault = 50;
 export const listUsersQueryOffsetDefault = 0;
 
 export const ListUsersQueryParams = zod.object({
   "limit": zod.coerce.number().default(listUsersQueryLimitDefault),
-  "offset": zod.coerce.number().default(listUsersQueryOffsetDefault)
+  "offset": zod.coerce.number().default(listUsersQueryOffsetDefault),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']).optional().describe('Only the accounts with this role. An admin never gets superadmins and developers.')
 })
 
 export const ListUsersResponse = zod.object({
@@ -1001,6 +1003,44 @@ export const UpdatePlaceResponse = zod.object({
 
 
 /**
+ * One item for each area and kind that has a number, in list order. Every admin reads all of them, because a driver in need can be in another town. `canEdit` lists the areas the caller may change: all for a provincial admin, only their own town for a municipal admin.
+ * @summary The numbers of the police, the rescue team and the hospital (admin or municipal admin)
+ */
+export const ListEmergencyPhonesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "kind": zod.enum(['police', 'rescue', 'hospital']),
+  "phone": zod.string().nullable().describe('Digits only (09171234567, 0781234567 or a short number like 911). Null when it was removed.'),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})),
+  "canEdit": zod.array(zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.')).describe('The areas the caller may change.')
+})
+
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets: a mobile, a landline with its area code, or a short number of 3 or 4 digits such as 911. It is stored as digits. Null or an empty text removes it. Audited `emergency_phone.updated` when the number changes.
+ * @summary Change or remove one emergency number (admin or municipal admin)
+ */
+export const UpdateEmergencyPhoneParams = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']),
+  "kind": zod.enum(['police', 'rescue', 'hospital'])
+})
+
+export const UpdateEmergencyPhoneBody = zod.object({
+  "phone": zod.string().nullable().describe('The number as typed; null or an empty text removes it.')
+})
+
+export const UpdateEmergencyPhoneResponse = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "kind": zod.enum(['police', 'rescue', 'hospital']),
+  "phone": zod.string().nullable().describe('Digits only (09171234567, 0781234567 or a short number like 911). Null when it was removed.'),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})
+
+
+/**
  * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
  * @summary The office number for the signed-in driver (approved or waiting)
  */
@@ -1181,6 +1221,12 @@ export const CancelMySosResponse = zod.object({
  * For the dashboard banner (poll every 10 s). A municipal admin gets only SOS of drivers of their own municipality (positions included), and the view is audited as `municipal_admin.viewed_drivers` with list `sos` (at most once per 10 minutes).
  * @summary Open and reviewing SOS, newest first (admin or municipal admin)
  */
+export const listActiveSosResponseItemsItemPeopleOneCountMin = 0;
+
+export const listActiveSosResponseItemsItemLatestLocationOneNearOneDistanceMMin = 0;
+
+
+
 export const ListActiveSosResponse = zod.object({
   "items": zod.array(zod.object({
   "id": zod.number(),
@@ -1193,6 +1239,7 @@ export const ListActiveSosResponse = zod.object({
   "phone": zod.string().nullable(),
   "municipality": zod.string().nullable()
 }),
+  "service": zod.enum(['ejeep', 'etrike', 'ctrike']).nullable().describe('What the driver drives (from the driver\'s profile).'),
   "plate": zod.string().nullable(),
   "trip": zod.object({
   "id": zod.number(),
@@ -1203,12 +1250,27 @@ export const ListActiveSosResponse = zod.object({
   "unitLabel": zod.string().nullable(),
   "status": zod.string().nullable()
 }).nullable(),
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "status": zod.string()
+}).nullable().describe('The ride from the road (a passenger without the app) the driver had when the SOS came.'),
+  "people": zod.object({
+  "count": zod.number().min(listActiveSosResponseItemsItemPeopleOneCountMin),
+  "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
+  "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
   "lon": zod.number(),
   "capturedAt": zod.coerce.date().nullable(),
   "ageSeconds": zod.number().nullable(),
-  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).'),
+  "near": zod.object({
+  "name": zod.string(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "distanceM": zod.number().min(listActiveSosResponseItemsItemLatestLocationOneNearOneDistanceMMin),
+  "direction": zod.enum(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'])
+}).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable().describe('Null when no place of our list is near.')
 }).nullable(),
   "acknowledgedBy": zod.object({
   "id": zod.string().uuid(),
@@ -1216,9 +1278,24 @@ export const ListActiveSosResponse = zod.object({
 }).nullable(),
   "acknowledgedAt": zod.coerce.date().nullable(),
   "resolvedAt": zod.coerce.date().nullable(),
-  "cancelledByReporter": zod.boolean()
+  "resolvedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable().describe('Who closed it; the driver when `cancelledByReporter`.'),
+  "cancelledByReporter": zod.boolean(),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullable(),
+  "closingNote": zod.string().nullable()
 })),
   "serverTime": zod.coerce.date()
+})
+
+
+/**
+ * Says in its first words that it is a test. Goes only to the signed-in admin. Waits for the mail server, so 200 means that it took the email.
+ * @summary Send the SOS email as a test to the caller's own address (admin or municipal admin)
+ */
+export const SendSosTestEmailResponse = zod.object({
+  "to": zod.string().describe('The caller\'s own address, where the test went.')
 })
 
 
@@ -1228,6 +1305,12 @@ export const ListActiveSosResponse = zod.object({
 export const GetAdminSosParams = zod.object({
   "id": zod.coerce.number()
 })
+
+export const getAdminSosResponseSosPeopleOneCountMin = 0;
+
+export const getAdminSosResponseSosLatestLocationOneNearOneDistanceMMin = 0;
+
+
 
 export const GetAdminSosResponse = zod.object({
   "sos": zod.object({
@@ -1241,6 +1324,7 @@ export const GetAdminSosResponse = zod.object({
   "phone": zod.string().nullable(),
   "municipality": zod.string().nullable()
 }),
+  "service": zod.enum(['ejeep', 'etrike', 'ctrike']).nullable().describe('What the driver drives (from the driver\'s profile).'),
   "plate": zod.string().nullable(),
   "trip": zod.object({
   "id": zod.number(),
@@ -1251,12 +1335,27 @@ export const GetAdminSosResponse = zod.object({
   "unitLabel": zod.string().nullable(),
   "status": zod.string().nullable()
 }).nullable(),
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "status": zod.string()
+}).nullable().describe('The ride from the road (a passenger without the app) the driver had when the SOS came.'),
+  "people": zod.object({
+  "count": zod.number().min(getAdminSosResponseSosPeopleOneCountMin),
+  "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
+  "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
   "lon": zod.number(),
   "capturedAt": zod.coerce.date().nullable(),
   "ageSeconds": zod.number().nullable(),
-  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).'),
+  "near": zod.object({
+  "name": zod.string(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "distanceM": zod.number().min(getAdminSosResponseSosLatestLocationOneNearOneDistanceMMin),
+  "direction": zod.enum(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'])
+}).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable().describe('Null when no place of our list is near.')
 }).nullable(),
   "acknowledgedBy": zod.object({
   "id": zod.string().uuid(),
@@ -1264,7 +1363,13 @@ export const GetAdminSosResponse = zod.object({
 }).nullable(),
   "acknowledgedAt": zod.coerce.date().nullable(),
   "resolvedAt": zod.coerce.date().nullable(),
-  "cancelledByReporter": zod.boolean()
+  "resolvedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable().describe('Who closed it; the driver when `cancelledByReporter`.'),
+  "cancelledByReporter": zod.boolean(),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullable(),
+  "closingNote": zod.string().nullable()
 }),
   "idempotentReplay": zod.boolean().optional()
 })
@@ -1296,6 +1401,12 @@ export const AcknowledgeSosParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const acknowledgeSosResponseSosPeopleOneCountMin = 0;
+
+export const acknowledgeSosResponseSosLatestLocationOneNearOneDistanceMMin = 0;
+
+
+
 export const AcknowledgeSosResponse = zod.object({
   "sos": zod.object({
   "id": zod.number(),
@@ -1308,6 +1419,7 @@ export const AcknowledgeSosResponse = zod.object({
   "phone": zod.string().nullable(),
   "municipality": zod.string().nullable()
 }),
+  "service": zod.enum(['ejeep', 'etrike', 'ctrike']).nullable().describe('What the driver drives (from the driver\'s profile).'),
   "plate": zod.string().nullable(),
   "trip": zod.object({
   "id": zod.number(),
@@ -1318,12 +1430,27 @@ export const AcknowledgeSosResponse = zod.object({
   "unitLabel": zod.string().nullable(),
   "status": zod.string().nullable()
 }).nullable(),
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "status": zod.string()
+}).nullable().describe('The ride from the road (a passenger without the app) the driver had when the SOS came.'),
+  "people": zod.object({
+  "count": zod.number().min(acknowledgeSosResponseSosPeopleOneCountMin),
+  "state": zod.enum(['not_picked_up', 'on_board', 'ended'])
+}).describe('The passengers of the ride the driver had when the SOS came. For the e-jeep these are the seats the driver marked as boarded. `not_picked_up` says only that the driver has not started the trip in the app: its people can be on board already.').nullable().describe('Null when the system does not know who is on board.'),
+  "orderedBy": zod.string().nullable().describe('The name of the passenger who ordered `trip`. Always null for a municipal admin.'),
   "latestLocation": zod.object({
   "lat": zod.number(),
   "lon": zod.number(),
   "capturedAt": zod.coerce.date().nullable(),
   "ageSeconds": zod.number().nullable(),
-  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).'),
+  "near": zod.object({
+  "name": zod.string(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "distanceM": zod.number().min(acknowledgeSosResponseSosLatestLocationOneNearOneDistanceMMin),
+  "direction": zod.enum(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'])
+}).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable().describe('Null when no place of our list is near.')
 }).nullable(),
   "acknowledgedBy": zod.object({
   "id": zod.string().uuid(),
@@ -1331,7 +1458,13 @@ export const AcknowledgeSosResponse = zod.object({
 }).nullable(),
   "acknowledgedAt": zod.coerce.date().nullable(),
   "resolvedAt": zod.coerce.date().nullable(),
-  "cancelledByReporter": zod.boolean()
+  "resolvedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable().describe('Who closed it; the driver when `cancelledByReporter`.'),
+  "cancelledByReporter": zod.boolean(),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullable(),
+  "closingNote": zod.string().nullable()
 }),
   "idempotentReplay": zod.boolean().optional()
 })
@@ -3367,9 +3500,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * Part 14: open to admins and superadmins (the whole province) and to a
  * municipal admin, whose reports are filtered on the server to their own
  * municipality; no parameter changes the scope. A municipal admin's
- * report holds only the trips, walk-ups, runs, reservations, ratings,
- * incidents and app feedback linked to drivers registered in their town,
- * the tracker alerts of vehicles assigned to those drivers, and only
+ * report holds only the trips, walk-ups, runs, reservations, ratings
+ * and app feedback linked to drivers registered in their town, the SOS of
+ * those drivers (no other incidents), the tracker alerts of vehicles assigned to those drivers, and only
  * their km in `sustainability`. It shows "Municipality: <name>" under the
  * title, and the filename names the town:
  * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
@@ -5050,6 +5183,26 @@ export const SetWellnessSettingResponse = zod.object({
   "enabled": zod.boolean(),
   "updatedAt": zod.coerce.date().nullable(),
   "updatedBy": zod.string().uuid().nullable()
+})
+
+
+/**
+ * Superadmin only, and only for `admin` and `municipal_admin` accounts. Off: every session ends at once and the person can't sign in or ask for a new password, and an SOS that they had taken and not closed is open again, so it rings for the others. On: they can sign in again with their old password. Audited `user.access_changed` when the value changes.
+ * @summary Switch an office account off or on again (superadmin)
+ */
+export const SetOfficeAccountAccessParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const SetOfficeAccountAccessBody = zod.object({
+  "active": zod.boolean()
+})
+
+export const SetOfficeAccountAccessResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "isActive": zod.boolean()
+})
 })
 
 
@@ -7112,6 +7265,8 @@ export const CreateIncidentResponse = zod.object({
   "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
   "vehiclePlate": zod.string().nullish(),
   "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullish().describe('SOS only, and only for the office.'),
+  "closingNote": zod.string().nullish().describe('SOS only, and only for the office.'),
   "acknowledgedBy": zod.string().uuid().nullish(),
   "acknowledgedAt": zod.coerce.date().nullish(),
   "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
@@ -7150,6 +7305,8 @@ export const ListIncidentsResponse = zod.object({
   "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
   "vehiclePlate": zod.string().nullish(),
   "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullish().describe('SOS only, and only for the office.'),
+  "closingNote": zod.string().nullish().describe('SOS only, and only for the office.'),
   "acknowledgedBy": zod.string().uuid().nullish(),
   "acknowledgedAt": zod.coerce.date().nullish(),
   "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
@@ -7185,6 +7342,8 @@ export const GetIncidentResponse = zod.object({
   "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
   "vehiclePlate": zod.string().nullish(),
   "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullish().describe('SOS only, and only for the office.'),
+  "closingNote": zod.string().nullish().describe('SOS only, and only for the office.'),
   "acknowledgedBy": zod.string().uuid().nullish(),
   "acknowledgedAt": zod.coerce.date().nullish(),
   "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
@@ -7200,15 +7359,21 @@ export const GetIncidentResponse = zod.object({
 
 
 /**
- * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only. `closingResult` and `closingNote` say how an SOS ended; they are taken only together with `resolved` and only for an SOS (400 otherwise).
  * @summary Update incident status (admin only)
  */
 export const UpdateIncidentParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const updateIncidentBodyClosingNoteMax = 300;
+
+
+
 export const UpdateIncidentBody = zod.object({
-  "status": zod.enum(['reviewing', 'resolved'])
+  "status": zod.enum(['reviewing', 'resolved']),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).optional().describe('How an SOS ended, as the office wrote it down when closing it.'),
+  "closingNote": zod.string().max(updateIncidentBodyClosingNoteMax).optional().describe('What happened, in the office\'s own words. SOS only.')
 })
 
 export const UpdateIncidentResponse = zod.object({
@@ -7222,6 +7387,8 @@ export const UpdateIncidentResponse = zod.object({
   "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
   "vehiclePlate": zod.string().nullish(),
   "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "closingResult": zod.enum(['help_came', 'driver_safe', 'false_alarm', 'other']).describe('How an SOS ended, as the office wrote it down when closing it.').nullish().describe('SOS only, and only for the office.'),
+  "closingNote": zod.string().nullish().describe('SOS only, and only for the office.'),
   "acknowledgedBy": zod.string().uuid().nullish(),
   "acknowledgedAt": zod.coerce.date().nullish(),
   "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
@@ -7293,6 +7460,7 @@ export const GetAnalyticsSummaryResponse = zod.object({
   "incidents": zod.object({
   "total": zod.number(),
   "open": zod.number(),
+  "openWithoutSos": zod.number().describe('The open ones that are no SOS. The admin page shows an SOS on a line of its own.'),
   "accidents": zod.number(),
   "floods": zod.number()
 })

@@ -58,4 +58,8 @@ test("a non-JSON error body and a network failure", async () => {
     throw new TypeError("Failed to fetch")
   }) as unknown as typeof fetch
   await assert.rejects(downloadFile(opts(down)), { message: "msg:null:null" })
+  // The connection breaks in the middle of the file.
+  const broken = (async () =>
+    new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("network error")) }))) as unknown as typeof fetch
+  await assert.rejects(downloadFile(opts(broken)), { message: "msg:null:null" })
 })

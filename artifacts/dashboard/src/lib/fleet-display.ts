@@ -10,7 +10,7 @@
  * says "On trip").
  */
 
-import type { FleetDriver, FleetDriverStatus } from "./fleet"
+import { formatLastSeen, type FleetDriver, type FleetDriverStatus } from "./fleet"
 
 export interface ActiveTripLine {
   text: string
@@ -23,7 +23,17 @@ export function activeTripLine(
   options: { provincial: boolean },
 ): ActiveTripLine | null {
   if (!trip || !options.provincial) return null
-  return { text: `Trip #${trip.id} to ${trip.dropoffAddress ?? "destination"}`, showTripsLink: true }
+  return { text: `Trip #${trip.id}${trip.dropoffAddress ? ` to ${trip.dropoffAddress}` : ""}`, showTripsLink: true }
+}
+
+export function positionSourceText(source: FleetDriver["locationSource"]): string {
+  if (source === "iot_gps") return "Position from the GPS device in the vehicle"
+  if (source === "smartphone_gps") return "Position from the driver's phone"
+  return "No position yet"
+}
+
+export function seenText(secondsAgo: number | null, listAge = 0): string {
+  return secondsAgo == null ? "never seen" : `seen ${formatLastSeen(secondsAgo, listAge)}`
 }
 
 /** The line under the Fleet Map title: whose drivers the map shows. */

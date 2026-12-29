@@ -9,7 +9,7 @@ import {
   detailsSavedBaseline,
   discardNewRouteWarning,
   etrikeAdminErrorText,
-  manilaToday,
+  etrikeChangeErrorText,
   municipalityFormValue,
   municipalitySelectValue,
   routeWaitingNow,
@@ -19,11 +19,6 @@ import {
   waitTotals,
   type RouteDetailsForm,
 } from "./etrike-routes"
-
-test("today is the Manila date", () => {
-  assert.equal(manilaToday(new Date("2026-12-22T15:59:59Z")), "2026-12-22")
-  assert.equal(manilaToday(new Date("2026-12-22T16:00:00Z")), "2026-12-23")
-})
 
 test("route details: names, peso fares and towns", () => {
   assert.deepEqual(validateRouteDetails({ name: "  Luna   Loop ", fare: "15", description: "  ", municipality: "" }),
@@ -59,14 +54,29 @@ test("admin error texts name the contract codes; other errors show the server te
   const e = (code: string) => ({ status: 409, data: { code, error: "x" } })
   assert.equal(etrikeAdminErrorText(e("STOPS_VERSION_CONFLICT"), "f"), "Another admin changed these stops. Load the latest stops, then make your change again.")
   assert.equal(etrikeAdminErrorText(e("ALREADY_ASSIGNED"), "f"), "This driver already serves an e-trike route. Remove them from that route first.")
-  assert.equal(etrikeAdminErrorText(e("EJEEP_VEHICLE"), "f"), "This is the e-jeep's vehicle link and cannot be removed here.")
+  assert.equal(etrikeAdminErrorText(e("EJEEP_VEHICLE"), "f"), "This vehicle runs the e-jeep and can't be removed here.")
   assert.equal(etrikeAdminErrorText({ status: 400, data: { error: "Name too long" } }, "f"), "Name too long")
   assert.equal(etrikeAdminErrorText(new Error("boom"), "Could not save the route."), "Could not save the route.")
+})
+
+test("a fault on the server: the person reads what could not be done, not 'Internal server error'", () => {
+  assert.equal(etrikeAdminErrorText({ status: 500, data: { error: "Internal server error" } }, "Could not save the route."), "Could not save the route.")
 })
 
 const r = { id: 3, name: "Luna Loop", fare: 15.5, municipality: "Luna", description: null, isActive: true, stopsVersion: 2,
   stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [],
   stops: [{ waitingCount: 2 }, { waitingCount: 0 }] } as unknown as AdminEtrikeRoute
+test("a change of a route without an answer may be saved, and sending it again does no harm", () => {
+  for (const [error, why] of [
+    [new TypeError("Failed to fetch"), "The server did not answer. Check your connection and try again."],
+    [{ status: 500, data: { error: "Internal server error" } }, "The server has a problem. Try again in a moment."],
+  ] as const) {
+    assert.equal(etrikeChangeErrorText(error, "Could not assign this driver."), `It is not sure that this was saved. ${why}`)
+  }
+  assert.equal(etrikeChangeErrorText({ status: 409, data: { code: "ALREADY_ASSIGNED" } }, "f"), "This driver already serves an e-trike route. Remove them from that route first.")
+  assert.equal(etrikeChangeErrorText({ status: 403, data: null }, "Could not assign this driver."), "Could not assign this driver.")
+})
+
 test("details form and update body: only what changed", () => {
   assert.deepEqual(detailsFormFor(r), { name: "Luna Loop", fare: "15.5", description: "", municipality: "Luna" })
   const same = { name: "Luna Loop", fare: 15.5, description: null, municipality: "Luna" as const }

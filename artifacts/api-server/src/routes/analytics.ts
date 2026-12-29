@@ -186,6 +186,7 @@ router.get(
       .select({
         total: sql<number>`count(*)::int`,
         open: sql<number>`count(*) filter (where ${incidentReportsTable.status} = 'open')::int`,
+        openWithoutSos: sql<number>`count(*) filter (where ${incidentReportsTable.status} = 'open' and ${incidentReportsTable.type} <> 'sos')::int`,
         accidents: sql<number>`count(*) filter (where ${incidentReportsTable.type} = 'accident')::int`,
         floods: sql<number>`count(*) filter (where ${incidentReportsTable.type} = 'flood')::int`,
       })

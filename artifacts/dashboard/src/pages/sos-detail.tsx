@@ -1,260 +1,248 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { useParams } from "wouter"
+import { useQueryClient } from "@tanstack/react-query"
 import {
+  getAdminSos,
+  getAdminSosTrail,
   getGetAdminSosQueryKey,
   getGetAdminSosTrailQueryKey,
+  getListActiveSosQueryKey,
+  getListEmergencyPhonesQueryKey,
+  getListOfficePhonesQueryKey,
+  limited,
+  listEmergencyPhones,
+  listOfficePhones,
   useGetAdminSos,
   useGetAdminSosTrail,
+  useListEmergencyPhones,
+  useListOfficePhones,
+  type AdminSosListResponse,
+  type OfficePhoneArea,
 } from "@workspace/api-client-react"
-import { Loader2, Phone, SearchX, Siren } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
-import { SosMap } from "@/components/sos-map"
-import { SosStatusBadge } from "@/components/sos-status-badge"
+import { SearchX, Siren } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
-import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { ServerAway } from "@/components/server-away"
+import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
+import { usePollOnSosClock } from "@/components/sos-feed"
+import { SosOutcome } from "@/components/sos-outcome"
+import { SosPlaceCard } from "@/components/sos-place-card"
+import { SosStatusBadge } from "@/components/sos-status-badge"
+import { SosSteps } from "@/components/sos-steps"
 import { useAuth } from "@/lib/auth-context"
-import { statusDisplay } from "@/lib/status-display"
-import { cn } from "@/lib/utils"
-import { SosFeedWarning, usePollOnSosClock } from "@/components/sos-feed"
-import {
-  SOS_LIST_PATH,
-  canResolveSos,
-  feedHealth,
-  formatAccuracy,
-  formatLocationAge,
-  formatSosPosition,
-  latestPointAccuracy,
-  parseSosId,
-  sosTime,
-  trailPath,
-} from "@/lib/sos"
+import { timeWords, when } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { SOS_LIST_PATH, SOS_POLL_MS, canResolveSos, feedHealth, parseSosId, type SosAction } from "@/lib/sos"
+import { agoWords, helpNumbers, serverNow, sosFrom, sosLine, sosTown } from "@/lib/sos-words"
 
 const BACK = { href: SOS_LIST_PATH, label: "SOS alerts" }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A question that hangs is given up after 15 seconds. The next one goes out
+ * only when it is over, so without a limit the page would stand still.
+ */
+function inTime<T>(ask: (options: { signal: AbortSignal }) => Promise<T>) {
+  return (query: { signal: AbortSignal }) => limited((signal) => ask({ signal }), 15_000, query.signal)
+}
+
+/** For the phone numbers: they are asked for again until they are there. */
+const UNTIL_THERE = {
+  retry: false,
+  refetchInterval: (query: { state: { data: unknown } }) => (query.state.data === undefined ? SOS_POLL_MS : false),
+} as const
+
+/**
+ * One SOS: four steps that say what to do, and where the driver is in words
+ * that can be read out on the phone. It asks the server every 10 seconds until
+ * the SOS is closed, and goes on asking while the server is away.
+ */
+export default function SosDetailPage() {
+  const id = parseSosId(useParams<{ id: string }>().id)
+  // Keyed: what was typed or chosen for one SOS must not show up in another one.
+  return id === null ? <SosNotFound /> : <SosDetail key={id} id={id} />
+}
+
+function SosNotFound() {
+  const { user } = useAuth()
   return (
-    <div className="grid grid-cols-[8.5rem_1fr] gap-2 py-1.5 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+    <div className="space-y-6">
+      <PageHeader back={BACK} title="SOS" icon={Siren} />
+      <EmptyState
+        icon={SearchX}
+        title="SOS not found"
+        description={`This SOS does not exist${user?.role === "municipal_admin" ? ", or it is not in your town" : ""}.`}
+        className="rounded-xl border bg-card"
+      />
     </div>
   )
 }
 
-/**
- * One SOS (Part 17): the trail map, the latest position with its age and
- * accuracy, a call link for the driver, and Acknowledge / Resolve. The target
- * of the banner's Open button and of the staff push (`{type:"sos", incidentId}`).
- * Polls every 10 s until the SOS is resolved.
- */
-export default function SosDetail() {
-  const params = useParams<{ id: string }>()
-  const id = parseSosId(params.id)
+function SosDetail({ id }: { id: number }) {
+  const queryClient = useQueryClient()
   const { user } = useAuth()
-  const mayResolve = canResolveSos(user?.role)
+  const provincial = canResolveSos(user?.role)
   const [action, setAction] = useState<SosActionRequest | null>(null)
+  const [chosenTown, setChosenTown] = useState<OfficePhoneArea | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
 
-  const sosQuery = useGetAdminSos(id ?? 0, {
+  const list = queryClient.getQueryState<AdminSosListResponse>(getListActiveSosQueryKey())
+  const sosQuery = useGetAdminSos(id, {
     query: {
-      queryKey: getGetAdminSosQueryKey(id ?? 0),
-      enabled: id !== null,
+      queryKey: getGetAdminSosQueryKey(id),
+      queryFn: inTime((options) => getAdminSos(id, options)),
       retry: false,
+      // The bar on every page reads the same facts every 10 seconds: who comes from there or from
+      // the list sees them at once. A copy from an earlier visit (gcTime) would be older.
+      initialData: () => {
+        const sos = list?.data?.items.find((item) => item.id === id)
+        return sos && { sos }
+      },
+      initialDataUpdatedAt: list?.dataUpdatedAt,
+      gcTime: 0,
     },
   })
   const sos = sosQuery.data?.sos
   const closed = sos?.status === "resolved"
-  const trailQuery = useGetAdminSosTrail(id ?? 0, {
+  const gone = [403, 404].includes((sosQuery.error as { status?: number } | null)?.status ?? 0)
+  const live = !closed && !gone
+  const trailQuery = useGetAdminSosTrail(id, {
     query: {
-      queryKey: getGetAdminSosTrailQueryKey(id ?? 0),
-      enabled: id !== null && sos !== undefined,
+      queryKey: getGetAdminSosTrailQueryKey(id),
+      queryFn: inTime((options) => getAdminSosTrail(id, options)),
+      enabled: sos !== undefined && !gone,
       retry: false,
     },
   })
-  // Poll both every 10 s on the shared SOS clock (not throttled in a
-  // background tab) until the SOS is resolved.
-  const live = id !== null && sos !== undefined && !closed
   const now = usePollOnSosClock(sosQuery, live)
-  usePollOnSosClock(trailQuery, live)
-  const [mountedAt] = useState(() => Date.now())
-  const health = live
-    ? feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now, mountedAt, sosQuery.fetchStatus === "paused")
-    : { ok: true, message: null }
+  usePollOnSosClock(trailQuery, live && sos !== undefined)
 
-  if (id !== null && sosQuery.isLoading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader back={BACK} title="SOS" icon={Siren} iconTone="danger" description="Loading this SOS…" />
-        <LoadingState label="Loading SOS" rows={2} />
-        <LoadingState variant="block" label="Loading map" className="h-96" />
-      </div>
-    )
-  }
+  const stepsShown = live && sos !== undefined
+  const emergency = useListEmergencyPhones({
+    query: {
+      queryKey: getListEmergencyPhonesQueryKey(),
+      queryFn: inTime(listEmergencyPhones),
+      enabled: stepsShown,
+      ...UNTIL_THERE,
+    },
+  })
+  const officePhones = useListOfficePhones({
+    query: {
+      queryKey: getListOfficePhonesQueryKey(),
+      queryFn: inTime(listOfficePhones),
+      enabled: stepsShown && !provincial,
+      ...UNTIL_THERE,
+    },
+  })
 
-  const status = (sosQuery.error as { status?: number } | null)?.status
-  if (id === null || !sos) {
-    const notFound = id === null || status === 404
-    return (
+  const onServerClock = (moment: number) => new Date(serverNow(list?.data, list?.dataUpdatedAt ?? 0, moment))
+
+  let page: ReactNode
+  if (gone) {
+    page = <SosNotFound />
+  } else if (!sos) {
+    page = (
       <div className="space-y-6">
         <PageHeader back={BACK} title="SOS" icon={Siren} iconTone="danger" />
-        {notFound ? (
-          <EmptyState
-            icon={SearchX}
-            title="SOS not found"
-            description="This SOS doesn't exist or is outside your area."
-            className="rounded-xl border bg-card"
-          />
-        ) : (
+        {loadState(sosQuery) === "failed" ? (
           <ErrorState
-            title="Could not load this SOS"
-            message="Check the connection and try again."
+            title="This SOS could not be loaded"
+            message="This page can't reach the server. It tries again by itself."
             onRetry={() => sosQuery.refetch()}
             retrying={sosQuery.isFetching}
           />
+        ) : (
+          <LoadingState label="Loading the SOS" rows={4} />
         )}
+      </div>
+    )
+  } else {
+    const at = onServerClock(now)
+    const sinceRead = (now - sosQuery.dataUpdatedAt) / 1000
+    const town = chosenTown ?? sosTown(sos) ?? "province"
+    const reached = closed || feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now).ok
+    const act = (next: SosAction) => setAction({ id, action: next, label: sosLine(sos) })
+
+    page = (
+      <div className="space-y-6">
+        {!reached && <ServerAway since={timeWords(onServerClock(sosQuery.dataUpdatedAt), at)} />}
+        <PageHeader
+          back={BACK}
+          title={sosFrom(sos.driver.name)}
+          icon={Siren}
+          iconTone={closed ? "neutral" : "danger"}
+          meta={[
+            <span key="status" role="status">
+              <SosStatusBadge sos={sos} />
+            </span>,
+            <span key="since" className="text-sm">
+              {`${when(sos.createdAt, at)}, ${agoWords((at.getTime() - Date.parse(sos.createdAt)) / 1000)}`}
+            </span>,
+          ]}
+        />
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(22rem,1fr)]">
+          {/* First on a phone and for a screen reader; from xl on at the right. */}
+          <div
+            ref={cardRef}
+            tabIndex={-1}
+            role="group"
+            aria-label={closed ? "What happened" : "What to do now"}
+            className="min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring xl:col-start-2 xl:row-start-1"
+          >
+            {closed ? (
+              <SosOutcome sos={sos} now={at} />
+            ) : (
+              <SosSteps
+                sos={sos}
+                now={at}
+                sinceRead={sinceRead}
+                mayClose={provincial}
+                town={town}
+                onTown={setChosenTown}
+                help={
+                  emergency.data
+                    ? helpNumbers(emergency.data.items, town)
+                    : loadState(emergency) === "failed"
+                      ? "failed"
+                      : "loading"
+                }
+                mayChangeNumbers={emergency.data?.canEdit.includes(town) ?? false}
+                provincePhone={
+                  loadState(officePhones) === "loading"
+                    ? undefined
+                    : (officePhones.data?.items.find((row) => row.area === "province")?.phone ?? null)
+                }
+                onAct={act}
+              />
+            )}
+          </div>
+          <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+            <SosPlaceCard
+              sos={sos}
+              points={trailQuery.data?.points ?? NO_POINTS}
+              trailFailed={trailQuery.isError && !trailQuery.data}
+              now={at}
+              sinceRead={sinceRead}
+              mayOpenTrip={provincial}
+            />
+          </div>
+        </div>
       </div>
     )
   }
 
-  const points = trailQuery.data?.points ?? []
-  const path = trailPath(points)
-  const latest = sos.latestLocation
-  const accuracy = latestPointAccuracy(latest, points)
-  const accuracyLabel = formatAccuracy(accuracy)
-  const driverName = sos.driver.name ?? "Unknown driver"
-  const label = `SOS: ${driverName} · ${sos.plate ?? "No plate"} · raised ${sosTime(sos.createdAt)}`
-  // The next expected step is the primary button: Acknowledge while open,
-  // then Resolve. Both still go through the confirm dialog.
-  const resolveIsNext = sos.status !== "open"
-
   return (
-    <div className="space-y-6">
-      <SosFeedWarning message={health.message} className="rounded-md border" />
-      <PageHeader
-        back={BACK}
-        title={`SOS from ${driverName}`}
-        icon={Siren}
-        iconTone={closed ? "neutral" : "danger"}
-        meta={[
-          <SosStatusBadge key="status" sos={sos} />,
-          <span key="raised" className="inline-flex items-center gap-3">
-            Raised {sosTime(sos.createdAt)} (Manila time)
-            {/* Fixed width and always laid out, so the 10 s poll never shifts the line. */}
-            <span
-              className={cn("inline-flex w-20 items-center gap-1", !sosQuery.isFetching && "invisible")}
-              aria-hidden="true"
-            >
-              <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
-              Updating…
-            </span>
-          </span>,
-        ]}
-        actions={
-          <>
-            {sos.driver.phone && (
-              <Button asChild variant="outline" className="gap-1.5">
-                <a href={`tel:${sos.driver.phone}`} aria-label={`Call ${driverName} on ${sos.driver.phone}`}>
-                  <Phone className="h-4 w-4" aria-hidden="true" />
-                  Call {sos.driver.phone}
-                </a>
-              </Button>
-            )}
-            {sos.status === "open" && (
-              <Button onClick={() => setAction({ id: sos.id, action: "acknowledge", label })}>Acknowledge</Button>
-            )}
-            {mayResolve && !closed && (
-              <Button
-                variant={resolveIsNext ? "default" : "outline"}
-                onClick={() => setAction({ id: sos.id, action: "resolve", label })}
-              >
-                Resolve
-              </Button>
-            )}
-          </>
-        }
+    <>
+      {page}
+      {/* Always at the same place, so that nothing the page does can close it or lose what was typed. */}
+      <SosActionDialog
+        request={action}
+        onClose={() => setAction(null)}
+        me={user && { id: user.id, name: user.fullName ?? null }}
+        focusAfter={cardRef}
       />
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <SectionCard title="Location" description="Live trail from the driver's phone">
-          <div className="space-y-3">
-            {/* Keyed: another SOS gets a fresh map and a fresh first framing. */}
-            <SosMap key={sos.id} latest={latest} path={path} accuracyM={accuracy} />
-            <dl>
-              <Row label="Latest position">
-                <span className="font-mono tabular-nums">{formatSosPosition(latest?.lat, latest?.lon)}</span>
-                {accuracyLabel && <span className="text-muted-foreground"> ({accuracyLabel})</span>}
-              </Row>
-              {latest && (
-                <Row label="Position age">
-                  <span className={latest.stale ? "font-medium text-warning" : undefined}>
-                    {formatLocationAge(latest.ageSeconds)}
-                    {latest.stale ? ": no recent update from the phone" : ""}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">Captured {sosTime(latest.capturedAt)}</span>
-                </Row>
-              )}
-              <Row label="Trail">
-                {trailQuery.isError
-                  ? "Could not load the trail."
-                  : points.length === 0
-                    ? "No trail points yet."
-                    : `${points.length} point${points.length === 1 ? "" : "s"}, ${sosTime(points[0]!.capturedAt)} to ${sosTime(points[points.length - 1]!.capturedAt)}`}
-              </Row>
-            </dl>
-          </div>
-        </SectionCard>
-
-        <SectionCard title="Details">
-          <dl>
-            <Row label="Driver">{driverName}</Row>
-            <Row label="Phone">
-              {sos.driver.phone ? (
-                <a
-                  href={`tel:${sos.driver.phone}`}
-                  className="font-medium text-primary-strong underline-offset-4 hover:underline"
-                >
-                  {sos.driver.phone}
-                </a>
-              ) : (
-                "No phone on file"
-              )}
-            </Row>
-            <Row label="Municipality">{sos.driver.municipality ?? "Not set"}</Row>
-            <Row label="Plate">{sos.plate ?? "No plate"}</Row>
-            {sos.trip && (
-              <Row label="Trip">
-                #{sos.trip.id}
-                {sos.trip.status ? ` (${statusDisplay("trip", sos.trip.status).label.toLowerCase()})` : ""}
-              </Row>
-            )}
-            {sos.run && (
-              <Row label="E-jeep run">
-                #{sos.run.id}
-                {sos.run.unitLabel ? ` · ${sos.run.unitLabel}` : ""}
-                {sos.run.status ? ` (${statusDisplay("fixedLoopRun", sos.run.status).label.toLowerCase()})` : ""}
-              </Row>
-            )}
-            {!sos.trip && !sos.run && <Row label="Trip or run">None active when raised</Row>}
-            <Row label="Note">{sos.note?.trim() || "None"}</Row>
-            <Row label="Acknowledged">
-              {sos.acknowledgedBy
-                ? `${sos.acknowledgedBy.name ?? "An admin"}, ${sosTime(sos.acknowledgedAt)}`
-                : "Not yet"}
-            </Row>
-            {sos.resolvedAt && (
-              <Row label={sos.cancelledByReporter ? "Cancelled" : "Resolved"}>
-                {sos.cancelledByReporter ? `By the driver ("I'm safe"), ${sosTime(sos.resolvedAt)}` : sosTime(sos.resolvedAt)}
-              </Row>
-            )}
-          </dl>
-          {!mayResolve && !closed && (
-            <p className="mt-3 rounded-md bg-surface-sunken p-3 text-xs text-muted-foreground">
-              The provincial office resolves SOS alerts. Acknowledge to show the driver that help is coming.
-            </p>
-          )}
-        </SectionCard>
-      </div>
-      <SosActionDialog request={action} onClose={() => setAction(null)} />
-    </div>
+    </>
   )
 }
+
+/** One and the same empty list: a new one each second would draw the map again each second. */
+const NO_POINTS: never[] = []

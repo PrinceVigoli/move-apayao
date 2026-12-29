@@ -1,9 +1,14 @@
-import nodemailer, { type Transporter } from "nodemailer";
+import { randomUUID } from "node:crypto";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import { signInText } from "./app-variant";
 import { logger } from "./logger";
+import { mailAllowance, officeLinksPerDay, ordinaryEmailsPerDay } from "./mail-allowance";
+import type { OfficeEmail } from "./sos-email";
 
 /**
- * Outbound email, used only for password resets.
+ * Outbound email: the link for a new password, the decision about a driver's
+ * application, the receipt of a trip, and to the admins an SOS from a driver
+ * (lib/sos-email.ts).
  *
  * Configuration (api-server/.env.local):
  *   SMTP_HOST=smtp.gmail.com
@@ -11,11 +16,15 @@ import { logger } from "./logger";
  *   SMTP_USER=you@example.com
  *   SMTP_PASS=your-app-password        <- Gmail requires an App Password
  *   SMTP_FROM="MOVE Apayao <no-reply@example.com>"
+ *   SMTP_DAILY_LIMIT=300               <- what the mail account can send in a day
  *
  * If SMTP is not configured in local development, reset requests are accepted
  * but no message is delivered. Reset URLs contain bearer secrets and must
  * never be written to logs. Production configuration validation requires SMTP.
  */
+
+/** A mail server that does not answer is given up: the second try of an SOS email and the admin's test wait for it. */
+const TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 };
 
 let _transport: Transporter | null = null;
 let _checked = false;
@@ -29,7 +38,7 @@ function getTransport(): Transporter | null {
   const pass = process.env.SMTP_PASS;
 
   if (!host || !user || !pass) {
-    logger.warn("SMTP not configured - password reset email will not be delivered");
+    logger.warn("SMTP not configured - no email will be delivered");
     return null;
   }
 
@@ -39,6 +48,7 @@ function getTransport(): Transporter | null {
     port,
     secure: port === 465, // 465 is implicit TLS; 587 upgrades via STARTTLS
     auth: { user, pass },
+    ...TIMEOUTS,
   });
   return _transport;
 }
@@ -47,7 +57,34 @@ export function isMailConfigured(): boolean {
   return getTransport() !== null;
 }
 
-export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {
+/** What may be logged of a failed email: the answer of a mail server repeats the address. */
+export function mailErrorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" ? code : "unknown";
+}
+
+let _day: ReturnType<typeof mailAllowance> | null = null;
+const emailsOfTheDay = () => (_day ??= mailAllowance(ordinaryEmailsPerDay(process.env.SMTP_DAILY_LIMIT)));
+let _links: ReturnType<typeof mailAllowance> | null = null;
+const officeLinksOfTheDay = () => (_links ??= mailAllowance(officeLinksPerDay(process.env.SMTP_DAILY_LIMIT)));
+
+/**
+ * Every email that is not about an SOS goes out through here. When the
+ * ordinary emails of the day are used up it throws, as if the mail server had
+ * refused; a link for an `office` account has some more. A try that the mail
+ * server refuses is counted too.
+ */
+async function sendOrdinaryEmail(transport: Transporter, mail: SendMailOptions, { office = false } = {}): Promise<void> {
+  const now = Date.now();
+  if (!emailsOfTheDay().mayGoOut(now) && !(office && officeLinksOfTheDay().mayGoOut(now))) {
+    logger.error("An email was not sent: the last emails of the day are kept for an SOS (SMTP_DAILY_LIMIT)");
+    throw new Error("The last emails of the day are kept for an SOS");
+  }
+  await transport.sendMail(mail);
+}
+
+/** `office`: the link is for an account that signs in on the admin page. */
+export async function sendPasswordResetEmail(to: string, resetUrl: string, options: { office?: boolean } = {}): Promise<void> {
   const transport = getTransport();
 
   if (!transport) {
@@ -57,7 +94,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
 
   const from = process.env.SMTP_FROM ?? process.env.SMTP_USER!;
 
-  await transport.sendMail({
+  await sendOrdinaryEmail(transport, {
     from,
     to,
     subject: "Reset your MOVE Apayao password",
@@ -67,7 +104,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
       "Open this link to choose a new password:",
       resetUrl,
       "",
-      "The link expires in 1 hour and can only be used once.",
+      "The link works for 1 hour and only once. If you asked more than once, only the newest email works.",
       "If you did not request this, you can ignore this email — your password will not change.",
     ].join("\n"),
     html: `
@@ -84,14 +121,14 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
           </a>
         </p>
         <p style="margin:0 0 8px;font-size:13px;color:#5b6b63;line-height:1.6">
-          The link expires in 1 hour and can only be used once.
+          The link works for 1 hour and only once. If you asked more than once, only the newest email works.
         </p>
         <p style="margin:0;font-size:13px;color:#5b6b63;line-height:1.6">
           If you did not request this, you can ignore this email — your password will not change.
         </p>
       </div>
     `,
-  });
+  }, options);
 }
 
 /**
@@ -106,7 +143,7 @@ export async function sendTripReceiptEmail(
 ): Promise<void> {
   const transport = getTransport();
   if (!transport) throw new Error("SMTP not configured");
-  await transport.sendMail({
+  await sendOrdinaryEmail(transport, {
     from: process.env.SMTP_FROM ?? process.env.SMTP_USER!,
     to,
     subject: `Your MOVE Apayao trip receipt ${receipt.number}`,
@@ -116,6 +153,27 @@ export async function sendTripReceiptEmail(
       "This is a trip receipt from MOVE Apayao, not an official receipt. Fare paid in cash to the driver.",
     ].join("\n\n"),
     attachments: [{ filename: receipt.filename, content: receipt.pdf, contentType: "application/pdf" }],
+  });
+}
+
+/**
+ * An email to one admin about an SOS, or the test of it. Marked as important,
+ * the test too, so that both take the same way. Each has a number of its own:
+ * without it Gmail puts mails with the same subject behind each other, and a
+ * second SOS could be overlooked. Never held back by the count of the day, but
+ * counted: after many of them the ordinary emails stop earlier.
+ * Throws without a mail account and when the mail server refuses.
+ */
+export async function sendOfficeEmail(to: string, email: OfficeEmail): Promise<void> {
+  const transport = getTransport();
+  if (!transport) throw new Error("SMTP not configured");
+  emailsOfTheDay().wentOut(Date.now());
+  await transport.sendMail({
+    from: process.env.SMTP_FROM ?? process.env.SMTP_USER!,
+    to,
+    ...email,
+    priority: "high",
+    headers: { "X-Entity-Ref-ID": randomUUID() },
   });
 }
 
@@ -137,7 +195,7 @@ export async function sendDriverApplicationDecisionEmail(
       ? "Update on your MOVE Apayao driver application"
       : "Your MOVE Apayao driver access was revoked";
   const detail = reason ? `Reason: ${reason}` : "";
-  await transport.sendMail({
+  await sendOrdinaryEmail(transport, {
     from: process.env.SMTP_FROM ?? process.env.SMTP_USER!,
     to,
     subject,

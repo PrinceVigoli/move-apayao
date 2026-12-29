@@ -20,8 +20,6 @@ import {
   formatAvgBpm,
   formatBpmRange,
   formatDuration,
-  formatManilaClock,
-  formatManilaDateTime,
   historyRows,
   historyViewState,
   isStale,
@@ -41,16 +39,6 @@ const s = (end: string, avg: number, min = avg - 5, max = avg + 5, start?: strin
   minBpm: min,
   maxBpm: max,
   sampleCount: 60,
-})
-
-test("Manila time: UTC 07:05 is 3:05 PM the same day; late UTC rolls to the next Manila day", () => {
-  assert.equal(formatManilaDateTime("2026-12-17T07:05:00Z"), "Dec 17, 3:05 PM")
-  assert.equal(formatManilaDateTime("2026-12-17T16:30:00Z"), "Dec 18, 12:30 AM")
-  assert.equal(formatManilaClock("2026-12-17T04:00:00Z"), "12:00 PM")
-  assert.equal(formatManilaClock(Date.parse("2026-12-17T00:00:00Z")), "8:00 AM")
-  assert.equal(formatManilaDateTime(null), "—")
-  assert.equal(formatManilaDateTime("not a date"), "—")
-  assert.equal(formatManilaClock(undefined), "—")
 })
 
 test("durations", () => {
@@ -191,7 +179,7 @@ test("history state mapping: 404 means not a consented e-jeep driver", () => {
 
 test("error messages never echo server text", () => {
   assert.equal(errorMessage({ status: 401 }), "Your session has ended. Sign in again.")
-  assert.equal(errorMessage({ status: 429 }).startsWith("Too many requests"), true)
+  assert.equal(errorMessage({ status: 429 }), "Too many attempts. Wait a minute and try Refresh.")
   assert.equal(errorMessage({ status: 500, data: { error: "SELECT secret FROM users" } }), ERROR_MESSAGE)
   assert.equal(mutationErrorMessage({ status: 403 }), "Only a superadmin can change this.")
   assert.equal(
@@ -199,7 +187,11 @@ test("error messages never echo server text", () => {
     "Wellness access applies to admin accounts only.",
   )
   assert.equal(mutationErrorMessage({ status: 404 }), "That account no longer exists.")
-  assert.match(mutationErrorMessage({ status: 500, data: { error: "boom" } }), /Nothing was changed/)
+  assert.match(mutationErrorMessage({ status: 400, data: { error: "boom" } }), /Nothing was changed/)
+  // The server may have saved it, and only the answer got lost.
+  for (const error of [new TypeError("Failed to fetch"), { status: 500 }, { status: 502 }]) {
+    assert.equal(mutationErrorMessage(error), "It is not sure that the change was saved. Close this window and look.")
+  }
 })
 
 test("wellness queries are never persisted, refetched on focus, polled or retried", () => {
@@ -288,7 +280,7 @@ test("a long or overnight shift shows its start instead of a bare duration", () 
   assert.equal(onShiftLabel("2026-12-17T01:00:00Z", 360, now), "6 h", "same Manila day, under 16 h")
   assert.equal(
     onShiftLabel("2026-12-16T14:00:00Z", 1020, now),
-    "17 h (since Dec 16, 10:00 PM)",
+    "17 h (since 16 Dec 2026, 10:00 PM)",
     "started the previous Manila day and over 16 h",
   )
   assert.equal(
@@ -298,10 +290,10 @@ test("a long or overnight shift shows its start instead of a bare duration", () 
   )
   assert.equal(
     onShiftLabel("2026-12-16T15:30:00Z", 450, now),
-    "7 h 30 min (since Dec 16, 11:30 PM)",
+    "7 h 30 min (since 16 Dec 2026, 11:30 PM)",
     "spans Manila midnight",
   )
-  assert.equal(onShiftLabel("2026-12-17T01:00:00Z", 1000, now), "16 h 40 min (since Dec 17, 9:00 AM)", "over 16 h")
+  assert.equal(onShiftLabel("2026-12-17T01:00:00Z", 1000, now), "16 h 40 min (since 17 Dec 2026, 9:00 AM)", "over 16 h")
   assert.equal(onShiftLabel("2026-12-16T16:00:00Z", 960, now), "16 h", "exactly 16 h, same Manila day")
   assert.equal(onShiftLabel(null, 500, now), "Not on shift")
   assert.equal(onShiftLabel("2026-12-16T15:30:00Z", 450), "7 h 30 min", "no clock given, no flag")

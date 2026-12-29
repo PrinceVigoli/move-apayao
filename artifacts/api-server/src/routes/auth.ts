@@ -1,11 +1,12 @@
-import { Router, type IRouter, type Response } from "express";
-import { and, desc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   usersTable,
   driverProfilesTable,
   fareWalletsTable,
   APAYAO_MUNICIPALITIES,
+  auditLogsTable,
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
@@ -16,7 +17,8 @@ import {
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parsePagination } from "../lib/http";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { sensitiveActionLimiter, signInAddressLimiter, signInLimiter } from "../lib/rate-limit";
+import { WHOLE_PHONE, normaliseEmail, normalisePhone, signInSearch } from "../lib/sign-in";
 import { defaultCapacityForVehicleType } from "../lib/vehicle-capacity";
 import {
   issueSession,
@@ -26,8 +28,10 @@ import {
   revokeAllUserSessions,
   RefreshTokenError,
   hashToken,
+  STAFF_REFRESH_COOKIE,
 } from "../lib/tokens";
-import { sendPasswordResetEmail } from "../lib/mailer";
+import { adminSiteUrl } from "../lib/admin-site";
+import { mailErrorCode, sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
@@ -47,13 +51,14 @@ import { recordConsent } from "../lib/consent-db";
 const router: IRouter = Router();
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
-const DASHBOARD_REFRESH_COOKIE = "moveapayao_staff_refresh";
+/** Per account. The mail account can only send so many emails a day, and an SOS needs them too. */
+const PASSWORD_RESETS_PER_HOUR = 3;
 // Part 14: a municipal admin signs in to the dashboard too; the API limits it
 // to requireAdminScope() routes (lib/admin-scope.ts).
 export const DASHBOARD_ROLES = new Set(["admin", "superadmin", "developer", "municipal_admin"]);
 
 function setDashboardRefreshCookie(res: Response, token: string): void {
-  res.cookie(DASHBOARD_REFRESH_COOKIE, token, {
+  res.cookie(STAFF_REFRESH_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
@@ -63,7 +68,7 @@ function setDashboardRefreshCookie(res: Response, token: string): void {
 }
 
 function clearDashboardRefreshCookie(res: Response): void {
-  res.clearCookie(DASHBOARD_REFRESH_COOKIE, {
+  res.clearCookie(STAFF_REFRESH_COOKIE, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
@@ -79,21 +84,31 @@ async function takeAccountOutOfDriverPool(userId: string): Promise<void> {
 /** Length beats character-class rules; keep the floor simple and honest. */
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters").max(200);
 
+/** An office account reads and changes what belongs to everybody, so it needs more than the 8 of the apps. */
+const OFFICE_PASSWORD_MIN = 12;
+
+/** Why an account of this role can't take this new password; null when it can. */
+export function officePasswordProblem(role: string, password: string): string | null {
+  return DASHBOARD_ROLES.has(role) && password.length < OFFICE_PASSWORD_MIN
+    ? `Use at least ${OFFICE_PASSWORD_MIN} characters for an office account.`
+    : null;
+}
+
+/** Also for a link that was used a moment ago: the answer can get lost, and the person tries again with the new password already set. */
+const DEAD_LINK =
+  "This link does not work any more. If you have just set a new password, sign in with it. If not, use the link in the newest email, or ask for a new one where you sign in.";
+
+/** What an office account can do reaches the whole province, so a new password of one leaves a line in the audit log. */
+async function auditOfficePassword(trx: Pick<typeof db, "insert">, userId: string, via: "link" | "signed_in"): Promise<void> {
+  await trx.insert(auditLogsTable).values({ actorUserId: userId, targetUserId: userId, action: "user.password_changed", metadata: { via } });
+}
+
 const phoneSchema = z
   .string()
   .trim()
-  .min(7)
+  .regex(WHOLE_PHONE, "Type the whole phone number.")
   .max(20)
   .regex(/^[0-9+\-\s()]+$/, "Phone number contains invalid characters");
-
-/** Stored normalised so "0908 924 9750" and "09089249750" are one account. */
-function normalisePhone(phone: string): string {
-  return phone.replace(/[^\d+]/g, "");
-}
-
-function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
 
 /** The password hash must never leave the server, even to the account owner. */
 function publicUser(u: typeof usersTable.$inferSelect) {
@@ -326,21 +341,17 @@ const LoginBody = z.object({
  * caller "no such account" versus "wrong password" hands them a way to
  * enumerate who is registered.
  */
-router.post("/auth/login", sensitiveActionLimiter, async (req, res): Promise<void> => {
+router.post("/auth/login", signInAddressLimiter, signInLimiter, async (req, res): Promise<void> => {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request" });
     return;
   }
 
-  const raw = parsed.data.identifier.trim();
-  const asEmail = normaliseEmail(raw);
-  const asPhone = normalisePhone(raw);
-
-  const [user] = await db
-    .select()
-    .from(usersTable)
-    .where(or(eq(usersTable.email, asEmail), eq(usersTable.phone, asPhone)));
+  const search = signInSearch(parsed.data.identifier);
+  const [user] = search
+    ? await db.select().from(usersTable).where(eq(usersTable[search.by], search.value))
+    : [];
 
   // Runs even when the user is missing so the response time doesn't reveal
   // whether the account exists.
@@ -351,7 +362,11 @@ router.post("/auth/login", sensitiveActionLimiter, async (req, res): Promise<voi
     return;
   }
   if (!user.isActive) {
-    res.status(403).json({ error: "This account has been deactivated" });
+    // Only somebody with the right password reads this.
+    const office = DASHBOARD_ROLES.has(user.role);
+    res.status(403).json({
+      error: office ? "This account is switched off. Only a superadmin can switch it on again." : "This account has been deactivated",
+    });
     return;
   }
   if (parsed.data.client === "dashboard" && !DASHBOARD_ROLES.has(user.role)) {
@@ -420,7 +435,7 @@ const RefreshBody = z.object({ refreshToken: z.string().min(10) });
 
 router.post("/auth/refresh", async (req, res): Promise<void> => {
   const parsed = RefreshBody.safeParse(req.body);
-  const cookieToken = req.cookies?.[DASHBOARD_REFRESH_COOKIE] as string | undefined;
+  const cookieToken = req.cookies?.[STAFF_REFRESH_COOKIE] as string | undefined;
   const rawToken = cookieToken ?? (parsed.success ? parsed.data.refreshToken : undefined);
   if (!rawToken) {
     res.status(401).json({ error: "Session expired, please sign in again" });
@@ -430,8 +445,8 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
   try {
     const session = await rotateRefreshToken(
       rawToken,
-      async (userId) => {
-        const [u] = await db
+      async (userId, on) => {
+        const [u] = await on
           .select({
             id: usersTable.id,
             email: usersTable.email,
@@ -475,7 +490,7 @@ const LogoutBody = RefreshBody.extend({ pushToken: z.string().trim().optional().
  */
 router.post("/auth/logout", async (req, res): Promise<void> => {
   const parsed = LogoutBody.safeParse(req.body);
-  const cookieToken = req.cookies?.[DASHBOARD_REFRESH_COOKIE] as string | undefined;
+  const cookieToken = req.cookies?.[STAFF_REFRESH_COOKIE] as string | undefined;
   const rawToken = cookieToken ?? (parsed.success ? parsed.data.refreshToken : undefined);
   if (rawToken) {
     const owner = await signOutToken(rawToken);
@@ -510,10 +525,44 @@ router.post("/auth/logout-all", requireAuth, async (req, res): Promise<void> => 
 const ForgotBody = z.object({ email: z.string().email() });
 
 /**
+ * Sends the email with a new link. Only when it has left do the older links
+ * stop working: until then the one from before still helps. A link that never
+ * left is taken away again, so that it does not count for the hour. It does
+ * count when the mail server refuses the address: it would refuse it again.
+ */
+async function sendNewLink(
+  user: { id: string; email: string; role: string },
+  linkId: string,
+  resetUrl: string,
+  log: Pick<Request["log"], "error">,
+): Promise<void> {
+  try {
+    await sendPasswordResetEmail(user.email, resetUrl, { office: DASHBOARD_ROLES.has(user.role) });
+  } catch (err) {
+    const code = mailErrorCode(err);
+    log.error({ userId: user.id, code }, "Failed to send password reset email");
+    if (code !== "EENVELOPE") await db.delete(passwordResetTokensTable).where(eq(passwordResetTokensTable.id, linkId));
+    return;
+  }
+  await db
+    .update(passwordResetTokensTable)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(passwordResetTokensTable.userId, user.id),
+        isNull(passwordResetTokensTable.usedAt),
+        // Of two that leave at the same moment the newer one goes on working.
+        sql`${passwordResetTokensTable.createdAt} < (select created_at from password_reset_tokens where id = ${linkId})`,
+      ),
+    );
+}
+
+/**
  * POST /api/auth/forgot-password
  *
  * Always returns the same 200 response whether or not the address is
  * registered — varying it would let anyone test which emails have accounts.
+ * An account that has had its links of this hour gets it too.
  */
 router.post("/auth/forgot-password", sensitiveActionLimiter, async (req, res): Promise<void> => {
   const responseNotBefore = Date.now() + 350 + randomInt(0, 100);
@@ -528,34 +577,50 @@ router.post("/auth/forgot-password", sensitiveActionLimiter, async (req, res): P
 
   if (user && user.isActive) {
     const rawToken = randomBytes(32).toString("base64url");
-    await db.transaction(async (trx) => {
-      // Only the newest reset email remains usable. This prevents an older
-      // link from unexpectedly changing the password after a newer request.
+    const linkId = await db.transaction(async (trx) => {
+      // The account is locked before its links, as when a link is used:
+      // requests that come together are counted one after the other.
       await trx
-        .update(passwordResetTokensTable)
-        .set({ usedAt: new Date() })
+        .select({ id: usersTable.id })
+        .from(usersTable)
+        .where(eq(usersTable.id, user.id))
+        .for("no key update");
+      const [lastHour] = await trx
+        .select({ links: sql<number>`count(*)::int` })
+        .from(passwordResetTokensTable)
         .where(
           and(
             eq(passwordResetTokensTable.userId, user.id),
-            isNull(passwordResetTokensTable.usedAt),
+            sql`${passwordResetTokensTable.createdAt} > now() - interval '1 hour'`,
           ),
         );
-      await trx.insert(passwordResetTokensTable).values({
-        userId: user.id,
-        tokenHash: hashToken(rawToken),
-        expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+      // Nothing is written, so the newest link still works.
+      if (lastHour!.links >= PASSWORD_RESETS_PER_HOUR) return null;
+
+      const [link] = await trx
+        .insert(passwordResetTokensTable)
+        .values({
+          userId: user.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+        })
+        .returning({ id: passwordResetTokensTable.id });
+      return link!.id;
+    });
+
+    if (linkId) {
+      const base =
+        process.env.PASSWORD_RESET_URL_BASE ?? "https://moveapayao.gov.ph/reset-password";
+      const resetUrl = `${base}?token=${rawToken}`;
+
+      // Do not wait for SMTP only for known accounts: that would disclose
+      // account existence through response timing.
+      void sendNewLink(user, linkId, resetUrl, req.log).catch((err) => {
+        req.log.error({ err }, "The links for a new password of this account could not be brought up to date");
       });
-    });
-
-    const base =
-      process.env.PASSWORD_RESET_URL_BASE ?? "https://moveapayao.gov.ph/reset-password";
-    const resetUrl = `${base}?token=${rawToken}`;
-
-    // Do not wait for SMTP only for known accounts: that would disclose
-    // account existence through response timing.
-    void sendPasswordResetEmail(user.email, resetUrl).catch((err) => {
-      req.log.error({ err }, "Failed to send password reset email");
-    });
+    } else {
+      req.log.warn({ userId: user.id }, "No new password link: this account had enough of them in the last hour");
+    }
   }
 
   const remainingDelayMs = responseNotBefore - Date.now();
@@ -566,7 +631,7 @@ router.post("/auth/forgot-password", sensitiveActionLimiter, async (req, res): P
 });
 
 const ResetBody = z.object({
-  token: z.string().min(10),
+  token: z.string().min(10, DEAD_LINK),
   password: passwordSchema,
 });
 
@@ -577,9 +642,19 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
     return;
   }
 
+  const tokenHash = hashToken(parsed.data.token);
   const passwordHash = await hashPassword(parsed.data.password);
 
-  const consumed = await db.transaction(async (trx) => {
+  const outcome = await db.transaction(async (trx) => {
+    // The account is locked before its link, as when an account is switched
+    // off (admin-users.ts): in different orders the two could deadlock.
+    const [account] = await trx
+      .select({ role: usersTable.role, isActive: usersTable.isActive })
+      .from(usersTable)
+      .innerJoin(passwordResetTokensTable, eq(passwordResetTokensTable.userId, usersTable.id))
+      .where(eq(passwordResetTokensTable.tokenHash, tokenHash))
+      .for("no key update", { of: usersTable });
+
     // Serialise consumers of this token. Without the row lock, two requests
     // can both pass the unused check and race to set different passwords.
     const [row] = await trx
@@ -587,13 +662,18 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
       .from(passwordResetTokensTable)
       .where(
         and(
-          eq(passwordResetTokensTable.tokenHash, hashToken(parsed.data.token)),
+          eq(passwordResetTokensTable.tokenHash, tokenHash),
           isNull(passwordResetTokensTable.usedAt),
         ),
       )
       .for("update");
 
-    if (!row || row.expiresAt.getTime() < Date.now()) return null;
+    if (!row || row.expiresAt.getTime() < Date.now() || !account?.isActive) return null;
+
+    // Only here, where the link is known to be good: nobody else may learn that
+    // it is an office account. Nothing is written yet, so the link still works.
+    const problem = officePasswordProblem(account.role, parsed.data.password);
+    if (problem) return { problem };
 
     const [claimed] = await trx
       .update(passwordResetTokensTable)
@@ -621,21 +701,32 @@ router.post("/auth/reset-password", sensitiveActionLimiter, async (req, res): Pr
           isNull(passwordResetTokensTable.usedAt),
         ),
       );
-    return { userId: row.userId };
+    // A password change must end existing sessions, or whoever already had
+    // access keeps it — which defeats the point of resetting.
+    await revokeAllUserSessions(row.userId, trx);
+    const office = DASHBOARD_ROLES.has(account.role);
+    if (office) await auditOfficePassword(trx, row.userId, "link");
+    return { userId: row.userId, office };
   });
 
-  if (!consumed) {
-    res.status(400).json({ error: "This reset link is invalid or has expired" });
+  if (!outcome) {
+    res.status(400).json({ error: DEAD_LINK });
+    return;
+  }
+  if ("problem" in outcome) {
+    res.status(400).json({ error: outcome.problem });
     return;
   }
 
-  // A password change must end existing sessions, or whoever already had
-  // access keeps it — which defeats the point of resetting.
-  await revokeAllUserSessions(consumed.userId);
-  await takeAccountOutOfDriverPool(consumed.userId);
+  await takeAccountOutOfDriverPool(outcome.userId);
 
-  req.log.info({ userId: consumed.userId }, "Password reset completed");
-  res.json({ message: "Password updated. Please sign in with your new password." });
+  req.log.info({ userId: outcome.userId }, "Password reset completed");
+  // The website shows this sentence: only here it is known whose link it was.
+  res.json(
+    outcome.office
+      ? { message: "Your password has been changed. You can now sign in on the admin page.", officeSignInUrl: adminSiteUrl("/login") }
+      : { message: "Your password has been changed. You can now return to the passenger or driver app and sign in.", officeSignInUrl: null },
+  );
 });
 
 const ChangePasswordBody = z.object({
@@ -655,6 +746,12 @@ router.post(
       return;
     }
 
+    const problem = officePasswordProblem(authReq.user.role, parsed.data.newPassword);
+    if (problem) {
+      res.status(400).json({ error: problem });
+      return;
+    }
+
     const [user] = await db.select().from(usersTable).where(eq(usersTable.id, authReq.user.id));
     if (!user || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
       res.status(401).json({ error: "Current password is incorrect" });
@@ -662,12 +759,14 @@ router.post(
     }
 
     const passwordHash = await hashPassword(parsed.data.newPassword);
-    await db
-      .update(usersTable)
-      .set({ passwordHash, updatedAt: new Date() })
-      .where(eq(usersTable.id, user.id));
-
-    await revokeAllUserSessions(user.id);
+    await db.transaction(async (trx) => {
+      await trx
+        .update(usersTable)
+        .set({ passwordHash, updatedAt: new Date() })
+        .where(eq(usersTable.id, user.id));
+      await revokeAllUserSessions(user.id, trx);
+      if (DASHBOARD_ROLES.has(user.role)) await auditOfficePassword(trx, user.id, "signed_in");
+    });
     await takeAccountOutOfDriverPool(user.id);
     res.json({ message: "Password changed. Please sign in again." });
   },
@@ -810,8 +909,19 @@ router.post(
 /* Admin                                                               */
 /* ------------------------------------------------------------------ */
 
+/** `?role=`: a list of one kind of account, so that an old office account is found among many newer passengers. */
+export const ListUsersQuery = z.object({
+  role: z.enum(["passenger", "driver_applicant", "driver", "admin", "superadmin", "developer", "municipal_admin"]).optional(),
+});
+
 router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): Promise<void> => {
   const authReq = req as AuthenticatedRequest;
+  const query = ListUsersQuery.safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ error: "There is no such role." });
+    return;
+  }
+  const { role } = query.data;
 
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
 
@@ -835,9 +945,10 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
     })
     .from(usersTable)
     .where(
-      authReq.user.role === "admin"
-        ? notInArray(usersTable.role, ["superadmin", "developer"])
-        : undefined,
+      and(
+        authReq.user.role === "admin" ? notInArray(usersTable.role, ["superadmin", "developer"]) : undefined,
+        role ? eq(usersTable.role, role) : undefined,
+      ),
     )
     .limit(limit)
     .offset(offset)

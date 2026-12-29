@@ -8,6 +8,7 @@ import {
   PASSENGER_ACTIVE,
   POSITION_VISIBLE,
   SHAREABLE,
+  SOS_RIDE,
   TERMINAL,
   TRIP_STATUSES,
 } from "./trip-status";
@@ -50,12 +51,16 @@ test("sharing starts only once a driver accepted (C1 overrides Part 21)", () => 
   assert.deepEqual(sorted(POSITION_VISIBLE), sorted(["accepted", "arrived", "in_progress"]));
 });
 
+test("an SOS belongs to a ride the driver has accepted, never to an offer", () => {
+  assert.deepEqual(sorted(SOS_RIDE), sorted(DRIVER_ACTIVE.filter((status) => status !== "matched")));
+});
+
 test("cancel covers requested..arrived, never in_progress", () => {
   assert.deepEqual(sorted(CANCELLABLE), sorted(["requested", "matched", "accepted", "arrived"]));
 });
 
 test("`completing` is transient and in no set; every set is a subset of the status check", () => {
-  const sets = { DRIVER_ACTIVE, PASSENGER_ACTIVE, CANCELLABLE, SHAREABLE, POSITION_VISIBLE, TERMINAL, FORCE_CLOSABLE };
+  const sets = { DRIVER_ACTIVE, PASSENGER_ACTIVE, CANCELLABLE, SHAREABLE, POSITION_VISIBLE, SOS_RIDE, TERMINAL, FORCE_CLOSABLE };
   for (const [name, set] of Object.entries(sets)) {
     assert.ok(!(set as readonly string[]).includes("completing"), `${name} contains completing`);
     for (const status of set) assert.ok(TRIP_STATUSES.includes(status), `${name}: ${status}`);

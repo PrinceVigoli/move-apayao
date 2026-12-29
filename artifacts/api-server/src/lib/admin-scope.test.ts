@@ -184,6 +184,8 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/sos/:id",
   "GET /admin/sos/:id/trail",
   "POST /admin/sos/:id/acknowledge",
+  // The test of the SOS email goes only to the signed-in admin's own address.
+  "POST /admin/sos/test-email",
   // Part 18: viewing their own town's driver's earnings / work summary.
   "GET /admin/drivers/:id/earnings",
   "GET /admin/drivers/:id/work-summary",
@@ -195,6 +197,10 @@ const MUNICIPAL_ROUTES = [
   // town's; the route refuses a change to any other area (office-phone.db.test.ts).
   "GET /admin/office-phones",
   "PUT /admin/office-phones/:area",
+  // Emergency numbers: every admin reads all of them; the route refuses a
+  // change to any other area (emergency-phones.db.test.ts).
+  "GET /admin/emergency-phones",
+  "PUT /admin/emergency-phones/:area/:kind",
   // Our own list of places: only those of their own town (admin-places.db.test.ts).
   "GET /admin/places",
   "POST /admin/places",

@@ -95,9 +95,9 @@ test("tripListSource: only the unfiltered list uses /trips", () => {
   assert.equal(tripListSource(buildTripFilterParams({ status: "all", cancelledBy: "all", reason: "all" }, { limit: 50, offset: 0 })), "trips")
 })
 
-test("reasonFilterLabel marks legacy codes", () => {
-  assert.equal(reasonFilterLabel("admin_force_close"), "Admin: force close (legacy)")
-  assert.equal(reasonFilterLabel("no_driver_available"), "No driver available (legacy)")
+test("reasonFilterLabel marks the reasons only older trips have", () => {
+  assert.equal(reasonFilterLabel("admin_force_close"), "Admin: force close (no longer used)")
+  assert.equal(reasonFilterLabel("no_driver_available"), "No driver available (no longer used)")
   assert.equal(reasonFilterLabel("vehicle_problem"), "Vehicle problem")
   const all = REASON_FILTER_GROUPS.flatMap((g) => g.reasons)
   assert.ok(all.includes("admin_force_close") && all.includes("no_driver_available"))

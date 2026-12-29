@@ -93,6 +93,21 @@ test("a phone that was long without signal stays signed in; an office account wi
   }
 });
 
+test("an office whose line was away for nine minutes stays signed in, or it would not ring for an SOS", { skip }, async () => {
+  const t = await setup("admin");
+  try {
+    const first = await t.tokens.issueSession(t.user);
+    await t.tokens.issueSession(t.user); // another computer
+    await t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser);
+    // The page was loaded again, the answer was lost, and the page still has the old token.
+    await t.backdateRevocation(first.refreshToken, 9 * 60_000);
+    assert.ok((await t.tokens.rotateRefreshToken(first.refreshToken, t.lookupUser)).refreshToken);
+    assert.equal(await t.liveCount(), 2, "the other computer too");
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("a thief with an old token is thrown out when the phone renews its own", { skip }, async () => {
   const t = await setup();
   try {
@@ -102,6 +117,27 @@ test("a thief with an old token is thrown out when the phone renews its own", { 
     await assert.rejects(t.tokens.rotateRefreshToken(phone.refreshToken, t.lookupUser), t.tokens.RefreshTokenError);
     assert.equal(await t.liveCount(), 0);
     await assert.rejects(t.tokens.rotateRefreshToken(thief.refreshToken, t.lookupUser), t.tokens.RefreshTokenError);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("after a new password the other devices are out, each for itself: the new session of the office stays", { skip }, async () => {
+  const t = await setup("admin");
+  try {
+    const phone = await t.tokens.issueSession(t.user);
+    const lost = await t.tokens.issueSession(t.user);
+    await t.tokens.rotateRefreshToken(lost.refreshToken, t.lookupUser); // the answer never arrived
+    await t.tokens.revokeAllUserSessions(t.user.id);
+    const office = await t.tokens.issueSession(t.user);
+    for (const old of [phone, lost, phone]) {
+      await assert.rejects(
+        t.tokens.rotateRefreshToken(old.refreshToken, t.lookupUser),
+        (err: unknown) => err instanceof t.tokens.RefreshTokenError && err.userId === undefined,
+      );
+    }
+    assert.equal(await t.liveCount(), 1);
+    assert.ok((await t.tokens.rotateRefreshToken(office.refreshToken, t.lookupUser)).refreshToken);
   } finally {
     await t.cleanup();
   }

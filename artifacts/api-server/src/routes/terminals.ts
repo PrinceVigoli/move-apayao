@@ -270,6 +270,7 @@ router.patch(
           action: "terminal.updated",
           metadata: {
             terminalId: id,
+            name: before.name,
             before: pick(before, changed),
             after: pick(after!, changed),
             ...(closedEntries.length > 0 ? { queueEntriesClosed: closedEntries.length } : {}),
@@ -489,10 +490,11 @@ router.post(
         if (open) return { kind: "already_queued" };
 
         // Approval, active account, subscription, not an e-jeep operator.
-        const eligible = await getEligibleDriverProfiles([driverId], {
-          requireAvailable: false,
-          requireFreshLocation: false,
-        });
+        const eligible = await getEligibleDriverProfiles(
+          [driverId],
+          { requireAvailable: false, requireFreshLocation: false },
+          trx,
+        );
         if (eligible.length === 0) return { kind: "ineligible" };
 
         const fresh =

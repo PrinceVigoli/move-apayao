@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import { db, refreshTokensTable } from "@workspace/db";
+import { db, refreshTokensTable, usersTable } from "@workspace/db";
 import { logger } from "./logger";
 
 /**
@@ -14,12 +14,13 @@ import { logger } from "./logger";
  *    Exchanged for a new access token, and ROTATED on every use.
  *
  * Rotation matters: because each refresh token can only be redeemed once, a
- * stolen token is detectable. If a token that has already been revoked is
- * presented, that means two parties hold it — the legitimate client and an
+ * stolen token is detectable. If a token that was exchanged already comes
+ * again, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine. The one exception is a retry within the grace window
- * of the rotation whose successor is still unused: that is a lost response,
- * not theft (see classifyRefresh).
+ * which one is genuine. Two exceptions (see classifyRefresh): a retry within
+ * the grace window whose successor is still unused is a lost response, not
+ * theft; and a token that was ended on purpose (a sign-out, a new password, a
+ * switched-off account) signs out only the device that sent it.
  */
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -200,8 +201,14 @@ export async function issueSession(
  * replay and ends every session.
  */
 export const REFRESH_GRACE_MS = 3_600_000;
-/** For office accounts. They can do much more, and a computer has a steady line. */
-export const STAFF_REFRESH_GRACE_MS = 60_000;
+/**
+ * For office accounts. They can do much more, so it is shorter. But the line
+ * of an office breaks for minutes too, and an office that is signed out does
+ * not ring for an SOS. A thief does not stay here either, as said above.
+ */
+export const STAFF_REFRESH_GRACE_MS = 600_000;
+/** The admin page keeps its refresh token in this cookie; the apps send theirs in the body. */
+export const STAFF_REFRESH_COOKIE = "moveapayao_staff_refresh";
 
 const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
 
@@ -209,7 +216,10 @@ const PHONE_APP_ROLES = new Set(["passenger", "driver_applicant", "driver"]);
 export const refreshGraceMs = (role: string | undefined): number =>
   role !== undefined && PHONE_APP_ROLES.has(role) ? REFRESH_GRACE_MS : STAFF_REFRESH_GRACE_MS;
 
-export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
+export type RefreshClassification = "rotate" | "grace_reissue" | "replay" | "ended";
+
+/** Stands in `replaced_by` of a token that a retry has pushed aside, in place of a token. */
+const SUPERSEDED = "superseded";
 
 /**
  * What presenting this refresh token means:
@@ -217,8 +227,12 @@ export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
  *  - grace_reissue: it was rotated (it has a successor) at most `graceMs` ago,
  *    so this is a retry after a lost response. Revoke the successor and issue
  *    a fresh pair; no one is signed out or taken off shift.
- *  - replay: rotated longer ago, or revoked without a successor (sign-out,
- *    revoke-all). Treated as theft: every session is revoked.
+ *  - replay: rotated longer ago, or pushed aside by a retry. Treated as theft:
+ *    every session is revoked.
+ *  - ended: revoked without a successor (sign-out, new password, switched off,
+ *    or a theft before). Over for this device and no reason to throw out the
+ *    others: a phone at home would sign out the office computer again and
+ *    again, and an office that is signed out does not ring for an SOS.
  * The window is symmetric: a revocation stamped slightly in the future
  * (another instance's clock) counts as within it, but one more than
  * `graceMs` ahead does not, so clock skew can never grant unbounded grace.
@@ -229,7 +243,8 @@ export function classifyRefresh(
   graceMs: number,
 ): RefreshClassification {
   if (!token.revokedAt) return "rotate";
-  if (!token.replacedBy) return "replay";
+  if (!token.replacedBy) return "ended";
+  if (token.replacedBy === SUPERSEDED) return "replay";
   return Math.abs(now.getTime() - token.revokedAt.getTime()) <= graceMs ? "grace_reissue" : "replay";
 }
 
@@ -242,17 +257,32 @@ export class RefreshTokenError extends Error {
 
 /**
  * Exchanges a refresh token for a fresh session, rotating the token.
+ * `lookupUser` has to ask through `on`, the connection of this renewal: with a
+ * second one, ten renewals at the same moment would leave none for anybody else.
  * Throws RefreshTokenError when the token is unknown, expired or replayed.
  */
 export async function rotateRefreshToken(
   rawToken: string,
-  lookupUser: (userId: string) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
+  lookupUser: (
+    userId: string,
+    on: Pick<typeof db, "select">,
+  ) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
   userAgent?: string,
   ip?: string,
 ): Promise<IssuedSession> {
   const tokenHash = hashToken(rawToken);
 
   const result = await db.transaction(async (trx) => {
+    // The account is locked before its session, as where all sessions of an
+    // account are ended. The new token needs the account too (the database
+    // looks whether it was deleted), so in the other order the two could deadlock.
+    await trx
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .innerJoin(refreshTokensTable, eq(refreshTokensTable.userId, usersTable.id))
+      .where(eq(refreshTokensTable.tokenHash, tokenHash))
+      .for("share", { of: usersTable });
+
     // Only one concurrent redeemer can observe the token as active. Later
     // requests wait for this lock and then see the committed revocation.
     const [row] = await trx
@@ -273,8 +303,16 @@ export async function rotateRefreshToken(
       return { kind: "replayed" as const, userId: row.userId };
     };
 
-    const user = await lookupUser(row.userId);
-    const classification = classifyRefresh(row, new Date(), refreshGraceMs(user?.role));
+    const user = await lookupUser(row.userId, trx);
+    const meaning = (token: typeof row) => classifyRefresh(token, new Date(), refreshGraceMs(user?.role));
+    const classification = meaning(row);
+    if (classification === "ended") return { kind: "invalid" as const };
+    if (row.replacedBy) {
+      // The answer with the next token was lost, and then this session was
+      // ended on purpose: the device can only come with the token before.
+      const [next] = await trx.select().from(refreshTokensTable).where(eq(refreshTokensTable.tokenHash, row.replacedBy));
+      if (next && meaning(next) === "ended") return { kind: "invalid" as const };
+    }
     if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
@@ -290,7 +328,7 @@ export async function rotateRefreshToken(
       // the window still closes at its time after the original rotation.
       const [superseded] = await trx
         .update(refreshTokensTable)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: new Date(), replacedBy: SUPERSEDED })
         .where(
           and(
             eq(refreshTokensTable.tokenHash, row.replacedBy!),
@@ -446,8 +484,8 @@ export async function revokeRefreshToken(rawToken: string, on: Pick<typeof db, "
   return rows[0]?.user_id ?? null;
 }
 
-export async function revokeAllUserSessions(userId: string): Promise<void> {
-  await db
+export async function revokeAllUserSessions(userId: string, on: Pick<typeof db, "update"> = db): Promise<void> {
+  await on
     .update(refreshTokensTable)
     .set({ revokedAt: new Date() })
     .where(and(eq(refreshTokensTable.userId, userId), isNull(refreshTokensTable.revokedAt)));

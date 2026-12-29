@@ -12,6 +12,7 @@ import {
   initialForm,
   isPastEffectiveDate,
   isRealDate,
+  keepTyped,
   needsFactorPrompt,
   noClassNote,
   parseFactorNumber,
@@ -172,6 +173,34 @@ test("initialForm starts from the current set, blank where null", () => {
   assert.equal(none.gasoline, "")
 })
 
+test("keepTyped: another set is in effect by now, and only what somebody typed stays", () => {
+  const before = initialForm(TODAY, FULL)
+  const newer = structuredClone(FULL)
+  newer.gridEmissionKgPerKwh = 0.75
+  newer.fuelEmissionKgPerLitre.gasoline = 2.4
+  newer.classes.ejeep.kwhPerKm = 0.6
+  newer.classes.etrike = { kwhPerKm: 0.2, baselineFuel: "diesel", baselineLitresPerKm: 0.04 }
+  const next = initialForm("2026-12-18", newer)
+  assert.deepEqual(keepTyped(before, before, next), next, "nothing was typed")
+
+  const form = structuredClone(before)
+  form.grid = "0.71"
+  form.sourceNote = "DOST memo 12"
+  form.classes.ejeep.baselineLitresPerKm = "0.25"
+  form.classes.etrike.baselineLitresPerKm = "0.06"
+  assert.deepEqual(keepTyped(form, before, next), {
+    ...next,
+    grid: "0.71",
+    sourceNote: "DOST memo 12",
+    classes: {
+      ...next.classes,
+      ejeep: { kwhPerKm: "0.6", baselineFuel: "diesel", baselineLitresPerKm: "0.25" },
+      // Litres that were typed for gasoline are not the litres of diesel.
+      etrike: { kwhPerKm: "0.2", baselineFuel: "gasoline", baselineLitresPerKm: "0.06" },
+    },
+  })
+})
+
 test("validateFactorForm: a valid form builds the body", () => {
   const form = initialForm(TODAY, FULL)
   form.sourceNote = "  DOST memo 2026-114  "
@@ -270,11 +299,19 @@ test("fieldId is a stable DOM id", () => {
 })
 
 test("saveErrorMessage", () => {
-  assert.match(saveErrorMessage({ status: 409 }), /already exists/)
+  assert.equal(
+    saveErrorMessage({ status: 409 }),
+    "A factor set already exists for that effective date. Look in the history: it may be the one that you just saved. If not, pick another date.",
+  )
   assert.equal(saveErrorMessage({ status: 400, data: { error: "Bad date" } }), "Bad date")
-  assert.match(saveErrorMessage({ status: 500, data: null }), /could not be saved/)
-  assert.match(saveErrorMessage(null), /could not be saved/)
-  assert.match(saveErrorMessage(new Error("x")), /could not be saved/)
+  assert.equal(saveErrorMessage(null), "The server did not answer. Check your connection and try again.")
+  assert.equal(saveErrorMessage(new Error("x")), "The server did not answer. Check your connection and try again.")
+})
+
+test("a fault on the server while the factors are saved is not told as 'Internal server error'", () => {
+  for (const data of [{ error: "Internal server error" }, null]) {
+    assert.equal(saveErrorMessage({ status: 500, data }), "The server has a problem. Try again in a moment.")
+  }
 })
 
 test("formatFigure rounds unrounded server values to 2 decimals", () => {
@@ -286,8 +323,8 @@ test("formatFigure rounds unrounded server values to 2 decimals", () => {
 
 test("analytics names the date e-trike km became GPS km on duty", () => {
   assert.deepEqual(etrikeCutoverNotes("2026-12-23"), {
-    distance: "E-trike km before Dec 23, 2026 comes from trip GPS; from Dec 23, 2026 it is all GPS km while the driver is on duty on an assigned route.",
-    trips: "C-trike rides; days before Dec 23, 2026 also include e-trike rides.",
+    distance: "E-trike km before 23 Dec 2026 comes from trip GPS; from 23 Dec 2026 it is all GPS km while the driver is on duty on an assigned route.",
+    trips: "C-trike rides; days before 23 Dec 2026 also include e-trike rides.",
   })
   assert.deepEqual(etrikeCutoverNotes(null), { distance: "E-trike km comes from trip GPS.", trips: "C-trike and e-trike rides." })
 })

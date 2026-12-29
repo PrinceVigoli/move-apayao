@@ -438,6 +438,16 @@ const TRIP_COLUMNS: ReportColumn[] = [
   { header: "Cancel reason", key: "cancelReason", type: "text", width: 24 },
 ];
 
+/** The admin of a town never reads where a passenger got off: neither the column nor the places. */
+function tripsSheet(rows: readonly TripReportRow[], scope: AdminScope): ReportDocument["sheets"][number] {
+  const town = scope.kind === "municipality";
+  return {
+    name: "Trips",
+    columns: town ? TRIP_COLUMNS.filter((c) => c.key !== "dropoff") : TRIP_COLUMNS,
+    rows: (town ? rows.map(({ dropoff: _dropoff, ...row }) => row) : rows) as unknown as Record<string, unknown>[],
+  };
+}
+
 const clockHour = (hour: number): string => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
 
 /** An hour of the day (0–23) as the report shows it, e.g. "7 AM – 8 AM". */
@@ -506,7 +516,7 @@ export function tripsDocument(data: TripsReportData, scope: AdminScope): ReportD
         ],
       },
     ],
-    sheets: [{ name: "Trips", columns: TRIP_COLUMNS, rows: data.rows as unknown as Record<string, unknown>[] }],
+    sheets: [tripsSheet(data.rows, scope)],
     tops: [
       {
         title: "Busiest days",

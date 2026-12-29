@@ -1,4 +1,20 @@
 /**
+ * Waits for `work` until `signal` stops. The work itself goes on: others may
+ * be waiting for the same.
+ */
+export function untilStopped<T>(work: T | Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    // React Native gives no reason.
+    const stop = () => reject(signal?.reason ?? Object.assign(new Error("Aborted"), { name: "AbortError" }));
+    if (signal?.aborted) stop();
+    signal?.addEventListener("abort", stop);
+    Promise.resolve(work)
+      .then(resolve, reject)
+      .finally(() => signal?.removeEventListener("abort", stop));
+  });
+}
+
+/**
  * Runs a request that is given up after `ms`, or when `outer` stops. Given up
  * for the time, it fails in React Native's own words for a lost connection.
  */

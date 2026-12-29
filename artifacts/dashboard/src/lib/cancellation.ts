@@ -91,13 +91,13 @@ export const REASON_FILTER_GROUPS: { actor: CancelActor; reasons: string[] }[] =
   { actor: "system", reasons: [...Object.values(SystemCancelReason), "no_driver_available"] },
 ]
 
-/** Codes only older rows carry; shown as "(legacy)" in the reason filter. */
+/** Codes only older rows carry; shown as "(no longer used)" in the reason filter. */
 export const LEGACY_REASON_CODES: readonly string[] = ["admin_force_close", "no_driver_available"]
 
 /** Label for the reason dropdown. */
 export function reasonFilterLabel(code: string): string {
   const label = cancelReasonLabel(code)
-  return LEGACY_REASON_CODES.includes(code) ? `${label} (legacy)` : label
+  return LEGACY_REASON_CODES.includes(code) ? `${label} (no longer used)` : label
 }
 
 export type TripListSource = "trips" | "analytics"

@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminDriverQueryKey,
   getListDriverApplicationsQueryKey,
+  updateDriverApproval,
   useUpdateDriverApproval,
+  type DriverApprovalResponse,
 } from "@workspace/api-client-react"
 import {
   AlertDialog,
@@ -27,6 +29,8 @@ import {
   singleFlight,
   type ApprovalStatus,
 } from "@/lib/driver-approval"
+import { showDriverChange } from "@/lib/driver-lists"
+import { givesUp } from "@/lib/request-error"
 
 export interface ApprovalTarget {
   userId: string
@@ -66,7 +70,9 @@ export function DriverApprovalDialog({
   const provincial = isProvincialAdmin(user?.role)
   const [reason, setReason] = useState("")
   const [errorText, setErrorText] = useState<string | null>(null)
-  const mutation = useUpdateDriverApproval()
+  const mutation = useUpdateDriverApproval({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => updateDriverApproval(id, data, options)) },
+  })
   const { mutateAsync } = mutation
 
   // Keep the last request while the close animation runs, so the copy never blanks.
@@ -88,8 +94,9 @@ export function DriverApprovalDialog({
       singleFlight(async (req: ApprovalRequest, reasonText: string) => {
         const { mutateAsync, provincial, queryClient, toast, onClose } = latest.current
         const { target, status } = req
+        let answer: DriverApprovalResponse
         try {
-          await mutateAsync({
+          answer = await mutateAsync({
             id: target.userId,
             data: { status, reason: status === "approved" ? undefined : reasonText.trim() },
           })
@@ -102,12 +109,8 @@ export function DriverApprovalDialog({
           void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
           return
         }
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
+        const { approvalStatus, reviewReason, reviewedAt } = answer.profile
+        showDriverChange(queryClient, target.userId, { approvalStatus, reviewReason, reviewedAt })
         toast({
           title:
             status === "approved"
@@ -118,9 +121,15 @@ export function DriverApprovalDialog({
           description:
             status === "approved"
               ? "The applicant can now sign in as a driver."
-              : "The reason and administrator were recorded in Audit Logs.",
+              : "The audit logs show who did this and why.",
         })
         onClose()
+        // Nobody waits for these: on a slow line the window would stay open
+        // with its button back, as if nothing had been saved.
+        void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
+        void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
+        void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
       }),
     [],
   )
@@ -160,21 +169,21 @@ export function DriverApprovalDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {status === "approved"
-              ? `${name ?? "This applicant"} will receive driver access. Existing sessions will be signed out.`
+              ? `${name ?? "This applicant"} can then work as a driver. They must sign in again.`
               : status === "revoked"
-                ? `${name ?? "This driver"} will immediately lose driver access and be signed out. This is refused while the driver is on a trip, a walk-up trip or an E-jeep run.`
-                : `${name ?? "This applicant"} will not receive driver access.`}
+                ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
+                : `${name ?? "This applicant"} will not become a driver.`}
           </AlertDialogDescription>
           {status && status !== "approved" && (
             <div className="space-y-2 pt-2">
               <Label htmlFor="review-reason">
-                {status === "revoked" ? "Revocation reason" : "Rejection reason"}
+                {status === "revoked" ? "Why do you revoke the access?" : "Why do you reject the application?"}
               </Label>
               <Textarea
                 id="review-reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value.slice(0, 500))}
-                placeholder="Provide a clear reason for the security record..."
+                placeholder="Write a clear reason. It is kept in the audit logs."
                 className="min-h-24 resize-none"
                 aria-describedby="review-reason-help"
                 disabled={pending}

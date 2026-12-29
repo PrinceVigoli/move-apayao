@@ -13,18 +13,41 @@ import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { FilterChips } from "@/components/filter-chips"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
-import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
+import { useToast } from "@/hooks/use-toast"
+import { dateTime, day } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
 
 type RequestStatus = "pending" | "reviewing" | "completed"
 
 const PAGE_SIZE = 50
+/** The server takes no shorter one. */
+const REASON_MIN_LETTERS = 20
+
+type Action = "review" | "complete"
+
+/** What did not work, for whose request and after which button. `unsure`: no answer came, so it may be done. */
+interface Problem {
+  item: AccountDeletionAdminItem
+  action: Action
+  title: string
+  message: string
+  unsure?: boolean
+}
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
   { value: "pending", label: "Pending" },
   { value: "reviewing", label: "Reviewing" },
   { value: "completed", label: "Completed" },
 ]
+
+const ROLE_LABEL: Record<string, string> = {
+  passenger: "Passenger",
+  driver: "Driver",
+  driver_applicant: "Driver, not approved yet",
+}
 
 const EMPTY_TEXT: Record<RequestStatus, string> = {
   pending: "No pending requests. New requests from the apps and the website appear here.",
@@ -41,11 +64,28 @@ export default function AccountDeletion() {
   const [reason, setReason] = useState("")
   const [until, setUntil] = useState("")
   const [confirmed, setConfirmed] = useState(false)
-  const [error, setError] = useState("")
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const { toast } = useToast()
+  const isDeleting = mutation.isPending && mutation.variables?.data.action === "complete"
 
-  function act(item: AccountDeletionAdminItem, action: "review" | "complete") {
+  /** Opens the request of one person with nothing typed, or closes the open one. */
+  function open(item: AccountDeletionAdminItem | null) {
+    setSelected(item)
+    setReason("")
+    setUntil("")
+    setConfirmed(false)
+    setProblem(null)
+  }
+
+  function act(item: AccountDeletionAdminItem, action: Action) {
     if (action === "complete" && !confirmed) return
-    setError("")
+    const no = `The request of ${item.name} could not be updated`
+    const why = reason.trim()
+    if (action === "complete" && why && why.length < REASON_MIN_LETTERS) {
+      setProblem({ item, action, title: no, message: `Write the legal reason in at least ${REASON_MIN_LETTERS} letters.` })
+      return
+    }
+    setProblem(null)
     mutation.mutate(
       {
         id: item.reference,
@@ -54,40 +94,74 @@ export default function AccountDeletion() {
           ...(action === "complete"
             ? {
                 confirmDeletion: true,
-                ...(reason.trim() ? { retentionReason: reason.trim() } : {}),
+                ...(why ? { retentionReason: why } : {}),
                 ...(until ? { retentionUntil: new Date(until + "T23:59:59+08:00").toISOString() } : {}),
               }
             : {}),
         },
       },
       {
-        onSuccess: () => {
-          setSelected(null)
-          setReason("")
-          setUntil("")
-          setConfirmed(false)
-          query.refetch()
+        onSuccess: ({ request }) => {
+          if (selected?.reference === item.reference) open(null)
+          // Not what was asked for but what is true: somebody else can have been faster.
+          const done = request.status === "completed"
+          toast({
+            title: done ? "Personal data deleted" : "Marked as reviewing",
+            description: `The request of ${item.name} stands under ${done ? "“Completed” now, without the name" : "“Reviewing” now"}.`,
+          })
         },
-        onError: (e) => setError(e.message),
+        onError: (error) =>
+          setProblem({
+            item,
+            action,
+            title: failedTitle(error, no, `the request of ${item.name} was updated`),
+            message: requestErrorText(error),
+            unsure: maybeSaved(error),
+          }),
+        // Also after an error: a change without an answer may be done.
+        onSettled: () => void query.refetch(),
       },
     )
   }
 
   function changeStatus(value: RequestStatus) {
     setStatus(value)
-    setOffset(0)
-    setSelected(null)
+    turnTo(0)
+  }
+
+  function turnTo(first: number) {
+    setOffset(first)
+    open(null)
   }
 
   const requests = query.data?.requests ?? []
+  const state = loadState(query)
   const page = Math.floor(offset / PAGE_SIZE) + 1
+  /** Right at the button that was pressed: the list is long, and no other person's button may be near. */
+  const problemAt = (item: AccountDeletionAdminItem, action: Action) =>
+    problem?.item.reference === item.reference && problem.action === action && <ErrorState compact title={problem.title} message={problem.message} />
+  const place = problem && requests.find((item) => item.reference === problem.item.reference)
+  /** Somebody looks at another list since, or the request has left this one: then it stands above the list. */
+  const isElsewhere = problem && !(place && (problem.action === "review" || selected?.reference === place.reference))
+  /** A deleted account has no name any more, but every request keeps its reference. */
+  function whereToLook({ item, message, unsure }: Problem) {
+    if (state !== "ready" || (place && !unsure)) return message
+    const others = STATUS_OPTIONS.filter((option) => option.value !== status).map((option) => `“${option.label}”`).join(" or ")
+    const hasMorePages = offset > 0 || requests.length === PAGE_SIZE
+    const look = place
+      ? `Look for the reference ${item.reference} in this list.`
+      : hasMorePages
+        ? `It is not on this page. Look for the reference ${item.reference} on the other pages, or under ${others}.`
+        : `It is not in this list. Look for the reference ${item.reference} under ${others}.`
+    return unsure ? look : `${message} ${look}`
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Account deletion"
         icon={navIcon("/account-deletion")}
-        description="Identity-verified requests from the apps and public website. Review promptly; the published completion target is 30 days."
+        description="Requests from the apps and the website to delete an account. Each person confirmed it with their password. Finish a request within 30 days: that is what we promise."
         meta={[`${PAGE_SIZE} requests per page`]}
         actions={
           <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
@@ -102,7 +176,7 @@ export default function AccountDeletion() {
 
       <SectionCard
         title="Requests"
-        description="Mark a request as reviewing while you check it, then complete the permanent deletion."
+        description="Mark a request as reviewing while you check it. Then delete the account for good."
         toolbar={
           <FilterChips<RequestStatus>
             label="Request status"
@@ -115,7 +189,7 @@ export default function AccountDeletion() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>
               Page {page}
-              {!query.isLoading && !query.isError
+              {query.data
                 ? ` · ${requests.length} ${requests.length === 1 ? "request" : "requests"} on this page`
                 : ""}
             </span>
@@ -123,8 +197,8 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={offset === 0 || query.isLoading}
-                onClick={() => setOffset((n) => Math.max(0, n - PAGE_SIZE))}
+                disabled={offset === 0 || state === "loading"}
+                onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}
               >
                 <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
                 Previous
@@ -132,8 +206,8 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={query.isLoading || query.isError || (query.data?.requests.length ?? 0) < PAGE_SIZE}
-                onClick={() => setOffset((n) => n + PAGE_SIZE)}
+                disabled={requests.length < PAGE_SIZE}
+                onClick={() => turnTo(offset + PAGE_SIZE)}
               >
                 Next
                 <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
@@ -143,15 +217,14 @@ export default function AccountDeletion() {
         }
       >
         <div className="space-y-4">
-          {error && (
-            <ErrorState compact title="The request could not be updated" message={error} />
-          )}
-          {query.isLoading ? (
+          {isElsewhere && <ErrorState compact title={problem.title} message={whereToLook(problem)} />}
+          <NotUpToDate query={query} />
+          {state === "loading" ? (
             <LoadingState label="Loading account deletion requests" rows={3} />
-          ) : query.isError ? (
+          ) : state === "failed" ? (
             <ErrorState
               title="Account deletion requests could not be loaded"
-              message="The list is empty until it loads. Nothing here is a real empty view."
+              message="An empty list here does not mean that there are no requests. Check your connection and try again."
               onRetry={() => query.refetch()}
               retrying={query.isFetching}
             />
@@ -174,14 +247,14 @@ export default function AccountDeletion() {
                         <div className="min-w-0 space-y-0.5">
                           <h3 id={headingId} className="font-semibold leading-tight">
                             {item.name ?? "Deleted account"}
-                            <span className="font-normal text-muted-foreground"> · {item.role}</span>
+                            <span className="font-normal text-muted-foreground"> · {ROLE_LABEL[item.role] ?? item.role}</span>
                           </h3>
                           {item.email && <p className="break-all text-sm text-muted-foreground">{item.email}</p>}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {overdue && (
                             <ToneBadge tone="danger" icon={AlertTriangle}>
-                              Review overdue
+                              Overdue
                             </ToneBadge>
                           )}
                           <StatusBadge domain="accountDeletion" status={item.status} />
@@ -195,35 +268,35 @@ export default function AccountDeletion() {
                         </div>
                         <div>
                           <dt className="text-xs font-medium text-muted-foreground">Received</dt>
-                          <dd className="tabular-nums">{new Date(item.requestedAt).toLocaleString()}</dd>
+                          <dd className="tabular-nums">{dateTime(item.requestedAt)}</dd>
                         </div>
                         <div>
-                          <dt className="text-xs font-medium text-muted-foreground">Target</dt>
+                          <dt className="text-xs font-medium text-muted-foreground">Finish by</dt>
                           <dd className={overdue ? "font-semibold tabular-nums text-destructive-strong" : "tabular-nums"}>
-                            {due.toLocaleDateString()}
+                            {day(due)}
                           </dd>
                         </div>
                       </dl>
 
                       {overdue && (
                         <p className="text-sm font-semibold text-destructive-strong">
-                          Review overdue. Contact the requester and resolve the hold.
+                          This request is overdue. Contact the person and solve what is holding it up.
                         </p>
                       )}
 
                       {item.retentionReason && (
                         <div className="space-y-1 rounded-lg border p-3 text-sm">
                           <p>
-                            <span className="font-medium">Retained records:</span> {item.retentionReason}
+                            <span className="font-medium">Records we keep:</span> {item.retentionReason}
                           </p>
                           <p>
-                            <span className="font-medium">Retention end:</span>{" "}
-                            <span className="tabular-nums">{new Date(item.retentionUntil!).toLocaleDateString()}</span>
+                            <span className="font-medium">Keep until:</span>{" "}
+                            <span className="tabular-nums">{day(item.retentionUntil)}</span>
                           </p>
                           {Date.parse(item.retentionUntil!) < Date.now() && (
                             <p className="font-semibold text-destructive-strong">
-                              Retention has ended. Complete the documented purge/redaction and review any continuing legal
-                              hold.
+                              This date has passed. Delete these records, or take the personal details out of them, the way
+                              it was written down. Check first if there is still a legal reason to keep them.
                             </p>
                           )}
                         </div>
@@ -232,51 +305,52 @@ export default function AccountDeletion() {
                       {item.status !== "completed" && (
                         <div className="flex flex-wrap gap-2">
                           <Button disabled={mutation.isPending} variant="outline" onClick={() => act(item, "review")}>
-                            Mark reviewing
+                            Mark as reviewing
                           </Button>
                           <Button
                             disabled={mutation.isPending}
                             variant="destructive"
                             aria-expanded={isOpen}
-                            onClick={() => {
-                              setSelected(item)
-                              setReason("")
-                              setUntil("")
-                              setConfirmed(false)
-                              setError("")
-                            }}
+                            // Opened again it would lose what is typed in it.
+                            onClick={() => isOpen || open(item)}
                           >
                             Review permanent deletion
                           </Button>
                         </div>
                       )}
+                      {problemAt(item, "review")}
 
                       {isOpen && (
                         <div className="space-y-4 border-t pt-4 text-sm">
                           <p>
-                            Resolve active journeys/reservations, pending top-ups and wallet balances first. For
-                            drivers, reassign or disable an enabled fixed-loop service. The server enforces these holds.
+                            First finish the open rides and seat bookings, the waiting top-ups and any money left in the
+                            wallet. If the person drives an e-jeep, give that e-jeep service to another driver or switch it
+                            off. The account can't be deleted before that.
                           </p>
                           <p>
-                            Completion permanently removes account credentials/profile/contact data, push tokens,
-                            sessions, resets, app feedback, driver-phone GPS and rating comments. Retained operational
-                            records use a non-identifying account placeholder.
+                            This removes for good: the sign-in, the name, photo and contact details, the app feedback, the
+                            places a driver's phone sent, and the comments on ratings. The person is signed out on every
+                            phone and gets no more notifications. The records that we keep no longer say who the person was.
                           </p>
                           <div className="space-y-1.5">
                             <Label htmlFor={`${headingId}-reason`} className="leading-snug">
-                              Specific retention reason, record categories and lawful basis (required when history
-                              exists, or when backups must be retained)
+                              Which records we must keep, and the legal reason (needed when the person has rides or other
+                              records here, or when backups must be kept)
                             </Label>
                             <Textarea
                               id={`${headingId}-reason`}
                               value={reason}
                               onChange={(e) => setReason(e.target.value)}
                               maxLength={1000}
-                              placeholder="State only the necessary record categories and verified retention basis. Do not include names, email addresses or passwords."
+                              aria-describedby={`${headingId}-reason-hint`}
+                              placeholder="Write only which kinds of records we keep and why. No names, email addresses or passwords."
                             />
+                            <p id={`${headingId}-reason-hint`} className="text-xs text-muted-foreground">
+                              If you write a reason: at least {REASON_MIN_LETTERS} letters.
+                            </p>
                           </div>
                           <div className="space-y-1.5">
-                            <Label htmlFor={`${headingId}-until`}>Retention end date</Label>
+                            <Label htmlFor={`${headingId}-until`}>Keep until</Label>
                             <Input
                               id={`${headingId}-until`}
                               type="date"
@@ -286,10 +360,10 @@ export default function AccountDeletion() {
                             />
                           </div>
                           <p className="text-muted-foreground">
-                            The reason and end date are visible through the private receipt. Confirm applicable backup
-                            retention and any service-provider deletion obligations. Do not invent a statutory retention
-                            period. Review and purge/redact retained records at the stated end date; this action does
-                            not automatically purge shared trip/financial records.
+                            The person can read this reason and this date on their private receipt. Check how long backups
+                            are kept, and if companies that work for us must delete data too. Do not say that the law sets
+                            a time when it does not. On that date, delete these records yourself, or take the personal
+                            details out of them: shared trip and money records are not deleted by themselves.
                           </p>
                           <label className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
                             <input
@@ -299,20 +373,21 @@ export default function AccountDeletion() {
                               onChange={(e) => setConfirmed(e.target.checked)}
                             />
                             <span>
-                              I verified this request, resolved service/balance holds and documented any necessary
-                              retention. I authorize permanent deletion of this account's erasable personal data.
+                              I checked this request. No ride, booking or money is open, and I wrote down what we must
+                              keep and why. I approve that the personal data of this account is deleted for good.
                             </span>
                           </label>
+                          {problemAt(item, "complete")}
                           <div className="flex flex-wrap gap-2">
                             <Button
                               variant="destructive"
                               disabled={!confirmed || mutation.isPending}
                               onClick={() => act(item, "complete")}
                             >
-                              {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                              {mutation.isPending ? "Processing…" : "Permanently delete account data"}
+                              {isDeleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                              {isDeleting ? "Deleting…" : "Delete the personal data for good"}
                             </Button>
-                            <Button variant="outline" disabled={mutation.isPending} onClick={() => setSelected(null)}>
+                            <Button variant="outline" disabled={mutation.isPending} onClick={() => open(null)}>
                               Close
                             </Button>
                           </div>

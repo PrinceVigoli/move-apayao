@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminFixedLoopServiceQueryKey,
   getListAdminFixedLoopRunsQueryKey,
+  updateAdminFixedLoopStops,
   useGetAdminFixedLoopService,
   useUpdateAdminFixedLoopStops,
 } from "@workspace/api-client-react"
@@ -64,11 +65,13 @@ import {
   type StopLimits,
   type StopsDraft,
 } from "@/lib/ejeep-stops"
+import { givesUp, requestErrorText } from "@/lib/request-error"
+import { stopsSaveError, type StopsSaveError } from "@/lib/stops-save-error"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { SectionCard } from "@/components/section-card"
 import { EjeepRoadLineCard } from "@/components/ejeep-road-line-card"
-import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
 import { PinFields, pinFieldsError } from "@/components/stop-pin-fields"
 import { Button } from "@/components/ui/button"
@@ -93,7 +96,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
+import { changeLoaded } from "@/lib/change-loaded"
 
 /** Fallback until the server sends its own box (it always does). */
 const DEFAULT_BOUNDS: PinBounds = { minLat: 17.5, maxLat: 18.7, minLon: 120.6, maxLon: 121.8 }
@@ -110,19 +115,8 @@ const formatPin = (stop: { lat: number | null; lon: number | null }) =>
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-interface ApiErrorLike {
-  status?: number
-  data?: { error?: unknown; code?: unknown } | null
-  message?: string
-}
-
 function errorStatus(error: unknown): number | undefined {
-  return (error as ApiErrorLike | null)?.status
-}
-
-function serverMessage(error: unknown): string | null {
-  const data = (error as ApiErrorLike | null)?.data
-  return typeof data?.error === "string" && data.error.trim() ? data.error : null
+  return (error as { status?: number } | null)?.status
 }
 
 type FocusTarget =
@@ -156,15 +150,17 @@ export function EjeepStopsEditor() {
       },
     },
   })
-  const save = useUpdateAdminFixedLoopStops()
+  const save = useUpdateAdminFixedLoopStops({
+    mutation: { mutationFn: givesUp(({ data }, options) => updateAdminFixedLoopStops(data, options)) },
+  })
 
   const [base, setBase] = useState<AdminFixedLoopService | null>(null)
   const [draft, setDraft] = useState<StopsDraft | null>(null)
-  /** The stored stops changed (another admin) while this admin has edits. */
+  /** The stored stops changed while this admin has edits: by another admin, or by an own save whose answer got lost. */
   const [remoteChanged, setRemoteChanged] = useState(false)
   /** The last save was refused with 409. */
   const [conflict, setConflict] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
+  const [serverError, setServerError] = useState<StopsSaveError | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [reloading, setReloading] = useState(false)
@@ -217,10 +213,10 @@ export function EjeepStopsEditor() {
     loadService(latest)
     setNotice({
       kind: "remote",
-      title: "The stops were updated by another admin",
+      title: "The stops were updated",
       text: "The latest saved stops are shown below.",
     })
-    setAnnouncement("The e-jeep stops were updated by another admin. The latest stops are shown.")
+    setAnnouncement("The e-jeep stops were updated. The latest stops are shown.")
   }, [latest, base, dirty, loadService])
 
   // ------------------------------------------------------------- focus
@@ -276,7 +272,7 @@ export function EjeepStopsEditor() {
   const edit = (next: StopsDraft, message?: string, focus?: FocusTarget) => {
     setDraft(next)
     setServerError(null)
-    // "Discarded" and "updated by another admin" are about the list as it was; a save result stays.
+    // "Discarded" and "updated" are about the list as it was; a save result stays.
     setNotice((current) => (current?.kind === "saved" ? current : null))
     if (message) setAnnouncement(message)
     if (focus) pendingFocus.current = focus
@@ -291,8 +287,9 @@ export function EjeepStopsEditor() {
     )
   }
 
-  if (query.isError || !query.data || !draft || !base || !issues) {
-    const status = errorStatus(query.error)
+  const status = errorStatus(query.error)
+  // When only the line is away, the stops that are open stay, with all that was typed.
+  if (status === 403 || status === 404 || !query.data || !draft || !base || !issues) {
     return (
       <EditorCard>
         {status === 404 ? (
@@ -314,7 +311,6 @@ export function EjeepStopsEditor() {
             message="Nothing can be edited until they load. The departures and routes on this page still work."
             onRetry={() => query.refetch()}
             retrying={query.isFetching}
-            details={serverMessage(query.error) ?? (query.error as ApiErrorLike | null)?.message}
           />
         )}
       </EditorCard>
@@ -330,7 +326,8 @@ export function EjeepStopsEditor() {
     setReloading(true)
     try {
       const result = await query.refetch()
-      if (result.data?.service) {
+      // After a failed try `data` still holds the stops from before.
+      if (result.isSuccess) {
         loadService(result.data.service)
         setNotice(null)
         setAnnouncement("Loaded the latest e-jeep stops.")
@@ -356,13 +353,13 @@ export function EjeepStopsEditor() {
         onSuccess: (result) => {
           // Put the saved stops in the cache first, so the sync effect does
           // not see the pre-save response and load the old stops again.
-          queryClient.setQueryData<AdminFixedLoopServiceResponse>(getGetAdminFixedLoopServiceQueryKey(), (old) =>
-            old ? { ...old, service: result.service } : old,
-          )
+          changeLoaded(queryClient, { queryKey: getGetAdminFixedLoopServiceQueryKey() }, (old: AdminFixedLoopServiceResponse) => ({
+            ...old,
+            service: result.service,
+          }))
           loadService(result.service)
           const text = savedText(result)
-          const time = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
-          setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${time}` : "No changes saved", text })
+          setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${clock(new Date())}` : "No changes saved", text })
           afterSaveFocus.current = "notice"
           setConfirmOpen(false)
           toast({ title: result.changed ? "E-jeep stops saved" : "No changes saved", description: text })
@@ -378,13 +375,12 @@ export function EjeepStopsEditor() {
             setConflict(true)
             return
           }
-          const message =
-            serverMessage(error) ??
-            (status === 403
-              ? "Only provincial admins can change the e-jeep stops."
-              : "The stops could not be saved. Check your connection and try again.")
-          setServerError(message)
-          if (status !== 400) toast({ title: "Save failed", description: message, variant: "destructive" })
+          const problem = stopsSaveError(
+            error,
+            status === 403 ? "Only provincial admins can change the e-jeep stops." : requestErrorText(error),
+          )
+          setServerError(problem)
+          if (status !== 400) toast({ title: problem.title, description: problem.text, variant: "destructive" })
         },
       },
     )
@@ -432,13 +428,19 @@ export function EjeepStopsEditor() {
           </div>
         )}
 
+        <NotUpToDate
+          query={query}
+          title="The newest stops could not be loaded"
+          message={dirty && !stale ? "You can go on with your changes. The page keeps trying." : "The page keeps trying."}
+        />
+
         <DepartureCounts byDirection={byDirection} directions={changed} />
 
         {stale && (
           <div role="alert" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm sm:flex-row sm:items-start">
             <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-semibold text-foreground">Another admin changed the e-jeep stops after you opened them</p>
+              <p className="font-semibold text-foreground">The e-jeep stops were changed after you opened them</p>
               <p className="text-foreground/80">
                 Your edits are still shown below, but they cannot be saved over the newer stops. Reloading shows the
                 current stops and discards your edits.
@@ -463,7 +465,7 @@ export function EjeepStopsEditor() {
 
         {serverError && (
           <div ref={serverErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <ErrorState compact title="The server did not accept these stops" message={serverError} />
+            <ErrorState compact title={serverError.title} message={serverError.text} />
           </div>
         )}
 
@@ -677,7 +679,7 @@ export function EjeepStopsEditor() {
           <AlertDialogHeader>
             <AlertDialogTitle>Save the e-jeep stops?</AlertDialogTitle>
             <AlertDialogDescription>
-              The passenger and driver apps read the stops from the server, so no app update is needed.
+              The apps show the new stops by themselves. Nobody needs to update an app.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-4 text-sm">
@@ -717,7 +719,7 @@ export function EjeepStopsEditor() {
             </section>
             {remoteChanged && (
               <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 font-medium">
-                Another admin has just changed the stops. Saving will be refused; reload the latest stops instead.
+                The stops have just been changed. Saving will be refused; reload the latest stops instead.
               </p>
             )}
           </div>
@@ -1392,8 +1394,8 @@ function AddStopDialog({
                 {wasRemoved ? (
                   <div id="ejeep-add-name-restore" className="flex flex-col gap-2 rounded-md border bg-surface-sunken p-2 text-xs sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-foreground/80">
-                      "{wasRemoved.name}" was removed from this direction. Restore it to keep its saved identity
-                      {hasPin(wasRemoved) ? " and map pin" : ""}.
+                      "{wasRemoved.name}" was removed from this direction. Restore it, so that it stays the same stop
+                      {hasPin(wasRemoved) ? " with its map pin" : ""}.
                     </p>
                     <Button
                       type="button"

@@ -133,7 +133,12 @@ describe("required content", () => {
   it("privacy describes driver SOS, the trike passenger photo and on-device chat", () => {
     const sos = sectionText(privacy, "driver-sos");
     assert.match(sos, /even if the driver is offline or off shift/);
-    assert.match(sos, /provincial administrators and the municipal administrators/);
+    assert.match(sos, /are alerted on the admin page and by email \(the provincial administrators, the superadmins and the municipal administrators of the driver’s town\)\./);
+    // An office account can't register a phone.
+    assert.doesNotMatch(sos, /push/i);
+    assert.match(sos, /The email says only that a driver sent an SOS and when, not who or where\./);
+    assert.match(sos, /The provincial administrators and superadmins also see the name of the passenger who ordered the ride\./);
+    assert.match(sos, /what the office writes when it closes the SOS are kept/);
     assert.match(sos, /account is deleted.*SOS record is kept/s);
     assert.match(sectionText(privacy, "security"), /driver who accepted your trip sees your photo/);
     const device = sectionText(privacy, "device-data");
@@ -347,8 +352,8 @@ describe("versions", () => {
     assert.ok("2026-10-30" < TERMS_VERSION);
   });
 
-  it("are the release 2 date, the same for both, so people are asked once", () => {
+  it("are the days of the last changes: release 2 for the Terms, the SOS section for the Privacy Notice", () => {
     assert.equal(TERMS_VERSION, "2026-12-24");
-    assert.equal(PRIVACY_VERSION, TERMS_VERSION);
+    assert.equal(PRIVACY_VERSION, "2026-12-29");
   });
 });

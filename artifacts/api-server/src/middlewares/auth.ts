@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { verifyAccessToken } from "../lib/tokens";
+import { verifyAccessToken, type AccessTokenClaims } from "../lib/tokens";
 
 export interface AuthenticatedRequest extends Request {
   user: {
@@ -43,23 +43,26 @@ type Resolved = { user: AuthenticatedRequest["user"] } | { error: string };
 async function resolveUser(req: Request): Promise<Resolved> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) return { error: "Missing or invalid Authorization header" };
+  let claims: AccessTokenClaims;
   try {
-    const claims = await verifyAccessToken(authHeader.slice(7));
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, claims.sub));
-    if (!user || !user.isActive) return { error: "User not found or inactive" };
-    return {
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        fullName: user.fullName,
-        municipality: user.municipality,
-        canViewWellness: user.canViewWellness,
-      },
-    };
+    claims = await verifyAccessToken(authHeader.slice(7));
   } catch {
     return { error: "Unauthorized" };
   }
+  // Outside of the try: a database that does not answer is a 500 and no 401.
+  // After a 401 a driver's phone gives up the SOS that it was sending.
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, claims.sub));
+  if (!user || !user.isActive) return { error: "User not found or inactive" };
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      municipality: user.municipality,
+      canViewWellness: user.canViewWellness,
+    },
+  };
 }
 
 /**
@@ -67,8 +70,8 @@ async function resolveUser(req: Request): Promise<Resolved> {
  * public endpoints that give an admin more (e.g. GET /loops/:id?includeRoute).
  */
 export async function readOptionalUser(req: Request): Promise<AuthenticatedRequest["user"] | null> {
-  const resolved = await resolveUser(req);
-  return "user" in resolved ? resolved.user : null;
+  const resolved = await resolveUser(req).catch(() => null);
+  return resolved && "user" in resolved ? resolved.user : null;
 }
 
 /**

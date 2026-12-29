@@ -22,6 +22,13 @@ import { tripsTable } from "./trips";
 import { tripMessagesTable } from "./trip-chat";
 import { fixedLoopRunsTable } from "./fixed-loop";
 
+/** How an SOS ended, as the office writes it down when it closes one. */
+export const SOS_CLOSING_RESULTS = ["help_came", "driver_safe", "false_alarm", "other"] as const;
+export type SosClosingResult = (typeof SOS_CLOSING_RESULTS)[number];
+export const SOS_CLOSING_NOTE_MAX = 300;
+
+const closingResultList = sql.raw(SOS_CLOSING_RESULTS.map((result) => `'${result}'`).join(", "));
+
 export const incidentReportsTable = pgTable(
   "incident_reports",
   {
@@ -59,6 +66,9 @@ export const incidentReportsTable = pgTable(
     acknowledgedBy: uuid("acknowledged_by").references(() => usersTable.id, { onDelete: "set null" }),
     acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
     cancelledByReporter: boolean("cancelled_by_reporter").notNull().default(false),
+    /** How the SOS ended and what happened, written by the office when it closes it. Never sent to the driver. */
+    closingResult: text("closing_result").$type<SosClosingResult>(),
+    closingNote: text("closing_note"),
     // A8 / C18: the app's sosRequestId, so a retried raise is a replay.
     clientRequestId: text("client_request_id"),
   },
@@ -85,6 +95,19 @@ export const incidentReportsTable = pgTable(
     positionCheck: check(
       "incident_reports_position_check",
       sql`(${table.lat} is null) = (${table.lon} is null) and (${table.type} = 'sos' or ${table.lat} is not null)`,
+    ),
+    // Only an SOS that is closed, and not by the driver, says how it ended.
+    closingCheck: check(
+      "incident_reports_closing_check",
+      sql`(${table.closingResult} is null and ${table.closingNote} is null) or (${table.type} = 'sos' and ${table.status} = 'resolved' and not ${table.cancelledByReporter} and ${table.closingResult} is not null)`,
+    ),
+    closingResultCheck: check(
+      "incident_reports_closing_result_check",
+      sql`${table.closingResult} is null or ${table.closingResult} in (${closingResultList})`,
+    ),
+    closingNoteCheck: check(
+      "incident_reports_closing_note_check",
+      sql`${table.closingNote} is null or char_length(${table.closingNote}) between 1 and ${sql.raw(String(SOS_CLOSING_NOTE_MAX))}`,
     ),
   }),
 );

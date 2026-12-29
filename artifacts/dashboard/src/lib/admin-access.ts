@@ -9,7 +9,7 @@
  * /admin/shift-checks` and, since Task 46, `GET /admin/drivers/:id/earnings`
  * and `/work-summary` (the driver detail's Earnings tab, no new page, so no
  * matrix change); every other admin route returns 403. So the municipal
- * admin sees only the Drivers page, the driver detail page and the Shift
+ * admin may open only the Drivers page, the driver detail page and the Shift
  * checks page, which those routes back.
  *
  * Fleet Map: since the owner's 2026-12-17 ruling ("Allow map positions"),
@@ -22,7 +22,7 @@
  * municipality, so `/reports` is in MUNICIPAL_PATHS (Part 14 puts "Reports"
  * in the municipal admin's nav). The page is the same; it shows the scope.
  *
- * Office phone (owner, 2026-12-24): `GET /admin/office-phones` gives a
+ * Phone numbers (owner, 2026-12-24): `GET /admin/office-phones` gives a
  * municipal admin the provincial number and their own town's, and `PUT` lets
  * them change only their own, so `/office-phone` is in MUNICIPAL_PATHS.
  *
@@ -55,7 +55,7 @@ export function isDashboardRole(role: unknown): role is DashboardRole {
  */
 export const ETRIKE_ROUTES_PATH = "/etrike-routes"
 
-/** Every page in the provincial nav, in display order. */
+/** Every page a provincial admin may open, in the menu's order. */
 export const PROVINCIAL_PATHS = [
   "/",
   "/trips",
@@ -123,7 +123,24 @@ export function wellnessAccessTarget(role: string | null | undefined): "toggle" 
 export interface NavOptions {
   /** The signed-in account's `canViewWellness` flag (matters for `admin` only). */
   canViewWellness?: boolean | null
+  /** Whether the wellness function is on; leave it out while that is not known. */
+  wellnessOn?: boolean | null
 }
+
+/**
+ * Whether the menu needs the wellness switch from the server: only an `admin`
+ * with the wellness right. A superadmin's entry does not depend on it, and
+ * nobody else has one.
+ */
+export function asksForWellnessSwitch(user: WellnessAccessSubject | null | undefined): boolean {
+  return user?.role === "admin" && hasWellnessAccess(user)
+}
+
+/**
+ * Pages that open by their address but have no menu entry. Shift checks:
+ * going online needs none, so the page only keeps the ones already stored.
+ */
+const OFF_MENU_PATHS: readonly string[] = ["/shift-checks"]
 
 /**
  * The only pages a municipal admin may open. Shift checks (Task 38 added
@@ -135,7 +152,7 @@ export interface NavOptions {
  * Incidents (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
  * `GET /incidents/:id` give them only SOS in their own town (past alerts);
  * the page opens filtered to SOS with no type filter and no resolve control
- * (`incidentsViewFor` in lib/incidents-view.ts). Office phone (owner,
+ * (`incidentsViewFor` in lib/incidents-view.ts). Phone numbers (owner,
  * 2026-12-24): the number their own town's drivers call. Places (owner,
  * 2026-12-28): their own town's places in the c-trike search. A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
@@ -165,28 +182,30 @@ export function driverDetailPath(userId: string): string {
 
 /** The nav hrefs a role sees, in order. Unknown roles see nothing. */
 export function navPathsFor(role: string | null | undefined, options?: NavOptions): string[] {
-  const wellness = hasWellnessAccess({ role, canViewWellness: options?.canViewWellness })
   switch (role) {
     case "superadmin":
-      return [...withWellness(PROVINCIAL_PATHS, wellness), GIS_PATH]
+      // Also while wellness is off: the switch is on that page.
+      return [...withWellness(menuPaths(PROVINCIAL_PATHS)), GIS_PATH]
     case "admin":
-      return withWellness(PROVINCIAL_PATHS, wellness)
+      return hasWellnessAccess({ role, canViewWellness: options?.canViewWellness }) && options?.wellnessOn === true
+        ? withWellness(menuPaths(PROVINCIAL_PATHS))
+        : menuPaths(PROVINCIAL_PATHS)
     case "developer":
       return [GIS_PATH]
     case "municipal_admin":
-      return [...MUNICIPAL_PATHS]
+      return menuPaths(MUNICIPAL_PATHS)
     default:
       return []
   }
 }
 
-/** Driver wellness sits right after Shift checks. */
-function withWellness(paths: readonly string[], wellness: boolean): string[] {
-  const next = [...paths]
-  if (!wellness) return next
-  const at = next.indexOf("/shift-checks")
-  next.splice(at < 0 ? next.length : at + 1, 0, WELLNESS_PATH)
-  return next
+function menuPaths(paths: readonly string[]): string[] {
+  return paths.filter((path) => !OFF_MENU_PATHS.includes(path))
+}
+
+/** Driver wellness sits right after Drivers. */
+function withWellness(paths: string[]): string[] {
+  return paths.flatMap((path) => (path === "/drivers" ? [path, WELLNESS_PATH] : [path]))
 }
 
 /**
@@ -194,7 +213,8 @@ function withWellness(paths: readonly string[], wellness: boolean): string[] {
  * "allowed" for provincial admins so the router can show Not Found, but never
  * for a municipal admin, who gets the "not available" page instead.
  * `/wellness` also needs the wellness grant for an `admin` (see
- * `hasWellnessAccess`); without `options` an admin has none.
+ * `hasWellnessAccess`); without `options` an admin has none. Whether a page
+ * is in the menu does not matter here.
  */
 export function canOpenPath(role: string | null | undefined, path: string, options?: NavOptions): boolean {
   const p = normalisePath(path)

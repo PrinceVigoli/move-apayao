@@ -13,6 +13,8 @@ import {
   applySosLocation,
   canRaiseSos,
   clampCapture,
+  closingIsSaved,
+  isOfficeSosRequest,
   isSosLimiterExempt,
   shouldReuseOpenSos,
   shouldWriteLocationAudit,
@@ -98,6 +100,17 @@ test("sosPointAcceptance (I2): redirect grace of 60 s, lookback of 10 min", () =
   assert.equal(sosPointAcceptance(target, ago(SOS_POINT_LOOKBACK_MS + 1), false), "too_old");
 });
 
+test("closing an SOS again: the same words or none are as saved, other words are not", () => {
+  const saved = { closingResult: "help_came", closingNote: "The police took him home." };
+  const sent = { result: "help_came", note: "The police took him home." };
+  assert.equal(closingIsSaved(sent, saved), true);
+  assert.equal(closingIsSaved(null, saved), true, "a page from before the update sends no words");
+  assert.equal(closingIsSaved({ ...sent, note: "She is at home." }, saved), false);
+  assert.equal(closingIsSaved({ ...sent, note: null }, saved), false);
+  assert.equal(closingIsSaved({ ...sent, result: "other" }, saved), false);
+  assert.equal(closingIsSaved(sent, { closingResult: null, closingNote: null }), false);
+});
+
 test("isSosLimiterExempt (I4): only SOS raise, cancel and location POSTs skip the per-IP limiter", () => {
   assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos"), true);
   assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos/"), true);
@@ -108,6 +121,59 @@ test("isSosLimiterExempt (I4): only SOS raise, cancel and location POSTs skip th
   assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sosx"), false);
   assert.equal(isSosLimiterExempt("POST", "/api/admin/sos/12/acknowledge"), false);
   assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/location"), false);
+});
+
+test("isOfficeSosRequest: what the office needs to hear an alarm and to answer it, and nothing else", () => {
+  const yes = [
+    ["GET", "/api/admin/sos/active"],
+    ["GET", "/api/admin/sos/12"],
+    ["GET", "/api/admin/sos/12/trail?x=1"],
+    ["POST", "/api/admin/sos/12/acknowledge"],
+    ["PATCH", "/api/incidents/12"],
+    ["GET", "/api/admin/emergency-phones"],
+    ["GET", "/api/admin/office-phones/"],
+  ] as const;
+  for (const [method, url] of yes) assert.equal(isOfficeSosRequest(method, url, false), true, `${method} ${url}`);
+  const no = [
+    ["GET", "/api/incidents"],
+    ["PUT", "/api/admin/emergency-phones"],
+    ["POST", "/api/admin/sos/test-email"],
+    ["GET", "/api/admin/sosx/active"],
+    ["GET", "/api/rides/12"],
+    ["POST", "/api/drivers/me/sos"],
+  ] as const;
+  for (const [method, url] of no) assert.equal(isOfficeSosRequest(method, url, true), false, `${method} ${url}`);
+  // An office that can't renew its sign-in can't ask for SOS either. A phone renews without the office's cookie.
+  assert.equal(isOfficeSosRequest("POST", "/api/auth/refresh", true), true);
+  assert.equal(isOfficeSosRequest("POST", "/api/auth/refresh", false), false);
+});
+
+test("phones that use up the limit of a shared internet address do not silence the alarm in an office behind it", async (t) => {
+  const [{ default: express }, { default: cookieParser }, { generalLimiter, officeSosLimiter }] = await Promise.all([
+    import("express"),
+    import("cookie-parser"),
+    import("./rate-limit"),
+  ]);
+  const app = express();
+  app.use(cookieParser());
+  app.use("/api", generalLimiter, officeSosLimiter, (_req, res) => void res.json({}));
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const ask = async (path: string, init?: RequestInit) => {
+    const res = await fetch(at + path, init);
+    await res.arrayBuffer();
+    return res.status;
+  };
+  for (let round = 0; round < 13; round++) await Promise.all(Array.from({ length: 50 }, () => ask("/etrikes/map")));
+  assert.equal(await ask("/etrikes/map"), 429);
+  assert.equal(await ask("/admin/sos/active"), 200);
+  assert.equal(await ask("/auth/refresh", { method: "POST", headers: { cookie: "moveapayao_staff_refresh=x" } }), 200);
+  assert.equal(await ask("/auth/refresh", { method: "POST" }), 429);
+  // It has a limit too: a page that is stuck in a loop can't ask without end.
+  for (let round = 0; round < 13; round++) await Promise.all(Array.from({ length: 50 }, () => ask("/admin/sos/active")));
+  assert.equal(await ask("/admin/sos/active"), 429);
 });
 
 test("generalLimiter skips the SOS routes (I4)", async () => {

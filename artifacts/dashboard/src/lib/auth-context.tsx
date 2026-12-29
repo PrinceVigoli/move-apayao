@@ -1,19 +1,37 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { getProfile, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
-import { isDashboardRole, profileErrorEndsSession, shouldClearQueryCache, shouldRecheckProfile } from "./admin-access"
+import { getProfile, limited, setAuthTokenGetter, setBaseUrl, setReadTimeout } from "@workspace/api-client-react"
+import {
+  isDashboardRole,
+  profileChanged,
+  profileErrorEndsSession,
+  shouldClearQueryCache,
+  shouldRecheckProfile,
+} from "./admin-access"
 import { runProfileRecheck } from "./profile-recheck"
+import { watchServer, type ServerWatch } from "./server-watch"
 import { runSignOut } from "./sign-out"
 import {
   blockRefreshForSignOut,
+  dropAccessToken,
+  followOtherTab,
   getAccessToken,
   getStoredUser,
   hasSession,
+  onSavedUserChange,
   signIn as apiSignIn,
   signOut as apiSignOut,
   storeUser,
   type AdminUser,
 } from "./session"
+
+/** The longest somebody waits for the account before the page opens with the saved one. */
+const OPEN_ANYWAY_MS = 5_000
+const PROFILE_LIMIT_MS = 15_000
+/** For every other question of a page. React Query waits for an answer before it asks again. */
+const READ_LIMIT_MS = 30_000
+/** For a change. The ones that a window waits for are given up earlier (`givesUp`): it covers the SOS bar. */
+const CHANGE_LIMIT_MS = 60_000
 
 /**
  * The cached user is only a hint. The role and municipality that decide the
@@ -23,8 +41,15 @@ import {
  * no longer has dashboard access or the session is gone (401/404).
  */
 async function fetchCurrentUser(): Promise<AdminUser | null | undefined> {
+  const ask = () => limited((signal) => getProfile({ signal }), PROFILE_LIMIT_MS)
   try {
-    const { user } = await getProfile()
+    const { user } = await ask().catch((error: unknown) => {
+      if ((error as { status?: unknown } | null)?.status !== 401 || !hasSession()) throw error
+      // The token in memory can be refused though the session goes on, for
+      // example after the clock of the computer was changed. The renewal knows.
+      dropAccessToken()
+      return ask()
+    })
     if (!isDashboardRole(user.role)) return null
     return {
       id: user.id,
@@ -59,64 +84,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // a municipal admin must never be shown a provincial admin's cached lists.
   const queryClient = useQueryClient()
   const [user, setUser] = useState<AdminUser | null>(() => getStoredUser())
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
-  // When the profile was last read (load, sign-in or a re-check), and whether
-  // the load or a re-check is still running; see recheckProfile below.
+  /** `user`, for the code that runs between two renders. */
+  const shownUser = useRef(user)
+  // When the profile was last read (load, sign-in or a re-check); see
+  // recheckProfile below.
   const lastProfileReadAt = useRef(0)
-  const profileReadBusy = useRef(true)
+  const server = useRef<ServerWatch | null>(null)
 
-  useEffect(() => {
-    // Every generated API hook pulls its token from here; the getter
-    // refreshes on demand so callers never handle expiry.
-    setBaseUrl(import.meta.env.VITE_API_URL || null)
-    setAuthTokenGetter(() => getAccessToken())
-
-    let cancelled = false
-    ;(async () => {
-      if (hasSession()) {
-        const cached = getStoredUser()
-        const token = await getAccessToken()
-        const current = token ? await fetchCurrentUser() : null
-        if (cancelled) return
-        lastProfileReadAt.current = Date.now()
-        if (!token || current === null) {
-          if (token) await apiSignOut()
-          if (cancelled) return
-          queryClient.clear()
-          setUser(null)
-          setIsAuthenticated(false)
-        } else {
-          if (current) {
-            if (shouldClearQueryCache(cached, current)) queryClient.clear()
-            storeUser(current)
-            setUser(current)
-          }
-          setIsAuthenticated(true)
-        }
-      }
-      if (!cancelled) {
-        profileReadBusy.current = false
-        setIsLoading(false)
-      }
-    })()
-
-    return () => {
-      cancelled = true
-      setAuthTokenGetter(null)
-      setBaseUrl(null)
-    }
+  const show = useCallback((next: AdminUser | null) => {
+    if (shouldClearQueryCache(shownUser.current, next)) queryClient.clear()
+    shownUser.current = next
+    setUser(next)
   }, [queryClient])
 
   async function signIn(identifier: string, password: string) {
     const { user: next, error } = await apiSignIn(identifier, password)
     if (next) {
-      // Before the login page navigates: nothing cached for a previous
-      // account may render for this one.
-      if (shouldClearQueryCache(null, next)) queryClient.clear()
       lastProfileReadAt.current = Date.now()
-      setUser(next)
-      setIsAuthenticated(true)
+      // Before the login page navigates: `show` drops what is cached for a
+      // previous account.
+      show(next)
     }
     return { error }
   }
@@ -130,45 +118,82 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       blockRefresh: blockRefreshForSignOut,
       cancelQueries: () => queryClient.cancelQueries(),
       clearCache: () => queryClient.clear(),
-      dropUser: () => {
-        setUser(null)
-        setIsAuthenticated(false)
-      },
+      dropUser: () => show(null),
       logout: apiSignOut,
     })
-  }, [queryClient])
+  }, [queryClient, show])
+
+  // The saved user is the truth for all tabs. This one can be behind: the
+  // session ended, or another tab signed out, signed in as somebody else, or
+  // was the first to read a change of role, town or wellness access.
+  const showSavedUser = useCallback(() => {
+    const saved = getStoredUser()
+    if (profileChanged(shownUser.current, saved)) show(saved)
+  }, [show])
+
+  /** Reads the signed-in account again. False when the server gave no answer. */
+  const readAccount = useCallback(async () => {
+    // A tab on the sign-in page has no say over a session that another tab began.
+    if (!shownUser.current) return true
+    lastProfileReadAt.current = Date.now()
+    const outcome = await runProfileRecheck({
+      hasSession,
+      getStoredUser,
+      fetchCurrentUser,
+      signOut,
+      clearCache: () => queryClient.clear(),
+      applyUser: (next) => {
+        storeUser(next)
+        show(next)
+      },
+    })
+    showSavedUser()
+    return outcome !== "kept"
+  }, [queryClient, show, showSavedUser, signOut])
+
+  useEffect(() => {
+    // Every generated API hook pulls its token from here; the getter
+    // refreshes on demand so callers never handle expiry.
+    setBaseUrl(import.meta.env.VITE_API_URL || null)
+    setReadTimeout(READ_LIMIT_MS, { background: false, changes: CHANGE_LIMIT_MS })
+    setAuthTokenGetter(() => getAccessToken())
+    const unfollow = onSavedUserChange(showSavedUser)
+    window.addEventListener("storage", followOtherTab)
+    const watch = watchServer(queryClient, { readAccount, refused: dropAccessToken })
+    server.current = watch
+
+    // While the server is away the page opens with the saved user: the SOS bar
+    // must be there and say that it can't check. The watch corrects the user as
+    // soon as the server answers.
+    const open = () => setIsLoading(false)
+    const openAnyway = setTimeout(open, OPEN_ANYWAY_MS)
+    void watch.check().finally(open)
+
+    return () => {
+      clearTimeout(openAnyway)
+      watch.stop()
+      window.removeEventListener("storage", followOtherTab)
+      unfollow()
+      setAuthTokenGetter(null)
+      setBaseUrl(null)
+      setReadTimeout(null)
+    }
+  }, [queryClient, readAccount, showSavedUser])
 
   // The load reads the profile once; without a re-check a superadmin's
   // wellness grant or revoke (or a role or town change) would reach this tab's
   // nav and route guard only after a reload. Re-read it when the tab comes
-  // back into view, at most once a minute, never while the load or another
-  // re-check runs. The server still checks every request either way.
-  const recheckProfile = useCallback(async () => {
-    if (profileReadBusy.current || !hasSession()) return
+  // back into view, at most once a minute. The server still checks every
+  // request either way.
+  const recheckProfile = useCallback(() => {
     const now = Date.now()
     if (!shouldRecheckProfile(lastProfileReadAt.current, now)) return
-    lastProfileReadAt.current = now
-    profileReadBusy.current = true
-    try {
-      await runProfileRecheck({
-        hasSession,
-        getStoredUser,
-        fetchCurrentUser,
-        signOut,
-        clearCache: () => queryClient.clear(),
-        applyUser: (next) => {
-          storeUser(next)
-          setUser(next)
-        },
-      })
-    } finally {
-      profileReadBusy.current = false
-    }
-  }, [queryClient, signOut])
+    void server.current?.check()
+  }, [])
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") void recheckProfile()
+      if (document.visibilityState === "visible") recheckProfile()
     }
     window.addEventListener("focus", onVisible)
     document.addEventListener("visibilitychange", onVisible)
@@ -179,7 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [recheckProfile])
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !isLoading && user !== null, isLoading, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   )

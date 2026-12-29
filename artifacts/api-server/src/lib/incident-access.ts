@@ -31,6 +31,11 @@ export function incidentVisibilityFor(user: { role: string; municipality?: strin
   return { kind: "own" };
 }
 
+/** What the office wrote when it closed an SOS is for the office. The person who reported it never gets it. */
+export function withoutOfficeNotes<T extends { closingResult: unknown; closingNote: unknown }>(report: T): T {
+  return { ...report, closingResult: null, closingNote: null };
+}
+
 /** A town view holds only SOS: any other `type` filter matches nothing (never another type). */
 export function townSosTypeMatches(type: string | undefined): boolean {
   return type === undefined || type === "sos";

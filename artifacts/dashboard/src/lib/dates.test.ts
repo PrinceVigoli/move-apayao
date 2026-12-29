@@ -1,0 +1,34 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { clock, dateTime, day, when } from "./dates"
+
+const SOS = "2026-12-28T10:05:09.000Z"
+
+test("a day and a time look the same everywhere, in Manila time and with normal blanks", () => {
+  assert.equal(dateTime(SOS), "28 Dec 2026, 6:05 PM")
+  assert.equal(day(SOS), "28 Dec 2026")
+  assert.equal(clock(SOS), "6:05 PM")
+  assert.equal(dateTime(new Date(SOS)), "28 Dec 2026, 6:05 PM")
+  assert.equal(dateTime(Date.parse(SOS)), "28 Dec 2026, 6:05 PM")
+  assert.doesNotMatch(dateTime(SOS), /[^\x20-\x7e]/)
+})
+
+test("midnight, noon and the new year are counted in Manila", () => {
+  assert.equal(dateTime("2026-12-31T15:59:59Z"), "31 Dec 2026, 11:59 PM")
+  assert.equal(dateTime("2026-12-31T16:00:00Z"), "1 Jan 2027, 12:00 AM")
+  assert.equal(clock("2026-12-28T04:00:00Z"), "12:00 PM")
+})
+
+test("today and yesterday change at midnight in Manila, not in Greenwich", () => {
+  const now = new Date("2026-12-28T16:30:00Z") // 29 Dec, 12:30 AM in Manila
+  assert.equal(when(SOS, now), "Yesterday, 6:05 PM")
+  assert.equal(when("2026-12-28T16:10:00Z", now), "Today, 12:10 AM")
+  assert.equal(when("2026-12-27T10:05:00Z", now), "27 Dec 2026, 6:05 PM")
+  assert.equal(when("2026-12-31T10:00:00Z", new Date("2027-01-01T02:00:00Z")), "Yesterday, 6:00 PM")
+})
+
+test("nothing, or no date, is an empty text", () => {
+  for (const value of [null, undefined, "", "soon"]) {
+    assert.deepEqual([dateTime(value), day(value), clock(value), when(value)], ["", "", "", ""])
+  }
+})

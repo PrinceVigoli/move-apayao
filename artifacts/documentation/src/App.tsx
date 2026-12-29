@@ -185,7 +185,7 @@ const pages: Page[] = [
         steps: [
           ["Request the link", "Enter the registered email on Forgot password. The response never reveals whether an account exists."],
           ["Open the newest email", "Use only the latest reset message and confirm that the link uses the official HTTPS domain."],
-          ["Set a new password", "Choose a new password of at least eight characters; the link becomes unusable immediately."],
+          ["Set a new password", "Choose a new password of at least eight characters, or twelve for an office account; the link becomes unusable immediately."],
           ["Sign in again", "All previous sessions are revoked, so authenticate again on each trusted device."],
         ],
         callout: {
@@ -326,6 +326,7 @@ const pages: Page[] = [
           "SMTP_USER=YOUR_BREVO_SMTP_LOGIN",
           "SMTP_PASS=YOUR_BREVO_SMTP_KEY",
           "SMTP_FROM=\"MOVE Apayao <YOUR_VERIFIED_SENDER_EMAIL>\"",
+          "SMTP_DAILY_LIMIT=300",
           "PASSWORD_RESET_URL_BASE=https://YOUR-PUBLIC-DOMAIN/reset-password",
         ].join("\n"),
       },

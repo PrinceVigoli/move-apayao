@@ -186,8 +186,10 @@ test("a saved place takes the place of the old one, a new one comes in by name",
 test("the server's own sentence for a refused place; anything else asks to try again", () => {
   const taken = "Luna already has a place with this name. It is hidden: show it again instead."
   assert.equal(saveErrorText({ status: 409, data: { error: taken, code: "PLACE_NAME_TAKEN" } }), taken)
-  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), { status: 403, data: { error: "Forbidden" } }, null]) {
-    assert.equal(saveErrorText(error), SAVE_FAILED_TEXT)
+  assert.equal(saveErrorText({ status: 403, data: { error: "Forbidden" } }), SAVE_FAILED_TEXT)
+  // Saved a second time, the server says that the name is taken.
+  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), null]) {
+    assert.equal(saveErrorText(error), "It is not sure that the place was saved. Check your connection and save again.")
   }
   assert.equal(SAVE_FAILED_TEXT, "The place could not be saved. Check your connection and try again.")
 })
@@ -255,7 +257,7 @@ test("each new search or filter starts at its first hit, and the rows stay: draw
   const { parts } = await list([place("Balluyan")])
   const rows = parts.find((e) => e.type === "ul")!
   assert.equal(rows.key, null)
-  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n")
   const toTop = source.indexOf(`getElementById("${rows.props.id}")?.scrollTo(0, 0)\n  }, [filter])`)
   assert.ok(toTop > 0)
   assert.ok(toTop < source.indexOf("list.scrollTop += "), "a saved place clears the filter and is shown after that")
@@ -431,16 +433,16 @@ test("the box on the map: the chosen place, or what a tap does", async () => {
 })
 
 test("the second half of a double click is stopped: list and form change places under it", () => {
-  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n")
   assert.match(source, /useLayoutEffect\(\(\) => \{\s+guard\.switched\(\)\s+\}, \[guard, formOpen\]\)/)
   const guarded = source.search(/<div\s+className="[^"]+"\s+onPointerDownCapture=\{guard\.onPointerDownCapture\}\s+onClickCapture=\{guard\.onClickCapture\}/)
   assert.ok(guarded > 0 && guarded < source.indexOf("<PageHeader"), "around Add place too: on a phone the page moves to the form under the finger")
 })
 
 test("the page asks before an unsaved form is left, and reading the list never touches the form", () => {
-  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../pages/places.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n")
   assert.match(source, /useUnsavedChangesGuard\(hasUnsavedPlace\(form, ownTown\), LEAVE_MESSAGE\)/)
-  assert.match(source, /cancelQueries\(\{ queryKey \}\)[\s\S]*setQueryData[\s\S]*finally[\s\S]*invalidateQueries/)
+  assert.match(source, /cancelQueries\(\{ queryKey \}\)[\s\S]*changeLoaded\([\s\S]*finally[\s\S]*invalidateQueries/)
   assert.match(source, /checkForm\(withNewest\(form, /)
   assert.match(source, /setForm\(\(now\) => afterSave\(form, now, place\)\)/)
   // The form is filled when it is opened, from the row that was pressed, and nowhere else.

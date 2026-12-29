@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Link } from "wouter"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Link, useLocation } from "wouter"
 import type { AdminSos } from "@workspace/api-client-react"
-import { BellRing, Siren, Volume2, VolumeX } from "lucide-react"
+import { BellRing, History, Siren, Volume2, VolumeX, type LucideIcon } from "lucide-react"
+import { OsmCredit } from "@/components/osm-credit"
 import { Button } from "@/components/ui/button"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
 import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
+import { SosSoundLine, SteadyText, WARNING_LINE } from "@/components/sos-sound-line"
+import { keepTabAwake } from "@/lib/awake-tab"
+import { alarmLine } from "@/lib/sos-alarm"
 import { createSosSound } from "@/lib/sos-sound"
 import {
   SOS_LIST_PATH,
@@ -13,13 +17,24 @@ import {
   sosAnnouncement,
   sosBannerState,
   sosDetailPath,
+  sosEndedLine,
   sosRepeatDue,
   sosSoundDecision,
   sosTitle,
+  type SosBannerItem,
 } from "@/lib/sos"
+import { serverNow } from "@/lib/sos-words"
+import { cn } from "@/lib/utils"
 
 /** At most this many SOS rows in the banner; the rest are on the SOS page. */
 const MAX_ROWS = 5
+/** "The SOS from … has ended" stands this long: somebody may come from the next room. */
+const ENDED_SHOWN_MS = 10 * 60_000
+/** "No sound? Turn up the volume" stands this long after a test. */
+const TESTED_SHOWN_MS = 15_000
+
+/** A finger on a touch screen counts only when it is up again, and that is the click. */
+const GESTURES = ["pointerdown", "keydown", "click"] as const
 
 function readMuted(): boolean {
   try {
@@ -29,9 +44,17 @@ function readMuted(): boolean {
   }
 }
 
-function prefersReducedMotion(): boolean {
+function saveMuted(muted: boolean): void {
   try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    window.localStorage.setItem(SOS_MUTE_KEY, muted ? "1" : "0")
+  } catch {
+    // Private mode: the choice lasts for this page only.
+  }
+}
+
+function deviceHas(query: string): boolean {
+  try {
+    return window.matchMedia(query).matches
   } catch {
     return false
   }
@@ -41,18 +64,26 @@ function prefersReducedMotion(): boolean {
  * The global SOS banner (Part 17): shown on every page to a role that can see
  * SOS. It drives the 10 s poll of `GET /admin/sos/active` from the shared SOS
  * clock (a Web Worker timer, so a background tab keeps polling; polling, not
- * push, is the source of truth) and stays up until each SOS is acknowledged
- * or resolved. A new SOS plays a short tone, which then repeats every minute
- * until the SOS is acknowledged (or sound is muted); it also flashes the tab
- * title and is announced once to screen readers. A failed or old feed shows a warning
+ * push, is the source of truth) and stays up until each SOS is taken or
+ * closed. A new SOS plays a tone, which then repeats every `SOS_REPEAT_MS`
+ * until somebody takes the SOS (or the sound is switched off); it also flashes
+ * the tab title and is announced once to screen readers. One that ends before
+ * anybody took it leaves a line behind. While no SOS waits, another line says
+ * whether this computer can ring at all. A failed or old feed shows a warning
  * strip, so it never reads as "no SOS".
  */
 export function SosBanner() {
-  const { data, health, now } = useSosFeed({ drive: true })
+  const [path] = useLocation()
+  const { data, dataUpdatedAt, health, now } = useSosFeed({ drive: true })
   const items: AdminSos[] = data?.items ?? []
-  // "n min ago" is on the server clock, so it moves with each 10 s poll.
-  const banner = sosBannerState(items, data?.serverTime ?? new Date().toISOString())
+  const banner = sosBannerState(
+    items,
+    new Date(serverNow(data, dataUpdatedAt, now)).toISOString(),
+    (now - dataUpdatedAt) / 1000,
+  )
   const openCount = banner.open.length
+
+  useEffect(() => keepTabAwake(), [])
 
   // --- sound -------------------------------------------------------------
   const sound = useMemo(() => createSosSound(), [])
@@ -61,15 +92,20 @@ export function SosBanner() {
   const pendingSound = useRef(false)
   const latest = useRef({ muted, openCount })
   latest.current = { muted, openCount }
-  // When the tone last played (any reason); the 60 s repeat counts from here.
+  // When the tone last played (any reason); the repeat counts from here.
   const lastPlayedAt = useRef<number | null>(null)
   const playTone = useCallback(() => {
     if (sound.play()) lastPlayedAt.current = Date.now()
   }, [sound])
 
+  const audioRunning = useSyncExternalStore(sound.subscribe, sound.isUnlocked, () => false)
+  // Until the browser has had its time to start the sound without a click,
+  // "this computer can't ring" would be a guess.
+  const [soundKnown, setSoundKnown] = useState(false)
+
   useEffect(() => {
     // Succeeds when the page already had a gesture (e.g. the sign-in click).
-    void sound.unlock()
+    void sound.unlock().then(() => setSoundKnown(true))
     return () => sound.stop()
   }, [sound])
 
@@ -86,20 +122,28 @@ export function SosBanner() {
         pendingSound.current = false
       })
     }
-    document.addEventListener("pointerdown", onGesture, true)
-    document.addEventListener("keydown", onGesture, true)
+    for (const type of GESTURES) document.addEventListener(type, onGesture, { capture: true })
     return () => {
-      document.removeEventListener("pointerdown", onGesture, true)
-      document.removeEventListener("keydown", onGesture, true)
+      for (const type of GESTURES) document.removeEventListener(type, onGesture, { capture: true })
     }
   }, [sound, playTone])
 
   // --- new-SOS detection: one sound and one announcement per new id --------
   const seen = useRef<Set<number>>(new Set())
   const [announcement, setAnnouncement] = useState({ seq: 0, text: "" })
+  // Those that waited in the last answer, and the line about one that then ended.
+  const waited = useRef<AdminSos[]>([])
+  const [ended, setEnded] = useState<{ text: string; path: string; at: number; drivers: string[] } | null>(null)
 
   useEffect(() => {
     if (!data) return
+    const over = waited.current.filter((sos) => !data.items.some((item) => item.id === sos.id))
+    waited.current = data.items.filter((item) => item.status === "open")
+    if (over.length > 0) {
+      setEnded({ ...sosEndedLine(over), at: Date.now(), drivers: over.map((sos) => sos.driver.id) })
+      // "New SOS from …" is not true any more. The line says the rest.
+      setAnnouncement((prev) => ({ ...prev, text: "" }))
+    }
     const { newOpenIds, seen: next } = detectNewSos(seen.current, data.items)
     seen.current = next
     if (newOpenIds.length > 0) {
@@ -111,6 +155,14 @@ export function SosBanner() {
     if (decision === "wait-for-unlock") pendingSound.current = true
   }, [data, sound, playTone])
 
+  // Not beside a new SOS of the same driver: then nothing is over.
+  const endShown =
+    ended !== null &&
+    openCount === 0 &&
+    path !== ended.path &&
+    Math.abs(now - ended.at) < ENDED_SHOWN_MS &&
+    !data?.items.some((sos) => ended.drivers.includes(sos.driver.id))
+
   // Nothing waiting for an admin any more: stop the tone and drop a pending one.
   useEffect(() => {
     if (openCount === 0) {
@@ -119,42 +171,60 @@ export function SosBanner() {
     }
   }, [openCount, sound])
 
-  const toggleMute = useCallback(() => {
-    setMuted((was) => {
-      const next = !was
-      try {
-        window.localStorage.setItem(SOS_MUTE_KEY, next ? "1" : "0")
-      } catch {
-        // Private mode: the choice lasts for this page only.
-      }
-      if (next) sound.stop()
-      return next
-    })
-  }, [sound])
+  // --- switching the sound on and off --------------------------------------------
+  // The last press on a button brought no sound.
+  const [refused, setRefused] = useState(false)
+  // When the last press started the alarm.
+  const [testedAt, setTestedAt] = useState<number | null>(null)
 
-  // Read on every render (the SOS clock re-renders each second), never cached:
-  // the context may have been suspended since the last gesture.
-  const audioRunning = sound.isUnlocked()
-  const soundBlocked = !muted && openCount > 0 && !audioRunning
+  const switchSound = (on: boolean) => {
+    saveMuted(!on)
+    setMuted(!on)
+  }
+
+  /** "Turn the sound on" and "Test": in both cases the person must hear the alarm. */
+  const ring = async () => {
+    setRefused(false)
+    switchSound(true)
+    const started = await sound.ring()
+    if (started === false) setRefused(true)
+    if (started) setTestedAt(Date.now())
+  }
+
+  useEffect(() => {
+    if (muted) sound.stop()
+  }, [muted, sound])
+
+  // The switch is for the whole computer, so the other tabs follow at once.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      // No key: everything that was saved is gone.
+      if (event.key === SOS_MUTE_KEY || event.key === null) setMuted(readMuted())
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [])
 
   // Audio can start running without our gesture handler (the mount-time
   // unlock resolving late, or the browser resuming a suspended context): play
   // an alert that was waiting for it, once.
   useEffect(() => {
-    if (!audioRunning || !pendingSound.current) return
+    if (!audioRunning) return
+    setRefused(false)
+    if (!pendingSound.current) return
     pendingSound.current = false
     if (!latest.current.muted && latest.current.openCount > 0) playTone()
-  }, [audioRunning, sound, playTone])
+  }, [audioRunning, playTone])
 
-  // --- repeat every minute until acknowledged --------------------------------------
+  // --- repeat until somebody takes it -------------------------------------------
   // Rides the SOS clock's 1 s tick (a Web Worker timer, so a background tab
   // keeps repeating) and needs no timer of its own to clean up. `openCount`
-  // comes from the polled data, so an acknowledge in another tab, or by
-  // another admin, stops the repeat here too, once the next poll shows it.
+  // comes from the polled data, so an SOS taken in another tab, or by another
+  // admin, stops the repeat here too, once the next poll shows it.
   useEffect(() => {
     if (openCount === 0 || muted) {
-      // Nothing to repeat: forget the last play, so unmuting or the next SOS
-      // starts a fresh minute instead of bursting.
+      // Nothing to repeat: forget the last play, so the next SOS starts the
+      // wait anew instead of bursting.
       lastPlayedAt.current = null
       return
     }
@@ -174,7 +244,7 @@ export function SosBanner() {
 
   // --- tab title flash, on the SOS clock's 1 s tick -----------------------------
   const baseTitle = useRef<string | null>(null)
-  const reducedMotion = useMemo(prefersReducedMotion, [])
+  const reducedMotion = useMemo(() => deviceHas("(prefers-reduced-motion: reduce)"), [])
   useEffect(() => {
     if (openCount === 0) {
       if (baseTitle.current !== null) {
@@ -198,123 +268,178 @@ export function SosBanner() {
   // --- actions -------------------------------------------------------------
   const [action, setAction] = useState<SosActionRequest | null>(null)
   const closeAction = useCallback(() => setAction(null), [])
+  const take = (sos: SosBannerItem) => setAction({ id: sos.id, action: "acknowledge", label: sos.line })
 
-  const liveRegion = (
-    <div role="alert" className="sr-only">
-      {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
-    </div>
-  )
+  // A finger as the main pointer: a phone or a tablet.
+  const phone = deviceHas("(pointer: coarse)")
+  const soundLine = alarmLine({
+    loaded: data !== undefined && (muted || audioRunning || soundKnown),
+    feedOk: health.ok,
+    muted,
+    running: audioRunning,
+    phone,
+    discarded: (document as { wasDiscarded?: boolean }).wasDiscarded === true,
+  })
+  const howToStart = phone ? "Tap the screen to turn the sound on" : "Click anywhere or press any key to turn the sound on"
 
-  const muteButton = (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={toggleMute}
-      aria-pressed={muted}
-      className={
-        openCount > 0
-          ? "h-8 gap-1.5 text-white hover:bg-white/15 hover:text-white"
-          : "h-7 gap-1.5 text-current hover:bg-black/5"
-      }
-    >
-      {muted ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
-      {muted ? (openCount > 0 ? "Sound off" : "Turn SOS sound on") : "Mute sound"}
-    </Button>
-  )
-
-  if (openCount === 0) {
-    return (
-      <>
-        {liveRegion}
-        <SosFeedWarning message={health.message} />
-        {banner.handlingCount > 0 && (
-          <div className="flex items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-sm text-warning md:px-8">
-            <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              {banner.handlingCount === 1 ? "1 acknowledged SOS is" : `${banner.handlingCount} acknowledged SOS are`} still
-              open.
-            </span>
-            <Link href={SOS_LIST_PATH} className="ml-auto font-semibold underline underline-offset-2">
-              View
-            </Link>
-          </div>
-        )}
-        {/* A mute left on from an earlier day must not silently swallow the next alarm. */}
-        {muted && (
-          <div className="flex items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-sm text-muted-foreground md:px-8">
-            <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>SOS sound is off. New SOS alerts will only show here and in the tab title.</span>
-            <span className="ml-auto">{muteButton}</span>
-          </div>
-        )}
-        <SosActionDialog request={action} onClose={closeAction} />
-      </>
-    )
-  }
-
-  const rows = banner.open.slice(0, MAX_ROWS)
-  const hidden = banner.open.length - rows.length
+  const only = openCount === 1 ? banner.open[0] : undefined
+  const rows = openCount > 1 ? banner.open.slice(0, MAX_ROWS) : []
+  const hidden = openCount - MAX_ROWS
 
   return (
     <>
-      {liveRegion}
+      {/* The four places that are read out are always there, also empty: an open window
+          hides from a screen reader what comes behind it later. */}
+      <div role="alert" aria-live="assertive" className="sr-only">
+        {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
+      </div>
       <SosFeedWarning message={health.message} />
-      <section aria-label="Open SOS alerts" className="border-b border-black/20 bg-destructive-strong px-4 py-3 text-white md:px-8 dark:bg-destructive">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Siren className="h-5 w-5 shrink-0 motion-safe:animate-pulse" aria-hidden="true" />
-          <p className="font-bold">{banner.headline}</p>
-          {openCount === 1 && (
-            <SosRowActions
-              id={rows[0]!.id}
-              onAcknowledge={() => setAction({ id: rows[0]!.id, action: "acknowledge", label: rows[0]!.line })}
-            />
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            <span role="status" aria-live="polite">
-              {soundBlocked && (
-                <span className="rounded bg-white/15 px-2 py-1 text-xs font-medium">
-                  Click anywhere or press any key to enable SOS sound
-                </span>
-              )}
-            </span>
-            {muteButton}
+
+      {openCount > 0 && (
+        <section aria-label="SOS waiting" className="border-b border-black/20 bg-destructive-strong px-4 py-3 text-white md:px-8 dark:bg-destructive">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="flex min-w-0 items-start gap-3">
+              <Siren className="mt-0.5 h-5 w-5 shrink-0 motion-safe:animate-pulse" aria-hidden="true" />
+              <div className="min-w-0 break-words">
+                <p className="font-bold">{banner.headline}</p>
+                {only?.place && <p className="text-sm">{only.place}</p>}
+              </div>
+            </div>
+            {only && <SosRowActions sos={only} here={path === sosDetailPath(only.id)} onTake={() => take(only)} />}
+            {/* On a phone the hint has its own line below, and "Mute sound" stands beside the buttons. */}
+            <div className="contents md:ml-auto md:flex md:min-w-0 md:items-center md:gap-2">
+              <div className="order-last min-w-0 basis-full text-xs font-medium md:order-none md:basis-auto">
+                <SteadyText texts={[howToStart]} status>
+                  {!muted && !audioRunning && soundKnown && howToStart}
+                </SteadyText>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  // Many people click twice, and the second click must not undo the first.
+                  if (event.detail > 1) return
+                  if (muted) void ring()
+                  else switchSound(false)
+                }}
+                className="ml-auto h-11 shrink-0 gap-1.5 text-white hover:bg-white/15 hover:text-white md:ml-0 md:h-8"
+              >
+                {muted ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+                {muted ? "Turn the sound on" : "Mute sound"}
+              </Button>
+            </div>
           </div>
-        </div>
-        {openCount > 1 && (
-          <ul className="mt-2 space-y-1.5">
-            {rows.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-black/15 px-3 py-1.5 text-sm">
-                <span className="font-medium">{row.line}</span>
-                <SosRowActions
-                  id={row.id}
-                  onAcknowledge={() => setAction({ id: row.id, action: "acknowledge", label: row.line })}
-                />
-              </li>
-            ))}
-            {hidden > 0 && (
-              <li className="text-sm">
-                <Link href={SOS_LIST_PATH} className="font-semibold underline underline-offset-2">
-                  and {hidden} more: see all SOS
-                </Link>
-              </li>
-            )}
-          </ul>
+          {rows.length > 0 && (
+            <ul className="mt-2 space-y-1.5">
+              {rows.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-black/15 px-3 py-1.5 text-sm">
+                  <div className="min-w-0 break-words">
+                    <p className="font-medium">{row.line}</p>
+                    {row.place && <p>{row.place}</p>}
+                  </div>
+                  <SosRowActions sos={row} here={path === sosDetailPath(row.id)} onTake={() => take(row)} />
+                </li>
+              ))}
+              {hidden > 0 && (
+                <li className="text-sm">
+                  <Link
+                    href={SOS_LIST_PATH}
+                    className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 md:min-h-0"
+                  >
+                    and {hidden} more: see all SOS
+                  </Link>
+                </li>
+              )}
+            </ul>
+          )}
+          {(only ? [only] : rows).some((sos) => sos.place) && (
+            <p className="mt-1 leading-4">
+              <OsmCredit className="text-white/90" />
+            </p>
+          )}
+        </section>
+      )}
+
+      <div role="status" aria-live="polite">
+        {banner.handling && (
+          <SosLine Icon={BellRing} {...banner.handling} here={path === banner.handling.path} className={WARNING_LINE} />
         )}
-      </section>
+      </div>
+      <div role="status" aria-live="polite">
+        {ended && endShown && (
+          <SosLine Icon={History} text={ended.text} path={ended.path} className="bg-surface-sunken" />
+        )}
+      </div>
+      {openCount === 0 && health.ok && (
+        <SosSoundLine
+          line={soundLine}
+          refused={refused}
+          tested={audioRunning && testedAt !== null && Math.abs(now - testedAt) < TESTED_SHOWN_MS}
+          phone={phone}
+          onPress={() => void ring()}
+        />
+      )}
+
       <SosActionDialog request={action} onClose={closeAction} />
     </>
   )
 }
 
-function SosRowActions({ id, onAcknowledge }: { id: number; onAcknowledge: () => void }) {
+/** One sentence about an SOS that does not ring, and the way to it. */
+interface SosLineProps {
+  Icon: LucideIcon
+  text: string
+  path: string
+  /** That page is open: a button would lead nowhere. */
+  here?: boolean
+  className: string
+}
+
+function SosLine({ Icon, text, path, here, className }: SosLineProps) {
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-sm font-semibold md:px-8 md:py-2",
+        className,
+      )}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1 basis-44 break-words">{text}</p>
+      {!here && (
+        <Button asChild variant="outline" className="h-11 shrink-0 bg-card px-3 text-foreground md:h-8">
+          <Link href={path}>
+            Open<span className="sr-only"> the SOS</span>
+          </Link>
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function SosRowActions({ sos, here, onTake }: { sos: SosBannerItem; /** Its page is open. */ here: boolean; onTake: () => void }) {
   return (
     <span className="flex items-center gap-2">
-      <Button asChild size="sm" variant="secondary" className="h-8">
-        <Link href={sosDetailPath(id)}>Open</Link>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="h-11 md:h-8"
+        onClick={onTake}
+        aria-label={`I take it: the SOS from ${sos.driver}`}
+      >
+        I take it
       </Button>
-      <Button size="sm" variant="outline" className="h-8 border-white/70 bg-transparent text-white hover:bg-white/15 hover:text-white" onClick={onAcknowledge}>
-        Acknowledge
-      </Button>
+      {!here && (
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className="h-11 border-white/70 bg-transparent text-white hover:bg-white/15 hover:text-white md:h-8"
+        >
+          <Link href={sosDetailPath(sos.id)} aria-label={`Open the SOS from ${sos.driver}`}>
+            Open
+          </Link>
+        </Button>
+      )}
     </span>
   )
 }

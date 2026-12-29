@@ -113,7 +113,7 @@ test("saving one row keeps what is typed in the others, also when the list is re
   assert.deepEqual([rowsOf(list, edits).Luna!.state, rowsOf(list, edits).Pudtol!.state], ["saving", "idle"])
   const answer = row("Luna", "09171234567", { updatedAt: "2026-12-24T02:59:00Z" })
   list = withSavedRow(list, answer)!
-  edits = saved(edits, answer)
+  edits = saved(edits, "Luna", answer.updatedAt)
   let rows = rowsOf(list, edits)
   assert.deepEqual([rows.Luna!.value, rows.Luna!.state, rows.Luna!.changed], ["0917 123 4567", "saved", false])
   assert.deepEqual([rows.Pudtol!.value, rows.Pudtol!.changed], ["078 12", true])
@@ -151,8 +151,10 @@ test("the reason is the server's own sentence; anything else asks to try again",
   const sentence = "Enter a full number, for example 0917 123 4567 or 078 123 4567."
   assert.equal(saveErrorText({ status: 400, data: { error: sentence, code: "OFFICE_PHONE_INVALID" } }), sentence)
   assert.equal(saveErrorText({ status: 403, data: { error: "You can only change your own town's office number.", code: "OFFICE_PHONE_NOT_YOURS" } }), "You can only change your own town's office number.")
-  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), { status: 403, data: { error: "Forbidden: insufficient permissions" } }, null]) {
-    assert.equal(saveErrorText(error), SAVE_FAILED_TEXT)
+  assert.equal(saveErrorText({ status: 400, data: { error: sentence, code: "EMERGENCY_PHONE_INVALID" } }), sentence)
+  assert.equal(saveErrorText({ status: 403, data: { error: "Forbidden: insufficient permissions" } }), SAVE_FAILED_TEXT)
+  for (const error of [{ status: 500, data: { error: "Internal server error" } }, new TypeError("Failed to fetch"), null]) {
+    assert.equal(saveErrorText(error), "It is not sure that the number was saved. Check your connection and save again.")
   }
 })
 
@@ -218,7 +220,7 @@ test("while a number is saved its row waits, and then says Saved", async () => {
   assert.match(busy.html, /<input[^>]*readOnly=""[^>]*value="0917 123 4568"/i)
   ;(lunaForm.props.onSubmit as (e: unknown) => void)({ preventDefault() {} })
   assert.deepEqual(busy.calls, [], "a second press sends nothing")
-  const done = await card(list, saved(edits, answer))
+  const done = await card(list, saved(edits, "Luna", answer.updatedAt))
   assert.match(textOf(done.forms[AREAS.indexOf("Luna")]!), /Saved the number for Luna/)
 })
 
@@ -247,9 +249,9 @@ test("the page shows the rows the server lets this admin change, and first that 
 
 test("the page asks before it is left with a number that is not saved", () => {
   const page = readFileSync(new URL("../pages/office-phone.tsx", import.meta.url), "utf8")
-  assert.match(page, /title="Office phone"/)
+  assert.match(page, /title="Phone numbers"/)
   assert.match(page, /useUnsavedChangesGuard\(/)
   assert.match(page, /aria-live="polite"/)
   // A read that began before the save must not put the old number back.
-  assert.match(page, /cancelQueries\(\{ queryKey \}\)[\s\S]*setQueryData/)
+  assert.match(page, /cancelQueries\(\{ queryKey \}\)[\s\S]*changeLoaded\(/)
 })

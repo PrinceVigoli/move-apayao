@@ -19,6 +19,8 @@ import { ToneBadge } from "@/components/status-badge"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { manilaDate } from "@/lib/cancellation"
+import { day } from "@/lib/dates"
+import { failedTitle } from "@/lib/request-error"
 import {
   CLASS_LABEL,
   ESTIMATED_LABEL,
@@ -33,6 +35,7 @@ import {
   formatFactor,
   initialForm,
   isPastEffectiveDate,
+  keepTyped,
   saveErrorMessage,
   validateFactorForm,
   type FactorFormState,
@@ -54,7 +57,7 @@ function CurrentSet({ set }: { set: EnvironmentalFactorSet }) {
       title="Current factor set"
       description={
         <>
-          In effect since {set.effectiveFrom}. Source: {set.sourceNote}
+          In effect since {day(set.effectiveFrom)}. Source: {set.sourceNote}
         </>
       }
       actions={<ToneBadge tone="success" dot>In effect</ToneBadge>}
@@ -146,15 +149,15 @@ function History({ sets, currentId }: { sets: EnvironmentalFactorSet[]; currentI
               <TableRow key={s.id}>
                 <TableCell className="whitespace-nowrap align-top font-medium">
                   <span className="inline-flex items-center gap-2">
-                    {s.effectiveFrom}
+                    {day(s.effectiveFrom)}
                     {s.id === currentId && <ToneBadge tone="success">Current</ToneBadge>}
                   </span>
                 </TableCell>
                 <TableCell className="max-w-md whitespace-pre-wrap break-words align-top">{s.sourceNote}</TableCell>
                 <TableCell className="align-top">
-                  {s.createdByName ?? <span className="text-muted-foreground">System (seed)</span>}
+                  {s.createdByName ?? <span className="text-muted-foreground">Came with the system</span>}
                 </TableCell>
-                <TableCell className="whitespace-nowrap align-top tabular-nums">{manilaDate(new Date(s.createdAt))}</TableCell>
+                <TableCell className="whitespace-nowrap align-top tabular-nums">{day(s.createdAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -230,15 +233,16 @@ function AddFactorSet({
   const [errors, setErrors] = useState<FormErrors>({})
   // Single flight: a second click or Enter before the first request settles is ignored.
   const inFlight = useRef(false)
-  const seeded = useRef(current !== null)
+  // What the form started from, and since when that set is in effect.
+  const start = useRef({ from: current?.effectiveFrom ?? "", form })
 
-  // The current set can arrive after first render; seed the form once from it.
+  // Another set can be in effect by now.
   useEffect(() => {
-    if (!seeded.current && current) {
-      seeded.current = true
-      setForm((f) => (f.sourceNote === "" ? initialForm(f.effectiveFrom, current.factors) : f))
-    }
-  }, [current])
+    const before = start.current.form
+    const next = initialForm(today, current?.factors)
+    start.current = { from: current?.effectiveFrom ?? "", form: next }
+    setForm((form) => keepTyped(form, before, next))
+  }, [today, current])
 
   const past = isPastEffectiveDate(form.effectiveFrom, today)
   const pending = create.isPending
@@ -265,14 +269,24 @@ function AddFactorSet({
         onSuccess: (res) => {
           void queryClient.invalidateQueries({ queryKey: getListEnvironmentalFactorSetsQueryKey() })
           void queryClient.invalidateQueries({ queryKey: ["/api/admin/environment/summary"] })
-          setForm(initialForm(today, res.set.factors))
+          // The next one starts from this set if it is in effect now. The list says so only when it was read again.
+          const { effectiveFrom: from, factors } = res.set
+          if (from <= today && from > start.current.from) start.current = { from, form: initialForm(today, factors) }
+          setForm(start.current.form)
           toast({
             title: result.isCorrection ? "Correction saved" : "Factor set added",
-            description: `Effective from ${res.set.effectiveFrom}.`,
+            description: `In effect from ${day(res.set.effectiveFrom)}.`,
           })
         },
-        onError: (error) =>
-          toast({ title: "Could not save", description: saveErrorMessage(error), variant: "destructive" }),
+        onError: (error) => {
+          // Without an answer it may be saved: the history shows it then.
+          void queryClient.invalidateQueries({ queryKey: getListEnvironmentalFactorSetsQueryKey() })
+          toast({
+            title: failedTitle(error, "Could not save", "the factor set was saved"),
+            description: saveErrorMessage(error),
+            variant: "destructive",
+          })
+        },
         onSettled: () => {
           inFlight.current = false
         },
@@ -316,7 +330,7 @@ function AddFactorSet({
           {past && (
             <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/10 p-3">
               <p className="text-sm text-foreground">
-                {form.effectiveFrom} is before today ({today}). Saving it changes the estimates for days that have
+                {day(form.effectiveFrom)} is before today ({day(today)}). Saving it changes the estimates for days that have
                 already passed. The correction is written to the audit log.
               </p>
               <div className="flex items-start gap-2">
@@ -328,7 +342,7 @@ function AddFactorSet({
                   onCheckedChange={(v) => setForm((f) => ({ ...f, correctionConfirmed: v === true }))}
                 />
                 <Label htmlFor={corrId} className="text-sm leading-snug">
-                  This is a correction. Apply these factors from {form.effectiveFrom}.
+                  This is a correction. Apply these factors from {day(form.effectiveFrom)}.
                 </Label>
               </div>
               <FieldError id={corrId} message={errors.correction} />
@@ -469,10 +483,10 @@ export default function EnvironmentPage() {
       <PageHeader
         title="Environmental factors"
         icon={Leaf}
-        description={<>The conversion factors behind the estimated energy, fuel and CO₂ figures. {ESTIMATED_LABEL}.</>}
+        description={<>The numbers used to work out the estimated energy, fuel and CO₂. {ESTIMATED_LABEL}.</>}
         meta="Dates are Manila days"
         actions={
-          data && !isError ? (
+          data ? (
             <Button
               type="button"
               className="gap-2"
@@ -487,9 +501,20 @@ export default function EnvironmentPage() {
         }
       />
 
+      {data && isError && (
+        <ErrorState
+          compact
+          title="The factor sets could not be read again"
+          message="You see them as they were before. What you typed is still here."
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      )}
+
+      {/* The form keeps what is typed only while it is on the page. */}
       {isLoading ? (
         <LoadingState label="Loading factor sets" rows={5} />
-      ) : isError || !data ? (
+      ) : !data ? (
         <ErrorState
           title="The factor sets could not be loaded"
           message="Nothing can be added until the current factors load, so a new set always starts from the real values."
@@ -513,7 +538,6 @@ export default function EnvironmentPage() {
           <History sets={data.sets} currentId={data.currentId} />
           <div id="add-factor-set" ref={formRef} hidden={!showForm} className="scroll-mt-6">
             <AddFactorSet
-              key={data.sets[0]?.id ?? "none"}
               today={today}
               current={current}
               onHide={current ? () => setFormOpen(false) : undefined}

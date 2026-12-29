@@ -29,7 +29,7 @@ export const ROLE_LABEL: Record<ChatRole, string> = {
 }
 
 export const ERASE_PENDING_NOTE =
-  "Account deleted — retained as evidence until the report is closed"
+  "Account deleted. This message is kept as proof until the report is closed."
 
 export const DELETED_LABEL = "message deleted"
 export const REMATCH_DIVIDER_LABEL = "New driver assigned"
@@ -41,23 +41,6 @@ export function quickReplyLabel(role: ChatRole, code: string | null, body: strin
     if (Object.hasOwn(list, code)) return list[code]!
   }
   return body ?? code ?? "Quick reply"
-}
-
-const MANILA_TIME = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-})
-
-/** A message time on the Manila clock, whatever the browser's own zone. */
-export function formatChatTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return `${MANILA_TIME.format(d)} (Manila)`
 }
 
 export function formatCoordinates(lat: number, lon: number): string {
@@ -115,10 +98,10 @@ export function describeMessage(m: ChatMessageLike): MessageContent {
       return { type: "quick_reply", text, label: label !== null && label !== text ? label : null }
     }
     case "location":
-      if (m.lat == null || m.lon == null) return { type: "unavailable", text: "Shared location (no coordinates)" }
+      if (m.lat == null || m.lon == null) return { type: "unavailable", text: "Shared a location (place not known)" }
       return { type: "location", coordinates: formatCoordinates(m.lat, m.lon), href: mapLink(m.lat, m.lon) }
     default:
-      return { type: "unavailable", text: "Unsupported message" }
+      return { type: "unavailable", text: "This message can't be shown here" }
   }
 }
 
@@ -158,7 +141,7 @@ export function chatErrorKind(error: unknown): ChatErrorKind {
 }
 
 export const CHAT_ERROR_TEXT: Record<ChatErrorKind, string> = {
-  forbidden: "You are not permitted to read this trip's chat.",
+  forbidden: "Your account can't read the chat of this trip.",
   not_found: "This trip or its chat was not found.",
   error: "The chat transcript could not be loaded. Try again.",
 }
@@ -188,7 +171,7 @@ export type PhotoState =
   | { type: "error"; text: string }
 
 export const PHOTO_ERROR_TEXT: Record<ChatErrorKind, string> = {
-  forbidden: "You are not permitted to see this photo.",
+  forbidden: "Your account can't see this photo.",
   not_found: "This photo was removed.",
   error: "The photo could not be loaded. Try again.",
 }

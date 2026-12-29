@@ -174,7 +174,7 @@ export function reportScopeLine(user: { role?: string | null; municipality?: str
   if (user?.role === "municipal_admin") {
     // The server refuses a municipal admin with no town (403); never claim the province for one.
     if (!user.municipality) return "Municipality: not set. Ask the MOVE Apayao office to set your municipality."
-    return `Municipality: ${user.municipality}. These reports cover only drivers registered in ${user.municipality}, and their trips, runs, ratings, incidents, feedback and vehicles.`
+    return `Municipality: ${user.municipality}. These reports cover only drivers registered in ${user.municipality}, and their trips, runs, ratings, SOS, feedback and vehicles.`
   }
   return "All municipalities of Apayao (province-wide)."
 }
@@ -195,5 +195,5 @@ export function reportErrorMessage(status: number | null, body: unknown): string
   if (status === 403) return "Your account can't download reports."
   if (status === 400) return serverMessage ?? "Those dates can't be used for a report."
   if (status === 401) return "Your session has ended. Sign in again."
-  return serverMessage ?? `The report could not be created (error ${status}). Try again.`
+  return (status < 500 && serverMessage) || "The report could not be made. Try again in a moment."
 }

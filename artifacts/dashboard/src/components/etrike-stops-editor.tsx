@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  adminReplaceEtrikeStops,
   getAdminListEtrikeRoutesQueryKey,
   useAdminReplaceEtrikeStops,
   type AdminEtrikeRoute,
@@ -49,6 +50,8 @@ import {
   type EtrikeDraftStop,
 } from "@/lib/etrike-stops"
 import { etrikeAdminErrorText, upsertRouteInList } from "@/lib/etrike-routes"
+import { givesUp, requestErrorText } from "@/lib/request-error"
+import { stopsSaveError, type StopsSaveError } from "@/lib/stops-save-error"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { ErrorState } from "@/components/query-state"
@@ -76,7 +79,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { clock } from "@/lib/dates"
 import { cn } from "@/lib/utils"
+import { changeLoaded } from "@/lib/change-loaded"
 
 const formatPin = (stop: { lat: number | null; lon: number | null }) =>
   stop.lat === null || stop.lon === null ? "" : `${stop.lat.toFixed(5)}, ${stop.lon.toFixed(5)}`
@@ -116,16 +121,18 @@ export function EtrikeStopsEditor({
 }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const save = useAdminReplaceEtrikeStops()
+  const save = useAdminReplaceEtrikeStops({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminReplaceEtrikeStops(id, data, options)) },
+  })
   const listKey = getAdminListEtrikeRoutesQueryKey()
 
   const [base, setBase] = useState<AdminEtrikeRoute>(route)
   const [draft, setDraft] = useState<EtrikeDraft>(() => draftFromRoute(route))
-  /** The saved stops moved on (another admin, or another tab) while this admin has edits. */
+  /** The saved stops moved on (another admin, another tab, or an own save whose answer got lost) while this admin has edits. */
   const [remoteChanged, setRemoteChanged] = useState(false)
   /** The last save was refused with 409 STOPS_VERSION_CONFLICT. */
   const [conflict, setConflict] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
+  const [serverError, setServerError] = useState<StopsSaveError | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [reloading, setReloading] = useState(false)
@@ -170,8 +177,8 @@ export function EtrikeStopsEditor({
     if (state === "stale") setRemoteChanged(true)
     if (state !== "follow") return
     loadRoute(route)
-    setNotice({ kind: "remote", title: "The stops were updated by another admin", text: "The latest saved stops are shown below." })
-    setAnnouncement("The e-trike stops were updated by another admin. The latest stops are shown.")
+    setNotice({ kind: "remote", title: "The stops were updated", text: "The latest saved stops are shown below." })
+    setAnnouncement("The e-trike stops were updated. The latest stops are shown.")
   }, [route, base.stopsVersion, dirty, loadRoute])
 
   // ------------------------------------------------------------- focus
@@ -223,7 +230,7 @@ export function EtrikeStopsEditor({
   const edit = (next: EtrikeDraft, message?: string, focus?: FocusTarget) => {
     setDraft(next)
     setServerError(null)
-    // "Discarded" and "updated by another admin" are about the list as it was; a save result stays.
+    // "Discarded" and "updated" are about the list as it was; a save result stays.
     setNotice((current) => (current?.kind === "saved" ? current : null))
     if (message) setAnnouncement(message)
     if (focus) pendingFocus.current = focus
@@ -240,7 +247,9 @@ export function EtrikeStopsEditor({
     setReloading(true)
     try {
       await queryClient.refetchQueries({ queryKey: listKey })
-      const latest = queryClient.getQueryData<AdminListEtrikeRoutesResponse>(listKey)?.routes.find((r) => r.id === route.id)
+      const list = queryClient.getQueryState<AdminListEtrikeRoutesResponse>(listKey)
+      // After a failed try the list still holds the stops from before.
+      const latest = list?.status === "success" ? list.data?.routes.find((r) => r.id === route.id) : undefined
       if (latest) {
         loadRoute(latest)
         setNotice(null)
@@ -267,10 +276,9 @@ export function EtrikeStopsEditor({
         onSuccess: (result) => {
           // Put the saved route in the cache first, so the sync effect never
           // sees the pre-save list and flags or reloads the old stops.
-          queryClient.setQueryData<AdminListEtrikeRoutesResponse>(listKey, (old) => upsertRouteInList(old, result))
+          changeLoaded(queryClient, { queryKey: listKey }, (old: AdminListEtrikeRoutesResponse) => upsertRouteInList(old, result))
           loadRoute(result)
-          const time = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
-          setNotice({ kind: "saved", title: `Stops saved at ${time}`, text: "The saved stops are shown below." })
+          setNotice({ kind: "saved", title: `Stops saved at ${clock(new Date())}`, text: "The saved stops are shown below." })
           afterSaveFocus.current = "notice"
           setConfirmOpen(false)
           toast({ title: "E-trike stops saved" })
@@ -285,9 +293,9 @@ export function EtrikeStopsEditor({
             return
           }
           afterSaveFocus.current = "error"
-          const message = etrikeAdminErrorText(error, "The stops could not be saved. Check your connection and try again.")
-          setServerError(message)
-          if ((error as ApiErrorLike | null)?.status !== 400) toast({ title: "Save failed", description: message, variant: "destructive" })
+          const problem = stopsSaveError(error, etrikeAdminErrorText(error, requestErrorText(error)))
+          setServerError(problem)
+          if ((error as ApiErrorLike | null)?.status !== 400) toast({ title: problem.title, description: problem.text, variant: "destructive" })
         },
       },
     )
@@ -365,7 +373,7 @@ export function EtrikeStopsEditor({
         <div role="alert" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm sm:flex-row sm:items-start">
           <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-semibold text-foreground">Another admin changed these stops after you opened them</p>
+            <p className="font-semibold text-foreground">These stops were changed after you opened them</p>
             <p className="text-foreground/80">
               Your edits are still shown below, but they cannot be saved over the newer stops. Loading the latest stops
               discards your edits.
@@ -398,7 +406,7 @@ export function EtrikeStopsEditor({
 
       {serverError && (
         <div ref={serverErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ErrorState compact title="The server did not accept these stops" message={serverError} />
+          <ErrorState compact title={serverError.title} message={serverError.text} />
         </div>
       )}
 
@@ -604,7 +612,7 @@ export function EtrikeStopsEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Save the e-trike stops?</AlertDialogTitle>
             <AlertDialogDescription>
-              The passenger and driver apps read the stops from the server, so no app update is needed.
+              The apps show the new stops by themselves. Nobody needs to update an app.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-4 text-sm">
@@ -628,7 +636,7 @@ export function EtrikeStopsEditor({
             )}
             {remoteChanged && (
               <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 font-medium">
-                Another admin has just changed the stops. Saving will be refused; load the latest stops instead.
+                The stops have just been changed. Saving will be refused; load the latest stops instead.
               </p>
             )}
           </div>
@@ -1058,7 +1066,7 @@ function AddStopDialog({
                 className="flex flex-col gap-2 rounded-md border bg-surface-sunken p-2 text-xs sm:flex-row sm:items-center sm:justify-between"
               >
                 <p className="text-foreground/80">
-                  "{wasRemoved.name}" was removed from this route. Restore it to keep its saved identity and map pin.
+                  "{wasRemoved.name}" was removed from this route. Restore it, so that it stays the same stop with its map pin.
                 </p>
                 <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" onClick={() => onRestore(wasRemoved.id)}>
                   <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />

@@ -80,13 +80,18 @@ export function PageHeader({
         </div>
         {description && <p className="max-w-3xl text-sm text-muted-foreground md:text-base">{description}</p>}
         {metaItems.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {metaItems.map((item, index) => (
-              <React.Fragment key={index}>
-                {index > 0 && <span aria-hidden="true">·</span>}
-                <span className="inline-flex items-center gap-1">{item}</span>
-              </React.Fragment>
-            ))}
+          // The dots stand left of the edge that is cut off, so no line begins or ends with one.
+          <div className="overflow-x-clip text-xs text-muted-foreground">
+            <div className="-ml-5 flex flex-wrap items-center gap-y-1">
+              {metaItems.map((item, index) => (
+                <span key={index} className="flex min-w-0 items-center">
+                  <span aria-hidden="true" className="w-5 shrink-0 text-center">
+                    ·
+                  </span>
+                  <span className="inline-flex min-w-0 items-center gap-1">{item}</span>
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import {
   tripRatingsTable,
   tripsTable,
   usersTable,
+  type SosClosingResult,
 } from "@workspace/db";
 import { driverIdScopeCondition, vehicleScopeCondition, type AdminScope } from "../admin-scope";
 import type { Transaction } from "../driver-lock";
@@ -49,6 +50,14 @@ const SEVERITY_ORDER = ["critical", "high", "medium", "low"];
 const EMBEDDED_PHOTO = "(embedded image, not exported)";
 const MAX_URL_LENGTH = 2000;
 
+/** The words the office chose from when it closed the SOS. */
+const HOW_IT_ENDED: Record<SosClosingResult, string> = {
+  help_came: "Help came",
+  driver_safe: "The driver is safe",
+  false_alarm: "False alarm",
+  other: "Something else",
+};
+
 // ---------------------------------------------------------------------------
 // Rows (pure)
 
@@ -74,6 +83,8 @@ export interface IncidentSource {
   acknowledgedByName: string | null;
   resolvedAt: Date | null;
   resolvedByName: string | null;
+  closingResult: SosClosingResult | null;
+  closingNote: string | null;
   cancelledByReporter: boolean;
 }
 
@@ -97,6 +108,8 @@ export interface IncidentReportRow {
   acknowledgedBy: string | null;
   resolvedAt: Date | null;
   resolvedBy: string | null;
+  howItEnded: string | null;
+  officeNote: string | null;
   cancelledByReporter: string;
 }
 
@@ -130,6 +143,8 @@ export function incidentRow(i: IncidentSource): IncidentReportRow {
     acknowledgedBy: staffName(i.acknowledgedByName),
     resolvedAt: i.resolvedAt,
     resolvedBy: staffName(i.resolvedByName),
+    howItEnded: i.closingResult && HOW_IT_ENDED[i.closingResult],
+    officeNote: i.closingNote,
     cancelledByReporter: i.cancelledByReporter ? "Yes" : "No",
   };
 }
@@ -406,6 +421,8 @@ const INCIDENT_COLUMNS: ReportColumn[] = [
   { header: "Acknowledged by", key: "acknowledgedBy", type: "text", width: 20 },
   { header: "Resolved at", key: "resolvedAt", type: "datetime", width: 17 },
   { header: "Resolved by", key: "resolvedBy", type: "text", width: 20 },
+  { header: "How it ended", key: "howItEnded", type: "text", width: 18 },
+  { header: "Office note", key: "officeNote", type: "text", width: 40 },
   { header: "Cancelled by reporter", key: "cancelledByReporter", type: "text", width: 10 },
 ];
 
@@ -550,20 +567,13 @@ const rater = alias(usersTable, "report_rater");
 const ratee = alias(usersTable, "report_ratee");
 
 /**
- * Part 14: an incident belongs to a town when it was reported by one of the
- * town's drivers, or is on a trike trip or e-jeep run driven by one. A
- * passenger's incident with no trip or run is in no town's report.
+ * Part 14: a town's report holds the incidents that its office may read, the
+ * SOS of drivers registered there (lib/incident-access.ts). What passengers
+ * report is for the province, also when it is about one of these drivers.
  */
 export function incidentScopeCondition(scope: AdminScope): SQL | undefined {
   const I = incidentReportsTable;
-  return or(
-    driverIdScopeCondition(scope, I.reporterId),
-    driverIdScopeCondition(scope, sql`(select scope_t.driver_id from trips scope_t where scope_t.id = ${I.tripId})`),
-    driverIdScopeCondition(
-      scope,
-      sql`(select scope_r.driver_id from fixed_loop_runs scope_r where scope_r.id = ${I.fixedLoopRunId})`,
-    ),
-  );
+  return scope.kind === "province" ? undefined : and(eq(I.type, "sos"), driverIdScopeCondition(scope, I.reporterId));
 }
 
 function incidentSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<IncidentReportRow> {
@@ -592,6 +602,8 @@ function incidentSource(trx: Transaction, range: ManilaRange, scope: AdminScope)
         acknowledgedByName: acknowledger.fullName,
         resolvedAt: I.resolvedAt,
         resolvedByName: resolver.fullName,
+        closingResult: I.closingResult,
+        closingNote: I.closingNote,
         cancelledByReporter: I.cancelledByReporter,
       })
       .from(I)
@@ -791,7 +803,7 @@ function alertSource(trx: Transaction, range: ManilaRange, now: Date, scope: Adm
 
 /** Part 14: what a municipal admin's safety report covers. */
 export const SAFETY_SCOPE_NOTE =
-  "Only incidents reported by, or on a trip or e-jeep run of, a driver registered in this municipality; ratings on their trips and runs; app feedback they sent; and tracker alerts of vehicles assigned to them while the alert ran.";
+  "The incidents in this file are only SOS of drivers registered in this municipality, no other reports. The ratings are on these drivers' trips and runs, the app feedback is what they sent, and the tracker alerts are of vehicles assigned to them while the alert ran.";
 
 /** `scope` filters every query in SQL (Part 14). */
 export async function loadSafetyReport(

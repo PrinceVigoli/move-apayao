@@ -48,10 +48,12 @@ export async function getAssignedVehicleId(driverId: string): Promise<string | n
  */
 export async function getBestDriverLocations(
   driverIds: string[],
+  /** Inside a transaction: its own connection, so that it does not wait for a second one. */
+  reader: Pick<typeof db, "select"> = db,
 ): Promise<Map<string, BestDriverLocation>> {
   if (driverIds.length === 0) return new Map();
 
-  const rows = await db
+  const rows = await reader
     .select({
       driverId: driverProfilesTable.userId,
       isOnShift: driverProfilesTable.isOnShift,

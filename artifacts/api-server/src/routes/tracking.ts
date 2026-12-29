@@ -1,10 +1,10 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { tripsTable, driverProfilesTable, fleetVehiclesTable } from "@workspace/db";
 import { signTrackingTicket, verifyTrackingTicket } from "../lib/tokens";
 import { usersTable } from "@workspace/db";
-import { getRedisSub } from "../lib/redis";
+import { openSubscriber } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { canWatchTripStream } from "../lib/fleet-live";
@@ -256,7 +256,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
   }, HEARTBEAT_INTERVAL_MS);
 
   // --- Live source: Redis pub/sub, or DB polling fallback -------------------
-  let redisSub: ReturnType<typeof getRedisSub> | null = null;
+  let redisSub: ReturnType<typeof openSubscriber> | null = null;
   let subscribedChannels: string[] = [];
   let pollTimer: NodeJS.Timeout | null = null;
   let closed = false;
@@ -322,7 +322,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       if (!redisSub) {
         // Each stream gets a dedicated subscriber. Unsubscribing one client
         // must never silence another passenger watching the same driver.
-        redisSub = getRedisSub().duplicate();
+        redisSub = openSubscriber(() => subscribedChannels);
         redisSub.on("message", onMessage);
       }
       // onMessage reads this list: from here on nothing of the driver before
@@ -379,6 +379,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
           acceptedAt: tripsTable.acceptedAt,
           driverId: tripsTable.driverId,
           vehicleId: tripsTable.vehicleId,
+          viewerActive: sql<boolean>`exists (select 1 from users where id = ${userId} and is_active)`,
         })
         .from(tripsTable)
         .where(eq(tripsTable.id, tripId));
@@ -394,6 +395,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       // next driver's channel: checked again each time, as the trip chat does.
       if (!canWatchTripStream({ id: userId, role }, row)) {
         send("end", { reason: "reassigned" });
+        cleanup();
+        res.end();
+        return;
+      }
+      // The ticket was checked when the stream was opened, and an office account
+      // can be switched off after that. The people of the ride keep their stream.
+      if (!row.viewerActive && !isPassenger && row.driverId !== userId) {
+        send("end", { reason: "signed_out" });
         cleanup();
         res.end();
         return;

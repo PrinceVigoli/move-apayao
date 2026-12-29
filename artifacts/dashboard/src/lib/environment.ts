@@ -14,6 +14,8 @@ import type {
   EnvironmentalFactors,
   EnvironmentalImpactFigures,
 } from "@workspace/api-client-react"
+import { day } from "./dates"
+import { requestErrorText } from "./request-error"
 
 export const SERVICE_CLASSES = ["ejeep", "ctrike", "etrike"] as const
 export type ServiceClass = (typeof SERVICE_CLASSES)[number]
@@ -179,6 +181,23 @@ export function initialForm(today: string, current?: EnvironmentalFactors | null
   }
 }
 
+/**
+ * Another set is in effect by now. What somebody typed stays, everything else
+ * takes its values: or the old ones would be saved again with the new number.
+ * `before` is what the form started from.
+ */
+export function keepTyped(form: FactorFormState, before: FactorFormState, next: FactorFormState): FactorFormState {
+  const cls = (c: ServiceClass): ClassFormState => {
+    const [typed, old, now] = [form.classes[c], before.classes[c], next.classes[c]]
+    // The litres are those of the fuel beside them.
+    const isBaselineTyped = typed.baselineFuel !== old.baselineFuel || typed.baselineLitresPerKm !== old.baselineLitresPerKm
+    const { baselineFuel, baselineLitresPerKm } = isBaselineTyped ? typed : now
+    return { kwhPerKm: typed.kwhPerKm === old.kwhPerKm ? now.kwhPerKm : typed.kwhPerKm, baselineFuel, baselineLitresPerKm }
+  }
+  const fields = (Object.keys(form) as (keyof FactorFormState)[]).map((key) => [key, form[key] === before[key] ? next[key] : form[key]])
+  return { ...Object.fromEntries(fields), classes: { ejeep: cls("ejeep"), ctrike: cls("ctrike"), etrike: cls("etrike") } }
+}
+
 /** True when the effective date is a valid date before today (Manila). */
 export function isPastEffectiveDate(effectiveFrom: string, today: string): boolean {
   return isRealDate(effectiveFrom) && effectiveFrom < today
@@ -273,19 +292,11 @@ export function validateFactorForm(form: FactorFormState, today: string): FormRe
 
 /** A readable message for a failed save: 409 means the date already has a set. */
 export function saveErrorMessage(error: unknown): string {
-  const e = error as { status?: number; data?: { error?: unknown } | null } | null
-  if (e?.status === 409) return "A factor set already exists for that effective date. Pick another date."
-  const msg = e?.data?.error
-  if (typeof msg === "string" && msg.trim() !== "") return msg
-  return "The factor set could not be saved. Please try again."
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-/** "2026-12-23" -> "Dec 23, 2026", from the string's parts so it never depends on the time zone. */
-function shortManilaDate(date: string): string {
-  const [y, m, d] = date.split("-").map(Number)
-  return `${MONTHS[m - 1]} ${d}, ${y}`
+  const e = error as { status?: number } | null
+  if (e?.status === 409) {
+    return "A factor set already exists for that effective date. Look in the history: it may be the one that you just saved. If not, pick another date."
+  }
+  return requestErrorText(error)
 }
 
 /**
@@ -294,9 +305,9 @@ function shortManilaDate(date: string): string {
  */
 export function etrikeCutoverNotes(since: string | null): { distance: string; trips: string } {
   if (since === null) return { distance: "E-trike km comes from trip GPS.", trips: "C-trike and e-trike rides." }
-  const day = shortManilaDate(since)
+  const first = day(since)
   return {
-    distance: `E-trike km before ${day} comes from trip GPS; from ${day} it is all GPS km while the driver is on duty on an assigned route.`,
-    trips: `C-trike rides; days before ${day} also include e-trike rides.`,
+    distance: `E-trike km before ${first} comes from trip GPS; from ${first} it is all GPS km while the driver is on duty on an assigned route.`,
+    trips: `C-trike rides; days before ${first} also include e-trike rides.`,
   }
 }

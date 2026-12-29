@@ -39,6 +39,7 @@ import { PlacesMap } from "@/components/places-map"
 import { ErrorState, LoadingState } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { changeLoaded } from "@/lib/change-loaded"
 
 const queryKey = getListPlacesQueryKey()
 
@@ -119,7 +120,7 @@ export default function PlacesPage() {
       const place = await (form.place ? updatePlace(form.place.id, checked.body) : createPlace(checked.body))
       // A read that started before the save must not put the old place back.
       await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData<PlacesResponse>(queryKey, (list) => withSavedPlace(list, place))
+      changeLoaded(queryClient, { queryKey }, (list: PlacesResponse) => withSavedPlace(list, place))
       if (filterPlaces([place], filter).length === 0) setFilter(NO_FILTER) // or the saved place is not in the list
       choose(place)
       setForm((now) => afterSave(form, now, place))
@@ -148,7 +149,7 @@ export default function PlacesPage() {
           </Button>
         }
       />
-      {/* Without a connection the first reading waits: no data, no error, not loading. */}
+      {/* No data, no error and not loading: that would be a reading that waits for the connection. */}
       {(isError || (!data && !isLoading)) && (
         <ErrorState
           compact={Boolean(data)}

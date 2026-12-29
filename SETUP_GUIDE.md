@@ -188,7 +188,7 @@ pnpm staff:set-role -- --email=developer@example.com --role=developer
 ```
 
 Provincial admins remain `admin`; their navigation and API permissions exclude GIS.
-The GIS **Analyze 30-day routes** action creates review-only drafts only when a corridor
+The GIS **Look for routes (last 30 days)** action creates review-only drafts only when a corridor
 has at least three valid runs from two drivers; it never publishes routes automatically.
 
 To securely set or recover the password of an existing local account when SMTP
@@ -453,7 +453,8 @@ If you later move the API server to a Droplet instead of App Platform:
 | `GIS_SERVICE_URL`                                                 | Yes for GIS                                                                   | Private internal origin, locally `http://127.0.0.1:5100`                                                           |
 | `GIS_SERVICE_TOKEN`                                               | Yes for GIS                                                                   | Independent random secret, minimum 32 characters                                                                   |
 | `OSRM_URL`                                                        | No                                                                            | Self-hosted OSRM (`infra/osrm/`), production `http://osrm:5000`; unset = travelled km from GPS points only, and no fare when Google gives no road |
-| `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`                               | No                                                                            | Password reset email; links are logged if unset                                                                    |
+| `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`                               | No                                                                            | Email: links for a new password, trip receipts and SOS emails to the admins                                                                    |
+| `SMTP_DAILY_LIMIT`                                                | No                                                                            | How many emails the mail account may send in a day; the last 100 are kept for an SOS (half of them when it sends fewer than 200). `300` when it is not set |
 | `CORS_ALLOWED_ORIGINS`                                            | Yes (once any browser client — dashboard, mobile web preview — calls the API) | Comma-separated list of allowed origins, e.g. your deployed dashboard's URL                                        |
 | `REDIS_URL`                                                       | Yes for dispatch/production                                                   | Local Docker Redis, or managed Redis/Valkey in production                                                          |
 | `GOOGLE_PLACES_API_KEY`                                           | For places that are not in our own list                                       | Server-only key for Places API (New)                                                                               |

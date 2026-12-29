@@ -174,7 +174,8 @@ export interface EarningsPage {
 
 /**
  * A driver's Trike earnings for `range`. With `scope`, the admin variant:
- * throws DriverNotFound when the driver is outside it.
+ * throws DriverNotFound when the driver is outside it, and leaves out for a
+ * town where the passengers got off.
  */
 export async function getDriverEarnings(
   driverId: string,
@@ -187,7 +188,7 @@ export async function getDriverEarnings(
     return loadEarningsRows(trx, driverId, range);
   }, SNAPSHOT);
   // onlineMinutes: availability sessions are not recorded, so null (Part 18).
-  return buildEarnings({ range, ...rows, onlineMinutes: null, ...page });
+  return buildEarnings({ range, ...rows, onlineMinutes: null, ...page, hideDropoff: scope?.kind === "municipality" });
 }
 
 /** A driver's E-Jeep work summary for `range`; `scope` as getDriverEarnings. */

@@ -6,8 +6,9 @@ import { isInAppPageChange } from "@/lib/unsaved-changes"
  * - closing or reloading the tab, or following a link to another site, gets
  *   the browser's own "Leave site?" prompt (beforeunload);
  * - a click on a link to another dashboard page (the sidebar) asks with a
- *   confirm dialog first. The listener runs in the capture phase, before the
- *   router's own link handler, and cancels the click when the admin stays.
+ *   confirm dialog first, and so does a button marked `data-leaves-page`
+ *   ("Sign out"). The listener runs in the capture phase, before the router's
+ *   own link handler, and cancels the click when the admin stays.
  *
  * The browser's Back button is not covered (the router cannot hold it).
  */
@@ -24,6 +25,11 @@ export function useUnsavedChangesGuard(active: boolean, message: string) {
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
+      if (target?.closest("[data-leaves-page]") && !window.confirm(message)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       const anchor = target?.closest("a[href]")
       if (!(anchor instanceof HTMLAnchorElement)) return
       const leaving = isInAppPageChange(

@@ -1,9 +1,16 @@
 import type { AdminSos } from "@workspace/api-client-react"
 import { ToneBadge } from "@/components/status-badge"
+import { adminName } from "@/lib/sos-words"
 
-/** SOS status copy is fixed (Part 17); colours come from the shared tones. */
-export function SosStatusBadge({ sos }: { sos: Pick<AdminSos, "status" | "cancelledByReporter"> }) {
-  if (sos.status === "open") return <ToneBadge tone="danger" dot>Open: not acknowledged</ToneBadge>
-  if (sos.status === "reviewing") return <ToneBadge tone="warning">Acknowledged</ToneBadge>
-  return <ToneBadge tone="success">{sos.cancelledByReporter ? "Cancelled by driver" : "Resolved"}</ToneBadge>
+/** Whether somebody takes care of an SOS, and who. */
+export function SosStatusBadge({ sos }: { sos: Pick<AdminSos, "status" | "cancelledByReporter" | "acknowledgedBy"> }) {
+  if (sos.status === "open") return <ToneBadge tone="danger" dot>Nobody has taken it yet</ToneBadge>
+  if (sos.status === "reviewing") {
+    return (
+      <ToneBadge tone="warning" className="whitespace-normal">
+        {`${adminName(sos.acknowledgedBy)} takes care of it`}
+      </ToneBadge>
+    )
+  }
+  return <ToneBadge tone="neutral">{sos.cancelledByReporter ? "The driver ended it" : "Closed"}</ToneBadge>
 }

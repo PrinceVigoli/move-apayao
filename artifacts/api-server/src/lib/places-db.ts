@@ -39,6 +39,11 @@ export async function findablePlace(id: number): Promise<StoredPlace | null> {
   return place ?? null;
 }
 
+/** Every place that is not hidden, in the whole province: an SOS can come from where no ride can be booked. */
+export async function shownPlaces(): Promise<StoredPlace[]> {
+  return readPlaces(eq(placesTable.shown, true));
+}
+
 /** Hidden places too. A municipal admin gets those of their own town. */
 export async function listPlaces(scope: AdminScope): Promise<StoredPlace[]> {
   return readPlaces(driverScopeCondition(scope, placesTable.municipality));
@@ -100,7 +105,7 @@ export async function updatePlace(actorId: string, scope: AdminScope, id: number
     await tx.insert(auditLogsTable).values({
       actorUserId: actorId,
       action: "place.updated",
-      metadata: { placeId: id, before: pick(before, changed), after: pick(after!, changed), scope: scopeForAudit(scope) },
+      metadata: { placeId: id, name: before.name, before: pick(before, changed), after: pick(after!, changed), scope: scopeForAudit(scope) },
     });
     return after!;
   });

@@ -51,10 +51,8 @@ test("the e-jeep pin dialog says that passengers and drivers see the pin", () =>
   assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-jeep really stops\./)
 })
 
-test("fare page: a refused save shows the server's reason, read where this client puts it", () => {
-  const page = read("../pages/fare-policy.tsx")
-  assert.match(page, /error\?\.data\?\.error \?\? "Please try again\."/)
-  assert.doesNotMatch(page, /error\?\.response/)
+test("fare page: a refused save shows the server's reason", () => {
+  assert.match(read("../pages/fare-policy.tsx"), /title: "Could not save the fares", description: requestErrorText\(error\)/)
 })
 
 test("e-trike stops: the admin is told that people see the pin, not only the name", () => {
@@ -63,7 +61,7 @@ test("e-trike stops: the admin is told that people see the pin, not only the nam
   assert.doesNotMatch(editor, /see the stop names?\./)
 })
 
-test("a municipal admin is told that the places and the office phone number of their town are theirs too", () => {
-  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, shift checks, fleet map, SOS alerts and history, reports, places, and office phone number\."/)
-  assert.match(read("../components/shell.tsx"), /You see and act only on this town's drivers, places and office phone number\./)
+test("a municipal admin is told that the places and the phone numbers of their town are theirs too", () => {
+  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, fleet map, SOS alerts and history, reports, places and phone numbers\."/)
+  assert.match(read("../components/shell.tsx"), /This account is for this town only: its drivers, places and phone numbers\./)
 })

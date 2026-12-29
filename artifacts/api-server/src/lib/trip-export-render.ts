@@ -88,7 +88,7 @@ export async function writeTripExportXlsx(
   await writeReportXlsx(tripExportReportDocument(doc), { generatedAt: doc.generatedAt, generatedBy }, out);
 }
 
-/** A4 landscape: the trike table has 12 columns, the office's 13. */
+/** A4 landscape: the trike table has 12 columns, the province's 13, a town's 12. */
 const A4_LANDSCAPE: [number, number] = [841.89, 595.28];
 
 const isNumeric = (type: string): boolean => type !== "text" && type !== "date" && type !== "datetime";

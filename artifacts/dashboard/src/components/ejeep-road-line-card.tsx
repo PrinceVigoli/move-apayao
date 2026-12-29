@@ -22,6 +22,7 @@ import {
   type RoadLineFailure,
   type RoadLines,
 } from "@/lib/ejeep-road-line"
+import { changeLoaded } from "@/lib/change-loaded"
 import { useToast } from "@/hooks/use-toast"
 import { SectionCard } from "@/components/section-card"
 import { ToneBadge } from "@/components/status-badge"
@@ -83,7 +84,7 @@ function RoadLineCard({ service, lines, unsaved }: CardProps & { lines: RoadLine
       const next = await runRoadLineAction(action, direction, lines[direction])
       // A read that started before the change must not put the old line back.
       await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData<AdminFixedLoopServiceResponse>(queryKey, (old) => withRoadLineAnswer(old, next))
+      changeLoaded(queryClient, { queryKey }, (old: AdminFixedLoopServiceResponse) => withRoadLineAnswer(old, next))
       toast(
         action === "confirm"
           ? { title: `Road confirmed: ${roadDirectionLabel(direction)}` }

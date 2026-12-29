@@ -252,7 +252,7 @@ test("replace keeps ids, retires the rest, cancels their waits, bumps the versio
       t.fallbackLeg(three[0]!, three[1]!).meters, t.fallbackLeg(three[1]!, bridge).meters, t.fallbackLeg(bridge, three[0]!).meters,
     ]);
     const [audit] = await t.audits(admin.id, "etrike.stops_replaced");
-    assert.deepEqual(audit?.metadata, { routeId: r.id, version: 2, kept: [s1, s2], added: [added], retired: [s3] });
+    assert.deepEqual(audit?.metadata, { routeId: r.id, name: r.name, version: 2, kept: [s1, s2], added: [added], retired: [s3] });
 
     // Replaying the old version is refused with the current one.
     await assert.rejects(
@@ -407,7 +407,8 @@ test("deactivating a route ends its waits and closes duty sessions", { skip }, a
     await t.updateEtrikeRoute(admin.id, r.id, { isActive: true });
     assert.equal(await t.openSessions(d.id), 1);
     const audits = await t.audits(admin.id, "etrike.route_updated");
-    assert.deepEqual(audits.map((a) => a.metadata), [{ routeId: r.id, changed: ["isActive"] }, { routeId: r.id, changed: ["isActive"] }]);
+    const change = { routeId: r.id, name: r.name, changed: ["isActive"] };
+    assert.deepEqual(audits.map((a) => a.metadata), [change, change]);
   } finally {
     await t.cleanup();
   }
@@ -434,9 +435,10 @@ test("update writes only the keys present; null clears description and municipal
     assert.equal(cleared.isActive, true);
     assert.equal(cleared.stopsVersion, 1);
     const audits = await t.audits(admin.id, "etrike.route_updated");
+    // A new name: the row carries the one that everybody knew until then.
     assert.deepEqual(audits.map((a) => a.metadata), [
-      { routeId: r.id, changed: ["description", "fare"] },
-      { routeId: r.id, changed: ["description", "municipality", "name"] },
+      { routeId: r.id, name: r.name, changed: ["description", "fare"] },
+      { routeId: r.id, name: r.name, changed: ["description", "municipality", "name"] },
     ]);
     await assert.rejects(t.updateEtrikeRoute(admin.id, await t.createLegacyRoute(), { fare: 20 }), etrikeError(404));
   } finally {

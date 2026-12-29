@@ -37,6 +37,22 @@ export function getRedisSub(): Redis {
   return _redisSub;
 }
 
+/**
+ * A subscriber of its own for one open stream. It asks for its channels each
+ * time Redis is back. The library does that only for channels that Redis had
+ * confirmed: not when Redis goes away again in the moment in which it came
+ * back. The stream would stay open then and never hear anything again.
+ */
+export function openSubscriber(channels: () => string[]): Redis {
+  const sub = getRedisSub().duplicate();
+  sub.on("ready", () => {
+    const names = channels();
+    // Away again: then there is a next "ready".
+    if (names.length > 0) void sub.subscribe(...names).catch(() => {});
+  });
+  return sub;
+}
+
 // Redis Geo key for live driver positions
 export const DRIVER_GEO_KEY = "driver:geo";
 // Redis Geo key for loop vehicles

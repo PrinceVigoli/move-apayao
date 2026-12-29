@@ -1,6 +1,11 @@
 import { useState } from "react"
-import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
-import { cn, formatDate } from "@/lib/utils"
+import { useQueryClient } from "@tanstack/react-query"
+import { createSubscription, useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
+import { dateTime } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { readAgain } from "@/lib/change-loaded"
+import { failedTitle, givesUp, isListFromBefore, maybeSaved, requestErrorText } from "@/lib/request-error"
+import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import {
   Table,
@@ -21,16 +26,18 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Check, ChevronsUpDown, CreditCard, Loader2, PlusCircle } from "lucide-react"
+import { Check, ChevronsUpDown, CreditCard, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge } from "@/components/status-badge"
+import { NewButton } from "@/components/new-button"
 
 const PAGE_SIZE = 50
+const LIST_KEY = ["list-subscriptions", PAGE_SIZE, 0]
 const USER_LIMIT = 100
 const COLUMN_COUNT = 5
 
@@ -43,31 +50,39 @@ export default function Subscriptions() {
   const [selectedUserId, setSelectedUserId] = useState<string>("")
   const [selectedPlan, setSelectedPlan] = useState<string>("premium_monthly")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  /** `listFrom`: the answer got lost, so the plan may be there all the same; from when the list was. */
+  const [problem, setProblem] = useState<{ title: string; message: string; listFrom?: number } | null>(null)
   const [userPickerOpen, setUserPickerOpen] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
+  const queryClient = useQueryClient()
 
-  const { data: usersData, isError: isUsersError, isLoading: isUsersLoading, isFetching: isUsersFetching, refetch: refetchUsers } = useListUsers(
+  const userList = useListUsers(
     { limit: USER_LIMIT, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
 
-  const { data: subsData, isLoading, isError: isSubsError, isFetching, refetch } = useListSubscriptions(
+  const list = useListSubscriptions(
     { limit: PAGE_SIZE, offset: 0 },
-    { query: { queryKey: ["list-subscriptions", 50, 0] } }
+    { query: { queryKey: LIST_KEY } }
   )
 
-  const createMutation = useCreateSubscription()
+  const { isFetching, refetch } = list
+  const state = loadState(list)
 
-  const subs = subsData?.subscriptions ?? []
-  const users = usersData?.users ?? []
+  const createMutation = useCreateSubscription({
+    mutation: { mutationFn: givesUp(({ data }, options) => createSubscription(data, options)) },
+  })
+
+  const subs = list.data?.subscriptions ?? []
+  const users = userList.data?.users ?? []
+  const usersState = loadState(userList)
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
-  // Names come from the first 100 users only; others show a short id instead
-  // of a confident "Unknown User".
+  // Names come from the newest 100 accounts only; the others show a short code.
   const enrichedSubs = subs.map(s => {
     const user = users.find(u => u.id === s.userId)
-    return { ...s, userName: user?.fullName ?? null }
+    return { ...s, userName: user ? user.fullName || "No name" : null }
   })
 
   const filtered = statusFilter === "all" ? enrichedSubs : enrichedSubs.filter(s => s.status === statusFilter)
@@ -76,6 +91,7 @@ export default function Subscriptions() {
 
   const openCreate = () => {
     setUserError(null)
+    setProblem(null)
     setIsCreateOpen(true)
   }
 
@@ -85,6 +101,7 @@ export default function Subscriptions() {
       return
     }
     setUserError(null)
+    setProblem(null)
 
     createMutation.mutate({
       data: { userId: selectedUserId, plan: selectedPlan }
@@ -92,22 +109,31 @@ export default function Subscriptions() {
       onSuccess: () => {
         setIsCreateOpen(false)
         setSelectedUserId("")
-        refetch()
+        readAgain(queryClient, { queryKey: LIST_KEY })
         toast({ title: "Subscription created", description: "The plan is now listed below." })
       },
-      onError: () => {
-        toast({ title: "Could not create subscription", description: "Please try again.", variant: "destructive" })
+      onError: (error) => {
+        // In the window, where it stays: a second press ends the plan that is there and makes another one.
+        const unsure = maybeSaved(error)
+        setProblem({
+          title: failedTitle(error, "Could not create subscription", "the plan was made"),
+          message: unsure ? "Close this window and look in the list before you press again." : requestErrorText(error),
+          listFrom: unsure ? (queryClient.getQueryState(LIST_KEY)?.dataUpdatedAt ?? 0) : undefined,
+        })
+        readAgain(queryClient, { queryKey: LIST_KEY })
       }
     })
   }
 
-  const footer = isLoading || isSubsError
+  const footer = !list.data
     ? null
     : statusFilter !== "all"
       ? `${filtered.length} of the latest ${subs.length} subscriptions match the status filter. The filter looks only at the subscriptions loaded here.`
       : subs.length >= PAGE_SIZE
         ? `Showing the latest ${PAGE_SIZE} subscriptions. Older ones are not listed here.`
         : `Showing ${subs.length} ${subs.length === 1 ? "subscription" : "subscriptions"}.`
+
+  const waits = isListFromBefore(problem?.listFrom, list)
 
   return (
     <div className="space-y-6">
@@ -117,20 +143,19 @@ export default function Subscriptions() {
         description="Manage passenger and driver recurring plans."
         meta={[`Latest ${PAGE_SIZE} subscriptions`]}
         actions={
-          <Button
-            className="gap-2"
+          <NewButton
+            waits={waits}
             onClick={(event) => {
               createReturnFocus.remember(event.currentTarget)
               openCreate()
             }}
           >
-            <PlusCircle className="h-4 w-4" aria-hidden="true" />
             New subscription
-          </Button>
+          </NewButton>
         }
       />
 
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={isCreateOpen} onOpenChange={(open) => !createMutation.isPending && setIsCreateOpen(open)}>
         <DialogContent onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>New subscription</DialogTitle>
@@ -155,8 +180,8 @@ export default function Subscriptions() {
                   >
                     <span className="truncate">
                       {selectedUser
-                        ? `${selectedUser.fullName ?? selectedUser.email} (${selectedUser.id.substring(0, 8)})`
-                        : isUsersLoading
+                        ? [selectedUser.fullName, selectedUser.email].filter(Boolean).join(" · ")
+                        : usersState === "loading"
                           ? "Loading users…"
                           : "Search and select a user…"}
                     </span>
@@ -165,9 +190,15 @@ export default function Subscriptions() {
                 </PopoverTrigger>
                 <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
                   <Command>
-                    <CommandInput placeholder="Name, email or ID…" />
+                    <CommandInput placeholder="Name or email…" />
                     <CommandList>
-                      <CommandEmpty>No user matches.</CommandEmpty>
+                      <CommandEmpty>
+                        {usersState === "loading"
+                          ? "Loading users…"
+                          : usersState === "failed"
+                            ? "The users could not be loaded. The page keeps trying."
+                            : "No user matches."}
+                      </CommandEmpty>
                       <CommandGroup>
                         {users.map(u => (
                           <CommandItem
@@ -185,7 +216,7 @@ export default function Subscriptions() {
                             />
                             <span className="min-w-0 flex-1 truncate">
                               {u.fullName ?? u.email}
-                              <span className="ml-1 font-mono text-xs text-muted-foreground">({u.id.substring(0, 8)})</span>
+                              {u.fullName && <span className="ml-1.5 text-xs text-muted-foreground">{u.email}</span>}
                             </span>
                           </CommandItem>
                         ))}
@@ -195,7 +226,7 @@ export default function Subscriptions() {
                 </PopoverContent>
               </Popover>
               <p id="user-help" className="text-xs text-muted-foreground">
-                Lists the first {USER_LIMIT} users.
+                Lists the newest {USER_LIMIT} accounts.
               </p>
               {userError && (
                 <p id="user-error" className="text-xs font-medium text-destructive-strong">{userError}</p>
@@ -215,9 +246,11 @@ export default function Subscriptions() {
               </Select>
             </div>
           </div>
+          {problem && <ErrorState compact title={problem.title} message={problem.message} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={createMutation.isPending}>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)} disabled={createMutation.isPending}>Cancel</Button>
+            {/* After a lost answer nobody presses again before the look in the list. */}
+            <Button onClick={handleCreate} disabled={createMutation.isPending || problem?.listFrom !== undefined}>
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {createMutation.isPending ? "Creating…" : "Create subscription"}
             </Button>
@@ -225,13 +258,13 @@ export default function Subscriptions() {
         </DialogContent>
       </Dialog>
 
-      {isUsersError && !isSubsError && (
+      {usersState === "failed" && state !== "failed" && (
         <ErrorState
           compact
           title="User names could not be loaded"
-          message="Subscriptions still show below, identified by a short user ID."
-          onRetry={() => refetchUsers()}
-          retrying={isUsersFetching}
+          message="The subscriptions below show a short code until the names are here."
+          onRetry={() => userList.refetch()}
+          retrying={userList.isFetching}
         />
       )}
 
@@ -253,6 +286,7 @@ export default function Subscriptions() {
           </Select>
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[640px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -264,14 +298,14 @@ export default function Subscriptions() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading subscriptions" />
-            ) : isSubsError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"
                   title="Subscriptions could not be loaded"
-                  message="The list is empty until it loads. Nothing here is placeholder data."
+                  message="An empty list here does not mean that there are no subscriptions. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -299,9 +333,11 @@ export default function Subscriptions() {
                     {sub.userName ? (
                       <div className="font-semibold">{sub.userName}</div>
                     ) : (
-                      <div className="text-muted-foreground">User {sub.userId.substring(0, 8)}</div>
+                      <div className="text-muted-foreground">
+                        {userList.data ? `Not among the newest ${USER_LIMIT} accounts` : "Name not loaded"}
+                      </div>
                     )}
-                    <div className="font-mono text-xs text-muted-foreground">{sub.userId.substring(0, 8)}</div>
+                    <div className="text-xs text-muted-foreground">Code <span className="font-mono">{sub.userId.substring(0, 8)}</span></div>
                   </TableCell>
                   <TableCell>
                     <div className="text-sm font-medium">{formatPlanName(sub.plan)}</div>
@@ -310,10 +346,10 @@ export default function Subscriptions() {
                     <StatusBadge domain="subscription" status={sub.status} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                    {formatDate(sub.startsAt)}
+                    {dateTime(sub.startsAt)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                    {formatDate(sub.expiresAt)}
+                    {dateTime(sub.expiresAt)}
                   </TableCell>
                 </TableRow>
               ))

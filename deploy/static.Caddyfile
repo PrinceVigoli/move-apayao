@@ -1,7 +1,14 @@
 :8080 {
   root * /srv
   encode zstd gzip
-  try_files {path} /index.html
+
+  # After an update the old names under /assets/ are gone. They answer 404,
+  # so a page that is still open does not get index.html in their place.
+  @page {
+    not path /assets/*
+    file {path} /index.html
+  }
+  rewrite @page {file_match.relative}
   file_server
 
   header {
@@ -12,7 +19,15 @@
     Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
   }
 
-  @immutable path /assets/*
+  # A 404 would carry this header too, so it asks for a file that exists.
+  @immutable {
+    path /assets/*
+    file {path}
+  }
   header @immutable Cache-Control "public, max-age=31536000, immutable"
+  # The page itself, under every address it has ("/", "/sos/12"). Without this a
+  # browser may keep the old page for hours after an update.
+  @document not path *.*
+  header @document Cache-Control "no-cache"
   header /index.html Cache-Control "no-cache"
 }

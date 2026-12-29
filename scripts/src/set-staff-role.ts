@@ -25,7 +25,7 @@ async function main() {
     throw new Error("Use --role=admin, --role=superadmin, or --role=developer");
   }
 
-  const [{ eq }, { auditLogsTable, db, refreshTokensTable, usersTable }] = await Promise.all([
+  const [{ eq }, { auditLogsTable, db, devicePushTokensTable, refreshTokensTable, usersTable }] = await Promise.all([
     import("drizzle-orm"),
     import("@workspace/db"),
   ]);
@@ -62,7 +62,18 @@ async function main() {
       });
     }
     await trx.delete(refreshTokensTable).where(eq(refreshTokensTable.userId, existing.id));
-    return { previousRole: existing.role, updated: updated!, clearedWellness: clearWellness };
+    // The Privacy Notice says that an SOS reaches the office on the admin page
+    // and by email. An account that came from an app would still get it on a phone.
+    const removedPhones = await trx
+      .delete(devicePushTokensTable)
+      .where(eq(devicePushTokensTable.userId, existing.id))
+      .returning({ id: devicePushTokensTable.id });
+    return {
+      previousRole: existing.role,
+      updated: updated!,
+      clearedWellness: clearWellness,
+      removedPhones: removedPhones.length,
+    };
   });
 
   if (!result) throw new Error(`No account exists for ${email}`);
@@ -70,6 +81,7 @@ async function main() {
     `Role changed for ${result.updated.email}: ${result.previousRole} -> ${result.updated.role}. Existing sessions were revoked.`,
   );
   if (result.clearedWellness) console.log("Wellness access was cleared (audited user.wellness_access_changed).");
+  console.log(`Registered phones removed: ${result.removedPhones}.`);
 }
 
 main()

@@ -7,13 +7,20 @@ import {
   useMap,
   useMapsLibrary,
 } from "@vis.gl/react-google-maps"
-import { ExternalLink, MapPinOff } from "lucide-react"
-import { MapUnavailable } from "@/components/map-unavailable"
 import { googleMapsBrowserKey, grabMapStyles } from "@/lib/google-maps"
-import { mapLink } from "@/lib/trip-chat"
-import { LOCATION_UNKNOWN, SOS_MAP_ZOOM, formatSosPosition, sosMapView } from "@/lib/sos"
+import { SOS_MAP_ZOOM, sosMapView } from "@/lib/sos"
 
 const DEFAULT_ZOOM = SOS_MAP_ZOOM
+
+/** A small grey dot: two equal pins would not say where the driver is now. 0 is SymbolPath.CIRCLE, which exists only once the map is loaded. */
+const FIRST_PLACE_DOT = {
+  path: 0,
+  scale: 7,
+  fillColor: "#475569",
+  fillOpacity: 1,
+  strokeColor: "#ffffff",
+  strokeWeight: 2,
+}
 
 /** Fits the trail, or centres the latest position; the accuracy circle follows it. */
 function FitAndAccuracy({
@@ -21,7 +28,7 @@ function FitAndAccuracy({
   path,
   accuracyM,
 }: {
-  latest: { lat: number; lng: number } | null
+  latest: { lat: number; lng: number }
   path: Array<{ lat: number; lng: number }>
   accuracyM: number | null
 }) {
@@ -31,7 +38,7 @@ function FitAndAccuracy({
   // The trail loads after the SOS itself, so the first framing is often of
   // the latest point alone; frame once more when the trail first arrives.
   const framedWithTrail = useRef(false)
-  const pathKey = `${path.length}:${latest?.lat},${latest?.lng}`
+  const pathKey = `${path.length}:${latest.lat},${latest.lng}`
 
   useEffect(() => {
     if (!map) return
@@ -40,10 +47,10 @@ function FitAndAccuracy({
     const trailArrived = !framedWithTrail.current && path.length >= 2
     if (framed.current && !trailArrived) {
       const bounds = map.getBounds()
-      if (latest && bounds && !bounds.contains(latest)) map.panTo(latest)
+      if (bounds && !bounds.contains(latest)) map.panTo(latest)
       return
     }
-    const view = sosMapView(latest ? [...path, latest] : path)
+    const view = sosMapView([...path, latest])
     if (!view) return
     if (view.kind === "fit") {
       map.fitBounds(view.bounds, 40)
@@ -60,7 +67,7 @@ function FitAndAccuracy({
   }, [map, pathKey])
 
   useEffect(() => {
-    if (!map || !mapsLibrary || !latest || accuracyM === null || accuracyM <= 0) return
+    if (!map || !mapsLibrary || accuracyM === null || accuracyM <= 0) return
     const circle = new mapsLibrary.Circle({
       map,
       center: latest,
@@ -79,82 +86,59 @@ function FitAndAccuracy({
 }
 
 /**
- * The SOS map: the live trail as a polyline, the latest position with its
- * accuracy circle, or "Location unknown" when the SOS has no fix. Uses the
- * dashboard's Google map stack (as the fleet and route pages do).
+ * The SOS map: the way of the phone as a line, and its latest place with the
+ * circle in which the phone is. Low, because the place in words says more to
+ * somebody who has to call for help.
  */
 export function SosMap({
   latest,
   path,
   accuracyM,
 }: {
-  latest: { lat: number; lon: number } | null
+  latest: { lat: number; lon: number }
   path: Array<{ lat: number; lng: number }>
   accuracyM: number | null
 }) {
-  const latestPoint = useMemo(() => (latest ? { lat: latest.lat, lng: latest.lon } : null), [latest?.lat, latest?.lon])
-  const center = latestPoint ?? path[path.length - 1] ?? null
-
-  if (!center) {
-    return (
-      <div className="flex h-[360px] items-center justify-center rounded-xl border border-dashed bg-surface-sunken p-6 text-center">
-        <div>
-          <span
-            className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-            aria-hidden="true"
-          >
-            <MapPinOff className="h-5 w-5" />
-          </span>
-          <p className="mt-3 font-semibold">{LOCATION_UNKNOWN}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            The driver's phone has not sent a position yet. It is sent every 30 seconds while the SOS is open.
-          </p>
-        </div>
-      </div>
-    )
-  }
+  const latestPoint = useMemo(() => ({ lat: latest.lat, lng: latest.lon }), [latest.lat, latest.lon])
+  const first = path.length > 1 ? path[0]! : null
 
   if (!googleMapsBrowserKey) {
     return (
-      <MapUnavailable title="Street map unavailable" className="h-[360px] rounded-xl">
-        <p className="font-mono text-sm tabular-nums">{formatSosPosition(center.lat, center.lng)}</p>
-        <a
-          href={mapLink(center.lat, center.lng)}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-sm font-medium text-primary-strong underline-offset-4 hover:underline"
-        >
-          Open in Google Maps <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
-      </MapUnavailable>
+      <p className="rounded-lg border border-dashed bg-surface-sunken p-4 text-sm text-muted-foreground">
+        The map can't be shown here. The place stands below.
+      </p>
     )
   }
 
   return (
-    <div className="h-[360px] overflow-hidden rounded-xl border sm:h-[440px]">
-      <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
-        <GoogleMap
-          defaultCenter={center}
-          defaultZoom={DEFAULT_ZOOM}
-          gestureHandling="greedy"
-          mapTypeId="roadmap"
-          disableDefaultUI
-          zoomControl
-          fullscreenControl
-          streetViewControl
-          mapTypeControl
-          clickableIcons={false}
-          styles={grabMapStyles}
-        >
-          <FitAndAccuracy latest={latestPoint} path={path} accuracyM={accuracyM} />
-          {path.length > 1 && (
-            <GooglePolyline path={path} strokeColor="#dc2626" strokeOpacity={0.9} strokeWeight={4} />
-          )}
-          {path.length > 0 && <GoogleMarker position={path[0]!} title="First position after the SOS" opacity={0.6} />}
-          {latestPoint && <GoogleMarker position={latestPoint} title="Latest position" />}
-        </GoogleMap>
-      </APIProvider>
+    <div className="space-y-1.5">
+      <div className="h-56 overflow-hidden rounded-lg border sm:h-72">
+        <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
+          <GoogleMap
+            defaultCenter={latestPoint}
+            defaultZoom={DEFAULT_ZOOM}
+            // One finger scrolls the page, also when it starts on the map.
+            gestureHandling="cooperative"
+            mapTypeId="roadmap"
+            disableDefaultUI
+            zoomControl
+            fullscreenControl
+            mapTypeControl
+            clickableIcons={false}
+            styles={grabMapStyles}
+          >
+            <FitAndAccuracy latest={latestPoint} path={path} accuracyM={accuracyM} />
+            {first && <GooglePolyline path={path} strokeColor="#dc2626" strokeOpacity={0.9} strokeWeight={4} />}
+            {first && <GoogleMarker position={first} title="First place after the SOS" icon={FIRST_PLACE_DOT} />}
+            <GoogleMarker position={latestPoint} title="Latest place" />
+          </GoogleMap>
+        </APIProvider>
+      </div>
+      {first && (
+        <p className="text-xs text-muted-foreground">
+          Red pin: the latest place. Grey dot: the first place after the SOS.
+        </p>
+      )}
     </div>
   )
 }

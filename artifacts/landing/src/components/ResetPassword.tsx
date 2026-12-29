@@ -1,5 +1,6 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, KeyRound } from "lucide-react";
+import { resetPassword } from "@/lib/reset-password";
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
@@ -12,39 +13,31 @@ export function ResetPassword() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [complete, setComplete] = useState(false);
+  const [complete, setComplete] = useState<{
+    message: string;
+    officeSignInUrl: string | null;
+  } | null>(null);
+  const completeHeading = useRef<HTMLHeadingElement>(null);
+
+  // The form is gone then: a screen reader goes on at the new heading.
+  useEffect(() => completeHeading.current?.focus(), [complete]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
     if (!token)
       return setError(
-        "This reset link is incomplete. Request a new link from the app.",
+        "This link is not complete. Open it again from the email, or ask for a new one where you sign in.",
       );
     if (password.length < 8)
       return setError("Use at least 8 characters for your new password.");
     if (password !== confirm) return setError("The passwords do not match.");
 
     setSubmitting(true);
-    try {
-      const response = await fetch(`${API_BASE}/api/auth/reset-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok)
-        throw new Error(body.error ?? "This link is invalid or has expired.");
-      setComplete(true);
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not reset your password.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    const result = await resetPassword(API_BASE, token, password);
+    setSubmitting(false);
+    if (result.ok) setComplete(result);
+    else setError(result.error);
   };
 
   return (
@@ -59,13 +52,24 @@ export function ResetPassword() {
         {complete ? (
           <div className="text-center">
             <CheckCircle2 className="mx-auto text-primary" size={54} />
-            <h1 className="mt-5 text-3xl font-extrabold tracking-tight">
+            <h1
+              ref={completeHeading}
+              tabIndex={-1}
+              className="mt-5 text-3xl font-extrabold tracking-tight outline-none!"
+            >
               Password updated
             </h1>
             <p className="mt-3 leading-7 text-muted-foreground">
-              Your password has been changed. You can now return to the
-              passenger or driver app and sign in.
+              {complete.message}
             </p>
+            {complete.officeSignInUrl && (
+              <a
+                href={complete.officeSignInUrl}
+                className="button button-primary mt-6"
+              >
+                Open the admin page
+              </a>
+            )}
           </div>
         ) : (
           <>
@@ -80,16 +84,25 @@ export function ResetPassword() {
               This secure link can be used once and expires after one hour.
             </p>
             <form onSubmit={submit} className="mt-7 space-y-4">
-              <label className="block text-sm font-semibold">
-                New password
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="mt-2 w-full rounded-xl border bg-background px-4 py-3 outline-none focus:border-primary"
-                />
-              </label>
+              <div>
+                <label className="block text-sm font-semibold">
+                  New password
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    aria-describedby="new-password-hint"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="mt-2 w-full rounded-xl border bg-background px-4 py-3 outline-none focus:border-primary"
+                  />
+                </label>
+                <p
+                  id="new-password-hint"
+                  className="mt-2 text-sm text-muted-foreground"
+                >
+                  At least 8 characters. Office accounts need at least 12.
+                </p>
+              </div>
               <label className="block text-sm font-semibold">
                 Confirm new password
                 <input

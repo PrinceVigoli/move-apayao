@@ -42,7 +42,7 @@ export interface FleetDriver {
   activeTrip: { id: number; status: string; dropoffAddress: string | null } | null
 }
 
-interface LiveDriversResponse {
+export interface LiveDriversResponse {
   drivers: FleetDriver[]
   generatedAt: string
 }
@@ -58,9 +58,18 @@ export function useLiveDrivers(options?: { pollMs?: number | false }) {
   })
 }
 
-export function formatLastSeen(seconds: number | null): string {
+export function secondsSince(at: number): number {
+  return Math.max(0, Math.round((Date.now() - at) / 1000))
+}
+
+/**
+ * The server counts up to its answer. For a list that is not updating any more
+ * the age of the list, in seconds, must come on top.
+ */
+export function formatLastSeen(seconds: number | null, listAge = 0): string {
   if (seconds == null) return "never"
-  if (seconds < 60) return `${seconds}s ago`
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`
-  return `${Math.round(seconds / 3600)}h ago`
+  const ago = seconds + listAge
+  if (ago < 60) return `${ago}s ago`
+  if (ago < 3600) return `${Math.round(ago / 60)}m ago`
+  return `${Math.round(ago / 3600)}h ago`
 }

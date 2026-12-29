@@ -4,6 +4,7 @@ import {
   getListFleetVehiclesQueryKey,
   getListTrackerAlertsQueryKey,
   getListTrackersQueryKey,
+  registerTracker,
   useAcknowledgeTrackerAlert,
   useListFleetVehicles,
   useListTrackerAlerts,
@@ -20,7 +21,9 @@ import {
   trackerStatusChip,
   vehiclePositionUrl,
 } from "@/lib/tracker-display"
-import { formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -30,7 +33,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -47,11 +50,6 @@ import { BellOff, ExternalLink, Loader2, PlusCircle, Radio } from "lucide-react"
 
 const ALERT_COLUMNS = 5
 const TRACKER_COLUMNS = 7
-
-function errorMessage(error: unknown, fallback: string): string {
-  const e = error as { data?: { error?: string }; message?: string } | null
-  return e?.data?.error ?? e?.message ?? fallback
-}
 
 function StatusChip({ tracker, now }: { tracker: Tracker; now: number }) {
   const chip = trackerStatusChip(tracker.status, tracker.lastSeenAt, now)
@@ -89,11 +87,15 @@ export default function Trackers() {
   const fleetQuery = useListFleetVehicles(fleetParams, {
     query: { queryKey: getListFleetVehiclesQueryKey(fleetParams), enabled: dialogOpen },
   })
-  const registerMutation = useRegisterTracker()
+  const registerMutation = useRegisterTracker({
+    mutation: { mutationFn: givesUp(({ data }, options) => registerTracker(data, options)) },
+  })
   const acknowledgeMutation = useAcknowledgeTrackerAlert()
 
   const trackers = trackersQuery.data?.trackers ?? []
   const alerts = alertsQuery.data?.alerts ?? []
+  const trackersState = loadState(trackersQuery)
+  const alertsState = loadState(alertsQuery)
   const now = Date.now()
 
   const refreshAll = () => {
@@ -154,7 +156,7 @@ export default function Trackers() {
         onError: (error) => {
           // 409: the vehicle already has an active tracker, or the IMEI exists.
           if ((error as { status?: number }).status === 409) refreshAll()
-          setFormError(errorMessage(error, "Could not register this tracker."))
+          setFormError(requestErrorText(error))
         },
       },
     )
@@ -172,9 +174,13 @@ export default function Trackers() {
           // 409: already closed, or another admin acknowledged it. Refetch to show the truth.
           if ((error as { status?: number }).status === 409) {
             refreshAll()
-            toast({ title: "Alert already handled", description: errorMessage(error, "This alert changed."), variant: "destructive" })
+            toast({ title: "Alert already handled", description: requestErrorText(error), variant: "destructive" })
           } else {
-            toast({ title: "Could not acknowledge", description: errorMessage(error, "Try again."), variant: "destructive" })
+            toast({
+              title: failedTitle(error, "Could not acknowledge", "the alert was acknowledged"),
+              description: requestErrorText(error),
+              variant: "destructive",
+            })
           }
         },
       },
@@ -194,7 +200,7 @@ export default function Trackers() {
       <PageHeader
         title="Trackers"
         icon={Radio}
-        description="Hard-wired GPS trackers on E-trikes. Silent and power-cut alerts appear here."
+        description="GPS trackers built into the e-trikes. An alert appears here when one is silent or has no power."
         meta={["Refreshes every minute"]}
         actions={
           <Button onClick={openRegister}>
@@ -207,7 +213,7 @@ export default function Trackers() {
         title={
           <span className="inline-flex items-center gap-2">
             {showHistory ? "Alerts (open and closed)" : "Open alerts"}
-            {!alertsQuery.isLoading && !alertsQuery.isError && openUnacknowledged > 0 && (
+            {openUnacknowledged > 0 && (
               <CountBadge
                 count={openUnacknowledged}
                 tone="danger"
@@ -225,6 +231,7 @@ export default function Trackers() {
           </label>
         }
       >
+        <NotUpToDate query={alertsQuery} className="m-4" />
         <Table className="min-w-[680px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -238,9 +245,9 @@ export default function Trackers() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {alertsQuery.isLoading ? (
+            {alertsState === "loading" ? (
               <TableSkeletonRows columns={ALERT_COLUMNS} rows={2} label="Loading tracker alerts" />
-            ) : alertsQuery.isError ? (
+            ) : alertsState === "failed" ? (
               <TableStateRow colSpan={ALERT_COLUMNS}>
                 <ErrorState
                   className="m-4"
@@ -272,12 +279,12 @@ export default function Trackers() {
                     <TableCell>
                       <ToneBadge tone={tone}>{ALERT_KIND_LABEL[alert.kind]}</ToneBadge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{formatDate(alert.startedAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{dateTime(alert.startedAt)}</TableCell>
                     <TableCell className="text-sm">
                       {isOpen ? (
                         <span className="font-medium">{alert.acknowledgedAt ? "Open, being handled" : "Open"}</span>
                       ) : (
-                        <span className="text-muted-foreground">Closed {formatDate(alert.endedAt as string)}</span>
+                        <span className="text-muted-foreground">Closed {dateTime(alert.endedAt)}</span>
                       )}
                       {alert.acknowledgedAt && (
                         <div className="text-xs text-muted-foreground">Acknowledged by {alert.acknowledgedByName ?? "an admin"}</div>
@@ -305,14 +312,15 @@ export default function Trackers() {
 
       <SectionCard
         title="Registered trackers"
-        description="Status comes from the last time each tracker reported in."
+        description="The status comes from the last time each tracker sent something."
         flush
         footer={
-          !trackersQuery.isLoading && !trackersQuery.isError && trackers.length > 0
+          trackers.length > 0
             ? `${trackers.length} tracker${trackers.length === 1 ? "" : "s"}`
             : undefined
         }
       >
+        <NotUpToDate query={trackersQuery} className="m-4" />
         <Table className="min-w-[820px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -326,9 +334,9 @@ export default function Trackers() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {trackersQuery.isLoading ? (
+            {trackersState === "loading" ? (
               <TableSkeletonRows columns={TRACKER_COLUMNS} rows={3} label="Loading trackers" />
-            ) : trackersQuery.isError ? (
+            ) : trackersState === "failed" ? (
               <TableStateRow colSpan={TRACKER_COLUMNS}>
                 <ErrorState
                   className="m-4"
@@ -395,7 +403,14 @@ export default function Trackers() {
             <div className="space-y-2">
               <Label htmlFor="tracker-vehicle">Vehicle</Label>
               <Select value={vehicleId} onValueChange={setVehicleId}>
-                <SelectTrigger id="tracker-vehicle"><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles…" : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
+                <SelectTrigger id="tracker-vehicle"><SelectValue
+                  placeholder={
+                    fleetQuery.isLoading ? "Loading vehicles…"
+                      : !fleetQuery.data ? "The vehicles could not be loaded"
+                      : vehicleOptions.length ? "Pick a vehicle"
+                      : "No vehicles without a tracker"
+                  }
+                /></SelectTrigger>
                 <SelectContent>
                   {vehicleOptions.map((v) => (
                     <SelectItem key={v.id} value={v.id}>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Request, Response } from "express";
-import { CreateAdminBody } from "./admin-users";
+import { CreateAdminBody, OfficeAccountAccessBody } from "./admin-users";
 import { requireRole } from "../middlewares/auth";
 
 const valid = { fullName: "Operations Admin", email: "operations@example.com", password: "A strong admin password!" };
@@ -21,6 +21,14 @@ test("admin creation validates identity and password and accepts only admin or m
   }
   for (const patch of [{ password: "short" }, { email: "invalid" }, { fullName: "  " }, { isActive: false }]) {
     assert.equal(CreateAdminBody.safeParse({ ...valid, ...patch }).success, false);
+  }
+});
+
+test("an office account is switched with exactly on or off", () => {
+  assert.deepEqual(OfficeAccountAccessBody.parse({ active: false }), { active: false });
+  assert.deepEqual(OfficeAccountAccessBody.parse({ active: true }), { active: true });
+  for (const body of [{}, { active: "false" }, { active: 0 }, { active: null }, { active: true, role: "superadmin" }]) {
+    assert.equal(OfficeAccountAccessBody.safeParse(body).success, false, JSON.stringify(body));
   }
 });
 

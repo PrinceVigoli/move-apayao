@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminDriverQueryKey,
   getListDriverApplicationsQueryKey,
+  updateDriverMunicipality,
   useUpdateDriverMunicipality,
   type Municipality,
 } from "@workspace/api-client-react"
@@ -19,6 +20,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { MUNICIPALITY_OPTIONS, isMunicipality } from "@/lib/create-admin"
+import { showDriverChange } from "@/lib/driver-lists"
+import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 
 export interface MunicipalityTarget {
   userId: string
@@ -49,21 +52,24 @@ export function DriverMunicipalityDialog({
 
   const mutation = useUpdateDriverMunicipality({
     mutation: {
-      onSuccess: async (data) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(data.userId) }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
-        toast({ title: "Municipality updated", description: `Driver is now registered in ${data.municipality}.` })
+      mutationFn: givesUp(({ id, data }, options) => updateDriverMunicipality(id, data, options)),
+      // Also after an error: a change without an answer may be saved. The
+      // window does not wait for the lists: on a slow line that takes long.
+      onSettled: (_data, _error, { id }) => {
+        void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
+        void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
+        void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(id) })
+        void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
+      },
+      onSuccess: (data, { id }) => {
+        showDriverChange(queryClient, id, { municipality: data.municipality })
+        toast({ title: "Municipality updated", description: `${target?.name ?? "The driver"} is now registered in ${data.municipality}.` })
         onClose()
       },
       onError: (error) => {
-        const data = (error as { data?: { error?: string } | null }).data
         toast({
-          title: "Could not change municipality",
-          description: data?.error ?? (error instanceof Error ? error.message : "Please try again."),
+          title: failedTitle(error, "Could not change municipality", "the municipality was changed"),
+          description: requestErrorText(error),
           variant: "destructive",
         })
       },

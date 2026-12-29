@@ -5,13 +5,14 @@ import test from "node:test";
 
 /**
  * Part 14 (Task 35): municipality-scoped reports against a real Postgres
- * with PostGIS and the migrated schema (0018+). Skipped unless
+ * with PostGIS and the migrated schema (0036). Skipped unless
  * TEST_DATABASE_URL points at a disposable database.
  *
  * Three trike-and-jeep drivers, in Luna, in Pudtol and with no municipality,
- * each with a trip, a walk-up, an e-jeep run with a rated reservation, an
- * incident on their trip, app feedback and a tracker alert on their assigned
- * fleet vehicle. Luna's municipal admin must see only Luna's rows in every
+ * each with a trip, a walk-up, an e-jeep run with a rated reservation, a
+ * passenger's report on their trip, a report and an SOS of their own, app
+ * feedback and a tracker alert on their assigned fleet vehicle. Luna's
+ * municipal admin must see only Luna's rows in every
  * report; the province sees all three. August 2033, so no other fixture is
  * in the period. Every row created is removed.
  */
@@ -89,8 +90,16 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
         insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, description, created_at)
         values (${passenger}, ${trip!.id}, 'safety_report', 'high', 18.3, 121.37, ${`Incident ${label}`}, '2033-08-01T02:00:00Z')
         returning id`);
+      await db.execute(sql`
+        insert into incident_reports (reporter_id, type, severity, lat, lon, description, created_at)
+        values (${driver}, 'flood', 'low', 18.3, 121.37, ${`Flood ${label}`}, '2033-08-01T02:05:00Z')`);
+      const [sos] = await exec<{ id: number }>(sql`
+        insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, status, resolved_at, closing_result, closing_note, created_at)
+        values (${driver}, ${trip!.id}, 'sos', 'critical', 18.3, 121.37, 'resolved', '2033-08-01T02:20:00Z', 'false_alarm',
+                ${`Note ${label}`}, '2033-08-01T02:10:00Z')
+        returning id`);
       cleanup.unshift(async () => {
-        await db.execute(sql`delete from incident_reports where id = ${incident!.id}`);
+        await db.execute(sql`delete from incident_reports where trip_id = ${trip!.id} or reporter_id = ${driver}`);
         await db.execute(sql`delete from trip_ratings where trip_id = ${trip!.id}`);
         await db.execute(sql`delete from trips where id = ${trip!.id}`);
       });
@@ -144,7 +153,7 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
       // Cascades to the assignment, the device and the alert.
       cleanup.unshift(() => db.execute(sql`delete from fleet_vehicles where id = ${fleet!.id}`));
 
-      return { driver, name: `Driver ${label}`, plate, fleetPlate, trip: trip!.id, walkUp: walkUp!.id, run: loopRun!.id, reservation: reservation!.id, incident: incident!.id, feedback: feedback!.id, label };
+      return { driver, name: `Driver ${label}`, plate, fleetPlate, trip: trip!.id, walkUp: walkUp!.id, run: loopRun!.id, reservation: reservation!.id, incident: incident!.id, sos: sos!.id, feedback: feedback!.id, label };
     };
 
     const luna = await fixture("Luna", 1);
@@ -152,7 +161,7 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
     const none = await fixture(null, 3);
     const others = [pudtol, none];
 
-    // A passenger's incident with no trip belongs to no town.
+    // A passenger's incident with no trip.
     const [loose] = await exec<{ id: number }>(sql`
       insert into incident_reports (reporter_id, type, severity, lat, lon, description, created_at)
       values (${passenger}, 'safety_report', 'low', 18.3, 121.37, ${`Loose ${run}`}, '2033-08-01T02:30:00Z') returning id`);
@@ -192,10 +201,12 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
 
     // --- safety
     const safety = await loadSafetyReport(range, reportNow, LUNA);
-    const incidentIds = safety.incidents.rows.map((r) => r.id);
-    assert.ok(incidentIds.includes(luna.incident));
-    assert.ok(!incidentIds.includes(loose!.id), "a passenger's incident with no trip is in no town");
-    for (const f of others) assert.ok(!incidentIds.includes(f.incident), f.label);
+    assert.deepEqual(
+      safety.incidents.rows.map((r) => [r.id, r.howItEnded, r.officeNote]),
+      [[luna.sos, "False alarm", `Note ${luna.label}`]],
+      "the SOS of Luna's driver, and no other report about or by him",
+    );
+    assert.deepEqual([safety.summary.incidents.total, safety.summary.incidents.byType.map((t) => t.key)], [1, ["sos"]]);
     const comments = safety.ratings.rows.map((r) => r.comment);
     assert.ok(comments.includes(`Comment ${luna.label}`) && comments.includes(`Jeep ${luna.label}`));
     for (const f of others) assert.ok(!comments.includes(`Comment ${f.label}`) && !comments.includes(`Jeep ${f.label}`), f.label);
@@ -206,7 +217,8 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
     assert.ok(alertPlates.includes(luna.fleetPlate));
     for (const f of others) assert.ok(!alertPlates.includes(f.fleetPlate), f.label);
     const provinceSafety = await loadSafetyReport(range, reportNow, PROVINCE);
-    assert.ok(provinceSafety.incidents.rows.some((r) => r.id === loose!.id));
+    const provinceIncidents = provinceSafety.incidents.rows.map((r) => r.id);
+    for (const id of [loose!.id, ...[luna, ...others].flatMap((f) => [f.incident, f.sos])]) assert.ok(provinceIncidents.includes(id), `province ${id}`);
     assert.ok(provinceSafety.alerts.rows.some((a) => a.plate === pudtol.fleetPlate));
 
     // --- sustainability: only Luna's measured km (no other fixture is in August 2033)

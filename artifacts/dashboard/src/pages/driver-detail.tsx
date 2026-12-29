@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, LoadingState, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, LoadingState, NotUpToDate, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { cancelActorLabel } from "@/lib/cancellation"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
@@ -30,7 +30,7 @@ import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
-import { formatChatTime } from "@/lib/trip-chat"
+import { dateTime } from "@/lib/dates"
 import { formatPHP } from "@/lib/utils"
 import type { ApprovalStatus } from "@/lib/driver-approval"
 import { AUDITED_READ_QUERY_OPTIONS } from "@/lib/driver-earnings"
@@ -84,10 +84,11 @@ export default function DriverDetail() {
   }
   const { user } = useAuth()
   const provincial = isProvincialAdmin(user?.role)
-  const { data, isLoading, isError, isFetching, error, refetch } = useGetAdminDriver(id, {
+  const query = useGetAdminDriver(id, {
     // Audited for a municipal admin: no focus or remount refetch (D-I2).
     query: { queryKey: getGetAdminDriverQueryKey(id), enabled: id !== "", ...AUDITED_READ_QUERY_OPTIONS },
   })
+  const { data, isLoading, isFetching, error, refetch } = query
 
   const [approval, setApproval] = useState<ApprovalRequest | null>(null)
   const [municipalityEdit, setMunicipalityEdit] = useState<MunicipalityTarget | null>(null)
@@ -108,7 +109,8 @@ export default function DriverDetail() {
   }
 
   const status = (error as { status?: number } | null)?.status
-  if (!id || isError || !data) {
+  // Without internet the page stays, with the phone number and what is typed in an open window.
+  if (!id || !data || status === 403 || status === 404) {
     const notFound = status === 404 || !id
     return (
       <div className="space-y-6">
@@ -218,6 +220,8 @@ export default function DriverDetail() {
         }
       />
 
+      <NotUpToDate query={query} title="This page is not up to date" keepsTrying={false} />
+
       <Tabs defaultValue="overview" className="space-y-6">
         <TabsList aria-label="Driver sections">
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -249,14 +253,14 @@ export default function DriverDetail() {
                 <Field label="Plate number" value={driver.plateNumber ?? "Not provided"} />
                 <Field label="Licence number" value={driver.licenseNumber ?? "Not provided"} />
                 <Field label="On shift" value={driver.isOnShift ? (driver.isAvailable ? "Yes, available" : "Yes") : "No"} />
-                <Field label="Registered" value={formatChatTime(driver.createdAt)} />
+                <Field label="Registered" value={dateTime(driver.createdAt)} />
               </dl>
               {driver.reviewReason && (
                 <div className="mt-4 rounded-lg bg-surface-sunken p-3 text-sm">
                   <p className="text-xs font-medium text-muted-foreground">Decision reason</p>
                   <p className="mt-1">{driver.reviewReason}</p>
                   {driver.reviewedAt && (
-                    <p className="mt-1 text-xs text-muted-foreground">Reviewed {formatChatTime(driver.reviewedAt)}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Reviewed {dateTime(driver.reviewedAt)}</p>
                   )}
                 </div>
               )}
@@ -307,7 +311,7 @@ export default function DriverDetail() {
                           <p className="mt-1 text-xs text-muted-foreground">Cancelled by {cancelActorLabel(trip.cancelledByRole).toLowerCase()}</p>
                         )}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatChatTime(trip.createdAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{dateTime(trip.createdAt)}</TableCell>
                       <TableCell className="text-right tabular-nums">{trip.fareAmount != null ? formatPHP(trip.fareAmount) : "—"}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {trip.travelledKm != null

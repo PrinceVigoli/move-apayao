@@ -79,6 +79,21 @@ test("30 points are sent as two chunks and stitched", async () => {
   });
 });
 
+test("two chunks share one time limit: an admin waits for the answer", async () => {
+  await withKeys("test", async () => {
+    const limits: unknown[] = [];
+    const answer = chunkEcho([]);
+    globalThis.fetch = (async (u: unknown, init: RequestInit) => {
+      limits.push(init.signal);
+      return answer(u as string, init);
+    }) as typeof fetch;
+    await computeDrivingLegs(Array.from({ length: 30 }, (_, i) => ({ lat: 18 + i * 0.001, lon: 121 })));
+    assert.equal(limits.length, 2);
+    assert.ok(limits[0] instanceof AbortSignal);
+    assert.equal(limits[1], limits[0]);
+  });
+});
+
 test("a leg count mismatch in any chunk makes the whole result the fallback", async () => {
   await withKeys("test", async () => {
     const bodies: any[] = [];

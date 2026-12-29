@@ -10,6 +10,7 @@
  *   not even have those fields. Places are the terminal's name or a point
  *   rounded to about 1 km (`tripPlaceLabel`). The passengers' stars are only
  *   in the office's file: the privacy text says ratings are for the office.
+ *   The admin of a town gets it without the drop-off (`withoutDropoff`).
  * - E-Jeep drivers: one row per completed run, with passengers counted as
  *   places once per reservation (C10). No fare is recorded for e-jeep.
  * - Money is summed in integer centavos and km in integer metres, so every
@@ -265,6 +266,15 @@ export function buildTrikeExport(input: {
     rows: built.map((b) => b.row),
     totals: { count: built.length, km: metres / 1000, passengers, fare: toPesos(fareC) },
     empty: built.length === 0,
+  };
+}
+
+/** The same file for the admin of a town, who never reads where a passenger got off: neither the column nor the places. */
+export function withoutDropoff(doc: TripExportDocument): TripExportDocument {
+  return {
+    ...doc,
+    columns: doc.columns.filter((c) => c.key !== "dropoff"),
+    rows: doc.rows.map(({ dropoff: _dropoff, ...row }) => row),
   };
 }
 

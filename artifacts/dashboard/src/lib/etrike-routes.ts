@@ -19,6 +19,7 @@ import type {
 } from "@workspace/api-client-react"
 import { isMunicipality } from "./create-admin"
 import { normaliseName } from "./ejeep-stops"
+import { maybeSaved, requestErrorText } from "./request-error"
 
 /** The list refreshes as often as the Fleet map. */
 export const ETRIKE_ROUTES_POLL_MS = 15_000
@@ -26,18 +27,6 @@ export const ETRIKE_ROUTES_POLL_MS = 15_000
 export const ROUTE_NAME_MAX = 120
 export const ROUTE_DESCRIPTION_MAX = 1000
 export const ROUTE_FARE_MAX = 1000
-
-const manilaDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
-
-/** Today's Manila date as `YYYY-MM-DD`, whatever the browser's time zone. */
-export function manilaToday(now: Date): string {
-  return manilaDate.format(now)
-}
 
 /** Passengers waiting now at any stop of the route. */
 export function routeWaitingNow(route: Pick<AdminEtrikeRoute, "stops">): number {
@@ -249,13 +238,25 @@ interface ApiErrorLike {
 const CODE_TEXT = new Map<string, string>([
   ["STOPS_VERSION_CONFLICT", "Another admin changed these stops. Load the latest stops, then make your change again."],
   ["ALREADY_ASSIGNED", "This driver already serves an e-trike route. Remove them from that route first."],
-  ["EJEEP_VEHICLE", "This is the e-jeep's vehicle link and cannot be removed here."],
+  ["EJEEP_VEHICLE", "This vehicle runs the e-jeep and can't be removed here."],
 ])
 
-/** The text for a failed admin e-trike call: the contract code's text, else the server's own, else `fallback`. */
+/**
+ * The text for a failed admin e-trike call: the contract code's text, else the
+ * server's own, else `fallback`. What the server says about a fault that it did
+ * not expect is no help (see request-error.ts).
+ */
 export function etrikeAdminErrorText(error: unknown, fallback: string): string {
   const data = (error as ApiErrorLike | null)?.data
   const codeText = typeof data?.code === "string" ? CODE_TEXT.get(data.code) : undefined
   if (codeText !== undefined) return codeText
-  return typeof data?.error === "string" && data.error.trim() ? data.error : fallback
+  return typeof data?.error === "string" && data.error.trim() && data.error !== "Internal server error" ? data.error : fallback
+}
+
+/**
+ * What a failed change of a route says. Without an answer nobody knows whether
+ * it was saved; sending the same change again does no harm.
+ */
+export function etrikeChangeErrorText(error: unknown, fallback: string): string {
+  return maybeSaved(error) ? `It is not sure that this was saved. ${requestErrorText(error)}` : etrikeAdminErrorText(error, fallback)
 }

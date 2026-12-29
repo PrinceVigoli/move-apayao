@@ -30,6 +30,7 @@ import { useAuth } from "@/lib/auth-context"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { isProvincialAdmin, type MunicipalityFilter } from "@/lib/admin-access"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
+import { clock, day } from "@/lib/dates"
 import { countTone, type StatusTone } from "@/lib/status-display"
 import {
   SHIFT_CHECK_STATUSES,
@@ -37,7 +38,6 @@ import {
   countShiftStatuses,
   failedItemLabels,
   filterShiftDrivers,
-  formatCheckTime,
   isFutureDate,
   manilaToday,
   shiftDateParam,
@@ -103,7 +103,7 @@ export default function ShiftChecksPage() {
             ? "Each driver's pre-shift self-check for one day."
             : `Pre-shift self-checks for drivers registered in ${user?.municipality ?? "your municipality"}.`
         }
-        meta={[`Showing ${date}`, "Times are Manila time"]}
+        meta={[`Showing ${day(date)}`, "Times are Manila time"]}
       />
 
       <div className="flex flex-col gap-3 rounded-xl border border-card-border bg-card p-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-end">
@@ -172,11 +172,11 @@ export default function ShiftChecksPage() {
       {futurePicked && (
         <p id="shift-check-date-hint" className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-          No checks exist for a future date. Showing today ({today}).
+          No checks exist for a future date. Showing today, {day(today)}.
         </p>
       )}
 
-      <div role="group" aria-label={`Shift check totals for ${date}. Select a total to show only those drivers.`}>
+      <div role="group" aria-label={`Shift check totals for ${day(date)}. Select a total to show only those drivers.`}>
         <StatGrid columns={4}>
           {SHIFT_CHECK_STATUSES.map((status) => {
             const active = statusFilter === status
@@ -223,7 +223,7 @@ export default function ShiftChecksPage() {
             )}
             <Table className="min-w-[860px]">
               <caption className="sr-only">
-                Pre-shift checks for {date}, one row per driver. Times are Manila time.
+                Pre-shift checks for {day(date)}, one row per driver. Times are Manila time.
               </caption>
               <TableHeader className="bg-surface-sunken">
                 <TableRow className="hover:bg-transparent">
@@ -273,7 +273,7 @@ export default function ShiftChecksPage() {
                           <StatusBadge domain="shiftCheck" status={driver.status} label={statusLabel(driver.status)} />
                         </TableCell>
                         <TableCell className="whitespace-nowrap align-top tabular-nums">
-                          {formatCheckTime(driver.lastCheckedAt)}
+                          {clock(driver.lastCheckedAt) || "—"}
                         </TableCell>
                         <TableCell className="min-w-56 align-top">
                           {failed.length > 0 ? (

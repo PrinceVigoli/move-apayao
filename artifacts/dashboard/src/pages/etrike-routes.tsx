@@ -1,12 +1,15 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  adminCreateEtrikeRoute,
   getAdminListEtrikeRoutesQueryKey,
   useAdminCreateEtrikeRoute,
   useAdminListEtrikeRoutes,
   type AdminListEtrikeRoutesResponse,
 } from "@workspace/api-client-react"
-import { Info, Loader2, MapPin, PlusCircle } from "lucide-react"
+import { Info, Loader2, MapPin } from "lucide-react"
+import { loadState } from "@/lib/load-state"
+import { failedTitle, givesUp, isListFromBefore, maybeSaved, NEW_NOT_SURE } from "@/lib/request-error"
 import { formatPHP } from "@/lib/utils"
 import { ETRIKE_STOPS_LEAVE_MESSAGE, draftFromPicker, toStopInputs, validateEtrikeDraft } from "@/lib/etrike-stops"
 import {
@@ -20,6 +23,7 @@ import {
   type RouteDetailsErrors,
   type RouteDetailsForm,
 } from "@/lib/etrike-routes"
+import { changeLoaded, readAgain } from "@/lib/change-loaded"
 import { useToast } from "@/hooks/use-toast"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import {
@@ -43,10 +47,17 @@ import {
 import { EtrikeStopsEditor } from "@/components/etrike-stops-editor"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
-import { EmptyState, ErrorState } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
+import { NewButton } from "@/components/new-button"
 
 const EMPTY_FORM: RouteDetailsForm = { name: "", fare: "", description: "", municipality: "" }
+
+/**
+ * The server asks for the road before it saves a new route, 13 seconds at most
+ * (`legsFor`). So long after a lost answer the route can still come.
+ */
+const MAY_STILL_COME_MS = 15_000
 
 export default function EtrikeRoutes() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -54,6 +65,9 @@ export default function EtrikeRoutes() {
   const [stops, setStops] = useState<RouteStop[]>([])
   const [errors, setErrors] = useState<RouteDetailsErrors>({})
   const [stopsError, setStopsError] = useState<string | null>(null)
+  // Why the new route was not made. `listFrom`: its answer got lost, so it may be there all the same; from when the list was.
+  // `mayCome`: the server may still be at it, so a list without it says nothing yet.
+  const [createProblem, setCreateProblem] = useState<{ title: string; message: string; listFrom?: number; mayCome?: boolean } | null>(null)
   // The route whose Manage dialog is open.
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   // A route just created: its stops still have the map picker's "Stop N" names and no ends.
@@ -71,10 +85,15 @@ export default function EtrikeRoutes() {
   const PageIcon = navIcon("/etrike-routes")
 
   const listKey = getAdminListEtrikeRoutesQueryKey()
-  const { data, isLoading, isError, isFetching, refetch } = useAdminListEtrikeRoutes({
+  const list = useAdminListEtrikeRoutes({
     query: { queryKey: listKey, refetchInterval: ETRIKE_ROUTES_POLL_MS },
   })
-  const createMutation = useAdminCreateEtrikeRoute()
+  const { data, isFetching, refetch } = list
+  const state = loadState(list)
+  const old = <NotUpToDate query={list} title="The routes are not up to date" />
+  const createMutation = useAdminCreateEtrikeRoute({
+    mutation: { mutationFn: givesUp(({ data }, options) => adminCreateEtrikeRoute(data, options)) },
+  })
 
   const routes = data?.routes ?? []
   // Read from the polled list, so every tab shows the latest saved route.
@@ -85,6 +104,9 @@ export default function EtrikeRoutes() {
   const openCreate = (opener: HTMLElement) => {
     createReturnFocus.remember(opener)
     createOpener.current = opener
+    // Is the unsure one in the list, then it was saved. Else nobody types it twice.
+    if (routes.some((route) => route.name === form.name.trim())) resetForm()
+    setCreateProblem(null)
     setIsCreateOpen(true)
   }
 
@@ -99,15 +121,20 @@ export default function EtrikeRoutes() {
     setStops([])
     setErrors({})
     setStopsError(null)
+    setCreateProblem(null)
   }
 
   // Every way out of the create dialog (Cancel, Escape, X, overlay) clears the
-  // draft, after asking first when stops are already placed on the map.
+  // draft, after asking first when stops are already placed on the map. Only
+  // who has to look in the list whether it was saved keeps the draft.
   const closeCreate = () => {
-    const warning = discardNewRouteWarning(stops.length)
-    if (warning && !window.confirm(warning)) return
+    if (createMutation.isPending) return
+    if (createProblem?.listFrom === undefined) {
+      const warning = discardNewRouteWarning(stops.length)
+      if (warning && !window.confirm(warning)) return
+      resetForm()
+    }
     setIsCreateOpen(false)
-    resetForm()
   }
 
   const handleCreate = () => {
@@ -116,6 +143,7 @@ export default function EtrikeRoutes() {
     const stopMessages = validateEtrikeDraft(draft).messages
     setErrors(details.ok ? {} : details.errors)
     setStopsError(stopMessages[0] ?? null)
+    setCreateProblem(null)
     if (!details.ok || stopMessages.length > 0) return
 
     createMutation.mutate(
@@ -127,29 +155,48 @@ export default function EtrikeRoutes() {
           manageReturnFocus.remember(createOpener.current)
           setIsCreateOpen(false)
           resetForm()
-          queryClient.setQueryData<AdminListEtrikeRoutesResponse>(listKey, (old) => upsertRouteInList(old, created))
+          // First, or it would take the change back. A first reading of the page would not have the new route.
+          void queryClient.cancelQueries({ queryKey: listKey })
+          changeLoaded(queryClient, { queryKey: listKey }, (old: AdminListEtrikeRoutesResponse) => upsertRouteInList(old, created))
           void queryClient.invalidateQueries({ queryKey: listKey })
           setSelectedRouteId(created.id)
           setCreatedRouteId(created.id)
           toast({ title: "Route created" })
         },
         onError: (error) => {
-          toast({ title: etrikeAdminErrorText(error, "Could not create the route."), variant: "destructive" })
+          readAgain(queryClient, { queryKey: listKey })
+          const unsure = maybeSaved(error)
+          setCreateProblem({
+            title: failedTitle(error, "The route was not created", "the route was saved"),
+            message: unsure ? NEW_NOT_SURE : etrikeAdminErrorText(error, "Please try again."),
+            listFrom: unsure ? (queryClient.getQueryState(listKey)?.dataUpdatedAt ?? 0) : undefined,
+            mayCome: unsure,
+          })
         },
       },
     )
   }
 
+  useEffect(() => {
+    if (!createProblem?.mayCome) return
+    const timer = setTimeout(() => {
+      const queryKey = getAdminListEtrikeRoutesQueryKey()
+      setCreateProblem({ ...createProblem, mayCome: false, listFrom: queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0 })
+      readAgain(queryClient, { queryKey })
+    }, MAY_STILL_COME_MS)
+    return () => clearTimeout(timer)
+  }, [createProblem, queryClient])
+
+  const waits = createProblem?.mayCome === true || isListFromBefore(createProblem?.listFrom, list)
   const newRouteButton = (variant: "default" | "outline") => (
-    <Button
+    <NewButton
       variant={variant}
       size={variant === "outline" ? "sm" : "default"}
-      className="gap-2"
+      waits={waits}
       onClick={(event) => openCreate(event.currentTarget)}
     >
-      <PlusCircle className="h-4 w-4" aria-hidden="true" />
       New e-trike route
-    </Button>
+    </NewButton>
   )
 
   return (
@@ -162,17 +209,18 @@ export default function EtrikeRoutes() {
         actions={newRouteButton("default")}
       />
 
-      {isLoading ? (
+      {old}
+      {state === "loading" ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status">
           <span className="sr-only">Loading e-trike routes…</span>
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-44 w-full rounded-xl" aria-hidden="true" />
           ))}
         </div>
-      ) : isError && !data ? (
+      ) : state === "failed" ? (
         <ErrorState
           title="E-trike routes could not be loaded"
-          message="The route list is empty until it loads. Nothing here is placeholder data."
+          message="An empty list here does not mean that there are no routes. Check your connection and try again."
           onRetry={() => refetch()}
           retrying={isFetching}
         />
@@ -286,11 +334,13 @@ export default function EtrikeRoutes() {
               )}
             </div>
           </form>
+          {createProblem && <ErrorState compact title={createProblem.title} message={createProblem.message} />}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeCreate}>
+            <Button type="button" variant="outline" onClick={closeCreate} disabled={createMutation.isPending}>
               Cancel
             </Button>
-            <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending}>
+            {/* After a lost answer nobody presses again before the look in the list. */}
+            <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending || createProblem?.listFrom !== undefined}>
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {createMutation.isPending ? "Creating…" : "Create route"}
             </Button>
@@ -312,6 +362,7 @@ export default function EtrikeRoutes() {
                   {selectedRoute.isActive ? "Active" : "Inactive"}
                 </DialogDescription>
               </DialogHeader>
+              {old}
               <Tabs defaultValue="stops">
                 <TabsList>
                   <TabsTrigger value="stops">Stops</TabsTrigger>

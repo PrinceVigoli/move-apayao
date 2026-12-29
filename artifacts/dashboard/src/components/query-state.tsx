@@ -1,5 +1,7 @@
 import * as React from "react"
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react"
+import { timeWords } from "@/lib/dates"
+import { loadState, type LoadLike } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Skeleton } from "./ui/skeleton"
@@ -76,24 +78,20 @@ export interface ErrorStateProps {
   onRetry?: () => unknown
   /** Show the retry button as busy (pass the query's isFetching). */
   retrying?: boolean
-  /** Technical detail (status code, server message) behind a disclosure. */
-  details?: React.ReactNode
   compact?: boolean
   className?: string
 }
 
 export function ErrorState({
   title = "Couldn't load this",
-  message = "The dashboard could not reach the server. Nothing shown here is placeholder data.",
+  message = "Check your connection and try again.",
   onRetry,
   retrying = false,
-  details,
   compact = false,
   className,
 }: ErrorStateProps) {
   return (
     <div
-      role="alert"
       className={cn(
         "flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/5 text-sm sm:flex-row sm:items-start",
         compact ? "p-3" : "p-4",
@@ -101,22 +99,17 @@ export function ErrorState({
       )}
     >
       <AlertTriangle className="h-5 w-5 shrink-0 text-destructive-strong" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1">
+      {/* Without the button: a screen reader reads all of it again when a word in it changes. */}
+      <div role="alert" className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold text-destructive-strong">{title}</p>
         {message && <div className="text-foreground/80">{message}</div>}
-        {details && (
-          <details className="pt-1 text-xs text-muted-foreground">
-            <summary className="cursor-pointer select-none">Technical details</summary>
-            <div className="mt-1 break-words font-mono">{details}</div>
-          </details>
-        )}
       </div>
       {onRetry && (
         <Button
           type="button"
           size="sm"
           variant="outline"
-          className="shrink-0 self-start bg-card"
+          className="h-11 shrink-0 self-start bg-card sm:h-9"
           onClick={() => void onRetry()}
           disabled={retrying}
         >
@@ -132,7 +125,44 @@ export function ErrorState({
   )
 }
 
-/** A table row spanning every column, for an empty, error or note message. */
+/**
+ * Stands above a list whose newest reading did not work. The old list stays:
+ * names and phone numbers are needed most when the internet is gone.
+ */
+export function NotUpToDate({
+  query,
+  title = "The list is not up to date",
+  keepsTrying = true,
+  message = `What you see is from ${timeWords(new Date(query.dataUpdatedAt), new Date())}.${keepsTrying ? " The page keeps trying." : ""}`,
+  className,
+}: {
+  /** The result of the query hook. */
+  query: LoadLike & { dataUpdatedAt: number; isFetching: boolean; refetch: () => unknown }
+  title?: string
+  /** False for a reading that is noted on the server: only the button asks again. */
+  keepsTrying?: boolean
+  /** In place of the time from which the list is. */
+  message?: string
+  className?: string
+}) {
+  if (loadState(query) !== "old") return null
+  return (
+    <ErrorState
+      compact
+      className={className}
+      title={title}
+      message={message}
+      onRetry={() => query.refetch()}
+      retrying={query.isFetching}
+    />
+  )
+}
+
+/**
+ * A table row spanning every column, for an empty, error or note message. On a
+ * phone the table is wider than the screen: the message stays in the part that
+ * is seen (the screen without the page's and the card's edges).
+ */
 export function TableStateRow({
   colSpan,
   children,
@@ -145,7 +175,7 @@ export function TableStateRow({
   return (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={colSpan} className={cn("p-0", className)}>
-        {children}
+        <div className="sticky left-0 w-[min(100%,calc(100vw-2.125rem))]">{children}</div>
       </TableCell>
     </TableRow>
   )

@@ -1,6 +1,9 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  adminAssignEtrikeDriver,
+  adminUnassignEtrikeDriver,
+  adminUpdateEtrikeRoute,
   getAdminGetEtrikeWaitStatsQueryKey,
   getAdminListEtrikeRoutesQueryKey,
   useAdminAssignEtrikeDriver,
@@ -13,6 +16,7 @@ import {
 } from "@workspace/api-client-react"
 import { Loader2, Trash2, UserPlus } from "lucide-react"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
+import { manilaToday } from "@/lib/shift-checks"
 import {
   ETRIKE_ROUTES_POLL_MS,
   NO_MUNICIPALITY_VALUE,
@@ -20,8 +24,7 @@ import {
   deactivateWarning,
   detailsFormFor,
   detailsSavedBaseline,
-  etrikeAdminErrorText,
-  manilaToday,
+  etrikeChangeErrorText,
   municipalityFormValue,
   municipalitySelectValue,
   updateRouteBody,
@@ -30,6 +33,7 @@ import {
   type RouteDetailsErrors,
   type RouteDetailsForm,
 } from "@/lib/etrike-routes"
+import { givesUp } from "@/lib/request-error"
 import { useToast } from "@/hooks/use-toast"
 import {
   AlertDialog,
@@ -48,7 +52,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { ErrorState, LoadingState } from "@/components/query-state"
+import { ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null
@@ -167,7 +171,9 @@ export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
   const [confirmOff, setConfirmOff] = useState(false)
   const { toast } = useToast()
   const refreshRoutes = useRefreshRoutes()
-  const update = useAdminUpdateEtrikeRoute()
+  const update = useAdminUpdateEtrikeRoute({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminUpdateEtrikeRoute(id, data, options)) },
+  })
 
   const parsed = validateRouteDetails(form)
   const body = parsed.ok ? updateRouteBody(baseline, parsed.value) : undefined
@@ -184,11 +190,13 @@ export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
       {
         onSuccess: () => {
           onSaved?.()
-          void refreshRoutes()
           toast({ title: success })
         },
-        onError: (error) => toast({ title: etrikeAdminErrorText(error, fallback), variant: "destructive" }),
-        onSettled: onDone,
+        onError: (error) => toast({ title: etrikeChangeErrorText(error, fallback), variant: "destructive" }),
+        onSettled: () => {
+          onDone?.()
+          void refreshRoutes()
+        },
       },
     )
   }
@@ -282,8 +290,12 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
   const { toast } = useToast()
   const refreshRoutes = useRefreshRoutes()
   const applications = useListDriverApplications()
-  const assign = useAdminAssignEtrikeDriver()
-  const unassign = useAdminUnassignEtrikeDriver()
+  const assign = useAdminAssignEtrikeDriver({
+    mutation: { mutationFn: givesUp(({ id, data }, options) => adminAssignEtrikeDriver(id, data, options)) },
+  })
+  const unassign = useAdminUnassignEtrikeDriver({
+    mutation: { mutationFn: givesUp(({ id, vehicleId }, options) => adminUnassignEtrikeDriver(id, vehicleId, options)) },
+  })
 
   const assignable = assignableEtrikeDrivers(applications.data?.applications ?? [], routes)
 
@@ -294,10 +306,10 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
       {
         onSuccess: () => {
           setDriverId("")
-          void refreshRoutes()
           toast({ title: "Driver assigned" })
         },
-        onError: (error) => toast({ title: etrikeAdminErrorText(error, "Could not assign this driver."), variant: "destructive" }),
+        onError: (error) => toast({ title: etrikeChangeErrorText(error, "Could not assign this driver."), variant: "destructive" }),
+        onSettled: () => void refreshRoutes(),
       },
     )
   }
@@ -307,19 +319,19 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
     unassign.mutate(
       { id: route.id, vehicleId },
       {
-        onSuccess: () => {
+        onSuccess: () => toast({ title: "Driver removed" }),
+        onError: (error) => toast({ title: etrikeChangeErrorText(error, "Could not remove this driver."), variant: "destructive" }),
+        onSettled: () => {
+          setRemovingId(null)
           void refreshRoutes()
-          toast({ title: "Driver removed" })
         },
-        onError: (error) => toast({ title: etrikeAdminErrorText(error, "Could not remove this driver."), variant: "destructive" }),
-        onSettled: () => setRemovingId(null),
       },
     )
   }
 
   const placeholder = applications.isLoading
     ? "Loading e-trike drivers…"
-    : applications.isError
+    : !applications.data
       ? "E-trike drivers could not be loaded"
       : assignable.length === 0
         ? "No e-trike drivers left to assign"
@@ -398,7 +410,7 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
 
 /** The Waiting tab: per-stop waiting counts for one Manila day. */
 export function EtrikeRouteWaits({ route }: { route: AdminEtrikeRoute }) {
-  const [date, setDate] = useState(() => manilaToday(new Date()))
+  const [date, setDate] = useState(() => manilaToday())
   const params = { date }
   const stats = useAdminGetEtrikeWaitStats(route.id, params, {
     query: {
@@ -416,11 +428,16 @@ export function EtrikeRouteWaits({ route }: { route: AdminEtrikeRoute }) {
         <Input id="etrike-waits-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
 
+      <NotUpToDate
+        query={stats}
+        title="The waiting counts are not up to date"
+      />
+
       {date === "" ? (
         <p className="text-sm text-muted-foreground">Choose a day to see its waiting counts.</p>
       ) : stats.isLoading ? (
         <LoadingState label="Loading waiting counts" rows={3} />
-      ) : stats.isError || !stats.data || !totals ? (
+      ) : !stats.data || !totals ? (
         <ErrorState
           compact
           title="Waiting counts could not be loaded"

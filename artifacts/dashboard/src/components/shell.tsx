@@ -15,13 +15,15 @@ import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
 import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
-import { isProvincialAdmin, navPathsFor, roleLabel } from "@/lib/admin-access"
+import { useMenuPaths } from "@/hooks/use-menu-paths"
+import { isProvincialAdmin, roleLabel } from "@/lib/admin-access"
 import { canSeeSos, SOS_LIST_PATH } from "@/lib/sos"
 import { environmentLabel, groupNav, shortEnvironmentLabel, isFullBleedPath, isNavActive, type NavGroupDef } from "@/lib/nav"
 import type { StatusTone } from "@/lib/status-display"
 import { SosBanner } from "./sos-banner"
 import { BrandMark } from "./brand-mark"
 import { CountBadge } from "./count-badge"
+import { PageGuard } from "./page-guard"
 import { PageLoading } from "./query-state"
 import { useSosAttention } from "./attention"
 import { navIcon } from "./nav-icons"
@@ -80,7 +82,7 @@ function NavRow({
       className={cn(
         "relative flex items-center rounded-lg text-sm font-medium transition-colors outline-none",
         "focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-        collapsed ? "mx-auto h-10 w-10 justify-center" : "gap-3 px-3 py-2",
+        collapsed ? "mx-auto h-10 w-10 justify-center" : "min-h-11 gap-3 px-3 py-2 md:min-h-0",
         isActive
           ? "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:-left-2.5 before:w-1 before:rounded-r-full before:bg-sidebar-primary before:content-['']"
           : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -186,9 +188,11 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
           variant="ghost"
           size="icon"
           onClick={() => signOut()}
+          // Typed words that are not saved: hooks/use-unsaved-changes.ts asks first.
+          data-leaves-page
           aria-label="Sign out"
           {...(collapsed ? { "aria-describedby": signedInId } : {})}
-          className="h-9 w-9 shrink-0 text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-sidebar-ring"
+          className="h-11 w-11 shrink-0 text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-sidebar-ring md:h-9 md:w-9"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -319,7 +323,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   // One tested matrix (lib/admin-access) decides which pages a role sees;
   // lib/nav only groups and orders them.
-  const groups = groupNav(navPathsFor(user?.role, { canViewWellness: user?.canViewWellness }))
+  const groups = groupNav(useMenuPaths(user))
   const isMunicipal = user?.role === "municipal_admin"
   const showSos = Boolean(user && canSeeSos(user.role))
   const fullBleed = isFullBleedPath(location)
@@ -376,6 +380,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   })
   // Read from the SOS banner's cache: no request of its own.
   const sos = useSosAttention()
+  /** Another account, or the same one with another role or town. */
+  const person = `${user?.id} ${user?.role} ${user?.municipality ?? ""}`
 
   const badges: Record<string, NavBadgeInfo | null> = {
     "/trackers": openAlerts?.unacknowledgedOpenCount
@@ -387,7 +393,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       : null,
     [SOS_LIST_PATH]:
       showSos && sos.open > 0
-        ? { count: sos.open, tone: "danger", label: (text) => `${text} open SOS alerts not acknowledged` }
+        ? { count: sos.open, tone: "danger", label: (text) => `${text} SOS not taken yet` }
         : null,
   }
 
@@ -409,11 +415,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {showSos && sos.open > 0 && (
             <WouterLink
               href={SOS_LIST_PATH}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-destructive-strong px-2.5 text-sm font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+              className="inline-flex h-11 items-center gap-1.5 rounded-md bg-destructive-strong px-2.5 text-sm font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
             >
               <Siren className="h-4 w-4 motion-safe:animate-pulse" aria-hidden="true" />
               <span>SOS {sos.open}</span>
-              <span className="sr-only"> open, not acknowledged</span>
+              <span className="sr-only"> not taken yet</span>
             </WouterLink>
           )}
           <Button
@@ -422,7 +428,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
             aria-expanded={mobileOpen}
-            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring"
+            className="h-11 w-11 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring"
           >
             <Menu className="h-6 w-6" aria-hidden="true" />
           </Button>
@@ -434,7 +440,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <SheetContent
           side="left"
           aria-describedby={undefined}
-          className="flex w-72 flex-col gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground md:hidden [&>button]:text-sidebar-foreground"
+          className="flex w-72 flex-col gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground md:hidden [&>button]:right-2 [&>button]:top-2 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center [&>button]:text-sidebar-foreground"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <SidebarBody
@@ -469,13 +475,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {/* Part 17: on every page for a role that can see SOS. Keyed by account
             so a new sign-in starts with a fresh "seen" set and sound state.
             Outside the scrolling area, so it stays on screen. */}
-        {showSos && user && <SosBanner key={user.id} />}
+        {showSos && <SosBanner key={person} />}
         {isMunicipal && (
           <div className="flex items-center gap-2 border-b bg-surface-sunken px-4 py-1.5 text-xs md:px-8">
             <MapPinned className="h-3.5 w-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
             <span className="font-semibold">{roleLabel(user)}</span>
             <span className="text-muted-foreground">
-              You see and act only on this town's drivers, places and office phone number.
+              This account is for this town only: its drivers, places and phone numbers.
             </span>
           </div>
         )}
@@ -487,8 +493,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             )}
           >
             {/* Pages load lazily: only the content area waits, the sidebar and
-                the SOS banner stay mounted. */}
-            <React.Suspense fallback={<PageLoading />}>{children}</React.Suspense>
+                the SOS banner stay mounted, also when a page can't be opened.
+                Keyed: nobody must see what the person before them typed. */}
+            <PageGuard key={`${location} ${person}`}>
+              <React.Suspense fallback={<PageLoading />}>{children}</React.Suspense>
+            </PageGuard>
           </div>
         </div>
       </main>

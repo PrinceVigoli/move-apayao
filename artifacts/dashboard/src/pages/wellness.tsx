@@ -4,6 +4,7 @@ import {
   getGetWellnessDriverHistoryQueryKey,
   getGetWellnessSettingQueryKey,
   getListWellnessDriversQueryKey,
+  setWellnessSetting,
   useGetWellnessDriverHistory,
   useGetWellnessSetting,
   useListWellnessDrivers,
@@ -33,6 +34,8 @@ import { EmptyState, LoadingState } from "@/components/query-state"
 import NotAvailable from "@/pages/not-available"
 import { canManageWellness, hasWellnessAccess } from "@/lib/admin-access"
 import { useAuth } from "@/lib/auth-context"
+import { clock, dateTime } from "@/lib/dates"
+import { givesUp, maybeSaved } from "@/lib/request-error"
 import { cn } from "@/lib/utils"
 import { STICKY_FIRST_CELL } from "@/components/table-styles"
 import {
@@ -42,8 +45,6 @@ import {
   chartSummaryText,
   formatAvgBpm,
   formatBpmRange,
-  formatManilaClock,
-  formatManilaDateTime,
   historyRows,
   historyViewState,
   isStale,
@@ -77,6 +78,7 @@ export default function Wellness() {
 }
 
 function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
+  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null)
 
   const list = useListWellnessDrivers({
@@ -115,7 +117,7 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
           "Times are Manila time",
           data ? (
             <span key="updated" role="status">
-              Updated {formatManilaDateTime(data.generatedAt)}
+              Updated {dateTime(data.generatedAt)}
             </span>
           ) : null,
         ]}
@@ -123,7 +125,11 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void list.refetch()}
+            onClick={() => {
+              void list.refetch()
+              // The switch above the list must not say something else.
+              if (isSuperadmin) void queryClient.refetchQueries({ queryKey: getGetWellnessSettingQueryKey() })
+            }}
             disabled={list.isFetching || cooldown > 0}
             title={cooldown > 0 ? `You can refresh again in ${cooldown} s` : undefined}
             aria-label={cooldown > 0 ? `Refresh driver wellness, available in ${cooldown} seconds` : "Refresh driver wellness"}
@@ -306,7 +312,7 @@ function HistoryPanel({ driverId }: { driverId: string }) {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         {driver?.onShift && driver.shiftStartedAt
-          ? `On shift since ${formatManilaDateTime(driver.shiftStartedAt)}`
+          ? `On shift since ${dateTime(driver.shiftStartedAt)}`
           : "Not on shift"}
       </p>
       <div role="img" aria-label={text} className="h-64 w-full">
@@ -318,12 +324,12 @@ function HistoryPanel({ driverId }: { driverId: string }) {
               type="number"
               scale="time"
               domain={["dataMin", "dataMax"]}
-              tickFormatter={(v: number) => formatManilaClock(v)}
+              tickFormatter={(v: number) => clock(v)}
               tick={{ fontSize: 12 }}
             />
             <YAxis domain={["dataMin - 5", "dataMax + 5"]} tick={{ fontSize: 12 }} width={40} unit="" />
             <Tooltip
-              labelFormatter={(v) => formatManilaClock(Number(v))}
+              labelFormatter={(v) => clock(Number(v))}
               formatter={(value, name) => [`${value} bpm`, String(name)]}
             />
             <Line type="monotone" dataKey="max" name="Max" stroke={RANGE_STROKE} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
@@ -339,7 +345,7 @@ function HistoryPanel({ driverId }: { driverId: string }) {
           <Table>
             <TableHeader className="sticky top-0 bg-background">
               <TableRow>
-                <TableHead scope="col">Window (Manila)</TableHead>
+                <TableHead scope="col">Time (Manila)</TableHead>
                 <TableHead scope="col" className="text-right">Avg (bpm)</TableHead>
                 <TableHead scope="col" className="text-right">Min–max (bpm)</TableHead>
                 <TableHead scope="col" className="text-right">Samples</TableHead>
@@ -368,7 +374,9 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
   const setting = useGetWellnessSetting({
     query: { queryKey: getGetWellnessSettingQueryKey(), ...WELLNESS_QUERY_OPTIONS },
   })
-  const mutation = useSetWellnessSetting()
+  const mutation = useSetWellnessSetting({
+    mutation: { mutationFn: givesUp(({ data }, options) => setWellnessSetting(data, options)) },
+  })
   const [pending, setPending] = useState<boolean | null>(null)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
@@ -396,6 +404,11 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
       onChanged()
     } catch (err) {
       setError(mutationErrorMessage(err))
+      if (maybeSaved(err)) {
+        // The switch and what stands below it must not say different things.
+        void setting.refetch()
+        onChanged()
+      }
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -411,13 +424,13 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
             {setting.isError
               ? "The current setting could not be loaded."
               : setting.data
-                ? `${enabled ? "On" : "Off"}${setting.data.updatedAt ? `, changed ${formatManilaDateTime(setting.data.updatedAt)}` : ""}. Only a superadmin can change this.`
+                ? `${enabled ? "On" : "Off"}${setting.data.updatedAt ? `, changed ${dateTime(setting.data.updatedAt)}` : ""}. Only a superadmin can change this.`
                 : "Loading the current setting."}
           </p>
         </div>
         <Switch
           checked={enabled}
-          disabled={!setting.data || saving}
+          disabled={!setting.data || setting.isError || saving}
           onCheckedChange={(next) => setPending(next)}
           aria-labelledby="wellness-switch-label"
           aria-describedby="wellness-switch-help"

@@ -37,7 +37,9 @@ export async function downloadFile(options: DownloadOptions): Promise<{ blob: Bl
     const body = await response.json().catch(() => null)
     throw new DownloadError(errorMessage(response.status, body))
   }
-  const blob = await response.blob()
+  const blob = await response.blob().catch(() => {
+    throw new DownloadError(errorMessage(null, null))
+  })
   return { blob, filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackFilename) }
 }
 

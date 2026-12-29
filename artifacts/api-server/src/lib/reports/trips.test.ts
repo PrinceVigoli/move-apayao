@@ -418,6 +418,18 @@ test("tripsDocument: a town's report has the busiest hours, but not the requests
   assert.ok(!doc.notes.includes(FEW_NOTE));
 });
 
+test("tripsDocument: a town's file does not say where a passenger got off, neither as a column nor in the rows", () => {
+  const rows = fixtureRows();
+  const [province, luna] = [documentOf(rows).sheets[0]!, documentOf(rows, LUNA).sheets[0]!];
+  assert.deepEqual(luna.columns, province.columns.filter((c) => c.header !== "Drop-off"));
+  assert.equal(luna.rows.length, rows.length);
+  for (const place of ["18.25, 121.41", "ASC Gate", "18.2, 121.4"]) {
+    assert.ok(JSON.stringify(province).includes(place), place);
+    assert.ok(!JSON.stringify(luna).includes(place), place);
+  }
+  assert.deepEqual(luna.rows.map((r) => r.pickup), rows.map((r) => r.pickup), "where they got on stays");
+});
+
 test("tripsDocument hides the unassigned-trike column when there are none", () => {
   const doc = documentOf(fixtureRows().filter((r) => r.service !== "trike"));
   assert.equal(doc.kpiTables[0]!.columns.includes("Trike (not yet assigned)"), false);

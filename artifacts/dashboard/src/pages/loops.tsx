@@ -1,11 +1,12 @@
 import { useState } from "react"
 import {
   fixedLoopDirection,
-  formatManilaTime,
   getListAdminFixedLoopRunsQueryKey,
   useListAdminFixedLoopRuns,
 } from "@workspace/api-client-react"
+import { clock } from "@/lib/dates"
 import { formatKm, isFullyMeasured } from "@/lib/distance"
+import { manilaToday } from "@/lib/shift-checks"
 import { CalendarDays } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge } from "@/components/status-badge"
 import { EjeepStopsEditor } from "@/components/ejeep-stops-editor"
 
@@ -21,7 +22,7 @@ const RUN_COLUMNS = 5
 
 
 export default function Loops() {
-  const [runDate, setRunDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }))
+  const [runDate, setRunDate] = useState(() => manilaToday())
   const operatorRuns = useListAdminFixedLoopRuns(
     { date: runDate },
     { query: { queryKey: getListAdminFixedLoopRunsQueryKey({ date: runDate }), enabled: runDate !== "" } },
@@ -92,6 +93,7 @@ export default function Loops() {
           ) : undefined
         }
       >
+        <NotUpToDate query={operatorRuns} className="m-4" />
         <Table className="min-w-[640px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -105,7 +107,7 @@ export default function Loops() {
           <TableBody>
             {operatorRuns.isLoading ? (
               <TableSkeletonRows columns={RUN_COLUMNS} rows={3} label="Loading runs" />
-            ) : operatorRuns.isError ? (
+            ) : operatorRuns.isError && !operatorRuns.data ? (
               <TableStateRow colSpan={RUN_COLUMNS}>
                 <ErrorState
                   className="m-4"
@@ -127,7 +129,7 @@ export default function Loops() {
               runList.map((run) => (
                 <TableRow key={run.id}>
                   <TableCell className="font-medium">{run.unitLabel}</TableCell>
-                  <TableCell className="whitespace-nowrap tabular-nums">{formatManilaTime(run.departureAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">{clock(run.departureAt)}</TableCell>
                   <TableCell className="text-sm">{fixedLoopDirection(run.direction)}</TableCell>
                   <TableCell>
                     <StatusBadge domain="fixedLoopRun" status={run.status} />

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react"
-import { getListActiveSosQueryKey, useListActiveSos } from "@workspace/api-client-react"
+import { useListActiveSos } from "@workspace/api-client-react"
 import { WifiOff } from "lucide-react"
 import { feedHealth, sosPollDue } from "@/lib/sos"
+import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 import { useSosNow } from "@/lib/sos-ticker"
+import { serverNow } from "@/lib/sos-words"
 
 /**
  * Re-runs `refetch` every 10 s from the shared SOS clock (a Web Worker
@@ -26,42 +28,37 @@ export function usePollOnSosClock(
  * global banner drives the poll (`drive`); other views read the same cache.
  */
 export function useSosFeed({ drive }: { drive: boolean }) {
-  const query = useListActiveSos({
-    query: {
-      queryKey: getListActiveSosQueryKey(),
-      refetchOnWindowFocus: true,
-      retry: 1,
-    },
-  })
-  // A fetch paused while offline is still in flight (final review D minor
-  // 3): refetching it each tick only cancels and restarts it.
-  const now = usePollOnSosClock(
-    { ...query, isFetching: query.isFetching || query.fetchStatus === "paused" },
-    drive,
-  )
+  const query = useListActiveSos({ query: SOS_LIST_QUERY })
+  const now = usePollOnSosClock(query, drive)
   // When this view started waiting: a first load that hangs past 30 s warns.
   const [mountedAt] = useState(() => Date.now())
-  const health = feedHealth(query.isError, query.dataUpdatedAt, now, mountedAt, query.fetchStatus === "paused")
+  // Before the first answer each new try counts as "loading" again, and the warning would go away for a moment.
+  const failing = query.isError || (query.data === undefined && query.errorUpdateCount > 0)
+  const health = feedHealth(failing, query.dataUpdatedAt, now, mountedAt, (at) =>
+    serverNow(query.data, query.dataUpdatedAt, at),
+  )
   return { ...query, now, health }
 }
 
 /**
- * The "SOS feed not updating" strip. Renders nothing while the feed is
- * healthy. An alert: an admin relying on the screen must learn at once that
- * SOS may be missing.
+ * The strip "The SOS list is from 1:30 AM"; empty while the feed is healthy.
+ * An alert: an admin relying on the screen must learn at once that SOS may be
+ * missing.
  */
-export function SosFeedWarning({ message, className = "" }: { message: string | null; className?: string }) {
-  if (!message) return null
+export function SosFeedWarning({ message }: { message: string | null }) {
   return (
-    <div
-      role="alert"
-      className={`flex items-center gap-2 border-b border-warning/40 bg-warning/15 px-4 py-2 text-sm font-medium text-foreground md:px-8 ${className}`}
-    >
-      <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-      <span>
-        {message}. Alerts may be missing; retrying every 10 seconds. If this stays, check the connection or sign in
-        again.
-      </span>
+    // Always in the page: an open window hides everything behind it from a
+    // screen reader, except places like this that were there before it.
+    <div role="alert" aria-live="assertive">
+      {message && (
+        <div className="flex items-center gap-2 border-b border-warning/40 bg-warning/15 px-4 py-2 text-sm font-medium text-foreground md:px-8">
+          <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span>
+            {message}. An SOS may be missing here. This page keeps trying by itself. If this stays, check your internet
+            connection. Do not sign out: without a connection you cannot sign in again.
+          </span>
+        </div>
+      )}
     </div>
   )
 }

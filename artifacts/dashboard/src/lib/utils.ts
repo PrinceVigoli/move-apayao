@@ -11,12 +11,3 @@ export function formatPHP(amount: number) {
     currency: 'PHP',
   }).format(amount)
 }
-
-export function formatDate(dateStr: string) {
-  return new Intl.DateTimeFormat('en-PH', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-  }).format(new Date(dateStr))
-}

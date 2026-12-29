@@ -138,14 +138,12 @@ for (const key of TOWN_SCOPED_KEYS) {
 test("the safety report scopes each source by the right link to a driver", async () => {
   const { data } = await recordReport("safety", LUNA);
   const find = (table: string) => data.filter((q) => new RegExp(`from "${table}"`).test(q.text));
-  // Incidents: the reporter, the trip's driver or the run's driver.
+  // Incidents: an SOS of one of the town's drivers. Not a passenger's report on their trip or run.
   const [incidents] = find("incident_reports");
-  assert.match(incidents!.text, /"incident_reports"\."reporter_id" in \(select scope_dp\.user_id/);
-  assert.match(incidents!.text, /\(select scope_t\.driver_id from trips scope_t where scope_t\.id = "incident_reports"\."trip_id"\) in/);
-  assert.match(
-    incidents!.text,
-    /\(select scope_r\.driver_id from fixed_loop_runs scope_r where scope_r\.id = "incident_reports"\."fixed_loop_run_id"\) in/,
-  );
+  assert.match(incidents!.text, /"incident_reports"\."type" = \$\d+ and "incident_reports"\."reporter_id" in \(select scope_dp\.user_id/);
+  assert.ok(incidents!.params.includes("sos"));
+  assert.doesNotMatch(incidents!.text, /from trips|from fixed_loop_runs/);
+  assert.match(REPORTS.safety.scopeNote, /only SOS/);
   // Ratings: the trip's driver (both directions); the rated e-jeep driver.
   assert.match(find("trip_ratings")[0]!.text, /"trips"\."driver_id" in \(select scope_dp\.user_id/);
   assert.match(find("fixed_loop_reservation_ratings")[0]!.text, /"fixed_loop_reservation_ratings"\."driver_id" in \(select/);
@@ -156,6 +154,13 @@ test("the safety report scopes each source by the right link to a driver", async
   assert.match(alerts!.text, /scope_vda\.vehicle_id = "tracker_alerts"\."vehicle_id"/);
   assert.match(alerts!.text, /coalesce\("tracker_alerts"\."ended_at", 'infinity'::timestamptz\)/);
   assert.match(alerts!.text, /scope_vda\.unassigned_at >= "tracker_alerts"\."started_at"/);
+});
+
+test("the province's safety report keeps every kind of incident", async () => {
+  const { data } = await recordReport("safety", PROVINCE);
+  const incidents = data.find((q) => q.text.includes('from "incident_reports"'))!;
+  assert.doesNotMatch(incidents.text, /"incident_reports"\."type" = /);
+  assert.ok(!incidents.params.includes("sos"));
 });
 
 test("the safety report asks for complaints on trike trips and on e-jeep reservations", async () => {

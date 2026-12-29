@@ -1,14 +1,21 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
+import { PageGuard } from '@/components/page-guard';
 import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
+// These two are there from the start. The way from the alarm to the SOS must
+// need no new file: the line may be broken by then, or an update may have
+// taken the file away.
+import SosAlerts from '@/pages/sos-alerts';
+import SosDetail from '@/pages/sos-detail';
 
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
@@ -18,8 +25,6 @@ const Wellness = lazy(() => import('@/pages/wellness'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
 const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
-const SosAlerts = lazy(() => import('@/pages/sos-alerts'));
-const SosDetail = lazy(() => import('@/pages/sos-detail'));
 const Feedback = lazy(() => import('@/pages/feedback'));
 const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
@@ -41,7 +46,7 @@ const NotFound = lazy(() => import('@/pages/not-found'));
 const NotAvailable = lazy(() => import('@/pages/not-available'));
 const Login = lazy(() => import('@/pages/login'));
 
-const queryClient = new QueryClient();
+const queryClient = newQueryClient();
 
 function ProtectedApp() {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -90,7 +95,7 @@ function ProtectedApp() {
   // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
   // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
   // Map with their own town's drivers only; the Incidents page, which
-  // shows only their own town's SOS history; and Places and Office phone,
+  // shows only their own town's SOS history; and Places and Phone numbers,
   // where the server lets them change only what is their own town's). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.
@@ -174,9 +179,11 @@ function App() {
       <AuthProvider>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-            <Suspense fallback={<FullScreenLoading />}>
-              <Router />
-            </Suspense>
+            <PageGuard>
+              <Suspense fallback={<FullScreenLoading />}>
+                <Router />
+              </Suspense>
+            </PageGuard>
           </WouterRouter>
           <Toaster />
         </TooltipProvider>

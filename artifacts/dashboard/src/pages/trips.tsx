@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react"
+import { useSearch } from "wouter"
 import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
 import type { Trip } from "@workspace/api-client-react"
 import {
@@ -11,7 +12,9 @@ import {
   tripFilterKey,
   tripListSource,
 } from "@/lib/cancellation"
-import { formatPHP, formatDate } from "@/lib/utils"
+import { dateTime } from "@/lib/dates"
+import { loadState } from "@/lib/load-state"
+import { formatPHP } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
@@ -20,7 +23,7 @@ import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
-import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { TripChatDialog } from "@/components/trip-chat-panel"
 import { MapPin, MessageSquare, Route } from "lucide-react"
 
@@ -38,9 +41,15 @@ function pointText(address: string | null | undefined, lat: number, lon: number)
  */
 function matchesSearch(trip: Trip, query: string): boolean {
   if (!query) return true
-  const id = query.replace(/^#/, "")
-  if (id && String(trip.id).includes(id)) return true
+  const exact = tripNumber(query)
+  if (exact) return String(trip.id) === exact
+  if (String(trip.id).includes(query)) return true
   return [trip.pickupAddress, trip.dropoffAddress].some((value) => (value ?? "").toLowerCase().includes(query))
+}
+
+/** The number in "#41", which means this one trip and not also 141. */
+function tripNumber(query: string): string | null {
+  return /^#(\d+)$/.exec(query)?.[1] ?? null
 }
 
 export default function Trips() {
@@ -50,7 +59,9 @@ export default function Trips() {
 
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
-  const [search, setSearch] = useState("")
+  // Read once: the page of an SOS leads here with the number of its ride.
+  const address = useSearch()
+  const [search, setSearch] = useState(() => new URLSearchParams(address).get("find") ?? "")
 
   const filterParams = buildTripFilterParams(
     { status: statusFilter, cancelledBy, reason: reasonFilter },
@@ -68,7 +79,9 @@ export default function Trips() {
   const filtered = useGetAllTrips(filterParams, {
     query: { queryKey: ["list-trips-filtered", ...tripFilterKey(filterParams)], enabled: serverFiltered },
   })
-  const { data, isLoading, isError, isFetching, refetch } = serverFiltered ? filtered : plain
+  const list = serverFiltered ? filtered : plain
+  const { data, isFetching, refetch } = list
+  const state = loadState(list)
 
   const loadedTrips: Trip[] = data?.trips ?? []
   const query = search.trim().toLowerCase()
@@ -104,8 +117,9 @@ export default function Trips() {
   }
 
   const filtersActive = serverFiltered || statusFilter !== "all"
+  const oneTrip = tripNumber(query)
 
-  const footer = isLoading || isError
+  const footer = !data
     ? null
     : query
       ? `${shownTrips.length} of the latest ${loadedTrips.length} trips match the search. The search looks only at the trips loaded here.`
@@ -176,6 +190,7 @@ export default function Trips() {
           </div>
         }
       >
+        <NotUpToDate query={list} className="m-4" />
         <Table className="min-w-[960px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -191,14 +206,14 @@ export default function Trips() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading ? (
+            {state === "loading" ? (
               <TableSkeletonRows columns={COLUMN_COUNT} label="Loading trips" />
-            ) : isError ? (
+            ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"
                   title="Trips could not be loaded"
-                  message="The trip list is empty until it loads. Nothing here is placeholder data."
+                  message="An empty list here does not mean that there are no trips. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -209,14 +224,18 @@ export default function Trips() {
                   compact
                   icon={Route}
                   title={
-                    query
+                    oneTrip
+                      ? `Trip #${oneTrip} is not among the latest ${PAGE_SIZE} trips${filtersActive ? " that match the filters" : ""}`
+                      : query
                       ? "No loaded trips match the search"
                       : filtersActive
                         ? "No trips match these filters"
                         : "No trips yet"
                   }
                   description={
-                    query
+                    oneTrip
+                      ? "Older trips are not listed here."
+                      : query
                       ? "The search looks at trip numbers and addresses of the trips loaded here."
                       : filtersActive
                         ? "Change or clear the filters to see more trips."
@@ -260,7 +279,7 @@ export default function Trips() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "TBD"}</div>
+                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "Not known yet"}</div>
                       <div className="text-xs tabular-nums text-muted-foreground">
                         {trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "—"}
                       </div>
@@ -309,7 +328,7 @@ export default function Trips() {
                       )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                      {formatDate(trip.createdAt)}
+                      {dateTime(trip.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button

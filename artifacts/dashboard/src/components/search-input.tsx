@@ -61,7 +61,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             innerRef.current?.focus()
           }}
           aria-label="Clear search"
-          className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 sm:right-1.5 sm:h-7 sm:w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

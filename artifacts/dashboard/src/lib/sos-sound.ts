@@ -13,24 +13,30 @@ function audioContextCtor(): AudioContextCtor | null {
   return w.AudioContext ?? w.webkitAudioContext ?? null
 }
 
-/** Three short two-tone beeps, about 1.3 s in all. */
-const BEEPS: ReadonlyArray<{ at: number; freq: number }> = [
-  { at: 0, freq: 880 },
-  { at: 0.22, freq: 660 },
-  { at: 0.5, freq: 880 },
-  { at: 0.72, freq: 660 },
-  { at: 1.0, freq: 880 },
-]
+/** A high and a low beep, six times: about 3 s in all. */
+const BEEPS: ReadonlyArray<{ at: number; freq: number }> = [0, 0.5, 1, 1.5, 2, 2.5].flatMap((at) => [
+  { at, freq: 880 },
+  { at: at + 0.22, freq: 660 },
+])
 const BEEP_LENGTH = 0.18
-const VOLUME = 0.25
+const VOLUME = 0.5
+/** A browser that allows the sound has started it long before this. */
+const START_LIMIT_MS = 1_000
 
 export interface SosSound {
   /** True once audio may play. */
   isUnlocked(): boolean
-  /** Create or resume the audio context. Call from a click or key handler. */
+  /** Calls `listener` whenever that changes; returns the function that ends it. */
+  subscribe(listener: () => void): () => void
+  /** Create or resume the audio context. Call from a click or key handler. False when there is no sound after a second. */
   unlock(): Promise<boolean>
-  /** Play the alert once; false when audio is still locked or unsupported. */
+  /** Play the alert once, from its start; false when audio is still locked or unsupported. */
   play(): boolean
+  /**
+   * For a press on a button: unlock and play. False when there is still no
+   * sound; null when a later press, alert or `stop()` has taken over.
+   */
+  ring(): Promise<boolean | null>
   /** Cut off a tone that is still playing. */
   stop(): void
 }
@@ -38,18 +44,29 @@ export interface SosSound {
 export function createSosSound(): SosSound {
   let ctx: AudioContext | null = null
   let active: OscillatorNode[] = []
+  let turn = 0
+  const listeners = new Set<() => void>()
 
   const running = () => ctx !== null && ctx.state === "running"
 
-  return {
+  const sound: SosSound = {
     isUnlocked: running,
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
 
     async unlock() {
       const Ctor = audioContextCtor()
       if (!Ctor) return false
       try {
-        if (!ctx) ctx = new Ctor()
-        if (ctx.state !== "running") await ctx.resume()
+        if (!ctx) {
+          ctx = new Ctor()
+          ctx.onstatechange = () => listeners.forEach((listener) => listener())
+        }
+        // Without permission `resume()` gives no answer at all, so it can't be waited for alone.
+        if (!running()) await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, START_LIMIT_MS))])
       } catch {
         return false
       }
@@ -58,6 +75,7 @@ export function createSosSound(): SosSound {
 
     play() {
       if (!ctx || !running()) return false
+      sound.stop()
       const start = ctx.currentTime + 0.02
       for (const beep of BEEPS) {
         const osc = ctx.createOscillator()
@@ -82,7 +100,14 @@ export function createSosSound(): SosSound {
       return true
     },
 
+    async ring() {
+      const mine = ++turn
+      const started = await sound.unlock()
+      return mine === turn ? started && sound.play() : null
+    },
+
     stop() {
+      turn++
       for (const osc of active) {
         try {
           osc.stop()
@@ -93,4 +118,5 @@ export function createSosSound(): SosSound {
       active = []
     },
   }
+  return sound
 }
