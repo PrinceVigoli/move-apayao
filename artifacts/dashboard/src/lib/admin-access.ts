@@ -30,6 +30,10 @@
  * places of their own town and takes changes to those only, so `/places` is in
  * MUNICIPAL_PATHS.
  *
+ * Help (owner, 2026-12-30): `/help` asks the server for nothing of its own and
+ * explains only the pages in the account's own menu, so it is open to the
+ * province and to a town. A developer has one page and needs none.
+ *
  * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
  * can see SOS (admin, superadmin, municipal admin), never to a developer.
  */
@@ -80,6 +84,7 @@ export const PROVINCIAL_PATHS = [
   "/users",
   "/office-phone",
   "/audit-logs",
+  "/help",
 ] as const
 
 export const GIS_PATH = "/gis-intelligence"
@@ -154,9 +159,11 @@ const OFF_MENU_PATHS: readonly string[] = ["/shift-checks"]
  * the page opens filtered to SOS with no type filter and no resolve control
  * (`incidentsViewFor` in lib/incidents-view.ts). Phone numbers (owner,
  * 2026-12-24): the number their own town's drivers call. Places (owner,
- * 2026-12-28): their own town's places in the c-trike search. A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ * 2026-12-28): their own town's places in the c-trike search. Help (owner,
+ * 2026-12-30): what these pages are for. A path added here also needs its
+ * `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone", "/help"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {

@@ -11,9 +11,10 @@ import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
 import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
-// These two are there from the start. The way from the alarm to the SOS must
-// need no new file: the line may be broken by then, or an update may have
-// taken the file away.
+// These three are there from the start. The way from the alarm to the SOS, and
+// what to do then, must need no new file: the line may be broken by then, or
+// an update may have taken the file away.
+import Help from '@/pages/help';
 import SosAlerts from '@/pages/sos-alerts';
 import SosDetail from '@/pages/sos-detail';
 
@@ -96,9 +97,9 @@ function ProtectedApp() {
   // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
   // Map with their own town's drivers only; the Incidents page, which
   // shows only their own town's SOS history; and Places and Phone numbers,
-  // where the server lets them change only what is their own town's). Any other
-  // page is never mounted, so it can't fire 403s; the guard shows "Not
-  // available for your role" instead.
+  // where the server lets them change only what is their own town's), and Help,
+  // which asks the server for nothing. Any other page is never mounted, so it
+  // can't fire 403s; the guard shows "Not available for your role" instead.
   if (user?.role === 'municipal_admin') {
     return (
       <Shell>
@@ -114,6 +115,7 @@ function ProtectedApp() {
             <Route path="/reports" component={Reports} />
             <Route path="/places" component={Places} />
             <Route path="/office-phone" component={OfficePhone} />
+            <Route path="/help" component={Help} />
             <Route component={NotAvailable} />
           </Switch>
         ) : (
@@ -155,6 +157,7 @@ function ProtectedApp() {
         <Route path="/office-phone" component={OfficePhone} />
         <Route path="/audit-logs" component={AuditLogs} />
         <Route path="/fare-policy" component={FarePolicy} />
+        <Route path="/help" component={Help} />
         <Route path="/gis-intelligence">
           {user?.role === 'superadmin' ? <GisIntelligence /> : <NotFound />}
         </Route>

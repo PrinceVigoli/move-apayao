@@ -14,8 +14,7 @@ import {
 } from "./nav"
 
 const wellness: NavOptions = { canViewWellness: true, wellnessOn: true }
-const menuOf = (role: string | undefined, options?: NavOptions, more: string[] = []) =>
-  menuFor(role, [...navPathsFor(role, options), ...more])
+const menuOf = (role: string | undefined, options?: NavOptions) => menuFor(role, navPathsFor(role, options))
 const everyEntry = ({ groups, more, help }: ReturnType<typeof menuFor>): NavItemDef[] => [
   ...groups.flatMap(({ items }) => items),
   ...more,
@@ -115,12 +114,12 @@ test("Driver wellness stands behind More, and only for an account that may see i
   assert.equal(everyEntry(menuOf("municipal_admin", wellness)).some(({ href }) => href === WELLNESS_PATH), false)
 })
 
-test("Help comes last, as soon as its page may be opened", () => {
+test("Help comes last for the province and for a town, and only while its page may be opened", () => {
   for (const role of ["admin", "superadmin", "municipal_admin"]) {
-    assert.equal(menuOf(role).help, null, role)
-    const { help, groups, more } = menuOf(role, undefined, ["/help"])
-    assert.deepEqual([help?.href, help?.label], ["/help", "Help"], role)
-    assert.deepEqual({ groups, more }, { groups: menuOf(role).groups, more: menuOf(role).more }, role)
+    const menu = menuOf(role)
+    assert.deepEqual([menu.help?.href, menu.help?.label], ["/help", "Help"], role)
+    const closed = menuFor(role, navPathsFor(role).filter((page) => page !== "/help"))
+    assert.deepEqual(closed, { ...menu, help: null }, role)
   }
 })
 

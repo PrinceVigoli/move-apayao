@@ -36,6 +36,7 @@ const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
   "/wellness": () => import("../pages/wellness"),
   "/audit-logs": () => import("../pages/audit-logs"),
   "/gis-intelligence": () => import("../pages/gis-intelligence"),
+  "/help": () => import("../pages/help"),
 }
 /** Rides and People get their new titles in the second round, and come into the table then. */
 const LATER = ["/trips", "/drivers", "/users"]
