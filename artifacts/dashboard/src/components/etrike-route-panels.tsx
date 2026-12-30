@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { notifyManager, useQueryClient } from "@tanstack/react-query"
 import {
   adminAssignEtrikeDriver,
   adminUnassignEtrikeDriver,
@@ -324,8 +324,8 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
       {
         onSuccess: () => toast({ title: "Driver removed", description: driverName }),
         onError: (error) => toast({ title: etrikeChangeErrorText(error, "Could not remove this driver."), variant: "destructive" }),
-        // Until the list has been read again the driver still stands in it.
-        onSettled: () => void refreshRoutes().finally(() => setRemovingId(null)),
+        // Until the list has been read again the driver still stands in it. React Query shows the new one in a turn of its own: wait for that too.
+        onSettled: () => void refreshRoutes().finally(() => notifyManager.schedule(() => setRemovingId(null))),
       },
     )
   }
