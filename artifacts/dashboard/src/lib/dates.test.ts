@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { clock, dateTime, day, when } from "./dates"
+import { clock, dateTime, day, dayWords, fromWords, longDay, sinceWords, when } from "./dates"
 
 const SOS = "2026-12-28T10:05:09.000Z"
 
@@ -27,8 +27,39 @@ test("today and yesterday change at midnight in Manila, not in Greenwich", () =>
   assert.equal(when("2026-12-31T10:00:00Z", new Date("2027-01-01T02:00:00Z")), "Yesterday, 6:00 PM")
 })
 
+test("the day of today is written out, with the weekday of Manila", () => {
+  assert.equal(longDay("2026-12-28T10:05:09Z"), "Monday, 28 December 2026")
+  assert.equal(longDay("2026-12-31T15:59:59Z"), "Thursday, 31 December 2026")
+  assert.equal(longDay("2026-12-31T16:00:00Z"), "Friday, 1 January 2027")
+})
+
+test("inside a sentence a day has no year, unless it is more than half a year away", () => {
+  const now = new Date("2026-12-28T06:00:00Z")
+  assert.equal(dayWords("2026-12-22T01:00:00Z", now), "22 December")
+  assert.equal(dayWords("2027-01-21T01:00:00Z", now), "21 January")
+  assert.equal(dayWords("2026-12-22T01:00:00Z", new Date("2027-01-05T06:00:00Z")), "22 December")
+  assert.equal(dayWords("2026-05-02T01:00:00Z", now), "2 May 2026")
+  assert.equal(dayWords("2025-12-22T01:00:00Z", now), "22 December 2025")
+})
+
+test("\"from today\" and \"since yesterday\" change at midnight in Manila", () => {
+  const now = new Date("2026-12-28T06:00:00Z") // 2:00 PM
+  assert.equal(fromWords("2026-12-28T01:07:00Z", now), "today, 9:07 AM")
+  assert.equal(fromWords("2026-12-27T15:59:00Z", now), "yesterday, 11:59 PM")
+  assert.equal(fromWords("2026-12-26T15:59:00Z", now), "26 December")
+  assert.equal(sinceWords("2026-12-28T02:45:00Z", now), "10:45 AM")
+  assert.equal(sinceWords("2026-12-27T16:00:00Z", now), "12:00 AM")
+  assert.equal(sinceWords("2026-12-27T15:59:00Z", now), "yesterday, 11:59 PM")
+  assert.equal(sinceWords("2026-12-22T02:45:00Z", now), "22 December")
+  // The same moment, read a minute before and after midnight.
+  assert.equal(fromWords("2026-12-28T01:07:00Z", new Date("2026-12-28T15:59:00Z")), "today, 9:07 AM")
+  assert.equal(fromWords("2026-12-28T01:07:00Z", new Date("2026-12-28T16:00:00Z")), "yesterday, 9:07 AM")
+})
+
 test("nothing, or no date, is an empty text", () => {
+  const now = new Date(SOS)
   for (const value of [null, undefined, "", "soon"]) {
     assert.deepEqual([dateTime(value), day(value), clock(value), when(value)], ["", "", "", ""])
+    assert.deepEqual([longDay(value), dayWords(value, now), fromWords(value, now), sinceWords(value, now)], ["", "", "", ""])
   }
 })

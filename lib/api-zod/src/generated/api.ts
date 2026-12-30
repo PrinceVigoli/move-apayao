@@ -835,6 +835,58 @@ export const ListAdminShiftChecksResponse = zod.object({
 
 
 /**
+ * Only counts and dates, for the first page and the numbers in the menu. A part that is null could not be checked just now. A part that is missing is not for this account: a municipal admin gets `applications`, `officePhone` and `emergencyPhones` of their own municipality and nothing else. SOS are not part of it, see `GET /admin/sos/active`.
+ * @summary What waits for the office (admin or municipal admin)
+ */
+export const GetAdminWaitsResponse = zod.object({
+  "checkedAt": zod.coerce.date(),
+  "municipality": zod.string().nullable().describe('The municipality of a municipal admin; null for the province.'),
+  "reports": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.'),
+  "fromPassengers": zod.number(),
+  "fromDrivers": zod.number().describe('Everybody who is no passenger.')
+}).nullish().describe('Reports from people that are open, without SOS.'),
+  "rides": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.'),
+  "oldest": zod.object({
+  "kind": zod.enum(['trip', 'walk_up', 'ejeep']),
+  "id": zod.number(),
+  "status": zod.string()
+}).nullable()
+}).describe('Trips, walk-ups and e-jeep trips that began more than 3 hours ago and that nobody ended.').nullish(),
+  "applications": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.')
+}).nullable().describe('Drivers who wait for a yes or a no.'),
+  "deletions": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.')
+}).nullish().describe('Requests to delete an account that are pending or being reviewed.'),
+  "feedback": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.'),
+  "fromPassengers": zod.number(),
+  "fromDrivers": zod.number().describe('Everybody who is no passenger.')
+}).nullish().describe('Messages about the app that are open.'),
+  "trackers": zod.object({
+  "count": zod.number(),
+  "oldestAt": zod.coerce.date().nullable().describe('When the one that waits longest began to wait; null when nothing waits.')
+}).nullish().describe('Tracker alerts that are still true and that nobody acknowledged.'),
+  "officePhone": zod.object({
+  "townsWithout": zod.array(zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')).describe('The municipalities whose drivers can\'t call an office, because neither their own nor the province\'s number is saved.')
+}).nullable(),
+  "emergencyPhones": zod.object({
+  "missing": zod.array(zod.object({
+  "kind": zod.enum(['police', 'rescue', 'hospital']),
+  "towns": zod.array(zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'))
+})).describe('The kinds of number that are neither saved for the province nor for all municipalities.')
+}).nullable()
+}).describe('A part that is null could not be checked. A part that is missing is not for this account.')
+
+
+/**
  * A provincial admin gets 8 items: the province first, then the towns in list order. A municipal admin gets 2: the province, whose number is used while theirs is empty, and their own town. An area without a number has `phone: null`. `canEdit` lists the areas the caller may change.
  * @summary The office phone numbers (admin or municipal admin)
  */
@@ -2771,7 +2823,8 @@ export const ForceCloseTripResponse = zod.object({
 
 
 /**
- * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ * Trips, walk-ups and e-jeep trips. `GET /admin/waits` counts the same ones as `rides`.
+ * @summary Rides that nobody ended, active for more than 3 hours (admin only)
  */
 export const ListStuckTripsResponse = zod.object({
   "trips": zod.array(zod.object({
@@ -2779,14 +2832,24 @@ export const ListStuckTripsResponse = zod.object({
   "status": zod.string(),
   "passengerId": zod.string().uuid(),
   "driverId": zod.string().uuid().nullable(),
-  "since": zod.coerce.date().describe('When the current stage of the trip began.')
+  "since": zod.coerce.date().describe('When the current stage of the trip began.'),
+  "driverName": zod.string().nullish().describe('Missing from an older server. Null when there is no driver, or a driver without a saved name.')
 })),
   "walkUps": zod.array(zod.object({
   "id": zod.number(),
   "status": zod.string(),
   "driverId": zod.string().uuid(),
-  "since": zod.coerce.date()
+  "since": zod.coerce.date(),
+  "driverName": zod.string().nullish().describe('Missing from an older server. Null when the driver has no saved name.')
 })),
+  "ejeepRuns": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string().describe('`boarding` or `on_route`.'),
+  "unitLabel": zod.string(),
+  "driverId": zod.string().uuid().nullable().describe('The driver who started the trip or, before it started, the driver of this e-jeep.'),
+  "driverName": zod.string().nullable(),
+  "since": zod.coerce.date().describe('When it left, or when it should have left while people still get in.')
+})).optional().describe('Missing from an older server, which never looked at the e-jeep trips.'),
   "stuckAfterMinutes": zod.number()
 })
 
@@ -7290,6 +7353,8 @@ export const listIncidentsQueryOffsetDefault = 0;
 
 export const ListIncidentsQueryParams = zod.object({
   "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).optional().describe('Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.'),
+  "status": zod.enum(['open', 'reviewing', 'resolved']).optional().describe('Only incidents with this status. An unknown status is 400.'),
+  "withoutSos": zod.coerce.boolean().optional().describe('`true` leaves out the SOS, which have a page of their own. Anything but `true` or `false` is 400.'),
   "limit": zod.coerce.number().default(listIncidentsQueryLimitDefault),
   "offset": zod.coerce.number().default(listIncidentsQueryOffsetDefault)
 })
@@ -8150,7 +8215,7 @@ export const listAccountDeletionRequestsQueryOffsetMin = 0;
 export const ListAccountDeletionRequestsQueryParams = zod.object({
   "limit": zod.coerce.number().min(1).max(listAccountDeletionRequestsQueryLimitMax).default(listAccountDeletionRequestsQueryLimitDefault),
   "offset": zod.coerce.number().min(listAccountDeletionRequestsQueryOffsetMin).default(listAccountDeletionRequestsQueryOffsetDefault),
-  "status": zod.enum(['pending', 'reviewing', 'completed']).optional()
+  "status": zod.enum(['open', 'pending', 'reviewing', 'completed']).optional().describe('`open` is everything that still has to be done (pending and reviewing), oldest first. The others are newest first.')
 })
 
 export const ListAccountDeletionRequestsResponse = zod.object({

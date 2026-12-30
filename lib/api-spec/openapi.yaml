@@ -67,6 +67,8 @@ tags:
       driver Full flag, admin route editing and the public service map.
   - name: map
     description: Route lines and live vehicles for the apps' own maps (release 2)
+  - name: waits
+    description: What waits for the office, only counts and dates
   - name: office-phone
     description: The MOVE office number drivers call from the app, one for the province and one per town
   - name: places
@@ -838,6 +840,31 @@ paths:
                 $ref: "#/components/schemas/AdminShiftChecksResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+
+  /admin/waits:
+    get:
+      operationId: getAdminWaits
+      tags: [waits]
+      summary: What waits for the office (admin or municipal admin)
+      description: >-
+        Only counts and dates, for the first page and the numbers in the menu.
+        A part that is null could not be checked just now. A part that is
+        missing is not for this account: a municipal admin gets
+        `applications`, `officePhone` and `emergencyPhones` of their own
+        municipality and nothing else. SOS are not part of it, see
+        `GET /admin/sos/active`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2613,11 +2640,14 @@ paths:
     get:
       operationId: listStuckTrips
       tags: [trips]
-      summary: Trips and walk-ups active for more than 3 hours (admin only)
+      summary: Rides that nobody ended, active for more than 3 hours (admin only)
+      description: >-
+        Trips, walk-ups and e-jeep trips. `GET /admin/waits` counts the same
+        ones as `rides`.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Possibly stuck work, oldest first
+          description: At most 200 of each kind, oldest first
           content:
             application/json:
               schema:
@@ -5956,6 +5986,19 @@ paths:
           description: Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.
           schema:
             $ref: "#/components/schemas/IncidentType"
+        - name: status
+          in: query
+          required: false
+          description: Only incidents with this status. An unknown status is 400.
+          schema:
+            type: string
+            enum: [open, reviewing, resolved]
+        - name: withoutSos
+          in: query
+          required: false
+          description: "`true` leaves out the SOS, which have a page of their own. Anything but `true` or `false` is 400."
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -6651,9 +6694,11 @@ paths:
             default: 0
         - name: status
           in: query
+          description: "`open` is everything that still has to be done (pending and reviewing), oldest first. The others are newest first."
           schema:
             type: string
             enum:
+              - open
               - pending
               - reviewing
               - completed
@@ -8392,6 +8437,126 @@ components:
       description: A municipality of Apayao (Part 14). The code is the display name.
       enum: [Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
 
+    WaitingCount:
+      type: object
+      properties:
+        count: { type: integer }
+        oldestAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the one that waits longest began to wait; null when nothing waits.
+      required: [count, oldestAt]
+
+    WaitingFromPeople:
+      type: object
+      properties:
+        count: { type: integer }
+        oldestAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the one that waits longest began to wait; null when nothing waits.
+        fromPassengers: { type: integer }
+        fromDrivers: { type: integer, description: Everybody who is no passenger. }
+      required: [count, oldestAt, fromPassengers, fromDrivers]
+
+    WaitingRides:
+      type: object
+      description: Trips, walk-ups and e-jeep trips that began more than 3 hours ago and that nobody ended.
+      properties:
+        count: { type: integer }
+        oldestAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the one that waits longest began to wait; null when nothing waits.
+        oldest:
+          type: object
+          nullable: true
+          properties:
+            kind: { type: string, enum: [trip, walk_up, ejeep] }
+            id: { type: integer }
+            status: { type: string }
+          required: [kind, id, status]
+      required: [count, oldestAt, oldest]
+
+    WaitingOfficePhone:
+      type: object
+      properties:
+        townsWithout:
+          type: array
+          description: The municipalities whose drivers can't call an office, because neither their own nor the province's number is saved.
+          items:
+            $ref: "#/components/schemas/Municipality"
+      required: [townsWithout]
+
+    WaitingEmergencyPhones:
+      type: object
+      properties:
+        missing:
+          type: array
+          description: The kinds of number that are neither saved for the province nor for all municipalities.
+          items:
+            type: object
+            properties:
+              kind:
+                $ref: "#/components/schemas/EmergencyPhoneKind"
+              towns:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Municipality"
+            required: [kind, towns]
+      required: [missing]
+
+    WaitsResponse:
+      type: object
+      description: A part that is null could not be checked. A part that is missing is not for this account.
+      properties:
+        checkedAt: { type: string, format: date-time }
+        municipality:
+          type: string
+          nullable: true
+          description: The municipality of a municipal admin; null for the province.
+        reports:
+          allOf:
+            - $ref: "#/components/schemas/WaitingFromPeople"
+          nullable: true
+          description: Reports from people that are open, without SOS.
+        rides:
+          allOf:
+            - $ref: "#/components/schemas/WaitingRides"
+          nullable: true
+        applications:
+          allOf:
+            - $ref: "#/components/schemas/WaitingCount"
+          nullable: true
+          description: Drivers who wait for a yes or a no.
+        deletions:
+          allOf:
+            - $ref: "#/components/schemas/WaitingCount"
+          nullable: true
+          description: Requests to delete an account that are pending or being reviewed.
+        feedback:
+          allOf:
+            - $ref: "#/components/schemas/WaitingFromPeople"
+          nullable: true
+          description: Messages about the app that are open.
+        trackers:
+          allOf:
+            - $ref: "#/components/schemas/WaitingCount"
+          nullable: true
+          description: Tracker alerts that are still true and that nobody acknowledged.
+        officePhone:
+          allOf:
+            - $ref: "#/components/schemas/WaitingOfficePhone"
+          nullable: true
+        emergencyPhones:
+          allOf:
+            - $ref: "#/components/schemas/WaitingEmergencyPhones"
+          nullable: true
+      required: [checkedAt, municipality, applications, officePhone, emergencyPhones]
+
     OfficePhoneArea:
       type: string
       description: Where an office number is for, the whole province or one Municipality.
@@ -9312,6 +9477,10 @@ components:
           type: string
           format: date-time
           description: When the current stage of the trip began.
+        driverName:
+          type: string
+          nullable: true
+          description: Missing from an older server. Null when there is no driver, or a driver without a saved name.
       required: [id, status, passengerId, driverId, since]
 
     StuckWalkUp:
@@ -9327,7 +9496,35 @@ components:
         since:
           type: string
           format: date-time
+        driverName:
+          type: string
+          nullable: true
+          description: Missing from an older server. Null when the driver has no saved name.
       required: [id, status, driverId, since]
+
+    StuckEjeepRun:
+      type: object
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          description: "`boarding` or `on_route`."
+        unitLabel:
+          type: string
+        driverId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The driver who started the trip or, before it started, the driver of this e-jeep.
+        driverName:
+          type: string
+          nullable: true
+        since:
+          type: string
+          format: date-time
+          description: When it left, or when it should have left while people still get in.
+      required: [id, status, unitLabel, driverId, driverName, since]
 
     StuckWorkResponse:
       type: object
@@ -9340,6 +9537,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StuckWalkUp"
+        ejeepRuns:
+          type: array
+          description: Missing from an older server, which never looked at the e-jeep trips.
+          items:
+            $ref: "#/components/schemas/StuckEjeepRun"
         stuckAfterMinutes:
           type: integer
       required: [trips, walkUps, stuckAfterMinutes]
