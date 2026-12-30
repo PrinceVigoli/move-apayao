@@ -54,6 +54,18 @@ describe("site copy", () => {
     );
   });
 
+  it("has a picture for shared links and a square icon for iPhones, in the sizes that the page names", () => {
+    const size = (file: string) => {
+      const png = readFileSync(new URL(`../../public/${file}`, import.meta.url));
+      return [png.readUInt32BE(16), png.readUInt32BE(20)];
+    };
+    const named = (part: string) => Number(html.match(new RegExp(`og:image:${part}" content="(\\d+)"`))?.[1]);
+    assert.deepEqual(html.match(/__SITE_URL__\/share\.png/g)?.length, 2);
+    assert.deepEqual(size("share.png"), [named("width"), named("height")]);
+    assert.match(html, /rel="apple-touch-icon" href="\/apple-touch-icon\.png"/);
+    assert.deepEqual(size("apple-touch-icon.png"), [180, 180]);
+  });
+
   it("does not call the service a pilot", () => {
     for (const text of [site, top, body, phone, html])
       assert.doesNotMatch(text, /pilot/i);

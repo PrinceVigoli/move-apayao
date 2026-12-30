@@ -95,6 +95,8 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     reason: () => all().find((el) => String(el.props.id).endsWith("-reason"))!.props.value,
     text: () => textOf(page.tree()),
     message: () => corner.tree(),
+    /** The buttons in the request of one person. */
+    buttons: (name: string) => elementsIn(request(name)).filter((el) => el.props.onClick !== undefined).map(textOf),
     names: () => all().filter((el) => el.type === "h3").map((el) => textOf(el).split(" · ")[0]),
     empty: () => all().find((el) => el.type === EmptyState)?.props.description,
     readAgain: () => happens(() => void client.invalidateQueries()),
@@ -160,6 +162,14 @@ test("a problem with one request never stands in the request of somebody else", 
   assert.deepEqual([page.problems(), page.names()], [[], ["Rosa Cruz", "Joel Malana"]], "it is still open")
   assert.equal(page.message(), "Marked as reviewing: The request of Joel Malana stands under “Reviewing” now.")
   assert.match(page.text(), /This removes for good/, "her request is still open")
+})
+
+test('"Mark as reviewing" stands only in a request that nobody has taken yet', async (t) => {
+  const page = await openPage(t)
+  assert.deepEqual(page.buttons("Joel Malana"), ["Mark as reviewing", "Review permanent deletion"])
+  await page.press("Mark as reviewing", "Joel Malana")
+  assert.deepEqual(page.buttons("Joel Malana"), ["Review permanent deletion"])
+  assert.deepEqual(page.buttons("Rosa Cruz"), ["Mark as reviewing", "Review permanent deletion"])
 })
 
 test("somebody else was faster: the page says where the request is now", async (t) => {

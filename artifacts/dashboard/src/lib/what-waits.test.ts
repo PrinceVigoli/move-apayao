@@ -352,10 +352,20 @@ test("what could not be checked is one line, never a 0 and never 'nothing waits'
   })
   assert.deepEqual(read(toDo).slice(0, 2), [
     "red | 2 reports from passengers are open | The oldest is from today, 9:07 AM. | Read /incidents?status=open",
-    "yellow | Could not check: office phone, rides and new drivers. | ask waits",
+    "yellow | Could not check: rides, new drivers and emergency numbers. | ask waits",
   ])
   assert.deepEqual([toDo.nothing, toDo.allClear], [["SOS", "trackers"], false])
   assert.equal(only({ trackers: null }), "yellow | Could not check: trackers. | ask waits")
+})
+
+test("the two kinds of phone number have one name, but only when both could not be checked", () => {
+  const unchecked = (parts: Partial<WaitsResponse>) => read(list({ ...DRAWN, ...parts })).filter((line) => line.includes("Could not"))
+  assert.deepEqual(unchecked({ officePhone: null, emergencyPhones: null }), ["yellow | Could not check: office phone. | ask waits"])
+  assert.deepEqual(unchecked({ emergencyPhones: null }), ["yellow | Could not check: emergency numbers. | ask waits"])
+  // The office number is missing: that line stays true, and the one that was not checked is named beside it.
+  const missing = read(list({ officePhone: { townsWithout: ["Luna"] }, emergencyPhones: null }))
+  assert.equal(missing.length, 2)
+  assert.match(missing.join("\n"), /Could not check: emergency numbers\./)
 })
 
 test("an old answer keeps its lines, and nothing in it is called empty", () => {

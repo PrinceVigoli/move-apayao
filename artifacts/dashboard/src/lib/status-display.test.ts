@@ -39,6 +39,11 @@ test("every API status value has a label and tone", () => {
   }
 })
 
+test("a ride that goes on is blue, as each step before it, and not in the colour of the brand", () => {
+  for (const status of ["matched", "accepted", "arrived", "in_progress", "completing"])
+    assert.equal(statusDisplay("trip", status).tone, "info", status)
+})
+
 test("shift-check labels stay the neutral Part 15 wording", () => {
   for (const [status, label] of Object.entries(SHIFT_STATUS_LABEL)) {
     assert.equal(statusDisplay("shiftCheck", status).label, label)

@@ -441,14 +441,16 @@ export function toDoList(input: WhatWaits): ToDo {
 }
 
 /**
- * Both kinds of phone number stand on the page "Office phone", so they have one
- * name: not checked is it when `some` of the two could not be checked, empty
- * only when `both` were checked and no number is missing.
+ * Both kinds of phone number stand on the page "Office phone", so together they
+ * have one name. Empty is that page only when no number of both kinds is
+ * missing. Not checked can be the emergency numbers alone: they are named then,
+ * because the line about the office number is true.
  */
 function onePage(names: readonly string[], when: "some" | "both"): string[] {
-  const phones = ["office phone", "emergency numbers"].filter((name) => names.includes(name)).length
+  const has = (name: string) => names.includes(name)
   const rest = names.filter((name) => name !== "office phone" && name !== "emergency numbers")
-  return phones >= (when === "both" ? 2 : 1) ? ["office phone", ...rest] : rest
+  if (has("office phone") && (when === "some" || has("emergency numbers"))) return ["office phone", ...rest]
+  return when === "some" ? [...names] : rest
 }
 
 /** "Updated a moment ago", "Updated 3 minutes ago" */

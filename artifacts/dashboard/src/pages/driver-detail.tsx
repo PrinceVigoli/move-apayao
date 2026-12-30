@@ -313,7 +313,10 @@ export default function DriverDetail() {
                         )}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{dateTime(trip.createdAt)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{trip.fareAmount != null ? formatPHP(trip.fareAmount) : "—"}</TableCell>
+                      {/* The server keeps the estimate of a cancelled ride, but nobody has paid it. */}
+                      <TableCell className="text-right tabular-nums">
+                        {trip.status !== "cancelled" && trip.fareAmount != null ? formatPHP(trip.fareAmount) : "—"}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {trip.travelledKm != null
                           ? `${trip.travelledKm.toFixed(1)} km`

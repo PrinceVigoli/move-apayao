@@ -9,11 +9,12 @@ const click = (href: string, extra: Partial<Parameters<typeof isInAppPageChange>
 test("a plain click on another dashboard page asks first", () => {
   assert.equal(click("/drivers"), true)
   assert.equal(click("https://admin.example.test/"), true)
-  assert.equal(click("/loops?tab=2"), true)
 })
 
 test("same page, new tab, other sites and downloads do not", () => {
   assert.equal(click("/loops"), false)
+  // "/office-phone?show=emergency" from the first page's list: the page stays open with what is typed.
+  assert.equal(click("/loops?tab=2"), false)
   assert.equal(click("/loops#stops"), false)
   assert.equal(click("/drivers", { target: "_blank" }), false)
   assert.equal(click("/drivers", { modifier: true }), false)

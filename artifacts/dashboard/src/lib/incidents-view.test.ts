@@ -103,8 +103,8 @@ test("with a status chosen the line only counts, for one, for several and for mo
   assert.equal(reportCountText(resolved(100), province, "resolved"), "The latest 100 reports")
 })
 
-test("the line under the list says how many there are, and when there can be more", () => {
-  assert.equal(showingText(1, 1, province), "Showing 1 report.")
+test("the line under the list says which type is chosen and when there can be more, and does not repeat the number above it", () => {
+  assert.deepEqual([showingText(1, 1, province), showingText(99, 99, province), showingText(3, 40, town)], [null, null, null])
   assert.equal(showingText(3, 3, incidentsViewFor("admin", "fleet_issue")), "Showing 3 reports of type vehicle problem.")
   assert.equal(
     showingText(100, 100, province),
@@ -116,6 +116,6 @@ test("the line under the list says how many there are, and when there can be mor
     "a type is chosen already",
   )
   // The status that a town chooses is looked for on the page only.
-  assert.deepEqual([showingText(3, 40, town), showingText(3, 100, town)], ["Showing 3 SOS.", "Showing 3 of the latest 100 SOS."])
+  assert.equal(showingText(3, 100, town), "Showing 3 of the latest 100 SOS.")
   assert.equal(showingText(0, 100, town), null)
 })

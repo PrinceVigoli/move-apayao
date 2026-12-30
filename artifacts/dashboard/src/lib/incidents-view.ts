@@ -67,7 +67,7 @@ export function incidentsViewFor(
     : {
         ...common,
         title: "Reports from people",
-        description: "Accidents, floods, vehicle problems and messages from a chat, sent by drivers and passengers.",
+        description: "Accidents, floods, vehicle problems, safety reports and messages from a chat, sent by drivers and passengers.",
         noun: "reports",
         emptyText: "No reports yet",
         statusLabels: { open: "Open", reviewing: "Reviewing", resolved: "Resolved" },
@@ -122,9 +122,12 @@ export function reportCountText(
   return `${open || "None"} ${onlySos ? "still open" : "open"} in the latest ${reports.length}`
 }
 
-/** Under the list: "Showing 3 reports of type flood.", or how many of the latest 100 when there can be more. */
+/**
+ * Under the list: "Showing 3 reports of type flood.", or how many of the latest
+ * 100 when there can be more. Otherwise nothing: the number stands above the list.
+ */
 export function showingText(shown: number, loaded: number, view: IncidentsView): string | null {
-  if (shown === 0) return null
+  if (shown === 0 || (loaded < REPORTS_AT_ONCE && (view.type === null || view.type === "sos"))) return null
   const latest = `the latest ${counted(REPORTS_AT_ONCE, view)}`
   const what =
     loaded < REPORTS_AT_ONCE ? counted(shown, view) : shown === loaded ? latest : `${shown} of ${latest}`

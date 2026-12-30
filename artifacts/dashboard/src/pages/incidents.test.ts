@@ -92,7 +92,7 @@ test("the first page leads to exactly the open reports, and one sentence says ho
   assert.match(text, /\|Reports\|1 report\|Choose "Reviewing" when you start with a report and "Resolved" when it is done\.\|/)
   assert.match(text, /\|Flood\|/)
   assert.doesNotMatch(text, /\|Accident\||\|SOS\||looks only/, "also when an older server does not know the filter")
-  assert.match(text, /\|Showing 1 report\.\|/)
+  assert.doesNotMatch(text, /Showing/, "the number stands above the list already")
 })
 
 test("all reports are those of people; the SOS stand under 'SOS history', for the province as for a town", async (t) => {

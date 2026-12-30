@@ -397,8 +397,8 @@ export default function Drivers() {
           {applicationState === "failed" && (
             <ErrorState
               compact
-              title="It is not known who is waiting for approval"
-              message="The driver applications could not be loaded. The page keeps trying."
+              title="The new drivers could not be loaded"
+              message="The page keeps trying."
               onRetry={() => applicationList.refetch()}
               retrying={applicationList.isFetching}
             />
@@ -473,8 +473,8 @@ export default function Drivers() {
                       title={drivers.length === 0 ? "No approved drivers yet" : "No drivers match"}
                       description={
                         drivers.length === 0
-                          ? "Approved applicants appear here."
-                          : "Try another search term or municipality. A driver whose access was revoked stands under New drivers."
+                          ? "Drivers appear here after your yes."
+                          : `Try another search term${provincial ? " or municipality" : ""}. A driver whose access was revoked stands under New drivers: choose "Access revoked" there.`
                       }
                       action={
                         q ? (
@@ -608,7 +608,7 @@ export default function Drivers() {
                 <SelectTrigger
                   id={STATUS_FILTER_ID}
                   className="h-11 w-full sm:h-10 sm:w-52"
-                  aria-label="Filter by application status"
+                  aria-label="Filter new drivers by status"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -617,7 +617,7 @@ export default function Drivers() {
                   <SelectItem value="approved">Approved</SelectItem>
                   <SelectItem value="rejected">Rejected</SelectItem>
                   <SelectItem value="revoked">Access revoked</SelectItem>
-                  <SelectItem value="all">All applications</SelectItem>
+                  <SelectItem value="all">All</SelectItem>
                 </SelectContent>
               </Select>
             </>
@@ -625,11 +625,11 @@ export default function Drivers() {
         >
           {applicationState !== "failed" && <NotUpToDate query={applicationList} className="m-4" />}
           {applicationState === "loading" ? (
-            <LoadingState label="Loading driver applications" rows={3} className="p-4" />
+            <LoadingState label="Loading the new drivers" rows={3} className="p-4" />
           ) : applicationState === "failed" ? (
             <ErrorState
               className="m-4"
-              title="Driver applications could not be loaded"
+              title="The new drivers could not be loaded"
               message="The page keeps trying."
               onRetry={() => applicationList.refetch()}
               retrying={applicationList.isFetching}
@@ -637,15 +637,13 @@ export default function Drivers() {
           ) : filteredApplications.length === 0 ? (
             <EmptyState
               icon={applications.length === 0 ? ClipboardCheck : ListX}
-              title={showsAllWaiting ? `Nobody${fromTown} waits for your yes` : "No applications found"}
+              title={showsAllWaiting ? `Nobody${fromTown} waits for your yes` : "Nobody found"}
               description={
                 hiddenByTown > 0
                   ? `${hiddenByTown} ${hiddenByTown === 1 ? "other waits" : "others wait"} for your yes.`
-                  : applications.length === 0
-                    ? "New driver applications will appear here."
-                    : showsAllWaiting
-                      ? "Somebody may have checked them a moment ago."
-                      : `Try another status${provincial ? ", search term or municipality" : " or search term"}.`
+                  : applications.length === 0 || showsAllWaiting
+                    ? "New drivers appear here when they have signed up."
+                    : `Try another status${provincial ? ", search term or municipality" : " or search term"}.`
               }
               action={
                 applications.length > 0 && (q || applicationFilter !== "all") ? (
@@ -660,8 +658,8 @@ export default function Drivers() {
                       : applicationFilter === "all"
                         ? "Clear search"
                         : q
-                          ? "Search all applications"
-                          : "Show all applications"}
+                          ? "Search all"
+                          : "Show all"}
                   </Button>
                 ) : undefined
               }

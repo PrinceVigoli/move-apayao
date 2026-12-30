@@ -44,7 +44,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   "/sos": "Every SOS that is not closed yet. Take it here and call the driver.",
   "/fleet": "Where every driver is now, and who is free, on a ride or offline.",
   "/trips": "The rides that passengers order, and why some were cancelled.",
-  "/incidents": "Accidents, floods, vehicle problems and messages from a chat, sent by drivers and passengers.",
+  "/incidents": "Accidents, floods, vehicle problems, safety reports and messages from a chat, sent by drivers and passengers.",
   "/drivers": "The drivers, new drivers who wait for your yes, and everybody else who has an account.",
   "/loops": "The trips of the e-jeep for each day, and its stops.",
   "/etrike-routes": "The routes of the e-trikes with their stops, drivers and waiting passengers.",

@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement, useState, type ReactNode, type RefObject } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useToast } from "../hooks/use-toast"
 import type { ApprovalRequest } from "./driver-approval-dialog"
 
 const PAPERS: ApprovalRequest["papers"] = {
@@ -62,8 +63,10 @@ async function open(t: TestContext, { approval, button, papers }: Decision, answ
   const town = { userId: "d1", name: "Nestor Balao", current: "Luna" }
   const opener: RefObject<{ isConnected: boolean; focus: () => void } | null> = { current: null }
   let inMenu: number | undefined
+  let corner: ReactNode
   const window = await run(
     () => {
+      corner = useToast().toasts[0]?.description
       useWaitsFeed(true, "/drivers")
       inMenu = useWaiting("/drivers")?.count
       const [isOpen, setOpen] = useState(true)
@@ -92,6 +95,8 @@ async function open(t: TestContext, { approval, button, papers }: Decision, answ
     opener,
     parts,
     inMenu: () => inMenu,
+    /** The message at the edge of the page. */
+    corner: () => corner,
     decide: async () => {
       if (!approval) await fill("onValueChange", "Flora")
       else if (approval[1] !== "approved") await fill("onChange", { target: { value: "The licence is not readable." } })
@@ -134,7 +139,18 @@ test("after the window the keyboard is on the button that opened it, or on the p
   }
 })
 
-test("before somebody says yes the window shows the papers, and names what is missing", async (t) => {
+test("who writes a reason knows before and after that the driver reads it", async (t) => {
+  for (const decision of DECISIONS.slice(1, 3)) {
+    const window = await open(t, decision)
+    const field = window.parts().find((el) => el.props.id === "review-reason")!
+    assert.equal(field.props.placeholder, "Write a clear reason. The driver gets it by email and reads it in the app.")
+    await window.decide()
+    assert.equal(window.corner(), "The driver gets your reason by email and reads it in the app.")
+    t.mock.restoreAll()
+  }
+})
+
+test("before a yes or a no the window shows the papers, and names what is missing", async (t) => {
   const { Papers } = await import("./driver-approval-dialog")
   const { AlertDialogDescription } = await import("./ui/alert-dialog")
   const shown = async (decision: Decision) => {
@@ -154,10 +170,11 @@ test("before somebody says yes the window shows the papers, and names what is mi
     return cells.map(textOf).join(" | ")
   }
   const yes: Decision = { approval: ["pending", "approved"], button: "Approve driver", papers: PAPERS }
-  assert.equal(
-    await shown(yes),
-    "Vehicle | Green C-trike, 3 seats | Plate number | CT-131 | Licence number | B02-26-00131 | Phone | 0917 000 1131 | Municipality | Flora",
-  )
+  const papers =
+    "Vehicle | Green C-trike, 3 seats | Plate number | CT-131 | Licence number | B02-26-00131 | Phone | 0917 000 1131 | Municipality | Flora"
+  assert.equal(await shown(yes), papers)
+  // The reason for a no is often a paper: the wrong plate, a licence that is missing.
+  assert.equal(await shown({ ...yes, approval: ["pending", "rejected"] }), papers)
   assert.equal(
     await shown({
       ...yes,
@@ -172,7 +189,7 @@ test("before somebody says yes the window shows the papers, and names what is mi
     }),
     "Vehicle | Habal-habal, 1 seat | Plate number | Not provided | Licence number | Not provided | Phone | Not provided | Municipality | Not provided",
   )
-  // The page of the driver shows them already, and a no needs a reason instead.
+  // The page of the driver shows them already, and access is taken away for what somebody did.
   assert.equal(await shown({ ...yes, papers: undefined }), null)
-  assert.equal(await shown({ ...yes, approval: ["pending", "rejected"] }), null)
+  assert.equal(await shown({ ...yes, approval: ["approved", "revoked"] }), null)
 })

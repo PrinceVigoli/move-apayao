@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { Link, Route, Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import type { AdminDriverDetail, DriverApplication } from "@workspace/api-client-react"
+import type { AdminDriverDetail, AdminDriverTrip, DriverApplication } from "@workspace/api-client-react"
 import { LoadingState } from "../components/query-state"
 import { SearchInput } from "../components/search-input"
 import { Select } from "../components/ui/select"
@@ -95,6 +95,7 @@ async function open(
   pattern: string,
   { applications = APPLICATIONS, user = office, inMenu, isSlow, serverTime = at }: Options,
   driver?: Partial<AdminDriverDetail>,
+  trips: Partial<AdminDriverTrip>[] = [],
 ) {
   const forEver = new Promise<void>(() => {})
   const server = { isAway: false, applications, reading: isSlow ? forEver : Promise.resolve() }
@@ -108,7 +109,7 @@ async function open(
       await server.reading
       return Response.json({ applications: server.applications, counts: {} })
     }
-    return Response.json({ driver, ratings: { average: null, count: 0, byStars: {}, tags: [] }, trips: [] })
+    return Response.json({ driver, ratings: { average: null, count: 0, byStars: {}, tags: [] }, trips })
   })
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -206,7 +207,7 @@ async function openDrivers(t: TestContext, address: string, options: Options = {
   const select = (name: string) =>
     parts().find((el) => el.type === Select && elementsIn(el).some((one) => one.props["aria-label"] === name))
       ?.props as Field | undefined
-  const status = () => select("Filter by application status")!
+  const status = () => select("Filter new drivers by status")!
   const list = () => parts().find((el) => el.type === NewDrivers)?.props as Parameters<typeof NewDrivers>[0] | undefined
   const press = (words: string) => {
     const button = parts().find((el) => el.props.onClick !== undefined && (el.props.label ?? textOf(el)) === words)!
@@ -356,14 +357,14 @@ test("a press on a line opens the window for this person, with the papers; only 
 
 test("nobody waits: the page says so, for the chosen town too, and offers the others", async (t) => {
   const page = await openDrivers(t, NEW_DRIVERS, { applications: APPLICATIONS.slice(3) })
-  const again = "Somebody may have checked them a moment ago."
-  assert.deepEqual(page.empty(), ["Nobody waits for your yes", again])
+  const later = "New drivers appear here when they have signed up."
+  assert.deepEqual(page.empty(), ["Nobody waits for your yes", later])
   assert.doesNotMatch(page.words(), /waited longest/)
   await page.chooseTown("Luna")
-  assert.deepEqual(page.empty(), ["Nobody from Luna waits for your yes", again])
-  await page.press("Show all applications")
+  assert.deepEqual(page.empty(), ["Nobody from Luna waits for your yes", later])
+  await page.press("Show all")
   assert.deepEqual(page.shown(), ["Romy Ventura", "Wilma Accad"])
-  assert.deepEqual(page.focused, ["Filter by application status"], "the pressed button is gone")
+  assert.deepEqual(page.focused, ["Filter new drivers by status"], "the pressed button is gone")
 })
 
 test("nobody from the chosen town waits, but others do: the page says how many, and leads to them", async (t) => {
@@ -378,15 +379,20 @@ test("nobody from the chosen town waits, but others do: the page says how many, 
   await one.chooseTown("none")
   assert.deepEqual(one.empty(), ["Nobody without a municipality waits for your yes", "1 other waits for your yes."])
   await one.type("nestor")
-  assert.deepEqual(one.empty(), ["No applications found", "Try another status, search term or municipality."])
+  assert.deepEqual(one.empty(), ["Nobody found", "Try another status, search term or municipality."])
 })
 
-test("there was never an application: nobody can have checked one a moment ago", async (t) => {
+test("nobody has ever signed up: the page says when somebody appears", async (t) => {
   const page = await openDrivers(t, NEW_DRIVERS, { applications: [] })
-  assert.deepEqual(page.empty(), ["Nobody waits for your yes", "New driver applications will appear here."])
+  assert.deepEqual(page.empty(), ["Nobody waits for your yes", "New drivers appear here when they have signed up."])
   const town = await openDrivers(t, NEW_DRIVERS, { user: luna, applications: APPLICATIONS.slice(0, 1) })
   await town.type("somebody else")
-  assert.deepEqual(town.empty(), ["No applications found", "Try another status or search term."])
+  assert.deepEqual(town.empty(), ["Nobody found", "Try another status or search term."])
+  await town.go(DRIVERS)
+  assert.deepEqual(town.empty(), [
+    "No drivers match",
+    'Try another search term. A driver whose access was revoked stands under New drivers: choose "Access revoked" there.',
+  ])
 })
 
 test("the menu knows of a new driver first: both tabs believe it, and the list is read again at once", async (t) => {
@@ -414,21 +420,18 @@ test("a chosen town or status hides somebody: that is no difference to the numbe
   assert.deepEqual([page.isLoading(), page.empty()[1]], [false, "3 others wait for your yes."])
   await page.chooseStatus("rejected")
   await page.menuSays(3)
-  assert.deepEqual([page.isLoading(), page.empty()[0]], [false, "No applications found"])
+  assert.deepEqual([page.isLoading(), page.empty()[0]], [false, "Nobody found"])
 })
 
 test("the list can't be read while the menu says that somebody waits: one red box, and nobody reads that it is nobody", async (t) => {
-  for (const [address, says] of [
-    [NEW_DRIVERS, "Driver applications could not be loaded"],
-    [DRIVERS, "It is not known who is waiting for approval"],
-  ] as const) {
+  for (const address of [NEW_DRIVERS, DRIVERS]) {
     const page = await openDrivers(t, address, { applications: APPLICATIONS.slice(3), inMenu: 0 })
     page.server.reading = Promise.reject(new Error("no"))
     page.server.reading.catch(() => {})
     await page.menuSays(2)
     assert.deepEqual(
       page.troubles().map(([title]) => title),
-      [says],
+      ["The new drivers could not be loaded"],
     )
     assert.doesNotMatch(page.words(), /Nobody waits/)
     if (address === DRIVERS) assert.equal(page.box()?.[0], "2 new drivers wait for your yes")
@@ -446,11 +449,11 @@ test("somebody whose access was revoked is found from the list of drivers, witho
   await page.type("romy")
   assert.deepEqual(page.empty(), [
     "No drivers match",
-    "Try another search term or municipality. A driver whose access was revoked stands under New drivers.",
+    'Try another search term or municipality. A driver whose access was revoked stands under New drivers: choose "Access revoked" there.',
   ])
   await page.go(NEW_DRIVERS)
-  assert.equal(page.empty()[0], "No applications found")
-  await page.press("Search all applications")
+  assert.equal(page.empty()[0], "Nobody found")
+  await page.press("Search all")
   assert.deepEqual([page.typed(), page.shown()], ["romy", ["Romy Ventura"]])
 
   await page.type("somebody else")
@@ -460,7 +463,7 @@ test("somebody whose access was revoked is found from the list of drivers, witho
   await page.type("somebody else")
   await page.press("Clear search")
   assert.equal(page.typed(), "")
-  assert.deepEqual(page.focused, ["Filter by application status", "Search new drivers", "Search drivers"])
+  assert.deepEqual(page.focused, ["Filter new drivers by status", "Search new drivers", "Search drivers"])
 })
 
 test("the box is there at once with the number of the menu, while the list is still on its way", async (t) => {
@@ -476,14 +479,14 @@ for (const { tab, address, stays, later, failed } of [
     address: DRIVERS,
     stays: ["0917 000 1109", "1 approved driver.", "3 new drivers wait for your yes"],
     later: "10m ago",
-    failed: ["It is not known who is waiting for approval", "The approved drivers could not be loaded"],
+    failed: ["The new drivers could not be loaded", "The approved drivers could not be loaded"],
   },
   {
     tab: "New drivers",
     address: NEW_DRIVERS,
     stays: ["Nestor Balao", "Waiting since"],
     later: "",
-    failed: ["Driver applications could not be loaded"],
+    failed: ["The new drivers could not be loaded"],
   },
 ]) {
   test(`the internet goes away on the tab ${tab}: the list stays and says how old it is; without a list nothing is made up`, async (t) => {
@@ -524,6 +527,21 @@ test("on a phone everything to press is 44 px high, in both lists", async (t) =>
       address,
     )
   }
+})
+
+test("nobody has paid for a cancelled ride: its fare is empty on the page of its driver too, as on Rides", async (t) => {
+  const { default: DriverDetail } = await import("./driver-detail")
+  const driver = { ...application("wilma", "Luna", at, { approvalStatus: "approved" }), role: "driver", municipality: "Luna" }
+  const page = await open(t, () => DriverDetail(), "/drivers/wilma", "/drivers/:id", {}, driver, [
+    { id: 412, createdAt: at, status: "completed", fareAmount: 45 },
+    { id: 411, createdAt: at, status: "cancelled", fareAmount: 45, cancelledByRole: "passenger" },
+    { id: 410, createdAt: at, status: "completed" },
+  ])
+  const rows = page.html().split(/>#(?=\d+<)/).slice(1)
+  assert.deepEqual(
+    rows.map((row) => /<td[^>]*text-right[^>]*>([^<]*)</.exec(row)?.[1]),
+    ["₱45.00", "—", "—"],
+  )
 })
 
 test("the page of a driver says who still waits, and leads back to New drivers until somebody said yes", async (t) => {

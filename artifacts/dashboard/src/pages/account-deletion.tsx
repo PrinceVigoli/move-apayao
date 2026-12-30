@@ -345,14 +345,16 @@ export default function AccountDeletion() {
 
                       {item.status !== "completed" && (
                         <div className="flex flex-wrap gap-2">
-                          <Button
-                            disabled={mutation.isPending}
-                            variant="outline"
-                            className="h-11 sm:h-10"
-                            onClick={() => act(item, "review")}
-                          >
-                            Mark as reviewing
-                          </Button>
+                          {item.status === "pending" && (
+                            <Button
+                              disabled={mutation.isPending}
+                              variant="outline"
+                              className="h-11 sm:h-10"
+                              onClick={() => act(item, "review")}
+                            >
+                              Mark as reviewing
+                            </Button>
+                          )}
                           <Button
                             disabled={mutation.isPending}
                             variant="destructive"

@@ -167,7 +167,7 @@ export function DriverApprovalDialog({
           description:
             status === "approved"
               ? "The applicant can now sign in as a driver."
-              : "The audit logs show who did this and why.",
+              : "The driver gets your reason by email and reads it in the app.",
         })
         onClose()
         // Nobody waits for these: on a slow line the window would stay open
@@ -220,10 +220,10 @@ export function DriverApprovalDialog({
                 {status === "approved"
                   ? `${name ?? "This applicant"} can then work as a driver. They must sign in again.`
                   : status === "revoked"
-                    ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
+                    ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a ride or an e-jeep trip.`
                     : `${name ?? "This applicant"} will not become a driver.`}
               </p>
-              {status === "approved" && shown?.papers && <Papers papers={shown.papers} />}
+              {status !== "revoked" && shown?.papers && <Papers papers={shown.papers} />}
             </div>
           </AlertDialogDescription>
           {status && status !== "approved" && (
@@ -235,7 +235,7 @@ export function DriverApprovalDialog({
                 id="review-reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value.slice(0, 500))}
-                placeholder="Write a clear reason. It is kept in the audit logs."
+                placeholder="Write a clear reason. The driver gets it by email and reads it in the app."
                 className="min-h-24 resize-none"
                 aria-describedby="review-reason-help"
                 disabled={pending}

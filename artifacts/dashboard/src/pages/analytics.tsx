@@ -148,7 +148,7 @@ export default function Analytics() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `move-apayao-analytics_${startDate}_to_${endDate}.csv`
+    a.download = `move-apayao-statistics_${startDate}_to_${endDate}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
