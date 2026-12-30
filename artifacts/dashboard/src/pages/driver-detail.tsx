@@ -9,6 +9,7 @@ import { Ban, Check, MapPinned, Route, Star, UserX, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
+import { PEOPLE } from "@/components/people-tabs"
 import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
@@ -26,7 +27,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DriverEarningsTab } from "@/components/driver-earnings-tab"
-import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
+import { ApprovalBadge, DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
@@ -96,7 +97,7 @@ export default function DriverDetail() {
   const closeApproval = useCallback(() => setApproval(null), [])
   const closeMunicipality = useCallback(() => setMunicipalityEdit(null), [])
 
-  const back = { href: "/drivers", label: "Drivers" }
+  const back = data && data.driver.approvalStatus !== "approved" ? PEOPLE.newDrivers : PEOPLE.drivers
 
   if (isLoading) {
     return (
@@ -153,7 +154,7 @@ export default function DriverDetail() {
         icon={navIcon("/drivers")}
         back={back}
         meta={[
-          <StatusBadge key="approval" domain="application" status={driver.approvalStatus} />,
+          <ApprovalBadge key="approval" status={driver.approvalStatus} />,
           <ToneBadge key="class" tone="neutral">{SERVICE_CLASS_LABEL[driver.serviceClass] ?? driver.serviceClass}</ToneBadge>,
           <span key="town" className="inline-flex items-center gap-1">
             <MapPinned className="h-3.5 w-3.5" aria-hidden="true" />

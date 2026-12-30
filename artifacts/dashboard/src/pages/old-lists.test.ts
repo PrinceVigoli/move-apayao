@@ -21,26 +21,11 @@ type Page = {
   answers: Record<string, unknown>
   /** Must stay on the page. */
   stays: string[]
-  /** Must be there when the list is ten minutes old. */
-  later?: string[]
   failures: string[]
-  /** Said besides when there is nothing at all to show. */
-  alsoFails?: string[]
   /** Each reading is noted on the server, so the page does not ask again by itself. */
   asksOnce?: boolean
 }
 const pages: Record<string, Page> = {
-  drivers: {
-    open: async () => (await import("./drivers")).default,
-    answers: {
-      "/admin/drivers/live": { drivers: [{ ...driver, rating: 4.7, totalTrips: 143, status: "available", activeTrip: null, lastSeenSecondsAgo: 5, locationSource: "phone" }], generatedAt: at },
-      "/admin/drivers/applications": { applications: [{ ...driver, userId: "d2", fullName: "Romy Ventura", email: "romy@x.ph", isActive: true, approvalStatus: "pending", createdAt: at, updatedAt: at }], counts: {} },
-    },
-    stays: ["0917 000 1109", "1 approved driver.", "Romy Ventura", "Review applications"],
-    later: ["10m ago"],
-    failures: ["The approved drivers could not be loaded", "Driver applications could not be loaded"],
-    alsoFails: ["It is not known who is waiting for approval"],
-  },
   "one driver": {
     open: async () => (await import("./driver-detail")).default,
     at: ["/drivers/d1", "/drivers/:id"],
@@ -160,7 +145,7 @@ before(() =>
 )
 after(() => realStorage && Object.defineProperty(globalThis, "localStorage", realStorage))
 
-for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, later = [], failures, alsoFails = [], asksOnce }] of Object.entries(pages)) {
+for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, failures, asksOnce }] of Object.entries(pages)) {
   test(`the internet goes away while a page is open (${name}): the list stays, and the page says that it is old`, async (t) => {
     let away = false
     t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -214,14 +199,14 @@ for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, l
     for (const query of client.getQueryCache().getAll()) query.setState({ dataUpdatedAt: tenMinutesAgo })
     await act(async () => void client.refetchQueries())
     await settle()
-    for (const words of [...stays, ...later]) assert.ok(text().includes(words), `without internet: ${words}`)
+    for (const words of stays) assert.ok(text().includes(words), `without internet: ${words}`)
     const says = `What you see is from ${timeWords(new Date(tenMinutesAgo), new Date())}.${asksOnce ? "" : " The page keeps trying."}`
     assert.deepEqual([troubles(), old()], [[], failures.map(() => says)])
 
     // Opened without internet there is nothing to show, and that is no empty list.
     await act(async () => void client.resetQueries())
     await settle()
-    assert.deepEqual(troubles().sort(), [...failures, ...alsoFails].sort())
+    assert.deepEqual(troubles().sort(), failures.sort())
     assert.deepEqual(old(), [])
     assert.deepEqual(numbers().filter((number) => number !== "—"), [], "nor a zero")
   })

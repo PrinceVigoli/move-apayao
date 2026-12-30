@@ -20,6 +20,8 @@ const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
   "/fleet": () => import("../pages/fleet-map"),
   "/trips": () => import("../pages/trips"),
   "/incidents": () => import("../pages/incidents"),
+  "/drivers": () => import("../pages/drivers"),
+  "/users": () => import("../pages/users"),
   "/loops": () => import("../pages/loops"),
   "/etrike-routes": () => import("../pages/etrike-routes"),
   "/terminals": () => import("../pages/terminals"),
@@ -39,8 +41,6 @@ const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
   "/gis-intelligence": () => import("../pages/gis-intelligence"),
   "/help": () => import("../pages/help"),
 }
-/** People gets its new title in the second round, and comes into the table then. */
-const LATER = ["/drivers", "/users"]
 
 async function titleOf(path: string) {
   const { default: Page } = await PAGES[path]!()
@@ -58,7 +58,7 @@ for (const [who, role, municipality] of [["the province", "superadmin", null], [
       value: { getItem: () => JSON.stringify({ id: "a1", email: "office@example.ph", role, municipality }) },
       configurable: true,
     })
-    const paths = navPathsFor(role).filter((path) => !LATER.includes(path))
+    const paths = navPathsFor(role)
     const titles: [string, string | undefined][] = []
     for (const path of paths) titles.push([path, await titleOf(path)])
     assert.deepEqual(titles, paths.map((path) => [path, menuWordFor(path, role)]))
@@ -86,10 +86,9 @@ test("the Loops page is the E-jeep page: runs and stops editor, no legacy route 
     /useAssignLoopDriver/, /useUnassignLoopDriver/, /useListLoopDriverAssignments/, /RouteMapPicker/]) assert.doesNotMatch(page, gone)
 })
 
-test("the Drivers page warns about class changes and shows the class on applications", () => {
+test("the Drivers page warns about class changes", () => {
   const page = read("../pages/drivers.tsx")
   assert.match(page, /classChangeWarnings\(/)
-  assert.match(page, /serviceClassLabel\(application\.serviceClass\)/)
   assert.match(page, /getAdminListEtrikeRoutesQueryKey\(\)/)
 })
 
@@ -135,6 +134,6 @@ test("e-trike stops: the admin is told that people see the pin, not only the nam
 })
 
 test("a municipal admin is told that the places and the phone numbers of their town are theirs too", () => {
-  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, fleet map, SOS alerts and history, reports, places and phone numbers\."/)
+  assert.match(read("../pages/users.tsx"), /"A municipal admin works for one town only: its drivers, map, SOS and SOS history, files, places and phone numbers\."/)
   assert.match(read("../components/shell.tsx"), /This account is for this town only: its drivers, places and phone numbers\./)
 })

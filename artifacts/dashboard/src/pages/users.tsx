@@ -42,6 +42,7 @@ import { Check, Copy, ShieldAlert, UserCircle, UserPlus, Users as UsersIcon } fr
 import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { PageHeader } from "@/components/page-header"
+import { PeopleTabs } from "@/components/people-tabs"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows } from "@/components/query-state"
@@ -219,8 +220,9 @@ export default function Users() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Users"
+        title="People"
         icon={UsersIcon}
+        tabs={<PeopleTabs />}
         description="Everybody who has an account: passengers, drivers and the office."
         actions={
           canCreateAdmins(currentUser?.role) ? (
@@ -244,7 +246,7 @@ export default function Users() {
                 <DialogTitle>Add admin</DialogTitle>
                 <DialogDescription>
                   {role === "municipal_admin"
-                    ? "A municipal admin works for one town only: its drivers, fleet map, SOS alerts and history, reports, places and phone numbers."
+                    ? "A municipal admin works for one town only: its drivers, map, SOS and SOS history, files, places and phone numbers."
                     : "Create an admin for daily operations. This account cannot access GIS Intelligence or create other admins."}
                 </DialogDescription>
               </DialogHeader>

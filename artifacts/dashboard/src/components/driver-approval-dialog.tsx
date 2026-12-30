@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminDriverQueryKey,
   getListDriverApplicationsQueryKey,
   updateDriverApproval,
   useUpdateDriverApproval,
+  type DriverApplication,
   type DriverApprovalResponse,
 } from "@workspace/api-client-react"
 import {
@@ -16,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -31,6 +33,8 @@ import {
 } from "@/lib/driver-approval"
 import { showDriverChange } from "@/lib/driver-lists"
 import { givesUp } from "@/lib/request-error"
+import { cn } from "@/lib/utils"
+import { askWaitsAgain } from "@/lib/waits-query"
 
 export interface ApprovalTarget {
   userId: string
@@ -38,9 +42,48 @@ export interface ApprovalTarget {
   approvalStatus: "pending" | "approved" | "rejected" | "revoked"
 }
 
+/** What the office checks before it says yes. */
+type DriverPapers = Pick<
+  DriverApplication,
+  "vehicleType" | "vehicleColor" | "capacity" | "plateNumber" | "licenseNumber" | "phone" | "municipality"
+>
+
 export interface ApprovalRequest {
   target: ApprovalTarget
   status: ApprovalStatus
+  /** From a page that does not show them itself. */
+  papers?: DriverPapers
+}
+
+export function Papers({ papers }: { papers: DriverPapers }) {
+  const { vehicleColor, vehicleType, capacity, plateNumber, licenseNumber, phone, municipality } = papers
+  const vehicle = [vehicleColor, vehicleType].filter(Boolean).join(" ")
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-surface-sunken p-3 text-left text-sm">
+      {[
+        ["Vehicle", `${vehicle}, ${capacity} ${capacity === 1 ? "seat" : "seats"}`],
+        ["Plate number", plateNumber],
+        ["Licence number", licenseNumber],
+        ["Phone", phone],
+        ["Municipality", municipality],
+      ].map(([label, value]) => (
+        <Fragment key={label}>
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className={cn("min-w-0 break-words font-medium first-letter:uppercase", !value && "text-destructive-strong")}>
+            {value || "Not provided"}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
+}
+
+/** What the office reads instead of "Pending review": it is the one that has to decide. */
+export const WAITING_FOR_YES = "Waiting for your yes"
+
+/** Where a driver stands with this decision, on the page Drivers and on the driver's own page. */
+export function ApprovalBadge({ status }: { status: ApprovalTarget["approvalStatus"] }) {
+  return <StatusBadge domain="application" status={status} label={status === "pending" ? WAITING_FOR_YES : undefined} />
 }
 
 /**
@@ -52,7 +95,8 @@ export interface ApprovalRequest {
  *   dismissed) until the server answers.
  * - A 409 (active trip, open walk-up or e-jeep run) shows clear copy and
  *   keeps the driver's access unchanged.
- * - Focus returns to the button that opened it, as in the trip-chat panel.
+ * - Focus returns to the button that opened it, as in the trip-chat panel, or
+ *   to the page when that button is gone together with its row.
  */
 export function DriverApprovalDialog({
   request,
@@ -107,6 +151,7 @@ export function DriverApprovalDialog({
           // A 404 or 409 means our view is stale; refresh it.
           void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
           void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
+          askWaitsAgain(queryClient)
           return
         }
         const { approvalStatus, reviewReason, reviewedAt } = answer.profile
@@ -130,6 +175,7 @@ export function DriverApprovalDialog({
         void queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] })
         void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(target.userId) })
         void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
+        askWaitsAgain(queryClient)
       }),
     [],
   )
@@ -150,11 +196,10 @@ export function DriverApprovalDialog({
     >
       <AlertDialogContent
         onCloseAutoFocus={(event) => {
+          event.preventDefault()
           const target = returnFocusRef?.current
-          if (target && target.isConnected) {
-            event.preventDefault()
-            target.focus()
-          }
+          if (target?.isConnected) target.focus()
+          else document.getElementById("main-content")?.focus({ preventScroll: true })
         }}
       >
         <AlertDialogHeader>
@@ -174,6 +219,7 @@ export function DriverApprovalDialog({
                 ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
                 : `${name ?? "This applicant"} will not become a driver.`}
           </AlertDialogDescription>
+          {status === "approved" && shown?.papers && <Papers papers={shown.papers} />}
           {status && status !== "approved" && (
             <div className="space-y-2 pt-2">
               <Label htmlFor="review-reason">

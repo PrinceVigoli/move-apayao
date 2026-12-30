@@ -22,6 +22,7 @@ import { useToast } from "@/hooks/use-toast"
 import { MUNICIPALITY_OPTIONS, isMunicipality } from "@/lib/create-admin"
 import { showDriverChange } from "@/lib/driver-lists"
 import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
+import { askWaitsAgain } from "@/lib/waits-query"
 
 export interface MunicipalityTarget {
   userId: string
@@ -60,6 +61,7 @@ export function DriverMunicipalityDialog({
         void queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() })
         void queryClient.invalidateQueries({ queryKey: getGetAdminDriverQueryKey(id) })
         void queryClient.invalidateQueries({ queryKey: ["audit-logs"] })
+        askWaitsAgain(queryClient)
       },
       onSuccess: (data, { id }) => {
         showDriverChange(queryClient, id, { municipality: data.municipality })
@@ -86,11 +88,10 @@ export function DriverMunicipalityDialog({
     >
       <DialogContent
         onCloseAutoFocus={(event) => {
+          event.preventDefault()
           const el = returnFocusRef?.current
-          if (el && el.isConnected) {
-            event.preventDefault()
-            el.focus()
-          }
+          if (el?.isConnected) el.focus()
+          else document.getElementById("main-content")?.focus({ preventScroll: true })
         }}
       >
         <DialogHeader>
