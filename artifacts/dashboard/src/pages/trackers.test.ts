@@ -1,5 +1,5 @@
 import { elementsIn, textOf } from "../test-support/render"
-import { run } from "../test-support/mount"
+import { pressOn, run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement } from "react"
@@ -27,6 +27,8 @@ const TAKEN = "2026-12-28T02:05:00.000Z"
 
 /** The page in front of a server that holds these alerts. */
 async function openPage(t: TestContext, alerts: TrackerAlert[]) {
+  /** The numbers of the alerts that were acknowledged. */
+  const sent: number[] = []
   const server = {
     acknowledge: (): Response => Response.json({ alert: alerts[0] }),
     reading: () => Promise.resolve(),
@@ -34,7 +36,9 @@ async function openPage(t: TestContext, alerts: TrackerAlert[]) {
   let asked = 0
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     if (init.method && init.method !== "GET") {
-      alerts[0]!.acknowledgedAt = TAKEN
+      const id = Number(/tracker-alerts\/(\d+)\/acknowledge/.exec(url)![1])
+      sent.push(id)
+      alerts.find((alert) => alert.id === id)!.acknowledgedAt = TAKEN
       return server.acknowledge()
     }
     if (!url.includes("/tracker-alerts")) return Response.json({ trackers: [] })
@@ -51,7 +55,10 @@ async function openPage(t: TestContext, alerts: TrackerAlert[]) {
     () => Trackers(),
     (node) => createElement(QueryClientProvider, { client }, node),
   )
-  const corner = await run(() => useToast().toasts[0]?.title)
+  const corner = await run(() => {
+    const [message] = useToast().toasts
+    return message && [message.title, message.description].filter(Boolean).join(": ")
+  })
   t.after(async () => {
     for (const end of [corner.end, page.end]) await end()
     client.clear()
@@ -64,11 +71,15 @@ async function openPage(t: TestContext, alerts: TrackerAlert[]) {
   }
   await doing()
   const { EmptyState, TableSkeletonRows } = await import("../components/query-state")
-  const { TableRow } = await import("../components/ui/table")
+  const { Table, TableRow } = await import("../components/ui/table")
   const parts = () => elementsIn(page.tree())
   return {
     server,
+    sent,
     client,
+    /** A press at this place of the list of alerts. Was it held back as the second half of a double click? */
+    pressAt: (x: number, y: number, time?: number) =>
+      pressOn(parts().find((el) => el.type === Table && el.props.onClickCapture !== undefined)!, x, y, time),
     doing,
     asked: () => asked,
     message: corner.tree,
@@ -101,6 +112,21 @@ test("what nobody has acknowledged stands on top, then what somebody takes care 
   assert.deepEqual(page.shown(), [4, 3, 2, 1])
 })
 
+test("a double click acknowledges one alert, not also the next one, which has come up under the mouse", async (t) => {
+  const page = await openPage(t, [
+    alertOf(7, "ET-07", { startedAt: "2026-12-28T09:00:00.000Z" }),
+    alertOf(5, "ET-05", { startedAt: "2026-12-28T08:00:00.000Z" }),
+  ])
+  const first = performance.now()
+  assert.equal(page.pressAt(1257, 354, first), false)
+  await page.acknowledge()
+  assert.deepEqual([page.shown(), page.message()], [[5, 7], "Alert acknowledged: ET-07"])
+  assert.equal(page.pressAt(1258, 353, first + 250), true, "the second half of the double click")
+  assert.equal(page.pressAt(1257, 354, performance.now() + 900), false, "a press of its own")
+  await page.acknowledge()
+  assert.deepEqual(page.sent, [7, 5])
+})
+
 test("the menu knows of an alert first: the list is read again at once, and until then it does not say that there is none", async (t) => {
   const alerts: TrackerAlert[] = []
   const page = await openPage(t, alerts)
@@ -119,14 +145,17 @@ test("an alert is acknowledged: the list and the number in the menu are asked fo
   const alert = alertOf(9, "ET-02")
   const page = await openPage(t, [alert])
   for (const [answer, message] of [
-    [() => Response.json({ alert }), "Alert acknowledged"],
+    [() => Response.json({ alert }), "Alert acknowledged: ET-02"],
     [
       () => {
         throw new TypeError("Failed to fetch")
       },
-      "It is not sure that the alert was acknowledged",
+      "It is not sure that the alert was acknowledged: The server did not answer. Check your connection and try again.",
     ],
-    [() => Response.json({ error: "Another admin has acknowledged it." }, { status: 409 }), "Alert already handled"],
+    [
+      () => Response.json({ error: "Another admin has acknowledged it." }, { status: 409 }),
+      "Alert already handled: Another admin has acknowledged it.",
+    ],
   ] as const) {
     page.server.acknowledge = answer
     alert.acknowledgedAt = null

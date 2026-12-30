@@ -13,6 +13,7 @@ import {
   type Tracker,
   type TrackerAlert,
 } from "@workspace/api-client-react"
+import { useDoubleClickGuard } from "@/hooks/use-double-click-guard"
 import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -182,7 +183,7 @@ export default function Trackers() {
       { id: alert.id },
       {
         onSuccess: () => {
-          toast({ title: "Alert acknowledged" })
+          toast({ title: "Alert acknowledged", description: alert.plateNumber })
         },
         onError: (error) => {
           // 409: already closed, or another admin acknowledged it.
@@ -205,6 +206,9 @@ export default function Trackers() {
   const sortedAlerts = [...alerts].sort(
     (a, b) => rank(a) - rank(b) || Date.parse(b.startedAt) - Date.parse(a.startedAt),
   )
+
+  // An acknowledged alert moves down, and the next one comes up with a button at the same place.
+  const guard = useDoubleClickGuard(sortedAlerts.map(({ id }) => id).join())
 
   const openUnacknowledged = alerts.filter((alert) => alert.endedAt === null && !alert.acknowledgedAt).length
 
@@ -245,7 +249,7 @@ export default function Trackers() {
         }
       >
         {alertsState !== "failed" && <NotUpToDate query={alertsQuery} className="m-4" />}
-        <Table className="min-w-[680px]">
+        <Table className="min-w-[680px]" {...guard}>
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
               <TableHead scope="col">Vehicle</TableHead>

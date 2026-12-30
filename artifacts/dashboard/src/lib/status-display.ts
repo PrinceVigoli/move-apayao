@@ -63,7 +63,7 @@ export const STATUS_DISPLAY = {
   fixedLoopRun: {
     scheduled: { label: "Scheduled", tone: "neutral" },
     boarding: { label: "Boarding", tone: "info" },
-    on_route: { label: "On route", tone: "brand" },
+    on_route: { label: "On route", tone: "info" },
     completed: { label: "Completed", tone: "success" },
     cancelled: { label: "Cancelled", tone: "neutral" },
   },

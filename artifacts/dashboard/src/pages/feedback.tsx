@@ -165,7 +165,7 @@ export default function Feedback() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>
               Page {page}
-              {data ? ` · ${rows.length} ${rows.length === 1 ? "item" : "items"} on this page` : ""}
+              {rows.length > 0 ? ` · ${rows.length} ${rows.length === 1 ? "item" : "items"} on this page` : ""}
             </span>
             <nav aria-label="Feedback pages" className="flex items-center gap-2">
               <Button

@@ -67,6 +67,8 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
     querySelector: (selector: string) => (selector === `[aria-label="${chips().label}"] [data-state="on"]` ? { focus: () => focused.push(chips().value) } : null),
   })
   await settle()
+  /** The line below the list. */
+  const below = () => textOf(parts().find((el) => el.props.footer !== undefined)!.props.footer as ReactNode)
   /** The choice of the status in the row of a message. */
   const choice = (id: number) => {
     const row = parts().find((el) => el.key === String(id))
@@ -87,7 +89,8 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
     trouble: () => parts().filter((el) => el.type === ErrorState).map((el) => `${el.props.title}: ${el.props.message}`).join(),
     empty: () => parts().filter((el) => el.type === EmptyState).map((el) => `${el.props.title}: ${el.props.description || ""}`).join(),
     hint: () => parts().find((el) => el.props.flush)!.props.description || "",
-    pageNumber: () => /Page \d+/.exec(parts().map((el) => (el.props.footer ? textOf(el.props.footer as ReactNode) : "")).join())?.[0],
+    pageNumber: () => /Page \d+/.exec(below())?.[0],
+    below,
     box: () => {
       const { waiting, href } = (parts().find((el) => el.type === WaitsBox)?.props ?? {}) as { waiting?: { label: string } | null; href?: string }
       return waiting ? `${waiting.label} ${href}` : null
@@ -191,8 +194,10 @@ test("the menu knows of a new message first: the page reads again at once, and u
     page.server.reading = () => new Promise((resolve) => (read = resolve))
     await page.menuSays(1)
     assert.deepEqual([page.empty(), page.isLoading()], ["", true], address)
+    assert.match(page.below(), /^Page 1P/, "no 0 beside a number in the menu")
     await page.doing(() => read())
     assert.deepEqual([page.choice(9)?.value, page.isLoading()], ["open", false], address)
+    assert.match(page.below(), /^Page 1 · 1 item on this pageP/)
   }
 })
 

@@ -1,5 +1,5 @@
 import { elementsIn } from "../test-support/render"
-import { run, tab } from "../test-support/mount"
+import { pressOn, run, tab } from "../test-support/mount"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test, { type TestContext } from "node:test"
@@ -175,14 +175,7 @@ test("the second half of a double click presses nothing on the list that has jus
   const content = () => frame.parts().find((el) => el.props.onPointerDownCapture !== undefined)!
   const inside = elementsIn(content()).map((el) => el.type)
   assert.ok(!inside.includes(SidebarBody as never) && !inside.includes(SosBanner as never))
-  /** A press with the mouse, and whether it was stopped. */
-  const press = (clientX: number, clientY: number) => {
-    let stopped = 0
-    const stop = { preventDefault: () => void stopped++, stopPropagation() {} }
-    ;(content().props.onPointerDownCapture as Press)({ timeStamp: performance.now(), clientX, clientY, ...stop })
-    ;(content().props.onClickCapture as Press)({ detail: 1, ...stop })
-    return stopped > 0
-  }
+  const press = (x: number, y: number) => pressOn(content(), x, y)
   assert.deepEqual([press(1270, 280), press(1270, 280)], [false, false], "nothing has changed")
   // "Read" in the yellow box: the same page, only another list of it.
   await frame.navigate("/incidents?status=open")

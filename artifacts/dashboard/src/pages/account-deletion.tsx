@@ -19,6 +19,7 @@ import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
 import { useAddressChoices } from "@/hooks/use-address-choices"
+import { useDoubleClickGuard } from "@/hooks/use-double-click-guard"
 import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import { readAgain } from "@/lib/change-loaded"
@@ -110,6 +111,8 @@ export default function AccountDeletion() {
     shown: requests.length,
   })
   const now = useServerNow()
+  // "Mark as reviewing" goes away once it is saved, and the red button moves to its place.
+  const guard = useDoubleClickGuard(requests.map(({ reference, status }) => `${reference} ${status}`).join())
 
   const queryClient = useQueryClient()
   const mutation = useReviewAccountDeletionRequest({
@@ -224,7 +227,7 @@ export default function AccountDeletion() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>
               Page {page}
-              {query.data
+              {requests.length > 0
                 ? ` · ${requests.length} ${requests.length === 1 ? "request" : "requests"} on this page`
                 : ""}
             </span>
@@ -273,7 +276,7 @@ export default function AccountDeletion() {
               description={offset > 0 ? 'No requests on this page. Press "Previous" to go back.' : EMPTY_TEXT[status]}
             />
           ) : (
-            <ul className="space-y-4">
+            <ul className="space-y-4" {...guard}>
               {requests.map((item) => {
                 const overdue = item.status !== "completed" && deletionDaysLeft(item.requestedAt, now) < 0
                 const isOpen = selected?.reference === item.reference

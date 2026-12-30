@@ -4,6 +4,10 @@ import type { MouseEvent, PointerEvent, SyntheticEvent } from "react"
 const SOON = 600
 const CLOSE = 40
 
+/** Where the last press was, anywhere: a window that opens was not there yet to notice the press that opened it. */
+let pressed = { x: 0, y: 0 }
+globalThis.window?.addEventListener("pointerdown", ({ clientX: x, clientY: y }) => void (pressed = { x, y }), true)
+
 /**
  * For a page that puts something else under the pointer when a button is
  * pressed. The second half of a double click would then press what it never
@@ -12,7 +16,7 @@ const CLOSE = 40
  */
 export function doubleClickGuard() {
   let switchedAt = -Infinity
-  let last = { x: 0, y: 0 }
+  let last = pressed
   let second = false
   const stop = (event: SyntheticEvent) => {
     event.preventDefault()

@@ -164,7 +164,9 @@ test("before a yes or a no the window shows the papers, and names what is missin
     )
     t.mock.restoreAll()
     if (!list) return null
-    const cells = elementsIn(Papers(list.props as unknown as Parameters<typeof Papers>[0])).filter(
+    const box = Papers(list.props as unknown as Parameters<typeof Papers>[0])
+    assert.match(String(box.props.className), /\btext-foreground\b/, "not in the grey of the sentence above it")
+    const cells = elementsIn(box).filter(
       (el) => el.type === "dt" || el.type === "dd",
     )
     return cells.map(textOf).join(" | ")

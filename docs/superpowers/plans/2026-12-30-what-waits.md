@@ -336,6 +336,7 @@ export function WaitsBox(props: { waiting: MenuNumber | null; detail?: string; h
 - [ ] All tests, type checks and builds; the database tests with Docker after the owner's yes.
 - [ ] Before the update, with reading only: are there e-jeep trips on the live system that nobody can end any more? Then the first morning would start with a line that stays.
 - [ ] Reviews: against the drawing and this plan, React and accessibility, server and privacy, words, and one that tries to break it. Then pictures for the owner.
+- [ ] The second half of a double click does nothing where something else comes under the pointer (`hooks/use-double-click-guard.ts`): in every window that asks a question (`components/ui/alert-dialog.tsx`, measured: on a phone a double tap on "Approve" approved the driver before the papers could be read, and "Switch off" closed an office account), on the alerts of Trackers and on the requests of Account deletion, where the next button moves up. Never on a plain window (`ui/dialog.tsx`): a press that is stopped there counts as a press beside it and closes it.
 
 ## Task 12: The sign of MOVE Apayao in the browser tab, in the menu and on the sign-in page (coordinator, after the owner's choice)
 

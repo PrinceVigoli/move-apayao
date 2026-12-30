@@ -60,7 +60,7 @@ export function Papers({ papers }: { papers: DriverPapers }) {
   const vehicle = [vehicleColor, vehicleType].filter(Boolean).join(" ")
   const kind = vehicle.charAt(0).toUpperCase() + vehicle.slice(1)
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-surface-sunken p-3 text-left text-sm">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-surface-sunken p-3 text-left text-sm text-foreground">
       {[
         ["Vehicle", `${kind}, ${capacity} ${capacity === 1 ? "seat" : "seats"}`],
         ["Plate number", plateNumber],

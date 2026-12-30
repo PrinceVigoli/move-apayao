@@ -1,5 +1,5 @@
 import { elementsIn, textOf } from "../test-support/render"
-import { run } from "../test-support/mount"
+import { pressOn, run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement, type ReactNode } from "react"
@@ -94,6 +94,10 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     /** The legal reason that is typed at the moment. */
     reason: () => all().find((el) => String(el.props.id).endsWith("-reason"))!.props.value,
     text: () => textOf(page.tree()),
+    /** The line below the list. */
+    below: () => textOf(all().find((el) => el.props.footer !== undefined)!.props.footer as ReactNode),
+    /** A press at this place of the list. Was it held back as the second half of a double click? */
+    pressAt: (x: number, y: number, time?: number) => pressOn(all().find((el) => el.type === "ul")!, x, y, time),
     message: () => corner.tree(),
     /** The buttons in the request of one person. */
     buttons: (name: string) => elementsIn(request(name)).filter((el) => el.props.onClick !== undefined).map(textOf),
@@ -170,6 +174,15 @@ test('"Mark as reviewing" stands only in a request that nobody has taken yet', a
   await page.press("Mark as reviewing", "Joel Malana")
   assert.deepEqual(page.buttons("Joel Malana"), ["Review permanent deletion"])
   assert.deepEqual(page.buttons("Rosa Cruz"), ["Mark as reviewing", "Review permanent deletion"])
+})
+
+test("a double click on “Mark as reviewing” does not also press the red button, which has moved to its place", async (t) => {
+  const page = await openPage(t)
+  const first = performance.now()
+  assert.equal(page.pressAt(410, 420, first), false)
+  await page.press("Mark as reviewing", "Joel Malana")
+  assert.equal(page.pressAt(411, 419, first + 250), true, "the second half of the double click")
+  assert.equal(page.pressAt(410, 420, performance.now() + 900), false, "a press of its own")
 })
 
 test("somebody else was faster: the page says where the request is now", async (t) => {
@@ -325,9 +338,11 @@ test("the menu knows of a new request first: the page reads again at once, and u
   page.server.reading = new Promise((resolve) => (read = resolve))
   await page.menuSays(1)
   assert.deepEqual([page.empty(), page.isLoading()], [undefined, true])
+  assert.match(page.below(), /^Page 1P/, "no 0 beside a number in the menu")
   read()
   await page.settle()
   assert.deepEqual([page.names(), page.isLoading()], [["Rosa Cruz"], false])
+  assert.match(page.below(), /^Page 1 · 1 request on this pageP/)
 
   // Here the number would count something else.
   await page.look("reviewing")
