@@ -167,3 +167,37 @@ test("a municipal admin lists and opens only their own town's SOS; province and 
     await t.cleanup();
   }
 });
+
+test("a municipal admin asks for one status: only those SOS, and still no other town's", { skip }, async () => {
+  const t = await setup();
+  try {
+    const luna = await t.createDriver("Luna");
+    const lunaTwo = await t.createDriver("Luna");
+    const pudtol = await t.createDriver("Pudtol");
+    const lunaAdmin = await t.createUser("municipal_admin", "Luna");
+    const open = await t.createIncident(luna.id, "sos", 5);
+    const closed = await t.createIncident(lunaTwo.id, "sos", 1);
+    const others = [await t.createIncident(pudtol.id, "sos", 1), await t.createIncident(luna.id, "flood", 1)];
+    await t.db.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where id = ${closed}`);
+
+    await withApi(async (call) => {
+      for (const [query, expected] of [
+        ["status=open", [open]],
+        ["status=open&type=sos", [open]],
+        ["status=resolved", [closed]],
+        ["status=reviewing", []],
+        ["withoutSos=false", [closed, open]],
+      ] as const) {
+        const { status, json } = await call("GET", `/incidents?${query}&limit=100`, lunaAdmin.token);
+        assert.equal(status, 200, query);
+        const got = json.reports.map((r: { id: number }) => r.id);
+        assert.deepEqual(got.filter((id: number) => [open, closed, ...others].includes(id)), expected, query);
+      }
+      // Without its SOS a town has nothing here.
+      const { status, json } = await call("GET", "/incidents?withoutSos=true&limit=100", lunaAdmin.token);
+      assert.deepEqual([status, json.reports], [200, []]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});

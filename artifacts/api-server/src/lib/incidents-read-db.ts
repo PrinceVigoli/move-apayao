@@ -17,9 +17,12 @@ function townSosQuery(scope: AdminScope, extra?: SQL) {
     .where(and(eq(incidentReportsTable.type, "sos"), driverScopeCondition(scope, driverProfilesTable.municipality), extra));
 }
 
-/** GET /incidents for a municipal admin, newest first. */
-export async function listTownSos(scope: AdminScope, limit: number, offset: number): Promise<IncidentReport[]> {
-  return townSosQuery(scope).orderBy(desc(incidentReportsTable.createdAt)).limit(limit).offset(offset);
+/** GET /incidents for a municipal admin, newest first; with a `status` only those. */
+export async function listTownSos(scope: AdminScope, status: string | undefined, limit: number, offset: number): Promise<IncidentReport[]> {
+  return townSosQuery(scope, status ? eq(incidentReportsTable.status, status) : undefined)
+    .orderBy(desc(incidentReportsTable.createdAt))
+    .limit(limit)
+    .offset(offset);
 }
 
 /** GET /incidents/:id for a municipal admin; null when missing, not an SOS or out of town. */

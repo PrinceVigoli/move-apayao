@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { accountDeletionRequestsTable as requests, auditLogsTable, db, usersTable, verifyPassword } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
@@ -15,6 +15,7 @@ import { endWaits } from "../lib/etrike-waits-db";
 import { removeEtrikeAssignment } from "../lib/etrike-routes-db";
 import { closeOpenDutySession } from "../lib/etrike-duty-db";
 import { clearEtrikeLiveState } from "../lib/etrike-live";
+import { DELETION_OPEN } from "../lib/waits";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -58,12 +59,16 @@ router.get("/account-deletion/requests/:id", safe(async (req,res) => {
   res.json({request:receipt(row)});
 }));
 
+// `open` is what still has to be done, exactly as GET /admin/waits counts it:
+// the one that waits longest comes first.
 router.get("/account-deletion/requests",requireAuth,requireRole("admin"),safe(async (req,res) => {
-  const status = z.enum(["pending","reviewing","completed"]).optional().safeParse(req.query.status);
+  const status = z.enum(["open","pending","reviewing","completed"]).optional().safeParse(req.query.status);
   if (!status.success) throw new DeletionError(400,"Invalid status.");
+  const open = status.data === "open";
   const {limit,offset} = parsePagination(req.query,{defaultLimit:50,maxLimit:100});
   const rows = await db.select({request:requests,name:usersTable.fullName,email:usersTable.email,role:usersTable.role}).from(requests).innerJoin(usersTable,eq(requests.userId,usersTable.id))
-    .where(status.data ? eq(requests.status,status.data) : undefined).orderBy(desc(requests.requestedAt)).limit(limit).offset(offset);
+    .where(open ? inArray(requests.status,[...DELETION_OPEN]) : status.data ? eq(requests.status,status.data) : undefined)
+    .orderBy(open ? asc(requests.requestedAt) : desc(requests.requestedAt)).limit(limit).offset(offset);
   res.json({requests:rows.map(row=>({...receipt(row.request),name:row.name,email:row.request.status==="completed"?null:row.email,role:row.role})),limit,offset});
 }));
 

@@ -119,7 +119,7 @@ export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
 // every trip of the year, so a double-clicking or looping client must not
 // queue dozens of them.
 export const reportDownloadLimiter = makeLimiter("report-download", 60_000, 10, true, {
-  error: "Too many report downloads. Wait a minute and try again.",
+  error: "Too many downloads. Wait a minute and try again.",
 });
 
 // Part 19: a driver's trip history export, 10 an hour per driver. Each one
