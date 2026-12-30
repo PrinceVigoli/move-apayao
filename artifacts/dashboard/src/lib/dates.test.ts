@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { clock, dateTime, day, dayWords, fromWords, longDay, sinceWords, when } from "./dates"
+import { atWords, clock, dateTime, day, dayWords, fromWords, longDay, sinceDay, sinceWords, when } from "./dates"
 
 const SOS = "2026-12-28T10:05:09.000Z"
 
@@ -51,6 +51,12 @@ test("\"from today\" and \"since yesterday\" change at midnight in Manila", () =
   assert.equal(sinceWords("2026-12-27T16:00:00Z", now), "12:00 AM")
   assert.equal(sinceWords("2026-12-27T15:59:00Z", now), "yesterday, 11:59 PM")
   assert.equal(sinceWords("2026-12-22T02:45:00Z", now), "22 December")
+  // What waits for days needs no time, only when it came today.
+  assert.equal(sinceDay("2026-12-28T02:45:00Z", now), "10:45 AM")
+  assert.equal(sinceDay("2026-12-27T15:59:00Z", now), "27 December")
+  assert.equal(atWords("2026-12-28T02:45:00Z", now), "at 10:45 AM")
+  assert.equal(atWords("2026-12-27T15:59:00Z", now), "yesterday at 11:59 PM")
+  assert.equal(atWords("2026-12-22T02:45:00Z", now), "on 22 December at 10:45 AM")
   // The same moment, read a minute before and after midnight.
   assert.equal(fromWords("2026-12-28T01:07:00Z", new Date("2026-12-28T15:59:00Z")), "today, 9:07 AM")
   assert.equal(fromWords("2026-12-28T01:07:00Z", new Date("2026-12-28T16:00:00Z")), "yesterday, 9:07 AM")
@@ -60,6 +66,6 @@ test("nothing, or no date, is an empty text", () => {
   const now = new Date(SOS)
   for (const value of [null, undefined, "", "soon"]) {
     assert.deepEqual([dateTime(value), day(value), clock(value), when(value)], ["", "", "", ""])
-    assert.deepEqual([longDay(value), dayWords(value, now), fromWords(value, now), sinceWords(value, now)], ["", "", "", ""])
+    assert.deepEqual([longDay(value), ...[dayWords, fromWords, sinceWords, sinceDay, atWords].map((words) => words(value, now))], ["", "", "", "", "", ""])
   }
 })

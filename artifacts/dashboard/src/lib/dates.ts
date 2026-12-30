@@ -108,7 +108,19 @@ export function fromWords(value: Moment, now: Date): string {
   return isYesterday(value, now) ? `yesterday, ${clock(value)}` : dayWords(value, now)
 }
 
+/** After a verb: "at 7:00 AM", "yesterday at 7:00 AM", "on 22 December at 7:00 AM". */
+export function atWords(value: Moment, now: Date): string {
+  const at = clock(value)
+  if (!at || isToday(value, now)) return at && `at ${at}`
+  return isYesterday(value, now) ? `yesterday at ${at}` : `on ${dayWords(value, now)} at ${at}`
+}
+
 /** After "since": "10:45 AM", "yesterday, 10:45 AM", "22 December". */
 export function sinceWords(value: Moment, now: Date): string {
   return isToday(value, now) ? clock(value) : fromWords(value, now)
+}
+
+/** After "since", for what waits for days: "10:45 AM" today, else only the day: "27 December". */
+export function sinceDay(value: Moment, now: Date): string {
+  return isToday(value, now) ? clock(value) : dayWords(value, now)
 }
