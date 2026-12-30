@@ -1,8 +1,9 @@
 import { cn } from "@/lib/utils"
+import { MoveSign } from "./move-sign"
 
 /**
- * The MOVE Apayao mark and name, one markup for the sidebar, the mobile
- * header and the sign-in page. `onDark` for the dark sidebar.
+ * The sign and the name of MOVE Apayao, one markup for the menu, the head of
+ * the page on a phone and the sign-in page. `onDark` for the dark menu.
  */
 export function BrandMark({
   showName = true,
@@ -17,12 +18,7 @@ export function BrandMark({
 }) {
   return (
     <span className={cn("flex min-w-0 items-center gap-2.5", className)}>
-      <span
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground shadow-sm"
-        aria-hidden="true"
-      >
-        M
-      </span>
+      <MoveSign className={cn("h-8 w-8 shrink-0 rounded-[7px]", !onDark && "ring-1 ring-border")} />
       {!showName && <span className="sr-only">MOVE Apayao</span>}
       {showName && (
         <span className="flex min-w-0 flex-col leading-tight">
