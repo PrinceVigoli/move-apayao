@@ -33,6 +33,7 @@ import {
 } from "@/lib/driver-approval"
 import { showDriverChange } from "@/lib/driver-lists"
 import { givesUp } from "@/lib/request-error"
+import { phoneWords } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
 import { askWaitsAgain } from "@/lib/waits-query"
 
@@ -65,7 +66,7 @@ export function Papers({ papers }: { papers: DriverPapers }) {
         ["Vehicle", `${kind}, ${capacity} ${capacity === 1 ? "seat" : "seats"}`],
         ["Plate number", plateNumber],
         ["Licence number", licenseNumber],
-        ["Phone", phone],
+        ["Phone", phone && phoneWords(phone)],
         ["Municipality", municipality],
       ].map(([label, value]) => (
         <Fragment key={label}>

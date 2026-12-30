@@ -9,7 +9,7 @@ import type { ApprovalRequest } from "./driver-approval-dialog"
 
 const PAPERS: ApprovalRequest["papers"] = {
   ...{ vehicleType: "C-trike", vehicleColor: "green", capacity: 3, plateNumber: "CT-131" },
-  ...{ licenseNumber: "B02-26-00131", phone: "0917 000 1131", municipality: "Flora" },
+  ...{ licenseNumber: "B02-26-00131", phone: "+639170001131", municipality: "Flora" },
 }
 
 const office = { id: "a1", email: "office@x.ph", fullName: "Ana Cruz", role: "admin", municipality: null }

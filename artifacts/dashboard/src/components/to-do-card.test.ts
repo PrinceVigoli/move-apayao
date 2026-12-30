@@ -263,14 +263,14 @@ test("the newest try failed: the old lines stay under a box that says from when 
   assert.equal(lines.length, 6)
   assert.match(
     text,
-    /^\|To do today\|Updated a moment ago\|The list is not up to date\|What you see is from 6:11 PM\. The page keeps trying\.\|Try again\|Drivers can't call the office\|/,
+    /^\|To do today\|The list is not up to date\|What you see is from 6:11 PM\. The page keeps trying\.\|Try again\|Drivers can't call the office\|/,
   )
   assert.match(text, /\|Nothing waits for you: SOS\.\|$/)
 
   // Nothing waited at 6:11 PM. That is all the card can say, and it says no more.
   assert.equal(
     card({ waitsAge: 60, waitsLost: true }).text,
-    "|To do today|Updated a moment ago|The list is not up to date|What you see is from 6:11 PM. The page keeps trying.|Try again|Nothing waits for you: SOS.|",
+    "|To do today|The list is not up to date|What you see is from 6:11 PM. The page keeps trying.|Try again|Nothing waits for you: SOS.|",
   )
 })
 

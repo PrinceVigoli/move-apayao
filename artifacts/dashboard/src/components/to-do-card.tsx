@@ -204,7 +204,8 @@ export function ToDoCard() {
         </span>
       }
       actions={
-        waits.data && (
+        waits.data &&
+        !newestTryFailed && ( // The box below then says from when it is.
           <span className="text-[13px] leading-5 text-muted-foreground">
             {updatedWords(onServer(Math.min(...readAt)), now)}
           </span>
