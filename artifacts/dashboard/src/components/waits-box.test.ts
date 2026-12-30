@@ -25,7 +25,7 @@ test("the box says what waits, and its link says where it leads, also to somebod
   assert.match(box, /<p[^>]*>2 reports from passengers are open<\/p>/)
   assert.match(
     box,
-    /<a [^>]*aria-label="Read: 2 reports from passengers are open"[^>]*href="\/incidents\?status=open"[^>]*>Read<svg[^>]*aria-hidden="true"/,
+    /<a [^>]*aria-label="Read: 2 reports from passengers are open"[^>]*href="\/incidents\?status=open"[^>]*>Read<\/a>/,
   )
   assert.equal(box.match(/<p[ >]/g)!.length, 1, "no empty second sentence")
 

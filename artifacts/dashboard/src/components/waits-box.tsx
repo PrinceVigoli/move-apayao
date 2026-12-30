@@ -1,4 +1,4 @@
-import { ArrowRight, Clock3 } from "lucide-react"
+import { Clock3 } from "lucide-react"
 import { Link } from "wouter"
 import { cn } from "@/lib/utils"
 import { useWaits } from "@/lib/waits-query"
@@ -55,7 +55,11 @@ export function WaitsBox({
           {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
         </div>
       </div>
-      <Button asChild className="h-11 gap-2 self-start sm:h-10 sm:self-auto">
+      <Button
+        asChild
+        variant="outline"
+        className="h-11 shrink-0 self-start bg-card font-semibold sm:h-9 sm:self-auto"
+      >
         {/* The page stays open but the box goes, and the keyboard would go with it. */}
         <Link
           href={href}
@@ -63,7 +67,6 @@ export function WaitsBox({
           aria-label={`${action}: ${waiting.label}`}
         >
           {action}
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </Button>
     </div>
