@@ -87,17 +87,21 @@ test("fallbackFilename matches the server's naming", () => {
 test("reportErrorMessage shows the server's 400 text and fixed text otherwise", () => {
   assert.equal(reportErrorMessage(400, { error: "The range can be at most 366 days." }), "The range can be at most 366 days.")
   assert.match(reportErrorMessage(400, null), /can't be used/)
-  assert.match(reportErrorMessage(429, { error: "Too many report downloads. Wait a minute and try again." }), /Wait a minute/)
+  assert.match(reportErrorMessage(429, { error: "Too many downloads. Wait a minute and try again." }), /Wait a minute/)
   assert.match(reportErrorMessage(429, undefined), /Wait a minute/)
   assert.match(reportErrorMessage(403, { error: "Forbidden" }), /can't download/)
   assert.equal(reportErrorMessage(403, { error: "WELLNESS_ACCESS_REQUIRED" }), "Your account no longer has wellness access.")
   assert.match(reportErrorMessage(401, {}), /Sign in/)
-  assert.equal(reportErrorMessage(500, {}), "The report could not be made. Try again in a moment.")
+  assert.equal(reportErrorMessage(500, {}), "The file could not be made. Try again in a moment.")
   assert.match(reportErrorMessage(null, null), /Could not reach/)
 })
 
-test("a fault on the server: the person reads that the report could not be made, not 'Internal server error'", () => {
-  assert.equal(reportErrorMessage(500, { error: "Internal server error" }), "The report could not be made. Try again in a moment.")
+test("a fault on the server: the person reads that the file could not be made, not 'Internal server error'", () => {
+  assert.equal(reportErrorMessage(500, { error: "Internal server error" }), "The file could not be made. Try again in a moment.")
+})
+
+test("a report is what a person sent, so no download that failed is called one", () => {
+  for (const status of [null, 400, 401, 403, 429, 500]) assert.doesNotMatch(reportErrorMessage(status, null), /report/i, `${status}`)
 })
 
 test("the report list matches the server's keys", () => {
@@ -194,7 +198,7 @@ test("a municipal admin's fallback filename names the town, like the server's", 
 })
 
 test("the scope line: a municipal admin's town, else the province", () => {
-  assert.match(reportScopeLine({ role: "municipal_admin", municipality: "Luna" }), /^Municipality: Luna\. These reports cover only drivers registered in Luna/)
+  assert.match(reportScopeLine({ role: "municipal_admin", municipality: "Luna" }), /^Municipality: Luna\. These files cover only drivers registered in Luna/)
   assert.match(reportScopeLine({ role: "municipal_admin", municipality: null }), /^Municipality: not set/)
   for (const user of [{ role: "admin" }, { role: "superadmin", municipality: "Luna" }, null, undefined]) {
     assert.equal(reportScopeLine(user), "All municipalities of Apayao (province-wide).", JSON.stringify(user))

@@ -38,7 +38,7 @@ export default function SosAlerts() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="SOS alerts"
+        title="SOS"
         icon={Siren}
         iconTone="danger"
         description={`Every SOS of a driver${town ? ` in ${town}` : ""} that is not closed yet.`}

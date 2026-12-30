@@ -92,7 +92,7 @@ export function EnvironmentImpactCard({ startDate, endDate }: { startDate: strin
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Km counts measured distance only, so it can be lower than the trip totals elsewhere on this page. Figures
+          Km counts measured distance only, so it can be lower than the ride totals elsewhere on this page. Figures
           use the factor set in effect on each day.
         </p>
       </div>

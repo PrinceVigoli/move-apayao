@@ -289,7 +289,7 @@ It is monitoring only: nothing sends alerts or changes runs.
   nullable, safe on existing rows), `0029_wellness_statistics.sql` (the two
   anonymous statistics tables) and `0030_wellness_stats_drop_updated_at.sql`.
   Apply them in order with the others; none of them switches anything on.
-- Dashboard Reports: "Wellness statistics (anonymous)", shown only to
+- Dashboard, Files for DOST: "Wellness statistics (anonymous)", shown only to
   superadmins and admins with wellness access (see "Anonymous statistics").
 - Trike Driver app: a driver moved off e-jeep who still has wellness data sees
   Profile -> "Driver wellness" and can delete it (see "Driver moved to trike").
@@ -299,8 +299,9 @@ It is monitoring only: nothing sends alerts or changes runs.
   (`startWellnessRetentionSweeper`, started from
   `artifacts/api-server/src/index.ts`) deletes summaries received more than 30
   days ago and expired pairing codes. It runs whether the feature is on or off.
-- Dashboard: "Driver wellness" page at `/wellness`, the superadmin on/off switch
-  on that page, and a "Wellness access" column on the Users page.
+- Dashboard: "Driver wellness" page at `/wellness` (under More), the superadmin
+  on/off switch on that page, and a "Wellness access" column on the page People,
+  tab All accounts.
 - E-Jeep Driver app: Profile -> "Driver wellness" (`artifacts/driver/app/wellness.tsx`).
   The row appears for e-jeep drivers while the feature is on. While it is off,
   the row still appears, with the status "Paused", for a driver who has a
@@ -334,11 +335,11 @@ It is monitoring only: nothing sends alerts or changes runs.
 
 ### Granting access
 
-- Only a superadmin can grant or remove access. Dashboard -> Users, "Wellness
-  access" column (shown to superadmins only). Each admin has a switch behind a
-  confirm dialog ("Give access" / "Remove access"). Superadmins show "Always
-  (superadmin)" and need no grant. Every other role shows "-"; the server
-  refuses a grant to anything but an admin or superadmin account (409).
+- Only a superadmin can grant or remove access. Dashboard -> People -> All
+  accounts, "Wellness access" column (shown to superadmins only). Each admin has
+  a switch behind a confirm dialog ("Give access" / "Remove access"). Superadmins
+  show "Always (superadmin)" and need no grant. Every other role shows "-"; the
+  server refuses a grant to anything but an admin or superadmin account (409).
 - API: `PATCH /api/admin/users/:id/wellness-access` with
   `{ "canViewWellness": true | false }`, superadmin only, audited
   `user.wellness_access_changed`. It shares the 10-a-minute sensitive-action
@@ -528,8 +529,8 @@ statistics that outlive the 30-day deletion of the raw summaries. Migrations
   count. Existing drivers must agree to the new consent in the E-Jeep Driver
   app first: their sharing pauses until they do, and nothing they shared
   before counts. Ship the new driver build with the API.
-- **Report.** Reports page, "Wellness statistics (anonymous)", Excel and PDF,
-  for superadmins and admins with wellness access only (province-wide).
+- **Report.** Page Files for DOST, "Wellness statistics (anonymous)", Excel and
+  PDF, for superadmins and admins with wellness access only (province-wide).
   Municipal admins, developers and admins without the grant see no card, and
   `GET /api/admin/reports/wellness-stats` returns 403 for them. The report
   shows only whole Manila months inside the chosen range that ended at least 3

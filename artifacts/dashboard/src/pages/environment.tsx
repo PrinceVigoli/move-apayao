@@ -441,7 +441,7 @@ function AddFactorSet({
               onChange={(e) => setForm((f) => ({ ...f, sourceNote: e.target.value }))}
             />
             <p id={`${noteId}-help`} className="text-xs text-muted-foreground">
-              Where these numbers come from. It is kept with the set and shown in reports.
+              Where these numbers come from. It is kept with the set and stands in the files for DOST.
             </p>
             <FieldError id={noteId} message={errors.sourceNote} />
           </div>

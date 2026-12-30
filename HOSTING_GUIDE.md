@@ -135,9 +135,9 @@ The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.
 
-After the update to release 2, open Administration, Phone numbers in the dashboard
-and type the MOVE office number. All numbers start empty, and without one the new
-driver apps show no "Call the office" button.
+After the update to release 2, open Office phone in the dashboard and type the
+MOVE office number. All numbers start empty, and without one the new driver apps
+show no "Call the office" button.
 
 Then open the E-jeep page. Click "Use the saved loop road", check the line on the
 map, and click "Yes, this is the road" for each direction. Until then passengers
@@ -159,9 +159,9 @@ After the update with `0036_sos_upgrade` do five things, so that an SOS is heard
   these can still go to links for a new password of office accounts. Then run
   `docker compose --env-file deploy/.env.production -f compose.production.yml up -d api`:
   a restart does not read the file again.
-- Open SOS alerts in the dashboard and press "Send me a test". The email must arrive.
-- Open Phone numbers and type the police, the rescue team and the hospital of each
-  town. Call each number first.
+- Open SOS in the dashboard and press "Send me a test". The email must arrive.
+- Open Office phone. In the card "Police, rescue team and hospital" type the
+  numbers of each town. Call each number first.
 - Ask every office to load the page once again (F5) and to press "Test": the
   computer must ring. A page that was open before the update still has the old alarm.
 - On each computer that must ring, keep the page and the computer awake. Chrome:

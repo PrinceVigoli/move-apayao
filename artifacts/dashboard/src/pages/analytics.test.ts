@@ -14,19 +14,35 @@ const aDayWithoutARide = {
   date: "2026-12-28", tripCount: 1, completedCount: 0, cancelledCount: 1, uniquePassengers: 1, totalPassengers: 0,
   totalFareCollected: 0, avgTripDurationMinutes: 0,
 }
-globalThis.fetch = (async (url: string) =>
-  Response.json(
-    url.startsWith("/api/analytics/daily")
-      ? { dailyTrips: [aDay, aDayWithoutARide], dailyDistance: [], etrikeGpsKmFrom: null }
-      : { trips: { total: 5, completed: 2, cancelled: 2, inProgress: 1, totalRevenue: 120 } },
-  )) as typeof fetch
+const aDistance = {
+  date: "2026-12-27", ejeepKm: 14.2, etrikeKm: 0, ctrikeKm: 3.1, ejeepPartialRuns: 1, ejeepNoGpsRuns: 0, ejeepUnmeasuredRuns: 0,
+  trikeKmEstimatedTrips: 1, trikeKmPartialTrips: 1,
+}
+/** A server that knows these days and these numbers of all time. It has nothing on the environment. */
+const server = (days: object, allTime: object) => async (url: string) =>
+  url.startsWith("/api/admin/environment/") ? new Response("", { status: 502 }) : Response.json(url.startsWith("/api/analytics/daily") ? days : { trips: allTime })
+const withNumbers = server(
+  { dailyTrips: [aDay, aDayWithoutARide], dailyDistance: [aDistance], etrikeGpsKmFrom: null },
+  { total: 5, completed: 2, cancelled: 2, inProgress: 1, totalRevenue: 120 },
+)
+globalThis.fetch = withNumbers as typeof fetch
+
+/** The page, and the card on it that asks the server itself. */
+async function openPage() {
+  const { default: Analytics } = await import("./analytics")
+  const { EnvironmentImpactCard } = await import("../components/environment-impact-card")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = await run(
+    () => [Analytics(), EnvironmentImpactCard({ startDate: "2026-12-15", endDate: "2026-12-28" })],
+    (node) => createElement(QueryClientProvider, { client }, node),
+  )
+  await act(async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+  return { tree: view.tree, end: () => view.end().then(() => client.clear()) }
+}
 
 /** Presses "Download table (CSV)" and reads the file. */
 async function downloadedTable(): Promise<string[]> {
-  const { default: Analytics } = await import("./analytics")
-  const client = new QueryClient()
-  const view = await run(() => Analytics(), (node) => createElement(QueryClientProvider, { client }, node))
-  await act(async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+  const view = await openPage()
   let file: Blob | undefined
   mock.method(URL, "createObjectURL", (blob: Blob) => {
     file = blob
@@ -38,7 +54,6 @@ async function downloadedTable(): Promise<string[]> {
   await act(async () => (download.props.onClick as () => void)())
   mock.restoreAll()
   await view.end()
-  client.clear()
   return (await file!.text()).split("\n")
 }
 
@@ -50,4 +65,40 @@ test("the downloaded table: a group of five counts as five passengers, so the he
 
 test("the downloaded table: a day without a completed trip has no average length, not one of 0 minutes", async () => {
   assert.equal((await downloadedTable())[2], "2026-12-28,1,0,1,0,0,")
+})
+
+/** What stands on the page, with the names of its cards, numbers and charts. */
+function wordsOn(tree: ReactNode): string[] {
+  return elementsIn(tree).flatMap(({ props }) => [
+    ...[props.title, props.description, props.label, props.name, props.hint, props.children].map((part) => textOf(part as ReactNode)),
+    ...(typeof props.formatter === "function" ? [props.formatter(5)].flat() : []),
+  ])
+}
+const away = async () => new Response("", { status: 502 })
+const moments = {
+  "with numbers": withNumbers,
+  "before the first ride": server({ dailyTrips: [], dailyDistance: [], etrikeGpsKmFrom: null }, { total: 0, completed: 0, cancelled: 0, inProgress: 0, totalRevenue: 0 }),
+  "while the numbers load": () => new Promise<Response>(() => {}),
+  "when they could not be loaded": away,
+}
+for (const [moment, answer] of Object.entries(moments)) {
+  test(`the page and its charts speak of rides, like the menu: ${moment}`, async (t) => {
+    t.mock.method(globalThis, "fetch", answer)
+    const view = await openPage()
+    t.after(view.end)
+    const words = wordsOn(view.tree())
+    assert.ok(words.includes("Rides by status"), words.join("|"))
+    // "Trip GPS" is how the kilometres are measured.
+    assert.deepEqual(words.filter((text) => /\btrips?\b/i.test(text.replaceAll("trip GPS", ""))), [])
+  })
+}
+
+test("a number that could not be loaded says in which card to look, and there is a card with this name", async (t) => {
+  t.mock.method(globalThis, "fetch", away)
+  const view = await openPage()
+  t.after(view.end)
+  const cards = elementsIn(view.tree()).map((element) => element.props.title)
+  const named = elementsIn(view.tree()).flatMap((element) => /^Not loaded · see (?!Try again)(.+) below$/.exec(String(element.props.hint))?.[1] ?? [])
+  assert.equal(named.length, 2)
+  for (const card of named) assert.ok(cards.includes(card), card)
 })

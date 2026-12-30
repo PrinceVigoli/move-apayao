@@ -26,7 +26,7 @@ const RANGE_OPTIONS = [
 ]
 
 const DAILY_FAILED_HINT = "Not loaded · see Try again below"
-const SUMMARY_FAILED_HINT = "Not loaded · see Trip status below"
+const SUMMARY_FAILED_HINT = "Not loaded · see Rides by status below"
 
 const AXIS_TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 12 }
 const TOOLTIP_STYLE = { backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }
@@ -166,9 +166,9 @@ export default function Analytics() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Analytics"
+        title="Statistics"
         icon={BarChart3}
-        description="How many trips were made, the recorded fares and the kilometres, day by day."
+        description="How many rides there were, the recorded fares and the kilometres, day by day."
         meta={[
           <>
             <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
@@ -202,7 +202,7 @@ export default function Analytics() {
           A failed load shows a dash here; the chart below it has the retry. */}
       <StatGrid columns={4}>
           <StatCard
-            label="Trips"
+            label="Rides"
             icon={Activity}
             loading={isLoadingDaily}
             value={dailyQuery.isError ? "—" : totalTripsInRange.toLocaleString()}
@@ -216,7 +216,7 @@ export default function Analytics() {
             hint={dailyQuery.isError ? DAILY_FAILED_HINT : `${rangeLabel} · selected range`}
           />
           <StatCard
-            label="Completed trips"
+            label="Completed rides"
             icon={CheckCircle2}
             loading={isLoadingSummary}
             value={summaryQuery.isError ? "—" : (summary?.trips.completed ?? 0).toLocaleString()}
@@ -236,7 +236,7 @@ export default function Analytics() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <SectionCard
           className="lg:col-span-2"
-          title="Booked trips and recorded fare"
+          title="Booked rides and recorded fare"
           description={`${notes.trips} ${rangeLabel}`}
         >
           <div className="h-[350px] w-full">
@@ -249,8 +249,8 @@ export default function Analytics() {
                 compact
                 className="h-full"
                 icon={Activity}
-                title="No trips in this period"
-                description="Pick a longer range, or check back once drivers complete trips."
+                title="No rides in this period"
+                description="Pick a longer range, or check back once drivers complete rides."
               />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -295,7 +295,7 @@ export default function Analytics() {
                     yAxisId="right"
                     type="monotone"
                     dataKey="trips"
-                    name="Trips"
+                    name="Rides"
                     stroke={COLOR_TRIPS}
                     strokeWidth={2}
                     fillOpacity={0}
@@ -306,19 +306,19 @@ export default function Analytics() {
           </div>
         </SectionCard>
 
-        <SectionCard title="Trip status" description="All time, every trip recorded">
+        <SectionCard title="Rides by status" description="All time, every ride recorded">
           <div className="h-[250px] w-full">
             {isLoadingSummary ? (
-              <LoadingState variant="block" label="Loading trip status" className="h-full" />
+              <LoadingState variant="block" label="Loading rides by status" className="h-full" />
             ) : summaryQuery.isError ? (
               <ErrorState
                 compact
-                title="Trip status could not be loaded"
+                title="Rides by status could not be loaded"
                 onRetry={() => summaryQuery.refetch()}
                 retrying={summaryQuery.isFetching}
               />
             ) : statusBreakdown.length === 0 ? (
-              <EmptyState compact className="h-full" icon={Activity} title="No trips yet" />
+              <EmptyState compact className="h-full" icon={Activity} title="No rides yet" />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -337,7 +337,7 @@ export default function Analytics() {
                   </Pie>
                   <RechartsTooltip
                     contentStyle={TOOLTIP_STYLE}
-                    formatter={(value: number) => [value.toLocaleString(), "Trips"]}
+                    formatter={(value: number) => [value.toLocaleString(), "Rides"]}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -365,16 +365,16 @@ export default function Analytics() {
 
         <SectionCard
           className="lg:col-span-3"
-          title="Completed and cancelled trips"
+          title="Completed and cancelled rides"
           description={`Day by day, ${rangeLabel.toLowerCase()}`}
         >
           <div className="h-[300px] w-full">
             {isLoadingDaily ? (
-              <LoadingState variant="block" label="Loading daily trips" className="h-full" />
+              <LoadingState variant="block" label="Loading daily rides" className="h-full" />
             ) : dailyQuery.isError ? (
               dailyError
             ) : dailyData.length === 0 ? (
-              <EmptyState compact className="h-full" icon={Activity} title="No trips in this period" />
+              <EmptyState compact className="h-full" icon={Activity} title="No rides in this period" />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dailyData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
@@ -453,8 +453,8 @@ export default function Analytics() {
                     <DistanceNote label="E-jeep runs partly tracked" value={distanceTotals.partialRuns} />
                     <DistanceNote label="E-jeep runs without GPS" value={distanceTotals.noGpsRuns} />
                     <DistanceNote label="E-jeep runs not yet measured" value={distanceTotals.unmeasuredRuns} />
-                    <DistanceNote label="C-trike and e-trike trips counted with the booked distance" value={distanceTotals.estimatedTrips} />
-                    <DistanceNote label="C-trike and e-trike trips partly tracked" value={distanceTotals.partialTrips} />
+                    <DistanceNote label="C-trike and e-trike rides counted with the booked distance" value={distanceTotals.estimatedTrips} />
+                    <DistanceNote label="C-trike and e-trike rides partly tracked" value={distanceTotals.partialTrips} />
                   </dl>
                 </div>
               </>

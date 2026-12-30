@@ -81,7 +81,7 @@ export default function Reports() {
       saveBlob(blob, filename)
     } catch (err) {
       toast({
-        title: "Report not downloaded",
+        title: "File not downloaded",
         description: err instanceof Error ? err.message : reportErrorMessage(null, null),
         variant: "destructive",
       })
@@ -104,9 +104,9 @@ export default function Reports() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Reports"
+        title={user?.role === "municipal_admin" ? "Files to download" : "Files for DOST"}
         icon={FileDown}
-        description="Download period reports as an Excel workbook or a printable PDF summary."
+        description="Excel and PDF files with the numbers of a period."
         meta="Dates are Manila days"
       />
 
@@ -120,11 +120,11 @@ export default function Reports() {
 
       <SectionCard
         title="Period"
-        description="Every report below uses this period."
+        description="Every file below is for this period."
       >
         <div className="space-y-4">
           <FilterChips<RangePreset>
-            label="Report period"
+            label="Period of the files"
             value={preset}
             onValueChange={setPreset}
             options={RANGE_PRESETS}

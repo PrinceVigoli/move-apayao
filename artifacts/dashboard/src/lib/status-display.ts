@@ -50,7 +50,7 @@ export const STATUS_DISPLAY = {
   },
   fleetDriver: {
     available: { label: "Available", tone: "success" },
-    on_trip: { label: "On trip", tone: "info" },
+    on_trip: { label: "On a ride", tone: "info" },
     offline: { label: "Offline", tone: "neutral" },
   },
   // Neutral wording (Part 15): same labels as SHIFT_STATUS_LABEL.

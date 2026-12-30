@@ -70,7 +70,7 @@ test("an open SOS: who, since when, what to do, and then where", async (t) => {
   const { html, text } = await sosPage(t, read(anSos()))
   shows(
     text,
-    "|SOS alerts|",
+    "|SOS|",
     "|SOS from Wilma Accad|",
     "|Nobody has taken it yet|",
     "|Today, 6:05 PM, 2 minutes ago|",
@@ -121,7 +121,8 @@ test("the server is away while the page is open: what is known stays, with the t
 
 test("the first load failed: the page says so and tries again; it does not say that there is no SOS", async (t) => {
   const { text } = await sosPage(t, (client) => failed(client, DETAIL))
-  shows(text, "|This SOS could not be loaded|", "This page can't reach the server. It tries again by itself.", "|Try again|")
+  // The way back is called "SOS", so the title is not the same word again.
+  shows(text, "|SOS|This SOS|", "|This SOS could not be loaded|", "This page can't reach the server. It tries again by itself.", "|Try again|")
   assert.doesNotMatch(text, /not found|Failed to fetch/)
 })
 
@@ -141,7 +142,7 @@ test("an SOS that does not exist, or that belongs to another town", async (t) =>
     // It was there a moment ago.
     await sosPage(t, read(anSos(), (client) => client.getQueryCache().find({ queryKey: DETAIL })!.setState({ status: "error", error: missing }))),
   ]) {
-    assert.match(text, /\|SOS not found\|/)
+    assert.match(text, /\|SOS\|This SOS\|SOS not found\|/)
     assert.doesNotMatch(text, /HTTP 404|\|I take it\|/)
   }
 })

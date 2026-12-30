@@ -211,10 +211,13 @@ export function SosSteps({
               {mayChangeNumbers && help.some((row) => !row.phone) && (
                 <p className="text-sm text-muted-foreground">
                   {"Missing numbers can be saved on the page "}
-                  <Link href="/office-phone" className="font-medium text-primary-strong underline underline-offset-4">
-                    Phone numbers
+                  <Link
+                    href="/office-phone?show=emergency"
+                    className="font-medium text-primary-strong underline underline-offset-4"
+                  >
+                    Office phone
                   </Link>
-                  .
+                  {', under "Police, rescue team and hospital".'}
                 </p>
               )}
               <TownChoice town={town} onTown={onTown} />

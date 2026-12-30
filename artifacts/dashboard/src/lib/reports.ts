@@ -174,7 +174,7 @@ export function reportScopeLine(user: { role?: string | null; municipality?: str
   if (user?.role === "municipal_admin") {
     // The server refuses a municipal admin with no town (403); never claim the province for one.
     if (!user.municipality) return "Municipality: not set. Ask the MOVE Apayao office to set your municipality."
-    return `Municipality: ${user.municipality}. These reports cover only drivers registered in ${user.municipality}, and their trips, runs, ratings, SOS, feedback and vehicles.`
+    return `Municipality: ${user.municipality}. These files cover only drivers registered in ${user.municipality}, and their trips, runs, ratings, SOS, feedback and vehicles.`
   }
   return "All municipalities of Apayao (province-wide)."
 }
@@ -190,10 +190,10 @@ export function reportErrorMessage(status: number | null, body: unknown): string
       ? ((body as { error: string }).error.trim() || null)
       : null
   if (status === null) return "Could not reach the server. Check your connection and try again."
-  if (status === 429) return serverMessage ?? "Too many report downloads. Wait a minute and try again."
+  if (status === 429) return serverMessage ?? "Too many downloads. Wait a minute and try again."
   if (status === 403 && serverMessage === "WELLNESS_ACCESS_REQUIRED") return "Your account no longer has wellness access."
-  if (status === 403) return "Your account can't download reports."
-  if (status === 400) return serverMessage ?? "Those dates can't be used for a report."
+  if (status === 403) return "Your account can't download these files."
+  if (status === 400) return serverMessage ?? "Those dates can't be used for a file."
   if (status === 401) return "Your session has ended. Sign in again."
-  return (status < 500 && serverMessage) || "The report could not be made. Try again in a moment."
+  return (status < 500 && serverMessage) || "The file could not be made. Try again in a moment."
 }

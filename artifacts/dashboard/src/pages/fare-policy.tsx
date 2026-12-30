@@ -50,7 +50,7 @@ export default function FarePolicyPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="C-trike fare policy"
+        title="C-trike fare"
         icon={Calculator}
         description="What a ride with a c-trike costs."
         meta={
@@ -177,7 +177,7 @@ function FareEditor({ active, canSave }: { active: FarePolicy; canSave: boolean 
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
         <SectionCard
           title="Fares"
-          description="New fares count for new bookings only. Every change stands in the audit logs."
+          description="New fares count for new bookings only. Every change stands in Audit logs, under More."
           actions={hasChanges ? <ToneBadge tone="warning">Not saved yet</ToneBadge> : <ToneBadge tone="success">In use</ToneBadge>}
         >
           <form
