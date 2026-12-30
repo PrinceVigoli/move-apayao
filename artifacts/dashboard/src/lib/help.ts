@@ -32,7 +32,7 @@ export function sosSteps(mayClose: boolean): string[] {
     'Press "Open" in the red line on top of the page, or "SOS" in the menu.',
     'Press "I take it", and once more in the window that opens. Then everybody sees that you take care of it.',
     "Call the driver. The page shows what is known: the phone number, the last place that the phone sent, and the ride.",
-    "No answer, or help is needed? Call the police, the rescue team, the hospital or 911. The numbers stand on the same page. Where one is missing, call 911.",
+    "No answer, or help is needed? Call the police, the rescue team, the hospital or 911. The numbers stand on the same page. Where one is missing, call\u00a0911.",
     mayClose
       ? 'When the driver is safe or help has come, press "Close the SOS" and choose how it ended.'
       : "When the driver is safe or help has come, tell the provincial office. Only that office can close the SOS.",

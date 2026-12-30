@@ -330,7 +330,7 @@ export default function Trips() {
                     </TableCell>
                     <TableCell className="text-right">
                       {/* The server keeps the estimate of a cancelled ride, but nobody has paid it. */}
-                      <div className="font-medium tabular-nums">
+                      <div className="whitespace-nowrap font-medium tabular-nums">
                         {trip.status === "cancelled" ? "—" : trip.fareAmount ? formatPHP(trip.fareAmount) : "Not known yet"}
                       </div>
                       <div className="text-xs tabular-nums text-muted-foreground">
