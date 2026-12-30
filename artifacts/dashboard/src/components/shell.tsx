@@ -14,19 +14,20 @@ import { Button } from "./ui/button"
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
-import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
 import { useMenuPaths } from "@/hooks/use-menu-paths"
 import { isProvincialAdmin, roleLabel } from "@/lib/admin-access"
 import { canSeeSos, SOS_LIST_PATH } from "@/lib/sos"
-import { environmentLabel, groupNav, shortEnvironmentLabel, isFullBleedPath, isNavActive, type NavGroupDef } from "@/lib/nav"
-import type { StatusTone } from "@/lib/status-display"
+import { doubleClickGuard } from "@/lib/double-click"
+import { environmentLabel, menuFor, shortEnvironmentLabel, isFullBleedPath, type MenuDef } from "@/lib/nav"
+import { useWaits, useWaitsFeed } from "@/lib/waits-query"
+import { menuNumbers } from "@/lib/what-waits"
 import { SosBanner } from "./sos-banner"
 import { BrandMark } from "./brand-mark"
-import { CountBadge } from "./count-badge"
 import { PageGuard } from "./page-guard"
 import { PageLoading } from "./query-state"
 import { useSosAttention } from "./attention"
-import { navIcon } from "./nav-icons"
+import { NavMore } from "./nav-more"
+import { NavRows, type NavState } from "./nav-row"
 
 const COLLAPSE_KEY = "move-apayao:sidebar-collapsed"
 /**
@@ -50,125 +51,51 @@ function readCollapsed(): boolean {
   return window.innerWidth <= RAIL_BY_DEFAULT_AT_OR_BELOW
 }
 
-interface NavBadgeInfo {
-  count: number
-  tone: StatusTone
-  /** Accessible text for the count, e.g. "3 open SOS alerts". */
-  label: (text: string) => string
-}
-
-function NavRow({
-  href,
-  label,
-  Icon,
-  isActive,
-  collapsed,
-  badge,
-  onNavigate,
-}: {
-  href: string
-  label: string
-  Icon: React.ElementType
-  isActive: boolean
-  collapsed: boolean
-  badge?: NavBadgeInfo | null
-  onNavigate?: () => void
-}) {
-  const link = (
-    <WouterLink
-      href={href}
-      onClick={onNavigate}
-      aria-current={isActive ? "page" : undefined}
-      className={cn(
-        "relative flex items-center rounded-lg text-sm font-medium transition-colors outline-none",
-        "focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-        collapsed ? "mx-auto h-10 w-10 justify-center" : "min-h-11 gap-3 px-3 py-2 md:min-h-0",
-        isActive
-          ? "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:-left-2.5 before:w-1 before:rounded-r-full before:bg-sidebar-primary before:content-['']"
-          : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-      )}
-    >
-      <Icon
-        className={cn("h-[18px] w-[18px] shrink-0", isActive ? "text-sidebar-primary" : "text-sidebar-foreground/55")}
-        aria-hidden="true"
-      />
-      {collapsed ? <span className="sr-only">{label}</span> : <span className="truncate">{label}</span>}
-      {badge && (
-        <CountBadge
-          count={badge.count}
-          tone={badge.tone}
-          label={badge.label}
-          className={cn(collapsed ? "absolute -right-1 -top-1 ring-2 ring-sidebar" : "ml-auto")}
-        />
-      )}
-    </WouterLink>
-  )
-
-  if (!collapsed) return link
-
-  return (
-    <Tooltip delayDuration={200}>
-      <TooltipTrigger asChild>{link}</TooltipTrigger>
-      <TooltipContent side="right" sideOffset={8}>
-        {label}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-function NavGroups({
-  groups,
-  location,
-  collapsed,
-  badges,
-  onNavigate,
-}: {
-  groups: NavGroupDef[]
-  location: string
-  collapsed: boolean
-  badges: Record<string, NavBadgeInfo | null>
-  onNavigate?: () => void
-}) {
+function NavGroups({ menu: { groups, more, help }, ...state }: NavState & { menu: MenuDef }) {
+  const { collapsed } = state
   const baseId = React.useId()
+  // Opened or closed, "More" puts other entries under the pointer.
+  const [guard] = React.useState(doubleClickGuard)
+  const gap = collapsed ? "mt-2 border-t border-sidebar-border pt-2 short:mt-1 short:pt-1" : "mt-4 short:mt-2"
   return (
-    <nav aria-label="Main" className="relative flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-2 [scrollbar-color:hsl(var(--sidebar-border))_transparent] [scrollbar-width:thin]">
-      {groups.map((group, index) => {
-        const headingId = `${baseId}-${group.id}`
-        return (
+    <nav
+      aria-label="Main"
+      onPointerDownCapture={guard.onPointerDownCapture}
+      onClickCapture={guard.onClickCapture}
+      className="relative flex flex-1 flex-col overflow-y-auto overflow-x-hidden px-2.5 py-2 [scrollbar-color:hsl(var(--sidebar-foreground)/.35)_transparent] [scrollbar-width:thin] short:py-1"
+    >
+      {/* More and Help stand at the bottom when there is room. */}
+      <div className="grow">
+        {groups.map(({ id, label, items }, index) => (
           <div
-            key={group.id}
-            role="group"
-            aria-labelledby={headingId}
-            className={cn(index > 0 && (collapsed ? "mt-2 border-t border-sidebar-border pt-2" : "mt-4"))}
+            key={id}
+            {...(label && { role: "group", "aria-labelledby": `${baseId}-${id}` })}
+            className={cn(index > 0 && gap)}
           >
-            <p
-              id={headingId}
-              className={cn(
-                collapsed
-                  ? "sr-only"
-                  : "mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60",
-              )}
-            >
-              {group.label}
-            </p>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => (
-                <li key={item.href}>
-                  <NavRow
-                    href={item.href}
-                    label={item.label}
-                    Icon={navIcon(item.href)}
-                    isActive={isNavActive(location, item.href)}
-                    collapsed={collapsed}
-                    badge={badges[item.href]}
-                    onNavigate={onNavigate}
-                  />
-                </li>
-              ))}
+            {label && (
+              <p
+                id={`${baseId}-${id}`}
+                className={collapsed ? "sr-only" : "mb-1 px-2.5 text-xs text-sidebar-foreground/60 short:mb-0"}
+              >
+                {label}
+              </p>
+            )}
+            <ul className="space-y-0.5 short:space-y-0">
+              <NavRows items={items} {...state} />
             </ul>
           </div>
-        )
-      })}
+        ))}
+      </div>
+      {(more.length > 0 || help) && (
+        <ul className={cn("space-y-0.5 short:space-y-0", gap)}>
+          {more.length > 0 && (
+            <li>
+              <NavMore items={more} onSwitched={guard.switched} {...state} />
+            </li>
+          )}
+          {help && <NavRows items={[help]} {...state} />}
+        </ul>
+      )}
     </nav>
   )
 }
@@ -216,7 +143,7 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
       <div className="flex flex-col items-center gap-1">
         {/* Not focusable: the role and email are read with the sign-out button
             and shown in its tooltip, so the rail has no extra tab stop. */}
-        <span className="flex h-10 w-10 items-center justify-center" aria-hidden="true">
+        <span className="flex h-10 w-10 items-center justify-center short:hidden" aria-hidden="true">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sidebar-accent text-[11px] font-semibold">
             {initials}
           </span>
@@ -230,7 +157,7 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm">
+    <div className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm short:py-0">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold">
         {initials}
       </span>
@@ -244,33 +171,32 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
 }
 
 /** The sidebar's content, shared by the desktop rail/sidebar and the mobile sheet. */
-function SidebarBody({
-  groups,
-  location,
-  collapsed,
-  badges,
+export function SidebarBody({
+  menu,
   envLabel,
   onToggleCollapsed,
-  onNavigate,
-}: {
-  groups: NavGroupDef[]
-  location: string
-  collapsed: boolean
-  badges: Record<string, NavBadgeInfo | null>
+  ...state
+}: NavState & {
+  menu: MenuDef
   envLabel: string | null
   onToggleCollapsed?: () => void
-  onNavigate?: () => void
 }) {
+  const { collapsed, onNavigate } = state
   return (
     <>
-      <div className={cn("flex items-center gap-2 px-3 pb-2 pt-4", collapsed ? "flex-col gap-3" : "justify-between")}>
+      <div
+        className={cn(
+          "flex items-center gap-2 px-3 pb-2 pt-4 short:pb-1",
+          collapsed ? "flex-col gap-3 short:gap-1 short:pt-2" : "justify-between short:pt-3",
+        )}
+      >
         <WouterLink
           href="/"
           onClick={onNavigate}
           className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           aria-label="MOVE Apayao admin dashboard, home"
         >
-          <BrandMark showName={!collapsed} subtitle="Admin dashboard" onDark />
+          <BrandMark showName={!collapsed} onDark />
         </WouterLink>
         {onToggleCollapsed && (
           <Tooltip delayDuration={200}>
@@ -306,8 +232,8 @@ function SidebarBody({
           </span>
         </div>
       )}
-      <NavGroups groups={groups} location={location} collapsed={collapsed} badges={badges} onNavigate={onNavigate} />
-      <div className="border-t border-sidebar-border p-2.5">
+      <NavGroups menu={menu} {...state} />
+      <div className="border-t border-sidebar-border p-2.5 short:py-1">
         <UserBlock collapsed={collapsed} />
       </div>
     </>
@@ -322,8 +248,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const scrollRef = React.useRef<HTMLDivElement>(null)
 
   // One tested matrix (lib/admin-access) decides which pages a role sees;
-  // lib/nav only groups and orders them.
-  const groups = groupNav(useMenuPaths(user))
+  // lib/nav only groups, orders and names them.
+  const menu = menuFor(user?.role, useMenuPaths(user))
   const isMunicipal = user?.role === "municipal_admin"
   const showSos = Boolean(user && canSeeSos(user.role))
   const fullBleed = isFullBleedPath(location)
@@ -365,37 +291,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setMobileOpen(false)
   }, [location])
 
-  // Badge count comes from the server (Traccar-tracker alerts only). Polled every
-  // 60 s, and only while the tab is visible (refetchIntervalInBackground is off).
-  const alertParams = { status: "open" as const }
-  const { data: openAlerts } = useListTrackerAlerts(alertParams, {
-    query: {
-      queryKey: getListTrackerAlertsQueryKey(alertParams),
-      // Tracker alerts are provincial-only; a municipal admin would get 403.
-      enabled: isProvincialAdmin(user?.role),
-      refetchInterval: 60_000,
-      refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
-    },
-  })
+  useWaitsFeed(isProvincialAdmin(user?.role) || isMunicipal, location)
+  const { data: waits } = useWaits()
   // Read from the SOS banner's cache: no request of its own.
   const sos = useSosAttention()
+  const numbers = menuNumbers(waits, sos)
   /** Another account, or the same one with another role or town. */
   const person = `${user?.id} ${user?.role} ${user?.municipality ?? ""}`
-
-  const badges: Record<string, NavBadgeInfo | null> = {
-    "/trackers": openAlerts?.unacknowledgedOpenCount
-      ? {
-          count: openAlerts.unacknowledgedOpenCount,
-          tone: "danger",
-          label: (text) => `${text} unacknowledged alerts`,
-        }
-      : null,
-    [SOS_LIST_PATH]:
-      showSos && sos.open > 0
-        ? { count: sos.open, tone: "danger", label: (text) => `${text} SOS not taken yet` }
-        : null,
-  }
 
   return (
     <div className="flex min-h-screen flex-col bg-background md:h-screen md:flex-row md:overflow-hidden">
@@ -444,10 +346,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <SidebarBody
-            groups={groups}
+            menu={menu}
             location={location}
             collapsed={false}
-            badges={badges}
+            numbers={numbers}
             envLabel={envLabel}
             onNavigate={() => setMobileOpen(false)}
           />
@@ -462,10 +364,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
       >
         <SidebarBody
-          groups={groups}
+          menu={menu}
           location={location}
           collapsed={collapsed}
-          badges={badges}
+          numbers={numbers}
           envLabel={envLabel}
           onToggleCollapsed={toggleCollapsed}
         />

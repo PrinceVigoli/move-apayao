@@ -4,6 +4,8 @@
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+/* A low window with a mouse, as on a small laptop: the whole menu fits without scrolling. */
+@custom-variant short (@media (min-width: 48rem) and (max-height: 860px) and (pointer: fine));
 
 @theme inline {
   --color-background: hsl(var(--background));

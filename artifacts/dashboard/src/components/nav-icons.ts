@@ -4,9 +4,11 @@ import {
   BarChart3,
   BatteryCharging,
   Calculator,
-  CarFront,
+  Circle,
+  CircleHelp,
   ClipboardCheck,
   CreditCard,
+  Ellipsis,
   FileDown,
   HeartPulse,
   LayoutDashboard,
@@ -28,9 +30,9 @@ import {
 } from "lucide-react"
 
 /**
- * One icon per page; no two nav rows share an icon. The sidebar and each
- * page's PageHeader read the same map, so a page's header icon always matches
- * its nav row.
+ * One icon per page; no two entries of the menu share an icon. The menu and
+ * each page's PageHeader read the same map, so a page's header icon always
+ * matches its entry.
  */
 export const NAV_ICONS: Record<string, React.ElementType> = {
   "/": LayoutDashboard,
@@ -39,7 +41,7 @@ export const NAV_ICONS: Record<string, React.ElementType> = {
   "/trips": Route,
   "/incidents": AlertTriangle,
   "/trackers": Radio,
-  "/drivers": CarFront,
+  "/drivers": Users,
   "/shift-checks": ClipboardCheck,
   "/wellness": HeartPulse,
   "/loops": Waypoints,
@@ -58,9 +60,13 @@ export const NAV_ICONS: Record<string, React.ElementType> = {
   "/office-phone": Phone,
   "/audit-logs": ScrollText,
   "/gis-intelligence": Network,
+  "/help": CircleHelp,
 }
 
-/** The nav icon for a page path; the Overview icon when the path has none. */
+/** The button "More" in the menu. */
+export const MORE_ICON: React.ElementType = Ellipsis
+
+/** The icon of a page. The test finds a page without one; until then it has a plain circle. */
 export function navIcon(href: string): React.ElementType {
-  return NAV_ICONS[href] ?? LayoutDashboard
+  return NAV_ICONS[href] ?? Circle
 }
