@@ -18,6 +18,7 @@ const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
   "/": () => import("../pages/index"),
   "/sos": () => import("../pages/sos-alerts"),
   "/fleet": () => import("../pages/fleet-map"),
+  "/trips": () => import("../pages/trips"),
   "/incidents": () => import("../pages/incidents"),
   "/loops": () => import("../pages/loops"),
   "/etrike-routes": () => import("../pages/etrike-routes"),
@@ -38,8 +39,8 @@ const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
   "/gis-intelligence": () => import("../pages/gis-intelligence"),
   "/help": () => import("../pages/help"),
 }
-/** Rides and People get their new titles in the second round, and come into the table then. */
-const LATER = ["/trips", "/drivers", "/users"]
+/** People gets its new title in the second round, and comes into the table then. */
+const LATER = ["/drivers", "/users"]
 
 async function titleOf(path: string) {
   const { default: Page } = await PAGES[path]!()

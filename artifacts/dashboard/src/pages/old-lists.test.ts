@@ -94,8 +94,18 @@ const pages: Record<string, Page> = {
     answers: {
       "/trips": { trips: [{ id: 412, passengerId: "p1", driverId: "d1", pickupAddress: "Luna public market, Luna", dropoffAddress: "Dagupan Gym, Luna", pickupLat: 18.3, pickupLon: 121.3, dropoffLat: 18.31, dropoffLon: 121.31, status: "completed", estimatedFare: 45, finalFare: 45, distanceKm: 2.5, requestedAt: at, createdAt: at, updatedAt: at }], total: 1 },
     },
-    stays: ["Luna public market, Luna", "Showing 1 trip."],
-    failures: ["Trips could not be loaded"],
+    stays: ["Luna public market, Luna", "Showing 1 ride."],
+    failures: ["The rides could not be loaded"],
+  },
+  "rides that have not ended": {
+    open: async () => {
+      const { RidesNotEnded } = await import("../components/rides-not-ended")
+      return () => RidesNotEnded({ onShowAll() {} })
+    },
+    answers: { "/admin/trips/stuck": { trips: [{ id: 409, driverId: "d1", driverName: "Danilo Agbayani", status: "in_progress", since: at }], walkUps: [], ejeepRuns: [], stuckAfterMinutes: 180 } },
+    // Its lines are parts of their own; this sentence stands below them only while there are rides.
+    stays: ["Press the driver's name to see the phone number."],
+    failures: ["The rides could not be loaded"],
   },
   feedback: {
     open: async () => (await import("./feedback")).default,

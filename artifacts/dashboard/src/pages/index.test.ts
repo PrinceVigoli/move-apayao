@@ -100,6 +100,7 @@ test("an open SOS is not also an open report, and the list and the number say th
   assert.match(text, /\|2 reports from passengers are open\|/, "the list")
   assert.match(text, /\|Open reports\|2\|1 accident and 2 floods reported so far\|/, "the number")
   assert.match(html, /<a href="\/incidents\?status=open"[^>]*>(?:<[^>]*>)*Open reports</, "it opens what it counts")
+  assert.match(html, /<a href="\/trips\?show=in_progress"[^>]*>(?:<[^>]*>)*Rides now</, "and so does this one")
 })
 
 test("numbers that did not load are dashes with 'Could not be loaded.', never 0", async () => {

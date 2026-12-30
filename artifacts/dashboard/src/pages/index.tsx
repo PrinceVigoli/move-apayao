@@ -84,7 +84,7 @@ export default function Overview() {
         <StatCard
           label="Rides now"
           icon={Activity}
-          href="/trips"
+          href="/trips?show=in_progress"
           {...figure(({ trips }) => String(trips.inProgress), () => "On the road right now")}
         />
         <StatCard
