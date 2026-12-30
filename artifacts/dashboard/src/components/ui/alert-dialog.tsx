@@ -2,6 +2,7 @@ import * as React from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { buttonVariants } from '@/components/ui/button';
 import { useDoubleClickGuard } from '@/hooks/use-double-click-guard';
+import { stopWhileClosing } from '@/lib/double-click';
 import { cn } from '@/lib/utils';
 
 const AlertDialog = AlertDialogPrimitive.Root;
@@ -29,7 +30,20 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const Question = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->((props, ref) => <AlertDialogPrimitive.Content ref={ref} {...props} {...useDoubleClickGuard()} />);
+>((props, ref) => {
+  const guard = useDoubleClickGuard();
+  return (
+    <AlertDialogPrimitive.Content
+      ref={ref}
+      {...props}
+      {...guard}
+      onClickCapture={(event) => {
+        stopWhileClosing(event);
+        guard.onClickCapture(event);
+      }}
+    />
+  );
+});
 Question.displayName = 'Question';
 
 const AlertDialogContent = React.forwardRef<

@@ -55,7 +55,20 @@ export function pressOn(box: { props: object }, clientX: number, clientY: number
   let isHeld = false
   const stop = { preventDefault: () => void (isHeld = true), stopPropagation() {} }
   onPointerDownCapture!({ timeStamp, clientX, clientY, ...stop })
-  onClickCapture!({ detail: 1, ...stop })
+  onClickCapture!({ timeStamp, detail: 1, currentTarget: { dataset: {} }, ...stop })
+  return isHeld
+}
+
+/** A click in a window that is open or that fades out ("closed"), long after it came up. Was it held back? `detail` 0: with the keyboard. */
+export function clickIsHeld(box: { props: object }, state: string, detail: number): boolean {
+  let isHeld = false
+  ;(box.props as { onClickCapture: (event: object) => void }).onClickCapture({
+    timeStamp: performance.now() + 5000,
+    detail,
+    currentTarget: { dataset: { state } },
+    preventDefault: () => void (isHeld = true),
+    stopPropagation() {},
+  })
   return isHeld
 }
 

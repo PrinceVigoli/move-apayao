@@ -34,6 +34,7 @@ import {
   type RouteDetailsForm,
 } from "@/lib/etrike-routes"
 import { givesUp } from "@/lib/request-error"
+import { useDoubleClickGuard } from "@/hooks/use-double-click-guard"
 import { useToast } from "@/hooks/use-toast"
 import {
   AlertDialog,
@@ -298,6 +299,8 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
   })
 
   const assignable = assignableEtrikeDrivers(applications.data?.applications ?? [], routes)
+  // Nothing is asked before a driver is removed, and then the next one comes up with a button at the same place.
+  const guard = useDoubleClickGuard(route.assignments.map(({ vehicleId }) => vehicleId).join())
 
   const handleAssign = () => {
     if (!driverId) return
@@ -314,17 +317,15 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
     )
   }
 
-  const handleRemove = (vehicleId: number) => {
+  const handleRemove = ({ vehicleId, driverName }: AdminEtrikeRoute["assignments"][number]) => {
     setRemovingId(vehicleId)
     unassign.mutate(
       { id: route.id, vehicleId },
       {
-        onSuccess: () => toast({ title: "Driver removed" }),
+        onSuccess: () => toast({ title: "Driver removed", description: driverName }),
         onError: (error) => toast({ title: etrikeChangeErrorText(error, "Could not remove this driver."), variant: "destructive" }),
-        onSettled: () => {
-          setRemovingId(null)
-          void refreshRoutes()
-        },
+        // Until the list has been read again the driver still stands in it.
+        onSettled: () => void refreshRoutes().finally(() => setRemovingId(null)),
       },
     )
   }
@@ -374,7 +375,7 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
           No e-trike drivers assigned. This route shows no live e-trikes.
         </p>
       ) : (
-        <ul className="space-y-2" aria-label="Assigned drivers">
+        <ul className="space-y-2" aria-label="Assigned drivers" {...guard}>
           {route.assignments.map((assignment) => {
             const removing = removingId === assignment.vehicleId
             return (
@@ -388,8 +389,8 @@ export function EtrikeRouteDrivers({ route, routes }: { route: AdminEtrikeRoute;
                   variant="outline"
                   size="sm"
                   className="text-destructive-strong hover:text-destructive-strong"
-                  disabled={unassign.isPending}
-                  onClick={() => handleRemove(assignment.vehicleId)}
+                  disabled={removingId !== null}
+                  onClick={() => handleRemove(assignment)}
                   aria-label={`Remove ${assignment.driverName} from this route`}
                 >
                   {removing ? (

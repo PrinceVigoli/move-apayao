@@ -23,6 +23,8 @@ const alertOf = (id: number, plateNumber: string, over: Partial<TrackerAlert> = 
   acknowledgedByName: null,
   ...over,
 })
+/** Until nothing is held back any more because the page has just opened. */
+const pageIsOld = () => new Promise((resolve) => setTimeout(resolve, 650))
 const TAKEN = "2026-12-28T02:05:00.000Z"
 
 /** The page in front of a server that holds these alerts. */
@@ -117,6 +119,7 @@ test("a double click acknowledges one alert, not also the next one, which has co
     alertOf(7, "ET-07", { startedAt: "2026-12-28T09:00:00.000Z" }),
     alertOf(5, "ET-05", { startedAt: "2026-12-28T08:00:00.000Z" }),
   ])
+  await pageIsOld() // A page that has just opened holds such a press back too.
   const first = performance.now()
   assert.equal(page.pressAt(1257, 354, first), false)
   await page.acknowledge()

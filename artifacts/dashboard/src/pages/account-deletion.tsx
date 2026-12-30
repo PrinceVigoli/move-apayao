@@ -111,8 +111,8 @@ export default function AccountDeletion() {
     shown: requests.length,
   })
   const now = useServerNow()
-  // "Mark as reviewing" goes away once it is saved, and the red button moves to its place.
-  const guard = useDoubleClickGuard(requests.map(({ reference, status }) => `${reference} ${status}`).join())
+  // "Mark as reviewing" goes away once it is saved, and the red button moves to its place. A form that closes moves up all that stands below it.
+  const guard = useDoubleClickGuard([selected?.reference, ...requests.map(({ reference, status }) => `${reference} ${status}`)].join())
 
   const queryClient = useQueryClient()
   const mutation = useReviewAccountDeletionRequest({

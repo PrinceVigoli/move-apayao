@@ -8,6 +8,16 @@ const CLOSE = 40
 let pressed = { x: 0, y: 0 }
 globalThis.window?.addEventListener("pointerdown", ({ clientX: x, clientY: y }) => void (pressed = { x, y }), true)
 
+const stop = (event: SyntheticEvent) => {
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+/** A window that has been answered fades out for a moment, and its buttons are on again: a press then would answer it twice. */
+export function stopWhileClosing(event: MouseEvent<HTMLElement>) {
+  if (event.currentTarget.dataset.state === "closed") stop(event)
+}
+
 /**
  * For a page that puts something else under the pointer when a button is
  * pressed. The second half of a double click would then press what it never
@@ -17,23 +27,24 @@ globalThis.window?.addEventListener("pointerdown", ({ clientX: x, clientY: y }) 
 export function doubleClickGuard() {
   let switchedAt = -Infinity
   let last = pressed
+  let downAt = 0
   let second = false
-  const stop = (event: SyntheticEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
   return {
     switched() {
       switchedAt = performance.now()
     },
     onPointerDownCapture(event: PointerEvent) {
       const { clientX: x, clientY: y } = event
-      second = event.timeStamp - switchedAt <= SOON && Math.hypot(x - last.x, y - last.y) <= CLOSE
+      downAt = event.timeStamp
+      second = downAt - switchedAt <= SOON && Math.hypot(x - last.x, y - last.y) <= CLOSE
       last = { x, y }
       if (second) stop(event)
     },
     onClickCapture(event: MouseEvent) {
-      if (second && event.detail > 0) stop(event) // 0: Enter or Space, they press what has the focus
+      if (event.detail === 0) return // Enter or Space, they press what has the focus
+      // A finger can be down while the screen changes. The click then goes to what is under it when it goes up.
+      const cameUpUnderIt = downAt < switchedAt && event.timeStamp - switchedAt <= SOON
+      if (second || cameUpUnderIt) stop(event)
     },
   }
 }

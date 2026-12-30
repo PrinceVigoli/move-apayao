@@ -13,6 +13,9 @@ import { WAITS_POLL_MS, WAITS_QUERY } from "../lib/waits-query"
 const NO_ANSWER = "The server did not answer. Check your connection and try again."
 const RIDES_OPEN = "First finish the open rides, bookings and top-ups, and empty the wallet. The request stays open."
 
+/** Until nothing is held back any more because the page has just opened. */
+const pageIsOld = () => new Promise((resolve) => setTimeout(resolve, 650))
+
 /** The page with the requests of Rosa and Joel, and a server that keeps what it is told and forgets who was deleted. */
 async function openPage(t: TestContext, address = "/account-deletion") {
   const rows: { reference: string; name: string | null; email: string | null; role: string; status: string; requestedAt: string }[] =
@@ -178,11 +181,22 @@ test('"Mark as reviewing" stands only in a request that nobody has taken yet', a
 
 test("a double click on “Mark as reviewing” does not also press the red button, which has moved to its place", async (t) => {
   const page = await openPage(t)
+  await pageIsOld()
   const first = performance.now()
   assert.equal(page.pressAt(410, 420, first), false)
   await page.press("Mark as reviewing", "Joel Malana")
   assert.equal(page.pressAt(411, 419, first + 250), true, "the second half of the double click")
   assert.equal(page.pressAt(410, 420, performance.now() + 900), false, "a press of its own")
+})
+
+test("a double click on “Close” does not press the request that has moved up to its place", async (t) => {
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Joel Malana")
+  await pageIsOld()
+  const first = performance.now()
+  assert.equal(page.pressAt(410, 720, first), false)
+  await page.press("Close", "Joel Malana")
+  assert.equal(page.pressAt(410, 720, first + 250), true, "the second half of the double click")
 })
 
 test("somebody else was faster: the page says where the request is now", async (t) => {

@@ -1,5 +1,5 @@
 import { elementsIn } from "../../test-support/render"
-import { pressOn, run, tab } from "../../test-support/mount"
+import { clickIsHeld, pressOn, run, tab } from "../../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import type { ReactElement, ReactNode, Ref } from "react"
@@ -28,6 +28,17 @@ test("a double tap that opens a question does not answer it: on a phone the butt
   const now = performance.now()
   assert.equal(pressOn(box, 76, 441, now + 200), true, "the second half of the double tap")
   assert.equal(pressOn(box, 76, 441, now + 900), false, "a press of its own")
+})
+
+test("while an answered question fades out, a press or the Enter key does not answer it once more", async (t) => {
+  const box = await open(t)
+  assert.deepEqual(
+    ["open", "closed"].map((state) => [state, clickIsHeld(box, state, 1), clickIsHeld(box, state, 0)]),
+    [
+      ["open", false, false],
+      ["closed", true, true],
+    ],
+  )
 })
 
 test("whoever is quick can answer a question at once: another place is another press", async (t) => {
