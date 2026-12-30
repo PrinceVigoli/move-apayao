@@ -51,9 +51,3 @@ export function useSosList() {
   const state: LoadState = query.data === undefined ? (ok ? "loading" : "failed") : ok ? "ready" : "old"
   return { query, state, now }
 }
-
-/** Whether the SOS numbers can be trusted. Looks every second too. */
-export function useSosFeedOk(): boolean {
-  const { state } = useSosList()
-  return state === "ready" || state === "loading"
-}

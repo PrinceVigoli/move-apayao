@@ -11,7 +11,7 @@ import { SOS_NOW, anSos, takenSos } from "../test-support/sos"
 await import("react-dom/client")
 const stopTheClock = () => mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: SOS_NOW })
 stopTheClock()
-const { useSosAttention, useSosFeedOk, useSosList } = await import("./attention")
+const { useSosAttention, useSosList } = await import("./attention")
 const { useSosFeed } = await import("./sos-feed")
 mock.timers.reset()
 
@@ -27,7 +27,7 @@ const never = (signal: AbortSignal) =>
 let client: QueryClient
 let end = async () => {}
 /** What a page reads at the moment, from the list that only the red bar asks for. */
-let seen: { sos: ReturnType<typeof useSosAttention>; state: string; ok: boolean }
+let seen: { sos: ReturnType<typeof useSosAttention>; state: string }
 /** The bar on top of every page. */
 function Bar() {
   useSosFeed({ drive: true })
@@ -50,7 +50,7 @@ async function open() {
   client = new QueryClient()
   const page = await run(
     () => {
-      seen = { sos: useSosAttention(), state: useSosList().state, ok: useSosFeedOk() }
+      seen = { sos: useSosAttention(), state: useSosList().state }
       return null
     },
     (node) => createElement(QueryClientProvider, { client }, node, createElement(Bar)),
@@ -75,30 +75,30 @@ afterEach(async () => {
 test("how many SOS wait, and how many somebody takes care of", async () => {
   items = [anSos({ id: 9 }), takenSos({ id: 8 }), takenSos({ id: 7 })]
   await open()
-  assert.deepEqual(seen, { sos: { open: 1, handling: 2, loaded: true }, state: "ready", ok: true })
+  assert.deepEqual(seen, { sos: { open: 1, handling: 2, loaded: true }, state: "ready" })
 })
 
 test("until the first answer nothing is known; when none has come for 30 seconds, the list could not be checked", async () => {
   server = never
   await open()
-  assert.deepEqual(seen, { sos: { open: 0, handling: 0, loaded: false }, state: "loading", ok: true })
+  assert.deepEqual(seen, { sos: { open: 0, handling: 0, loaded: false }, state: "loading" })
   await seconds(29)
   assert.equal(seen.state, "loading")
   await seconds(2)
-  assert.deepEqual([seen.state, seen.ok], ["failed", false])
+  assert.equal(seen.state, "failed")
 })
 
 test("the first question got no answer: the next try does not take the news away before there is one", async () => {
   server = lost
   await open()
-  assert.deepEqual([seen.state, seen.ok], ["failed", false])
+  assert.equal(seen.state, "failed")
   server = never
   await seconds(12)
   assert.equal(client.isFetching(), 1)
-  assert.deepEqual([seen.state, seen.ok], ["failed", false])
+  assert.equal(seen.state, "failed")
   server = well
   await seconds(30)
-  assert.deepEqual([seen.state, seen.ok], ["ready", true])
+  assert.equal(seen.state, "ready")
 })
 
 test("a list is old as soon as a try has failed, and after 30 seconds also without that", async () => {
@@ -106,7 +106,7 @@ test("a list is old as soon as a try has failed, and after 30 seconds also witho
   await open()
   server = lost
   await seconds(10)
-  assert.deepEqual([seen.state, seen.ok, seen.sos.open], ["old", false, 1], "the SOS stays")
+  assert.deepEqual([seen.state, seen.sos.open], ["old", 1], "the SOS stays")
 
   server = well
   await seconds(10)
@@ -115,5 +115,5 @@ test("a list is old as soon as a try has failed, and after 30 seconds also witho
   await seconds(30)
   assert.equal(seen.state, "ready")
   await seconds(1)
-  assert.deepEqual([seen.state, seen.ok], ["old", false])
+  assert.equal(seen.state, "old")
 })

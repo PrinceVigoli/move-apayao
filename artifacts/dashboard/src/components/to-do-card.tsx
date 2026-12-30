@@ -126,7 +126,6 @@ function WaitingLine({ line }: { line: WaitLine }) {
 
 /** What could not be checked. */
 function NotCheckedLine({ line, trying, onTry }: { line: NotChecked; trying: boolean; onTry: () => void }) {
-  const what = line.title.replace(/^Could not check(?: for|:) |\.$/g, "")
   const Icon = trying ? Loader2 : RefreshCw
   return (
     <li className={LINE}>
@@ -139,7 +138,7 @@ function NotCheckedLine({ line, trying, onTry }: { line: NotChecked; trying: boo
           className={cn(BUTTON, "gap-2 aria-disabled:cursor-default")}
           onClick={onTry}
           aria-disabled={trying || undefined}
-          aria-label={`${trying ? "Retrying" : "Try again"}: ${what}`}
+          aria-label={`${trying ? "Retrying" : "Try again"}: ${line.what}`}
         >
           <Icon className={cn("h-4 w-4", trying && "animate-spin")} aria-hidden="true" />
           {trying ? "Retrying…" : "Try again"}

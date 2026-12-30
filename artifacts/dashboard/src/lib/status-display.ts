@@ -124,7 +124,7 @@ export function statusDisplay(domain: StatusDomain, value: string | null | undef
 
 /**
  * The tone of a count shown as a KPI: `tone` only when the count is above 0,
- * else neutral. So "Open incidents: 0" is not painted red.
+ * else neutral. So "Open reports: 0" is not painted red.
  */
 export function countTone(count: number | null | undefined, tone: StatusTone): StatusTone {
   return typeof count === "number" && count > 0 ? tone : "neutral"

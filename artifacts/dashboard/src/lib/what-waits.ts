@@ -52,6 +52,8 @@ export interface NotChecked {
   ask: "sos" | "waits"
   tone: WaitTone
   title: string
+  /** "SOS", or "rides and new drivers": for the name of the button. */
+  what: string
 }
 
 export interface ToDo {
@@ -128,7 +130,7 @@ function sosLines({ sos = [], sosState, sosReadAt, now }: WhatWaits): {
     })
   }
   if (notNow && waiting.length === 0) {
-    red.push({ key: "sos-not-checked", ask: "sos", tone: "danger", title: "Could not check for SOS." })
+    red.push({ key: "sos-not-checked", ask: "sos", tone: "danger", title: "Could not check for SOS.", what: "SOS" })
   }
 
   const [one] = taken
@@ -420,17 +422,11 @@ export function toDoList(input: WhatWaits): ToDo {
     href: "/feedback?status=open",
   }))
 
+  const what = listed(onePage(notChecked, "some"))
   const ordered: ToDo["lines"] = [
     ...red,
-    ...(notChecked.length > 0
-      ? [
-          {
-            key: "not-checked",
-            ask: "waits",
-            tone: "warning",
-            title: `Could not check: ${listed(onePage(notChecked, "some"))}.`,
-          } as const,
-        ]
+    ...(what
+      ? [{ key: "not-checked", ask: "waits", tone: "warning", title: `Could not check: ${what}.`, what } as const]
       : []),
     ...yellow,
     ...lines,

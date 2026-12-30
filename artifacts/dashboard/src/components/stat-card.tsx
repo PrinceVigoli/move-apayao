@@ -14,7 +14,7 @@ export interface StatCardProps {
   icon?: React.ElementType
   /**
    * Colour by the data, not by the card: e.g. `countTone(open, "danger")`
-   * (lib/status-display) so "Open incidents: 0" stays neutral.
+   * (lib/status-display) so "Open reports: 0" stays neutral.
    */
   tone?: StatusTone
   loading?: boolean
