@@ -5,7 +5,7 @@ import { TONE_SOLID } from "./tone"
 
 /**
  * A small count pill (nav items, tab labels, attention rows). Renders nothing
- * at 0. `label` is the full accessible text, e.g. "3 open SOS alerts"; `title`
+ * at 0. `label` is the full accessible text, e.g. "3 SOS not taken yet"; `title`
  * shows words to somebody who points at it.
  */
 export function CountBadge({

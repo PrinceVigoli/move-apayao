@@ -28,5 +28,6 @@ async function wayOut(t: TestContext, role: string) {
 
 test("the way out of a closed page is called like the page that it opens", async (t) => {
   assert.deepEqual(await wayOut(t, "admin"), ["Go to Overview", "/"])
-  assert.deepEqual(await wayOut(t, "municipal_admin"), ["Go to Drivers", "/drivers"])
+  assert.deepEqual(await wayOut(t, "municipal_admin"), ["Go to Overview", "/"])
+  assert.deepEqual(await wayOut(t, "developer"), ["Go to GIS intelligence", "/gis-intelligence"])
 })

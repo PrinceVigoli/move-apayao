@@ -45,11 +45,11 @@ test("a deep link survives sign-in; only same-dashboard paths are followed", () 
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 
-test("municipal admin nav is Drivers, Fleet Map, Incidents, SOS, Reports, Places, Phone numbers and Help (owner rulings 2026-12-17: fleet map, own-town SOS history; 2026-12-24: phone numbers; 2026-12-28: places)", () => {
-  // Was "no fleet map"; the owner now allows their own town's map positions.
-  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone", "/help"])
+test("the menu of a town admin (owner rulings 2026-12-17: map, own-town SOS history; 2026-12-24: phone numbers; 2026-12-28: places; 2026-12-30: Overview and Help)", () => {
+  // Was "no map"; the owner now allows their own town's map positions.
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/", "/drivers", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone", "/help"])
   assert.ok(navPathsFor("municipal_admin").includes("/fleet"))
-  // Incidents ("Yes, own town"): the page shows only their town's SOS history.
+  // "Yes, own town": the page shows only their town's SOS history.
   assert.ok(navPathsFor("municipal_admin").includes("/incidents"))
   // Same order as the provincial nav.
   const provincial = navPathsFor("admin")
@@ -57,7 +57,7 @@ test("municipal admin nav is Drivers, Fleet Map, Incidents, SOS, Reports, Places
   assert.deepEqual([...municipal].sort((a, b) => provincial.indexOf(a) - provincial.indexOf(b)), municipal)
 })
 
-test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch; the page loads no provincial-only feed", () => {
+test("route gating: App.tsx mounts the pages of a town in the municipal admin's Switch; none of them loads a provincial-only feed", () => {
   const here = new URL(".", import.meta.url)
   const app = readFileSync(new URL("../App.tsx", here), "utf8")
   const start = app.indexOf("if (user?.role === 'municipal_admin')")
@@ -68,6 +68,9 @@ test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch
     assert.ok(municipalSwitch.includes(`<Route path="${path}" `), `municipal Route for ${path}`)
   }
   assert.ok(municipalSwitch.includes('<Route path="/fleet" component={FleetMap} />'))
+  // The Overview of the province asks for numbers that the server gives to no town.
+  assert.ok(municipalSwitch.includes('<Route path="/" component={TownOverview} />'))
+  assert.ok(!municipalSwitch.includes("{Overview}"))
   for (const provincialOnly of ["/trackers", "/loops", "/etrike-routes", "/trips", "/terminals"]) {
     assert.ok(!municipalSwitch.includes(`<Route path="${provincialOnly}"`), provincialOnly)
   }
@@ -149,11 +152,12 @@ test("Shift checks is in nobody's menu, and its page still opens by its address"
   for (const role of ["admin", "superadmin", "municipal_admin"]) assert.equal(canOpenPath(role, "/shift-checks"), true, role)
 })
 
-test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports, Places, Office phone, Help and their details", () => {
+test("allow matrix: a municipal admin may open only Overview, Drivers, Shift checks, Map, SOS history, SOS, Files, Places, Office phone, Help and their details", () => {
   for (const path of ALL_PATHS) {
     assert.equal(
       canOpenPath("municipal_admin", path),
-      path === "/drivers" ||
+      path === "/" ||
+        path === "/drivers" ||
         path === "/shift-checks" ||
         path === "/fleet" ||
         path === "/incidents" ||
@@ -350,7 +354,7 @@ test("a granted or revoked wellness access clears the query cache", () => {
 })
 
 test("home path per role", () => {
-  assert.equal(homePathFor("municipal_admin"), "/drivers")
+  assert.equal(homePathFor("municipal_admin"), "/")
   assert.equal(homePathFor("developer"), GIS_PATH)
   assert.equal(homePathFor("admin"), "/")
   assert.equal(homePathFor("superadmin"), "/")

@@ -64,7 +64,7 @@ test("who looks for a word from before finds the page that has another one now",
 test("a town reads that these pages show only its own drivers, and the province never does", () => {
   const sentences = (role: string) => Object.fromEntries(pagesOf(role).map(({ href, sentence }) => [href, sentence]))
   const town = sentences("municipal_admin")
-  for (const page of ["/sos", "/fleet", "/incidents", "/drivers", "/reports"])
+  for (const page of ["/", "/sos", "/fleet", "/incidents", "/drivers", "/reports"])
     assert.match(town[page]!, /your town/, page)
   // A town gets no accidents and floods, and none of the other accounts.
   assert.doesNotMatch(Object.values(town).join(" "), /[Aa]ccident|everybody else|every driver/)

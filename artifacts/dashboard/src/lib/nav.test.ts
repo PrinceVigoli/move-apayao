@@ -60,7 +60,7 @@ test("the province: what the office needs often stands in front, the rest behind
 test("a town admin: only the pages of the town, in the words of the town, and nothing behind More", () => {
   const town = menuOf("municipal_admin")
   assert.deepEqual(groupsOf(town), [
-    ["Every day", "SOS", "Map", "SOS history", "Drivers"],
+    ["Every day", "Overview", "SOS", "Map", "SOS history", "Drivers"],
     ["The service", "Places", "Office phone"],
     ["Numbers", "Files to download"],
   ])

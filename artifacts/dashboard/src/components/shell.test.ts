@@ -157,7 +157,7 @@ test("signing out leaves the page too: the button is marked, so that typed words
 test("a town admin reads what the account is for, and has a short menu in the words of a town", async (t) => {
   const html = await frameFor(t, luna)
   assert.match(html, /This account is for this town only: its drivers, places and phone numbers\./)
-  assert.deepEqual(linesOf(html).map(wordOf), ["SOS", "Map", "SOS history", "Drivers", "Places", "Office phone", "Files to download", "Help"])
+  assert.deepEqual(linesOf(html).map(wordOf), ["Overview", "SOS", "Map", "SOS history", "Drivers", "Places", "Office phone", "Files to download", "Help"])
 })
 
 test("the groups of the menu have headings in normal letters; the one page of a developer needs none, and no More", async (t) => {

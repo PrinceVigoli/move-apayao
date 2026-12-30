@@ -8,7 +8,7 @@ import { PageGuard } from '@/components/page-guard';
 import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
-import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { canOpenPath, loginPathFor, normalisePath } from '@/lib/admin-access';
 import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 // These three are there from the start. The way from the alarm to the SOS, and
@@ -19,6 +19,7 @@ import SosAlerts from '@/pages/sos-alerts';
 import SosDetail from '@/pages/sos-detail';
 
 const Overview = lazy(() => import('@/pages/index'));
+const TownOverview = lazy(() => import('@/pages/town-overview'));
 const Trips = lazy(() => import('@/pages/trips'));
 const Drivers = lazy(() => import('@/pages/drivers'));
 const ShiftChecks = lazy(() => import('@/pages/shift-checks'));
@@ -67,10 +68,6 @@ function ProtectedApp() {
     if (!isLoading && isAuthenticated && user?.role === 'developer' && location !== '/gis-intelligence') {
       navigate('/gis-intelligence');
     }
-    // A municipal admin has no Overview; "/" (where sign-in lands) goes to Drivers.
-    if (!isLoading && isAuthenticated && user?.role === 'municipal_admin' && normalisePath(location) === '/') {
-      navigate(homePathFor('municipal_admin'), { replace: true });
-    }
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
   if (isLoading) {
@@ -92,19 +89,17 @@ function ProtectedApp() {
   }
 
   // Part 14: a municipal admin may open only the pages backed by the routes
-  // the server allows that role (Drivers, driver detail, Shift checks and,
-  // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
-  // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
-  // Map with their own town's drivers only; the Incidents page, which
-  // shows only their own town's SOS history; and Places and Phone numbers,
-  // where the server lets them change only what is their own town's), and Help,
-  // which asks the server for nothing. Any other page is never mounted, so it
-  // can't fire 403s; the guard shows "Not available for your role" instead.
+  // the server allows that role, each about the own town only (the list and
+  // its reasons stand in lib/admin-access.ts), and Help, which asks the server
+  // for nothing. "/" is a page of its own: the province's Overview asks for
+  // numbers of all towns. Any other page is never mounted, so it can't fire
+  // 403s; the guard shows "Not available for your role" instead.
   if (user?.role === 'municipal_admin') {
     return (
       <Shell>
-        {normalisePath(location) === '/' ? null : canOpenPath(user.role, location) ? (
+        {canOpenPath(user.role, location) ? (
           <Switch>
+            <Route path="/" component={TownOverview} />
             <Route path="/drivers" component={Drivers} />
             <Route path="/drivers/:id" component={DriverDetail} />
             <Route path="/shift-checks" component={ShiftChecks} />

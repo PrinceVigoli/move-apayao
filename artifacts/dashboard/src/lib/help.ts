@@ -67,6 +67,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
 
 /** Where the server shows a town only what is its own. */
 const TOWN_SENTENCES: Readonly<Record<string, string>> = {
+  "/": "Everything that waits for you in your town, the most urgent on top.",
   "/sos": "Every SOS from a driver of your town that is not closed yet. Take it here and call the driver.",
   "/fleet": "Where the drivers of your town are now, and who is free, on a ride or offline.",
   "/incidents": "Past and current SOS from drivers of your town.",
