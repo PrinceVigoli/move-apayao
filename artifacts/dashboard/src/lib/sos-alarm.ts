@@ -8,6 +8,9 @@ export type AlarmLine = { tone: "good" | "warning"; text: string; button: "Test"
 /** The button was pressed and there is still no sound. */
 export const SOUND_REFUSED = "The browser did not allow the sound. Click the button once more."
 
+/** What was said after a press on the button stands this long. */
+export const TESTED_SHOWN_MS = 15_000
+
 /** After a test. A computer without loudspeakers plays the alarm too, so only the person can say whether it is heard. */
 export function soundTested(phone: boolean): string {
   return phone
@@ -15,11 +18,18 @@ export function soundTested(phone: boolean): string {
     : "You should hear the alarm now. No sound? Turn up the volume of this computer."
 }
 
+/** The same in the line on top of the page. That line soon goes away, so it also says where the next test is. */
+export function soundTestedAbove(phone: boolean): string {
+  return phone
+    ? soundTested(phone)
+    : "You should hear the alarm now. No sound? Turn up the volume, then test it again on the page SOS."
+}
+
 const COMPUTER = {
   off: "The SOS sound is switched off on this computer.",
   silent: "This computer can't ring for an SOS yet.",
   discarded: "The browser had closed this page to save memory. It did not ring in that time.",
-  rings: "This computer rings when an SOS comes. Keep this page open and the computer awake.",
+  rings: "The sound is on.",
 }
 
 /** A phone stops a page as soon as another app or the lock screen is in front of it. */
@@ -51,5 +61,5 @@ export function alarmLine(input: {
 
 /** Everything the line can say on this device. */
 export function alarmTexts(phone: boolean): string[] {
-  return [...Object.values(phone ? PHONE : COMPUTER), SOUND_REFUSED, soundTested(phone)]
+  return [...Object.values(phone ? PHONE : COMPUTER), SOUND_REFUSED, soundTestedAbove(phone)]
 }

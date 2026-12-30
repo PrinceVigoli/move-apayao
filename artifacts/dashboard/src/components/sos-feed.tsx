@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useListActiveSos } from "@workspace/api-client-react"
-import { WifiOff } from "lucide-react"
+import { Wifi, WifiOff } from "lucide-react"
+import { SteadyText } from "@/components/sos-sound-line"
 import { feedHealth, sosPollDue } from "@/lib/sos"
 import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 import { useSosNow } from "@/lib/sos-ticker"
@@ -41,22 +42,21 @@ export function useSosFeed({ drive }: { drive: boolean }) {
 }
 
 /**
- * The strip "The SOS list is from 1:30 AM"; empty while the feed is healthy.
+ * The strip "The SOS list is from 1:30 AM"; nothing while the feed is healthy.
  * An alert: an admin relying on the screen must learn at once that SOS may be
- * missing.
+ * missing. `over`: the list is up to date again and the strip is about to go.
  */
-export function SosFeedWarning({ message }: { message: string | null }) {
+export function SosFeedWarning({ message, over }: { message: string | null; over: boolean }) {
+  const Icon = over ? Wifi : WifiOff
+  const sentence = `${message}. An SOS may be missing here. This page keeps trying by itself. If this stays, check your internet connection. Do not sign out: without a connection you cannot sign in again.`
   return (
     // Always in the page: an open window hides everything behind it from a
     // screen reader, except places like this that were there before it.
     <div role="alert" aria-live="assertive">
       {message && (
         <div className="flex items-center gap-2 border-b border-warning/40 bg-warning/15 px-4 py-2 text-sm font-medium text-foreground md:px-8">
-          <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span>
-            {message}. An SOS may be missing here. This page keeps trying by itself. If this stays, check your internet
-            connection. Do not sign out: without a connection you cannot sign in again.
-          </span>
+          <Icon className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <SteadyText texts={[sentence]}>{over ? "The SOS list is up to date again." : sentence}</SteadyText>
         </div>
       )}
     </div>

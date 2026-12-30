@@ -11,7 +11,6 @@ import { canOpenPath, navPathsFor } from "@/lib/admin-access"
 import { helpGroups } from "@/lib/help"
 import { menuWordFor } from "@/lib/nav"
 import { SOS_MUTE_KEY } from "@/lib/sos"
-import { alarmLine } from "@/lib/sos-alarm"
 import { SOS_NOW, anSos } from "../test-support/sos"
 
 const OFFICE = { id: "a1", email: "office@example.ph", role: "admin", municipality: null, canViewWellness: false }
@@ -114,7 +113,7 @@ test("every button that Help names is where Help says it is, with exactly this w
   const { SosBanner } = await import("../components/sos-banner")
   const { SosSteps } = await import("../components/sos-steps")
   const { SosActionView } = await import("../components/sos-action-dialog")
-  const { SosSoundLine } = await import("../components/sos-sound-line")
+  const { SosAlarmTest } = await import("../components/sos-alarm-test")
   const { AlertDialog } = await import("../components/ui/alert-dialog")
   /** What stands on the buttons and links, for the eye. */
   const buttonsOf = async (node: ReactNode, client?: QueryClient) => {
@@ -161,10 +160,7 @@ test("every button that Help names is where Help says it is, with exactly this w
       }),
     ),
   )
-  const canRing = alarmLine({ loaded: true, feedOk: true, muted: false, running: true, phone: false, discarded: false })
-  const quietLine = await buttonsOf(
-    createElement(SosSoundLine, { line: canRing, refused: false, tested: false, phone: false, onPress: nothing }),
-  )
+  const alarmCard = await buttonsOf(createElement(SosAlarmTest))
 
   const { text } = await help(t, OFFICE)
   const checked = new Set<string>()
@@ -174,7 +170,7 @@ test("every button that Help names is where Help says it is, with exactly this w
     [/Press "([^"]+)", and once more in the window that opens/, "on the page of the SOS", sosPage],
     [/Press "([^"]+)", and once more in the window that opens/, "in the window", question],
     [/press "([^"]+)" and choose how it ended/, "on the page of the SOS", sosPage],
-    [/Press "([^"]+)" to hear the alarm/, "in the line on top", quietLine],
+    [/To hear the alarm, open SOS in the menu and press "([^"]+)"/, "on the SOS page", alarmCard],
     [/Click on the page, or press "([^"]+)"/, "in the red line", redLine],
   ] as const) {
     const word = sentence.exec(text)?.[1]
