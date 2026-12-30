@@ -56,7 +56,9 @@ export function NavLineContent({ label, Icon, isActive, collapsed, number }: Nav
           className={cn(
             // The yellow of the pages is a dark one, for a light ground.
             number.tone === "warning" && "bg-sidebar-primary text-sidebar-primary-foreground",
-            collapsed && "absolute -right-1 -top-1 ring-2 ring-sidebar",
+            // In a low window the lines stand close together, and in the corner it would seem to belong to the sign above.
+            collapsed &&
+              "absolute -right-1 -top-1 ring-2 ring-sidebar short:-right-3 short:top-1/2 short:-translate-y-1/2",
           )}
         />
       )}

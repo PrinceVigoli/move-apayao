@@ -157,7 +157,7 @@ test("signing out leaves the page too: the button is marked, so that typed words
 test("a town admin reads what the account is for, and has a short menu in the words of a town", async (t) => {
   const html = await frameFor(t, luna)
   assert.match(html, /This account is for this town only: its drivers, places and phone numbers\./)
-  assert.deepEqual(linesOf(html).map(wordOf), ["SOS", "Map", "SOS history", "Drivers", "Places", "Office phone", "Files to download"])
+  assert.deepEqual(linesOf(html).map(wordOf), ["SOS", "Map", "SOS history", "Drivers", "Places", "Office phone", "Files to download", "Help"])
 })
 
 test("the groups of the menu have headings in normal letters; the one page of a developer needs none, and no More", async (t) => {
@@ -290,10 +290,10 @@ function heightOf(part: Tag | string, modes: string[], around = { size: 16, line
   return (h || Math.max(px["min-h"] ?? 0, content + pt + pb + border)) + mt + mb
 }
 
-/** The whole side bar of the province, with Help, which has no page yet. */
+/** The whole side bar of the province. */
 async function sideBar(t: TestContext, collapsed: boolean) {
   const { SidebarBody } = await import("./shell")
-  const menu = menuFor("admin", [...navPathsFor("admin"), "/help"])
+  const menu = menuFor("admin", navPathsFor("admin"))
   const numbers = menuNumbers(DRAWN, { open: 1, handling: 0 })
   const props = { menu, location: "/", collapsed, numbers, envLabel: null, onToggleCollapsed: () => {} }
   return markupFor(t, office, createElement(SidebarBody, props))
@@ -308,6 +308,9 @@ test("a small laptop: in a window of 1366 x 650 the whole menu stands there with
     assert.match(html, /aria-label="Sign out"/)
     const height = heightOf(read(html), LOW)!
     assert.ok(height > 16 * 28 && height <= 650, `${collapsed ? "narrow" : "wide"}: ${height} px`)
+    // The narrow lines touch each other here: a number in the corner would seem to belong to the sign above.
+    const besideItsSign = html.match(/short:top-1\/2 short:-translate-y-1\/2/g)?.length ?? 0
+    assert.equal(besideItsSign, collapsed ? 5 : 0, "SOS, Rides, Reports, People and More")
   }
 })
 

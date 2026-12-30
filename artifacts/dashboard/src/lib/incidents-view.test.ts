@@ -42,7 +42,6 @@ test("province keeps the full page: its chosen type, the type filter and status 
 test("the page has the name of what it shows: the past SOS are no reports from people", () => {
   assert.deepEqual([province.title, incidentsViewFor("admin", "flood").title], ["Reports from people", "Reports from people"])
   assert.deepEqual([sosHistory.title, town.title], ["SOS history", "SOS history"])
-  assert.match(province.description, /Past SOS stand under "SOS history"\.$/)
   assert.equal(sosHistory.description, "Past and current SOS from all drivers.")
   assert.deepEqual([province.emptyText, sosHistory.emptyText, town.emptyText], ["No reports yet", "No SOS yet", "No SOS from your town yet"])
 })

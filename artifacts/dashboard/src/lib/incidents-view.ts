@@ -67,8 +67,7 @@ export function incidentsViewFor(
     : {
         ...common,
         title: "Reports from people",
-        description:
-          'Accidents, floods, vehicle problems and messages from a chat, sent by drivers and passengers. Past SOS stand under "SOS history".',
+        description: "Accidents, floods, vehicle problems and messages from a chat, sent by drivers and passengers.",
         noun: "reports",
         emptyText: "No reports yet",
         statusLabels: { open: "Open", reviewing: "Reviewing", resolved: "Resolved" },

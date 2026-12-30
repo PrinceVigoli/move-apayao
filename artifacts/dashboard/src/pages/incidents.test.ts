@@ -96,12 +96,13 @@ test("the first page leads to exactly the open reports, and one sentence says ho
 
 test("all reports are those of people; the SOS stand under 'SOS history', for the province as for a town", async (t) => {
   const rows = lists(report(12), report(10, { type: "sos", status: "resolved" }))
-  const all = (await incidentsPage(t, rows)).text
+  const { html, text: all } = await incidentsPage(t, rows)
   assert.match(all, /\|Reports from people\|.*\|Reports\|1 open in the latest 1\|/)
+  assert.match(html, /Past SOS stand under <a[^>]*href="\/incidents\?type=sos"[^>]*>SOS history<\/a>\./)
   assert.doesNotMatch(all, /\|SOS\||Choose "Reviewing"/)
   const history = (await incidentsPage(t, rows, { role: "admin" }, "type=sos")).text
   assert.match(history, /\|SOS history\|Past and current SOS from all drivers\.\|.*\|SOS\|None still open in the latest 1\|/)
-  assert.doesNotMatch(history, /\|Flood\|/)
+  assert.doesNotMatch(history, /\|Flood\||Past SOS stand/)
   assert.match((await incidentsPage(t, rows, luna)).text, /\|SOS history\|.*\|SOS\|None still open in the latest 1\|/)
 })
 

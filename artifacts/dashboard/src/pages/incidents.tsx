@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react"
+import { Link } from "wouter"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   getListIncidentsQueryKey,
@@ -218,7 +219,23 @@ export default function Incidents() {
       <PageHeader
         title={view.title}
         icon={navIcon("/incidents")}
-        description={view.description}
+        description={
+          <>
+            {view.description}
+            {view.type !== "sos" && (
+              <>
+                {" Past SOS stand under "}
+                <Link
+                  href="/incidents?type=sos"
+                  className="font-medium text-primary-strong underline underline-offset-4"
+                >
+                  SOS history
+                </Link>
+                .
+              </>
+            )}
+          </>
+        }
         meta={["Newest first", "Times are Manila time"]}
       />
 
