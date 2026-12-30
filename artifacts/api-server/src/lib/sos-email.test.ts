@@ -25,8 +25,8 @@ test("the email says when the SOS came in and leads to it", () => {
 
 test("without the address of the admin page the email says where to look", () => {
   const email = sosEmail({ raisedAt: PRESSED, url: null });
-  assert.match(email.text, /\n\nOpen the admin page and look at SOS alerts\.\n\n/);
-  assert.match(words(email), / Open the admin page and look at SOS alerts\. /);
+  assert.match(email.text, /\n\nOpen the admin page and press SOS in the menu\.\n\n/);
+  assert.match(words(email), / Open the admin page and press SOS in the menu\. /);
   assert.deepEqual(links(email), []);
   assert.doesNotMatch(email.text + email.html, /https?:|null|undefined/);
 });

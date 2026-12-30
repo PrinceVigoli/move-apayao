@@ -14,6 +14,13 @@ test("a heading block has no fixed height on a phone, where it stands above its 
   assert.doesNotMatch(html, /[" ]flex-\[1_1_/)
 })
 
+test("the row of tabs stands right under the title, before the sentence about the page", async () => {
+  const { PageHeader } = await import("./page-header")
+  const html = (tabs?: string) => renderToStaticMarkup(createElement(PageHeader, { title: "People", description: "Everybody", tabs }))
+  assert.match(html("THE ROW"), /People<\/h1><\/div><div[^>]*>THE ROW<\/div><p[^>]*>Everybody</)
+  assert.equal(html("THE ROW").replace(/<div[^>]*>THE ROW<\/div>/, ""), html(), "a page without a row has no empty place for it")
+})
+
 test("the menu and the page keep their hidden labels inside, so the window has one scroll bar", () => {
   // A screen-reader label is position:absolute. In a scroll area that is not itself positioned it makes the whole window taller.
   const source = readFileSync(new URL("./shell.tsx", import.meta.url), "utf8")

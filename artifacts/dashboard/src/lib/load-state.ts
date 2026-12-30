@@ -1,6 +1,8 @@
 /** Stands under a number that did not load. The number itself is "—", never 0. */
 export const NOT_LOADED = "Could not be loaded."
 
+export type LoadState = "loading" | "ready" | "failed" | "old"
+
 /** The parts of a query result that decide what a page may say about it. */
 export interface LoadLike {
   data: unknown
@@ -14,7 +16,7 @@ export interface LoadLike {
  * in silence for the internet (lib/query-client.ts), so a try that did not work
  * always shows as an error.
  */
-export function loadState(query: LoadLike): "loading" | "ready" | "failed" | "old" {
+export function loadState(query: LoadLike): LoadState {
   if (query.data !== undefined) return query.isError ? "old" : "ready"
   // Each new try of a query without an answer counts as "pending" again.
   return query.isError || query.errorUpdateCount > 0 ? "failed" : "loading"

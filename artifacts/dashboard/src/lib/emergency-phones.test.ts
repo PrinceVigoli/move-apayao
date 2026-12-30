@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, test } from "node:test"
 import { act, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { Router } from "wouter"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   getListEmergencyPhonesQueryKey,
@@ -20,6 +21,7 @@ import {
   type EmergencyPhoneEdits,
 } from "./emergency-phones"
 import { NO_EDITS, saveFailed, saved, saving, typed } from "./office-phone"
+import { WAITS_QUERY } from "./waits-query"
 
 type Area = EmergencyPhone["area"]
 const NOW = new Date("2026-12-28T03:00:00Z") // 11:00 AM in Manila
@@ -209,6 +211,7 @@ beforeEach(() => {
   list = () => Response.json({ items: numbers, canEdit: AREAS })
   answer = keep
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  client.setQueryData(WAITS_QUERY.queryKey, {})
 })
 afterEach(async () => {
   await closePage?.()
@@ -222,7 +225,10 @@ const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Pr
 async function openPage() {
   const { default: Page } = await import("../pages/office-phone")
   const { EmergencyPhonesCard } = await import("../components/emergency-phones-card")
-  const view = await run(() => Page(), (node) => createElement(QueryClientProvider, { client }, node))
+  const view = await run(
+    () => Page(),
+    (node) => createElement(QueryClientProvider, { client }, createElement(Router, { hook: () => ["/office-phone", () => {}], searchHook: () => "" }, node)),
+  )
   closePage = view.end
   await settle()
   type CardProps = Parameters<typeof EmergencyPhonesCard>[0]
@@ -236,6 +242,8 @@ async function openPage() {
     save: (area: Area) => act(async () => props().onSave(area)),
     fields: (area: Area) => blockOf(props().list, area, props().edits),
     asksBeforeLeaving: () => !tab.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    /** The first page has a line for the numbers that are missing. */
+    whatWaitsIsAskedAgain: () => client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated,
   }
 }
 
@@ -254,6 +262,7 @@ test("on the page: all changed numbers of an area are saved with one press; the 
     ["0917 000 2201", null], ["12", "Enter a full number."], ["", null],
   ])
   assert.equal(page.fields("Flora").fields[0]!.value, "117", "what is typed for another town stays")
+  assert.equal(page.whatWaitsIsAskedAgain(), true)
 
   answer = keep
   await page.type("Luna/rescue", "117")
@@ -301,6 +310,7 @@ test("on the page: no answer to a save keeps what was typed and says so", async 
   const [police] = page.fields("Luna").fields
   assert.deepEqual([police!.value, police!.error], ["118", "It is not sure that the number was saved. Check your connection and save again."])
   assert.equal(page.fields("Luna").state, "idle")
+  assert.equal(page.whatWaitsIsAskedAgain(), true, "it may be saved")
 })
 
 test("on the page: numbers that did not load say so, also while they are asked for again; old ones stay and say it too", async () => {
@@ -328,11 +338,12 @@ test("on the page: numbers that did not load say so, also while they are asked f
 
 test("the page: two cards; one that could not be loaded does not hide the other", async () => {
   const { default: Page } = await import("../pages/office-phone")
-  const render = () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Page))).replaceAll("&#x27;", "'")
+  const render = () =>
+    renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Router, { ssrPath: "/office-phone" }, createElement(Page)))).replaceAll("&#x27;", "'")
   assert.match(render(), /Loading the numbers of the police, the rescue team and the hospital/)
   client.setQueryData(getListEmergencyPhonesQueryKey(), province(number("Luna", "police", "117")))
   const html = render()
-  assert.match(html, /<h1[^>]*>Phone numbers<\/h1>/)
+  assert.match(html, /<h1[^>]*>Office phone<\/h1>/)
   assert.match(html, /Loading the office phone numbers/)
   assert.match(html, /<h2[^>]*>Police, rescue team and hospital<\/h2>/)
   assert.match(html, /value="117"/)

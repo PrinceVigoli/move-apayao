@@ -59,3 +59,18 @@ test("without a change of the screen every double click counts", () => {
   press(guard, 10_000, 300, 200)
   assert.equal(press(guard, 10_150, 300, 200), "")
 })
+
+test("a finger that is down while the screen changes does not press what came up under it", () => {
+  const guard = doubleClickGuard()
+  const lift = (at: number) => {
+    let stopped = false
+    guard.onClickCapture({ timeStamp: at, detail: 1, preventDefault: () => { stopped = true }, stopPropagation() {} } as unknown as MouseEvent)
+    return stopped
+  }
+  press(guard, 10_000, 300, 200)
+  assert.equal(press(guard, 10_200, 300, 200, null), "", "nothing has changed yet")
+  switchAt(guard, 10_240)
+  assert.equal(lift(10_290), true)
+  // A program that reads the page aloud can click without a press before it. That works again soon.
+  assert.equal(lift(10_900), false)
+})

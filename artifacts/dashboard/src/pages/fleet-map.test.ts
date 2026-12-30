@@ -51,6 +51,13 @@ test("the map stands in a box with a height of its own: 420 px on a phone, from 
   assert.match(html, /class="[^"]*lg:flex-row/)
 })
 
+test("a driver with a passenger is on a ride: in the choices, in the list and under the map", async (t) => {
+  const html = await fleetPage(t, (client) => client.setQueryData(LIVE, answer([{ ...driver, status: "on_trip", activeTrip: { id: 410, dropoffAddress: null } }])))
+  const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|")
+  assert.equal(text.split("|On a ride|").length - 1, 3, text)
+  assert.doesNotMatch(text, /\btrip\b/i)
+})
+
 test("a server that can't be reached never reads as an office without drivers", async (t) => {
   const failed = await fleetPage(t, (client) =>
     client.getQueryCache().build(client, { queryKey: LIVE }).setState({ status: "error", error: new Error("Failed to fetch") }),

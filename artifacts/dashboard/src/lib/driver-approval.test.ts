@@ -5,11 +5,10 @@ import { approvalErrorCopy, approvalReasonValid, singleFlight } from "./driver-a
 const province = { provincial: true }
 const town = { provincial: false }
 
-test("409 with activeRunId names the e-jeep run", () => {
+test("409 with activeRunId names the e-jeep trip, with its number on the page E-jeep", () => {
   const copy = approvalErrorCopy({ status: 409, data: { error: "x", activeRunId: 42 } }, town)
-  assert.equal(copy.title, "E-jeep run in progress")
-  assert.match(copy.description, /run #42/)
-  assert.match(copy.description, /once the run has ended/)
+  assert.equal(copy.title, "E-jeep trip in progress")
+  assert.match(copy.description, /on E-jeep trip #42\. You can revoke access once it has ended\./)
 })
 
 test("409 with activeTripId names the trip and never points at a force-close control", () => {
@@ -23,12 +22,12 @@ test("409 with activeTripId names the trip and never points at a force-close con
   assert.match(m.description, /provincial office/)
 })
 
-test("409 with activeWalkUpId names the walk-up trip, for both roles", () => {
+test("409 with activeWalkUpId names the ride from the road, for both roles", () => {
   for (const options of [province, town]) {
     const copy = approvalErrorCopy({ status: 409, data: { activeWalkUpId: "9" } }, options)
-    assert.equal(copy.title, "Walk-up trip still open")
-    assert.match(copy.description, /walk-up trip #9/)
-    assert.doesNotMatch(copy.description, /force-close/i)
+    assert.equal(copy.title, "A ride from the road has not ended")
+    assert.match(copy.description, /a ride from the road that has not ended \(#9\)/)
+    assert.doesNotMatch(copy.description, /force-close|walk-up/i)
   }
   assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, province).description, /ask the technical team/)
   assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, town).description, /provincial office/)
@@ -36,7 +35,7 @@ test("409 with activeWalkUpId names the walk-up trip, for both roles", () => {
 
 test("run wins over trip when both ids are present", () => {
   const copy = approvalErrorCopy({ status: 409, data: { activeRunId: 1, activeTripId: 2 } }, province)
-  assert.equal(copy.title, "E-jeep run in progress")
+  assert.equal(copy.title, "E-jeep trip in progress")
 })
 
 test("other 409s fall back to the server message", () => {

@@ -26,7 +26,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Select,
   SelectContent,
@@ -42,26 +41,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
-import { StatCard, StatGrid } from "@/components/stat-card"
+import { Initials } from "@/components/initials"
+import { NewDrivers } from "@/components/new-drivers"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
-import { CountBadge } from "@/components/count-badge"
+import { DRIVER_LISTS, PEOPLE, PeopleTabs } from "@/components/people-tabs"
+import { WaitsBox, useWaiting } from "@/components/waits-box"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { positionSourceText, ratingText } from "@/lib/fleet-display"
-import { countTone } from "@/lib/status-display"
-import { SERVICE_CLASS_LABEL, classChangeWarnings, serviceClassLabel } from "@/lib/service-class"
+import { SERVICE_CLASS_LABEL, classChangeWarnings } from "@/lib/service-class"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
+import { useAddressChoices } from "@/hooks/use-address-choices"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
-import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
+import {
+  DriverApprovalDialog,
+  WAITING_FOR_YES,
+  type ApprovalRequest,
+} from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
-import { dateTime } from "@/lib/dates"
-import { NOT_LOADED, loadState } from "@/lib/load-state"
+import { loadState } from "@/lib/load-state"
 import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
 import { useAuth } from "@/lib/auth-context"
 import {
@@ -75,98 +79,32 @@ import {
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
 import { showDriverChange } from "@/lib/driver-lists"
 import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver } from "@/lib/fleet"
+import { useServerNow } from "@/lib/waits-query"
+import type { MenuNumber } from "@/lib/what-waits"
 import {
-  ArrowRight,
-  Check,
-  Ban,
   Pencil,
   ClipboardCheck,
-  Clock3,
   ListX,
   MapPin,
   MapPinned,
   MoreHorizontal,
-  ShieldCheck,
   Star,
   UserRoundCheck,
-  X,
 } from "lucide-react"
 import { Link } from "wouter"
 import { STICKY_FIRST_CELL } from "@/components/table-styles"
 
 const SERVICE_CLASS_OPTIONS: DriverServiceClass[] = ["ejeep", "ctrike", "etrike"]
 
-type ApplicationStatus = "pending" | "approved" | "rejected" | "revoked"
-type ApplicationFilter = "all" | ApplicationStatus
+/** What the address can say, as in "/drivers?tab=applications&status=approved". */
+const CHOICES = { tab: DRIVER_LISTS, status: ["pending", "approved", "rejected", "revoked", "all"] } as const
+type ApplicationFilter = (typeof CHOICES.status)[number]
 
-function initials(name: string | null | undefined) {
-  return (name ?? "Driver")
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase()
-}
-
-function ReviewButtons({
-  application,
-  onReview,
-  disabled,
-}: {
-  application: DriverApplication
-  onReview: (
-    application: DriverApplication,
-    status: "approved" | "rejected" | "revoked",
-    opener: HTMLElement,
-  ) => void
-  disabled: boolean
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {(application.approvalStatus === "pending" ||
-        application.approvalStatus === "rejected" ||
-        application.approvalStatus === "revoked") && (
-        <Button
-          size="sm"
-          className="gap-1.5"
-          onClick={(event) => onReview(application, "approved", event.currentTarget)}
-          disabled={disabled || !application.isActive}
-          aria-label={`${application.approvalStatus === "revoked" ? "Restore access for" : "Approve"} ${application.fullName ?? "this applicant"}`}
-        >
-          <Check className="h-4 w-4" aria-hidden="true" />
-          {application.approvalStatus === "revoked" ? "Restore access" : "Approve"}
-        </Button>
-      )}
-      {application.approvalStatus === "pending" && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 border-destructive/40 text-destructive-strong hover:bg-destructive/10 hover:text-destructive-strong"
-          onClick={(event) => onReview(application, "rejected", event.currentTarget)}
-          disabled={disabled}
-          aria-label={`Reject ${application.fullName ?? "this applicant"}`}
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-          Reject
-        </Button>
-      )}
-      {application.approvalStatus === "approved" && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 text-destructive-strong hover:text-destructive-strong"
-          onClick={(event) => onReview(application, "revoked", event.currentTarget)}
-          disabled={disabled}
-          aria-label={`Revoke access for ${application.fullName ?? "this driver"}`}
-        >
-          <Ban className="h-4 w-4" aria-hidden="true" />
-          Revoke access
-        </Button>
-      )}
-    </div>
-  )
-}
+const SEARCH_ID = "driver-search"
+const TOWN_FILTER_ID = "driver-town-filter"
+const STATUS_FILTER_ID = "driver-status-filter"
+/** For a button that goes when it is pressed. */
+const focusOn = (id: string) => document.getElementById(id)?.focus()
 
 /**
  * The province-wide row tools (cancellations, municipality, service class)
@@ -189,7 +127,13 @@ function FleetRowMenu({
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button ref={triggerRef} size="sm" variant="outline" className="px-2" aria-label={`More actions for ${name}`}>
+        <Button
+          ref={triggerRef}
+          size="sm"
+          variant="outline"
+          className="h-11 min-w-11 px-2 sm:h-9 sm:min-w-0"
+          aria-label={`More actions for ${name}`}
+        >
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -220,9 +164,8 @@ function FleetRowMenu({
 export default function Drivers() {
   const queryClient = useQueryClient()
   const { toast } = useToast()
-  const [activeTab, setActiveTab] = useState("fleet")
+  const [{ tab, status: applicationFilter }, choose] = useAddressChoices(CHOICES)
   const [search, setSearch] = useState("")
-  const [applicationFilter, setApplicationFilter] = useState<ApplicationFilter>("pending")
   const { user } = useAuth()
   // Provincial admins get the province-wide tools (class, municipality,
   // cancellations). The fleet map link follows canOpenPath: since the owner's
@@ -253,7 +196,6 @@ export default function Drivers() {
       refetchInterval: 30000,
     },
   })
-  const applicationState = loadState(applicationList)
 
   const classMutation = useUpdateDriverServiceClass({
     mutation: {
@@ -290,10 +232,13 @@ export default function Drivers() {
   const q = search.trim().toLowerCase()
 
   const townFilter: MunicipalityFilter = provincial ? municipalityFilter : "all"
-  // Counted on the client so the cards and badges follow the Municipality
-  // filter (the server's `counts` are over the same unpaginated list).
-  const counts = useMemo(() => countApplications(applications, townFilter), [applications, townFilter])
-  const countOf = (status: keyof typeof counts) => (applicationState === "failed" ? "—" : counts[status])
+  // Counted on the client so the box follows the Municipality filter (the
+  // server's `counts` are over the same unpaginated list).
+  const { pending } = useMemo(() => countApplications(applications, townFilter), [applications, townFilter])
+  /** In every town, as the number at the tab and in the menu counts them. */
+  const { pending: pendingAnywhere } = useMemo(() => countApplications(applications, "all"), [applications])
+  const fromTown =
+    townFilter === "all" ? "" : townFilter === "none" ? " without a municipality" : ` from ${townFilter}`
   const townDriverCount = useMemo(
     () => drivers.filter((driver) => matchesMunicipality(driver.municipality, townFilter)).length,
     [drivers, townFilter],
@@ -314,23 +259,46 @@ export default function Drivers() {
     [drivers, q, townFilter],
   )
 
-  const filteredApplications = useMemo(
-    () =>
-      applications.filter((application) => {
-        const matchesStatus =
-          (applicationFilter === "all" || application.approvalStatus === applicationFilter) &&
-          matchesMunicipality(application.municipality, townFilter)
-        const matchesSearch =
-          !q ||
-          (application.fullName ?? "").toLowerCase().includes(q) ||
-          application.email.toLowerCase().includes(q) ||
-          (application.phone ?? "").toLowerCase().includes(q) ||
-          (application.plateNumber ?? "").toLowerCase().includes(q) ||
-          (application.licenseNumber ?? "").toLowerCase().includes(q)
-        return matchesStatus && matchesSearch
-      }),
-    [applicationFilter, applications, q, townFilter],
-  )
+  const filteredApplications = useMemo(() => {
+    const found = applications.filter((application) => {
+      const matchesStatus =
+        (applicationFilter === "all" || application.approvalStatus === applicationFilter) &&
+        matchesMunicipality(application.municipality, townFilter)
+      const matchesSearch =
+        !q ||
+        (application.fullName ?? "").toLowerCase().includes(q) ||
+        application.email.toLowerCase().includes(q) ||
+        (application.phone ?? "").toLowerCase().includes(q) ||
+        (application.plateNumber ?? "").toLowerCase().includes(q) ||
+        (application.licenseNumber ?? "").toLowerCase().includes(q)
+      return matchesStatus && matchesSearch
+    })
+    // They come with the newest first. Who waits is asked for in the order of waiting.
+    return applicationFilter === "pending"
+      ? found.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      : found
+  }, [applicationFilter, applications, q, townFilter])
+  const showsAllWaiting = applicationFilter === "pending" && !q
+
+  const applicationState = useListState(applicationList, {
+    part: "applications",
+    counted: pendingAnywhere,
+    shown: filteredApplications.length,
+  })
+  const now = useServerNow()
+
+  // Counted in the list of this page: the link in the yellow box shows exactly
+  // these. Until the list can be read, the menu knows how many they are.
+  const inMenu = useWaiting("/drivers")
+  const one = pending === 1
+  const inList: MenuNumber = {
+    count: pending,
+    tone: "warning",
+    label: `${pending} new ${one ? "driver" : "drivers"}${fromTown} ${one ? "waits" : "wait"} for your yes`,
+  }
+  const waiting = pending > 0 ? inList : applicationState !== "ready" && townFilter === "all" ? inMenu : null
+  /** The number at the tab counts them too, but the chosen town hides them. */
+  const hiddenByTown = showsAllWaiting ? pendingAnywhere - pending : 0
 
   const beginReview = (
     application: DriverApplication,
@@ -338,7 +306,7 @@ export default function Drivers() {
     opener: HTMLElement,
   ) => {
     returnFocusRef.current = opener
-    setApproval({ target: application, status })
+    setApproval({ target: application, status, papers: application })
   }
 
   const beginClassEdit = (driver: FleetDriver) => {
@@ -350,9 +318,17 @@ export default function Drivers() {
     })
   }
 
-  const showApplications = (filter: ApplicationFilter) => {
-    setApplicationFilter(filter)
-    setActiveTab("applications")
+  const showAll = () => {
+    choose({ status: "all" })
+    focusOn(STATUS_FILTER_ID)
+  }
+  const showAllTowns = () => {
+    setMunicipalityFilter("all")
+    focusOn(TOWN_FILTER_ID)
+  }
+  const clearSearch = () => {
+    setSearch("")
+    focusOn(SEARCH_ID)
   }
 
   const fleetColumns = provincial ? 8 : 7
@@ -372,25 +348,20 @@ export default function Drivers() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Drivers"
+        title={provincial ? "People" : "Drivers"}
         icon={navIcon("/drivers")}
-        description={
-          provincial
-            ? "Review applications and monitor approved drivers from one place."
-            : `Review applications and approved drivers registered in ${user?.municipality ?? "your municipality"}.`
-        }
-        meta={[
-          provincial ? null : `${user?.municipality ?? "Your municipality"} only`,
-          "Driver list refreshes every 15 s",
-          "Times are Manila time",
-        ]}
+        tabs={<PeopleTabs />}
         actions={
           provincial ? (
             <Select
               value={municipalityFilter}
               onValueChange={(value) => setMunicipalityFilter(value as MunicipalityFilter)}
             >
-              <SelectTrigger className="w-full sm:w-52" aria-label="Filter by municipality">
+              <SelectTrigger
+                id={TOWN_FILTER_ID}
+                className="h-11 w-full sm:h-10 sm:w-52 [&>span]:mr-auto"
+                aria-label="Filter by municipality"
+              >
                 <MapPinned className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <SelectValue />
               </SelectTrigger>
@@ -408,76 +379,33 @@ export default function Drivers() {
         }
       />
 
-      {activeTab === "fleet" && counts.pending > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning" aria-hidden="true">
-              <Clock3 className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="font-semibold">
-                {counts.pending} driver application{counts.pending === 1 ? " is" : "s are"} waiting for review
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Applicants cannot take trips until they are approved.
-              </p>
-            </div>
-          </div>
-          <Button className="gap-2 self-start sm:self-auto" onClick={() => showApplications("pending")}>
-            Review applications
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-      )}
-
-      {activeTab === "fleet" && applicationState === "failed" && (
-        <ErrorState
-          compact
-          title="It is not known who is waiting for approval"
-          message="The driver applications could not be loaded. The page keeps trying."
-          onRetry={() => applicationList.refetch()}
-          retrying={applicationList.isFetching}
-        />
-      )}
-
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <TabsList className="grid h-auto w-full grid-cols-2 sm:w-auto">
-            <TabsTrigger value="fleet" className="gap-2">
-              <UserRoundCheck className="h-4 w-4" aria-hidden="true" />
-              Approved drivers
-              {fleet.data && (
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
-                  {townDriverCount}
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="applications" className="gap-2">
-              <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-              Applications
-              <CountBadge
-                count={counts.pending}
-                tone="warning"
-                label={(text) => `${text} pending review`}
+      {tab === "fleet" ? (
+        <>
+          {waiting && (
+            // A typed name would hide some of those that the box counts. The
+            // link has stopped the event when it opens them here, and not in a new window.
+            <div onClick={(event) => event.defaultPrevented && setSearch("")}>
+              <WaitsBox
+                waiting={waiting}
+                detail="They can't take rides until you say yes."
+                href={PEOPLE.newDrivers.href}
+                action="Check"
               />
-            </TabsTrigger>
-          </TabsList>
-          <SearchInput
-            label={activeTab === "fleet" ? "Search drivers" : "Search applications"}
-            placeholder={
-              activeTab === "fleet"
-                ? "Name, phone, plate or vehicle…"
-                : "Name, email, phone, plate or licence…"
-            }
-            value={search}
-            onValueChange={setSearch}
-            className="lg:w-80"
-          />
-        </div>
+            </div>
+          )}
 
-        <TabsContent value="fleet" className="mt-0">
+          {applicationState === "failed" && (
+            <ErrorState
+              compact
+              title="The new drivers could not be loaded"
+              message="The page keeps trying."
+              onRetry={() => applicationList.refetch()}
+              retrying={applicationList.isFetching}
+            />
+          )}
+
           <SectionCard
-            title="Approved driver fleet"
+            title="Approved drivers"
             description={
               <>
                 Only approved accounts are shown here.{" "}
@@ -487,6 +415,17 @@ export default function Drivers() {
                   </Link>
                 )}
               </>
+            }
+            actions={
+              <SearchInput
+                id={SEARCH_ID}
+                label="Search drivers"
+                placeholder="Name, phone, plate or vehicle…"
+                value={search}
+                onValueChange={setSearch}
+                className="sm:w-80"
+                inputClassName="h-11 sm:h-10"
+              />
             }
             flush
             footer={
@@ -534,12 +473,12 @@ export default function Drivers() {
                       title={drivers.length === 0 ? "No approved drivers yet" : "No drivers match"}
                       description={
                         drivers.length === 0
-                          ? "Approved applicants appear here."
-                          : "Try another search term or municipality."
+                          ? "Drivers appear here after your yes."
+                          : `Try another search term${provincial ? " or municipality" : ""}. A driver whose access was revoked stands under New drivers: choose "Access revoked" there.`
                       }
                       action={
                         q ? (
-                          <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+                          <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={clearSearch}>
                             Clear search
                           </Button>
                         ) : undefined
@@ -553,9 +492,7 @@ export default function Drivers() {
                       <TableRow key={driver.userId} className="group">
                         <TableCell className={STICKY_FIRST_CELL}>
                           <div className="flex items-center gap-3">
-                            <Avatar className="h-8 w-8">
-                              <AvatarFallback className="text-xs">{initials(driver.fullName)}</AvatarFallback>
-                            </Avatar>
+                            <Initials name={driver.fullName} />
                             <div className="min-w-0">
                               <Link
                                 href={driverDetailPath(driver.userId)}
@@ -621,7 +558,7 @@ export default function Drivers() {
                         </TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-2">
-                            <Button asChild size="sm" variant="outline">
+                            <Button asChild size="sm" variant="outline" className="h-11 sm:h-9">
                               <Link href={driverDetailPath(driver.userId)} aria-label={`Details for ${name}`}>
                                 Details
                               </Link>
@@ -643,305 +580,101 @@ export default function Drivers() {
               </TableBody>
             </Table>
           </SectionCard>
-        </TabsContent>
-
-        <TabsContent value="applications" className="mt-0 space-y-4">
-          <StatGrid columns={4}>
-            <StatCard
-              label="Pending review"
-              value={countOf("pending")}
-              icon={Clock3}
-              tone={countTone(counts.pending, "warning")}
-              loading={applicationState === "loading"}
-              hint={applicationState === "failed" ? NOT_LOADED : "Show pending"}
-              onClick={() => setApplicationFilter("pending")}
-              active={applicationFilter === "pending"}
-            />
-            <StatCard
-              label="Approved"
-              value={countOf("approved")}
-              icon={ShieldCheck}
-              tone={countTone(counts.approved, "success")}
-              loading={applicationState === "loading"}
-              hint={applicationState === "failed" ? NOT_LOADED : "Show approved"}
-              onClick={() => setApplicationFilter("approved")}
-              active={applicationFilter === "approved"}
-            />
-            <StatCard
-              label="Rejected"
-              value={countOf("rejected")}
-              icon={X}
-              loading={applicationState === "loading"}
-              hint={applicationState === "failed" ? NOT_LOADED : "Show rejected"}
-              onClick={() => setApplicationFilter("rejected")}
-              active={applicationFilter === "rejected"}
-            />
-            <StatCard
-              label="Access revoked"
-              value={countOf("revoked")}
-              icon={Ban}
-              loading={applicationState === "loading"}
-              hint={applicationState === "failed" ? NOT_LOADED : "Show revoked"}
-              onClick={() => setApplicationFilter("revoked")}
-              active={applicationFilter === "revoked"}
-            />
-          </StatGrid>
-
-          <SectionCard
-            title="Application review"
-            description="Verify licence and vehicle details before granting driver access."
-            flush
-            actions={
+        </>
+      ) : (
+        <SectionCard
+          title="New drivers"
+          description={
+            applicationFilter === "pending" &&
+            filteredApplications.length > 0 &&
+            "Who has waited longest stands first."
+          }
+          flush
+          actions={
+            <>
+              <SearchInput
+                id={SEARCH_ID}
+                label="Search new drivers"
+                placeholder="Name or plate"
+                value={search}
+                onValueChange={setSearch}
+                className="sm:w-48"
+                inputClassName="h-11 sm:h-10"
+              />
               <Select
                 value={applicationFilter}
-                onValueChange={(value) => setApplicationFilter(value as ApplicationFilter)}
+                onValueChange={(value) => choose({ status: value as ApplicationFilter })}
               >
-                <SelectTrigger className="w-full sm:w-48" aria-label="Filter by application status">
+                <SelectTrigger
+                  id={STATUS_FILTER_ID}
+                  className="h-11 w-full sm:h-10 sm:w-52"
+                  aria-label="Filter new drivers by status"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pending">Pending review</SelectItem>
+                  <SelectItem value="pending">{WAITING_FOR_YES}</SelectItem>
                   <SelectItem value="approved">Approved</SelectItem>
                   <SelectItem value="rejected">Rejected</SelectItem>
                   <SelectItem value="revoked">Access revoked</SelectItem>
-                  <SelectItem value="all">All applications</SelectItem>
+                  <SelectItem value="all">All</SelectItem>
                 </SelectContent>
               </Select>
-            }
-          >
-            <NotUpToDate query={applicationList} className="m-4" />
-            {applicationState === "loading" ? (
-              <LoadingState label="Loading driver applications" rows={3} className="p-4" />
-            ) : applicationState === "failed" ? (
-              <ErrorState
-                className="m-4"
-                title="Driver applications could not be loaded"
-                message="The counts above and this list stay empty until they load."
-                onRetry={() => applicationList.refetch()}
-                retrying={applicationList.isFetching}
-              />
-            ) : filteredApplications.length === 0 ? (
-              <EmptyState
-                icon={applications.length === 0 ? ClipboardCheck : ListX}
-                title={applicationFilter === "pending" && !q ? "No applications waiting" : "No applications found"}
-                description={
-                  applications.length === 0
-                    ? "New driver applications will appear here."
-                    : "Try another status or search term."
-                }
-                action={
-                  applications.length > 0 && (q || applicationFilter !== "all") ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setSearch("")
-                        setApplicationFilter("all")
-                      }}
-                    >
-                      Show all applications
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <>
-                <ul className="grid gap-4 p-4 lg:hidden">
-                  {filteredApplications.map((application) => (
-                    <li key={application.userId} className="rounded-xl border bg-card p-4 shadow-sm">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <Avatar className="h-10 w-10">
-                            <AvatarFallback>{initials(application.fullName)}</AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold">{application.fullName ?? "Unnamed applicant"}</p>
-                            <p className="truncate text-xs text-muted-foreground">{application.email}</p>
-                          </div>
-                        </div>
-                        <StatusBadge domain="application" status={application.approvalStatus} className="shrink-0" />
-                      </div>
-                      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Vehicle</dt>
-                          <dd className="flex items-center gap-1.5 capitalize">
-                            <VehicleIcon
-                              kind={vehicleKind(application.serviceClass, application.vehicleType)}
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                            />
-                            <span>
-                              {application.vehicleColor ? `${application.vehicleColor} ` : ""}
-                              {application.vehicleType}
-                            </span>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Service</dt>
-                          <dd>{serviceClassLabel(application.serviceClass)}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Seats</dt>
-                          <dd className="tabular-nums">{application.capacity}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Plate number</dt>
-                          <dd>{application.plateNumber ?? "Not provided"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Licence number</dt>
-                          <dd>{application.licenseNumber ?? "Not provided"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Phone</dt>
-                          <dd>{application.phone ?? "Not provided"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Municipality</dt>
-                          <dd>{application.municipality ?? "Not set"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Applied</dt>
-                          <dd>{dateTime(application.createdAt)}</dd>
-                        </div>
-                      </dl>
-                      {!application.isActive && (
-                        <p className="mt-3 text-xs font-medium text-destructive-strong">
-                          This account is inactive and cannot be approved.
-                        </p>
-                      )}
-                      {application.reviewReason && (
-                        <div className="mt-3 rounded-lg bg-surface-sunken p-3 text-sm">
-                          <p className="text-xs font-medium text-muted-foreground">Decision reason</p>
-                          <p className="mt-1">{application.reviewReason}</p>
-                          {application.reviewedAt && (
-                            <p className="mt-1 text-xs text-muted-foreground">Reviewed {dateTime(application.reviewedAt)}</p>
-                          )}
-                        </div>
-                      )}
-                      <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
-                        <ReviewButtons application={application} onReview={beginReview} disabled={approval !== null} />
-                        <Button asChild size="sm" variant="ghost">
-                          <Link href={driverDetailPath(application.userId)}>Details</Link>
-                        </Button>
-                        {provincial && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={(event) => beginMunicipalityEdit(application, event.currentTarget)}
-                          >
-                            Change municipality
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="hidden lg:block">
-                  <Table>
-                    <TableHeader className="bg-surface-sunken">
-                      <TableRow className="hover:bg-transparent">
-                        <TableHead scope="col">Applicant</TableHead>
-                        <TableHead scope="col">Vehicle</TableHead>
-                        <TableHead scope="col">Licence / plate</TableHead>
-                        {provincial && <TableHead scope="col">Municipality</TableHead>}
-                        <TableHead scope="col">Applied</TableHead>
-                        <TableHead scope="col">Status</TableHead>
-                        <TableHead scope="col" className="text-right">
-                          <span className="sr-only">Actions</span>
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredApplications.map((application) => {
-                        const name = application.fullName ?? "Unnamed applicant"
-                        return (
-                          <TableRow key={application.userId}>
-                            <TableCell>
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback className="text-xs">{initials(application.fullName)}</AvatarFallback>
-                                </Avatar>
-                                <div className="min-w-0">
-                                  <Link
-                                    href={driverDetailPath(application.userId)}
-                                    className="font-medium underline-offset-2 hover:underline"
-                                  >
-                                    {name}
-                                  </Link>
-                                  <p className="text-xs text-muted-foreground">{application.email}</p>
-                                  <p className="text-xs text-muted-foreground">{application.phone ?? "No phone"}</p>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <p className="flex items-center gap-1.5 capitalize">
-                                <VehicleIcon
-                                  kind={vehicleKind(application.serviceClass, application.vehicleType)}
-                                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                                />
-                                <span>
-                                  {application.vehicleColor ? `${application.vehicleColor} ` : ""}
-                                  {application.vehicleType}
-                                </span>
-                              </p>
-                              <p className="text-xs tabular-nums text-muted-foreground">{application.capacity} passenger seats</p>
-                              <p className="text-xs text-muted-foreground">Service: {serviceClassLabel(application.serviceClass)}</p>
-                            </TableCell>
-                            <TableCell>
-                              <p>{application.licenseNumber ?? "No licence"}</p>
-                              <p className="text-xs text-muted-foreground">Plate: {application.plateNumber ?? "Not provided"}</p>
-                            </TableCell>
-                            {provincial && (
-                              <TableCell>
-                                {application.municipality ?? <span className="text-muted-foreground">Not set</span>}
-                              </TableCell>
-                            )}
-                            <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                              {dateTime(application.createdAt)}
-                            </TableCell>
-                            <TableCell>
-                              <StatusBadge domain="application" status={application.approvalStatus} />
-                              {!application.isActive && (
-                                <p className="mt-1 text-xs font-medium text-destructive-strong">Inactive account</p>
-                              )}
-                              {application.reviewReason && (
-                                <p className="mt-1 max-w-56 text-xs text-muted-foreground" title={application.reviewReason}>
-                                  Reason: {application.reviewReason}
-                                </p>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap items-center justify-end gap-2">
-                                <ReviewButtons application={application} onReview={beginReview} disabled={approval !== null} />
-                                <Button asChild size="sm" variant="ghost">
-                                  <Link href={driverDetailPath(application.userId)} aria-label={`Details for ${name}`}>
-                                    Details
-                                  </Link>
-                                </Button>
-                                {provincial && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={(event) => beginMunicipalityEdit(application, event.currentTarget)}
-                                    aria-label={`Change municipality of ${name}`}
-                                  >
-                                    Change municipality
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              </>
-            )}
-          </SectionCard>
-        </TabsContent>
-      </Tabs>
+            </>
+          }
+        >
+          {applicationState !== "failed" && <NotUpToDate query={applicationList} className="m-4" />}
+          {applicationState === "loading" ? (
+            <LoadingState label="Loading the new drivers" rows={3} className="p-4" />
+          ) : applicationState === "failed" ? (
+            <ErrorState
+              className="m-4"
+              title="The new drivers could not be loaded"
+              message="The page keeps trying."
+              onRetry={() => applicationList.refetch()}
+              retrying={applicationList.isFetching}
+            />
+          ) : filteredApplications.length === 0 ? (
+            <EmptyState
+              icon={applications.length === 0 ? ClipboardCheck : ListX}
+              title={showsAllWaiting ? `Nobody${fromTown} waits for your yes` : "Nobody found"}
+              description={
+                hiddenByTown > 0
+                  ? `${hiddenByTown} ${hiddenByTown === 1 ? "other waits" : "others wait"} for your yes.`
+                  : applications.length === 0 || showsAllWaiting
+                    ? "New drivers appear here when they have signed up."
+                    : `Try another status${provincial ? ", search term or municipality" : " or search term"}.`
+              }
+              action={
+                applications.length > 0 && (q || applicationFilter !== "all") ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-11 sm:h-9"
+                    onClick={hiddenByTown > 0 ? showAllTowns : applicationFilter === "all" ? clearSearch : showAll}
+                  >
+                    {hiddenByTown > 0
+                      ? "Show all municipalities"
+                      : applicationFilter === "all"
+                        ? "Clear search"
+                        : q
+                          ? "Search all"
+                          : "Show all"}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <NewDrivers
+              applications={filteredApplications}
+              now={now}
+              disabled={approval !== null}
+              onDecide={beginReview}
+              onTown={provincial ? beginMunicipalityEdit : undefined}
+            />
+          )}
+        </SectionCard>
+      )}
 
       <Dialog
         open={classEdit !== null}

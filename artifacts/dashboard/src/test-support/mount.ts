@@ -49,6 +49,29 @@ export async function run(component: () => ReactNode, around: (node: ReactNode) 
   return { tree: () => tree, end }
 }
 
+/** A press with the mouse or a finger on a box that is guarded against double clicks. Was it held back? */
+export function pressOn(box: { props: object }, clientX: number, clientY: number, timeStamp = performance.now()): boolean {
+  const { onPointerDownCapture, onClickCapture } = box.props as Record<string, (event: object) => void>
+  let isHeld = false
+  const stop = { preventDefault: () => void (isHeld = true), stopPropagation() {} }
+  onPointerDownCapture!({ timeStamp, clientX, clientY, ...stop })
+  onClickCapture!({ timeStamp, detail: 1, currentTarget: { dataset: {} }, ...stop })
+  return isHeld
+}
+
+/** A click in a window that is open or that fades out ("closed"), long after it came up. Was it held back? `detail` 0: with the keyboard. */
+export function clickIsHeld(box: { props: object }, state: string, detail: number): boolean {
+  let isHeld = false
+  ;(box.props as { onClickCapture: (event: object) => void }).onClickCapture({
+    timeStamp: performance.now() + 5000,
+    detail,
+    currentTarget: { dataset: { state } },
+    preventDefault: () => void (isHeld = true),
+    stopPropagation() {},
+  })
+  return isHeld
+}
+
 // Modules keep things in their memory. `import("./x.ts?tab=2")` loads a new
 // copy of x and of every admin page module below it, like a new browser tab.
 registerHooks({

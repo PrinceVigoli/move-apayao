@@ -1,106 +1,114 @@
 /**
- * The sidebar's grouped navigation (2026-12 admin refresh). Pure, so it is
- * tested without React.
+ * The menu: what the office needs often, in three groups, and the rest behind
+ * "More". Pure, so it is tested without React.
  *
- * This file decides only ORDER, GROUPING and LABELS. Which pages a role sees
- * is still decided by `navPathsFor` in admin-access.ts (one tested matrix for
- * the nav and the route guard); `groupNav` keeps only the hrefs it returns and
- * drops a group that ends up empty.
+ * This file decides only ORDER, GROUPS and WORDS. Which pages a role sees is
+ * still decided by `navPathsFor` in admin-access.ts (one tested matrix for the
+ * menu and the route guard); `menuFor` keeps only the pages it returns.
  */
 
 export interface NavItemDef {
   href: string
-  /** Sentence case, as shown in the sidebar. */
+  /** The word in the menu, which is also the title of the page. */
   label: string
+  /** The word for a town admin, where the page shows them something else. */
+  townLabel?: string
+  /** Other pages that this entry stands for too. */
+  also?: readonly string[]
 }
 
 export interface NavGroupDef {
-  id: string
-  label: string
+  id: "daily" | "service" | "numbers"
+  /** null: a menu that is so short that it needs no heading. */
+  label: string | null
   items: readonly NavItemDef[]
 }
 
-/** Task order: things that need attention first, administration last. */
-export const NAV_GROUPS: readonly NavGroupDef[] = [
+export interface MenuDef {
+  groups: NavGroupDef[]
+  /** Behind "More". */
+  more: NavItemDef[]
+  help: NavItemDef | null
+}
+
+const GROUPS: readonly NavGroupDef[] = [
   {
-    id: "live",
-    label: "Live operations",
+    id: "daily",
+    label: "Every day",
     items: [
       { href: "/", label: "Overview" },
-      { href: "/sos", label: "SOS alerts" },
-      { href: "/fleet", label: "Fleet map" },
-      { href: "/trips", label: "Trips" },
-      { href: "/incidents", label: "Incidents" },
-      { href: "/trackers", label: "Trackers" },
+      { href: "/sos", label: "SOS" },
+      { href: "/fleet", label: "Map" },
+      { href: "/trips", label: "Rides" },
+      // The server shows a town only its past SOS there.
+      { href: "/incidents", label: "Reports from people", townLabel: "SOS history" },
+      { href: "/drivers", label: "People", townLabel: "Drivers", also: ["/users"] },
     ],
   },
   {
-    id: "drivers",
-    label: "Drivers",
-    items: [
-      { href: "/drivers", label: "Drivers" },
-      { href: "/wellness", label: "Driver wellness" },
-    ],
-  },
-  {
-    id: "network",
-    label: "Network & services",
+    id: "service",
+    label: "The service",
     items: [
       { href: "/loops", label: "E-jeep" },
       { href: "/etrike-routes", label: "E-trike routes" },
       { href: "/terminals", label: "C-trike terminals" },
       { href: "/places", label: "Places" },
-      { href: "/charging-stations", label: "Charging stations" },
-      { href: "/fare-policy", label: "C-trike fare policy" },
-      { href: "/subscriptions", label: "Subscriptions" },
+      { href: "/fare-policy", label: "C-trike fare" },
+      { href: "/office-phone", label: "Office phone" },
     ],
   },
   {
-    id: "reports",
-    label: "Reports for DOST",
+    id: "numbers",
+    label: "Numbers",
     items: [
-      { href: "/analytics", label: "Analytics" },
-      { href: "/reports", label: "Reports" },
-      { href: "/environment", label: "Environmental factors" },
-    ],
-  },
-  {
-    id: "requests",
-    label: "Requests & feedback",
-    items: [
-      { href: "/feedback", label: "App feedback" },
-      { href: "/account-deletion", label: "Account deletion" },
-    ],
-  },
-  {
-    id: "admin",
-    label: "Administration",
-    items: [
-      { href: "/users", label: "Users" },
-      { href: "/office-phone", label: "Phone numbers" },
-      { href: "/audit-logs", label: "Audit logs" },
-      { href: "/gis-intelligence", label: "GIS intelligence" },
+      { href: "/analytics", label: "Statistics" },
+      { href: "/reports", label: "Files for DOST", townLabel: "Files to download" },
     ],
   },
 ]
 
-/**
- * The groups a role sees: only hrefs in `allowedPaths` (from `navPathsFor`),
- * in NAV_GROUPS order; groups with no visible item are left out.
- */
-export function groupNav(allowedPaths: Iterable<string>): NavGroupDef[] {
-  const allowed = new Set(allowedPaths)
-  return NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => allowed.has(item.href)),
-  })).filter((group) => group.items.length > 0)
+/** The pages where something can wait come first. */
+const MORE: readonly NavItemDef[] = [
+  { href: "/trackers", label: "Trackers" },
+  { href: "/account-deletion", label: "Account deletion" },
+  { href: "/feedback", label: "App feedback" },
+  { href: "/charging-stations", label: "Charging stations" },
+  { href: "/subscriptions", label: "Subscriptions" },
+  { href: "/environment", label: "Environmental factors" },
+  { href: "/wellness", label: "Driver wellness" },
+  { href: "/audit-logs", label: "Audit logs" },
+  { href: "/gis-intelligence", label: "GIS intelligence" },
+]
+
+const HELP: NavItemDef = { href: "/help", label: "Help" }
+
+function wordFor(item: NavItemDef, role: string | null | undefined): string {
+  return role === "municipal_admin" ? (item.townLabel ?? item.label) : item.label
 }
 
 /**
- * Whether a nav item is the current page. Matches on a path-segment boundary,
- * so `/sos/12` lights "SOS alerts" and `/drivers/abc` lights "Drivers", but a
- * future `/sos-export` or `/drivers-archive` would not. "/" matches only "/".
- * The query string and hash are ignored.
+ * The menu of one account: only the pages in `allowed` (from `navPathsFor`),
+ * already in the words of its role. A group without a page is left out.
+ */
+export function menuFor(role: string | null | undefined, allowed: Iterable<string>): MenuDef {
+  const open = new Set(allowed)
+  const shown = (items: readonly NavItemDef[]): NavItemDef[] =>
+    items
+      .filter(({ href }) => open.has(href))
+      .map((item) => ({ href: item.href, label: wordFor(item, role), also: item.also?.filter((href) => open.has(href)) }))
+  const groups = GROUPS.map((group) => ({ ...group, items: shown(group.items) })).filter(({ items }) => items.length > 0)
+  const more = shown(MORE)
+  const help = shown([HELP])[0] ?? null
+  // The one page of a developer would be the only thing behind "More".
+  if (groups.length === 0 && more.length > 0) return { groups: [{ id: "daily", label: null, items: more }], more: [], help }
+  return { groups, more, help }
+}
+
+/**
+ * Whether an address is the current page. Matches on a path-segment boundary,
+ * so `/sos/12` lights "SOS" and `/drivers/abc` lights "People", but a future
+ * `/sos-export` or `/drivers-archive` would not. "/" matches only "/". The
+ * query string and hash are ignored.
  */
 export function isNavActive(location: string, href: string): boolean {
   const path = (location.split(/[?#]/, 1)[0] || "/").replace(/(.)\/+$/, "$1")
@@ -108,14 +116,15 @@ export function isNavActive(location: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`)
 }
 
-/** The nav label for a path (detail pages resolve to their parent), or null. */
-export function navLabelFor(location: string): string | null {
-  for (const group of NAV_GROUPS) {
-    for (const item of group.items) {
-      if (isNavActive(location, item.href)) return item.label
-    }
-  }
-  return null
+/** Whether an entry of the menu stands for the page that is shown. */
+export function isItemActive(location: string, item: NavItemDef): boolean {
+  return [item.href, ...(item.also ?? [])].some((href) => isNavActive(location, href))
+}
+
+/** The word in the menu for a page and for the pages below it, or null when it has no entry. */
+export function menuWordFor(location: string, role: string | null | undefined): string | null {
+  const entry = [...GROUPS.flatMap(({ items }) => items), ...MORE, HELP].find((item) => isItemActive(location, item))
+  return entry ? wordFor(entry, role) : null
 }
 
 /**

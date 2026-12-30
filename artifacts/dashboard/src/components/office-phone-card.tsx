@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 
+export const OFFICE_CARD_TITLE = "The number that drivers call"
+
 interface CardProps {
   list: OfficePhonesResponse
   edits: OfficePhoneEdits
@@ -74,7 +76,7 @@ export function saveButton(form: Pick<PhoneField, "changed" | "state">, what: st
 export function OfficePhoneCard({ list, edits, now, onType, onSave }: CardProps) {
   const { text, below } = cardText(list)
   return (
-    <SectionCard title="Office phone" description={text} footer={below} flush>
+    <SectionCard title={OFFICE_CARD_TITLE} description={text} footer={below} flush>
       <div className="divide-y">
         {officePhoneRows(list, edits, now).map((row) => phoneRow(row, onType, onSave))}
       </div>

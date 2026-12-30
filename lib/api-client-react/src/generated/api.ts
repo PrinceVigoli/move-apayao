@@ -314,6 +314,7 @@ import type {
   UpdateProfileBody,
   UpdateProfileResponse,
   UpdateSubscriptionBody,
+  WaitsResponse,
   WalkUpTripResponse,
   WalletResponse,
   WeatherResponse,
@@ -2496,6 +2497,84 @@ export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAd
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListAdminShiftChecksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminWaitsUrl = () => {
+
+
+
+
+  return `/api/admin/waits`
+}
+
+/**
+ * Only counts and dates, for the first page and the numbers in the menu. A part that is null could not be checked just now. A part that is missing is not for this account: a municipal admin gets `applications`, `officePhone` and `emergencyPhones` of their own municipality and nothing else. SOS are not part of it, see `GET /admin/sos/active`.
+ * @summary What waits for the office (admin or municipal admin)
+ */
+export const getAdminWaits = async ( options?: RequestInit): Promise<WaitsResponse> => {
+
+  return customFetch<WaitsResponse>(getGetAdminWaitsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminWaitsQueryKey = () => {
+    return [
+    `/api/admin/waits`
+    ] as const;
+    }
+
+
+export const getGetAdminWaitsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminWaits>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminWaits>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminWaitsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminWaits>>> = ({ signal }) => getAdminWaits({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminWaits>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminWaitsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminWaits>>>
+export type GetAdminWaitsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary What waits for the office (admin or municipal admin)
+ */
+
+export function useGetAdminWaits<TData = Awaited<ReturnType<typeof getAdminWaits>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminWaits>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminWaitsQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -6294,7 +6373,8 @@ export const getListStuckTripsUrl = () => {
 }
 
 /**
- * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ * Trips, walk-ups and e-jeep trips. `GET /admin/waits` counts the same ones as `rides`.
+ * @summary Rides that nobody ended, active for more than 3 hours (admin only)
  */
 export const listStuckTrips = async ( options?: RequestInit): Promise<StuckWorkResponse> => {
 
@@ -6341,7 +6421,7 @@ export type ListStuckTripsQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ * @summary Rides that nobody ended, active for more than 3 hours (admin only)
  */
 
 export function useListStuckTrips<TData = Awaited<ReturnType<typeof listStuckTrips>>, TError = ErrorType<unknown>>(

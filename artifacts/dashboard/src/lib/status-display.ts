@@ -26,8 +26,8 @@ export const STATUS_DISPLAY = {
     matched: { label: "Matched", tone: "info" },
     accepted: { label: "Accepted", tone: "info" },
     arrived: { label: "Driver arrived", tone: "info" },
-    in_progress: { label: "In progress", tone: "brand" },
-    completing: { label: "Completing", tone: "brand" },
+    in_progress: { label: "In progress", tone: "info" },
+    completing: { label: "Completing", tone: "info" },
     completed: { label: "Completed", tone: "success" },
     cancelled: { label: "Cancelled", tone: "neutral" },
   },
@@ -50,7 +50,7 @@ export const STATUS_DISPLAY = {
   },
   fleetDriver: {
     available: { label: "Available", tone: "success" },
-    on_trip: { label: "On trip", tone: "info" },
+    on_trip: { label: "On a ride", tone: "info" },
     offline: { label: "Offline", tone: "neutral" },
   },
   // Neutral wording (Part 15): same labels as SHIFT_STATUS_LABEL.
@@ -63,7 +63,7 @@ export const STATUS_DISPLAY = {
   fixedLoopRun: {
     scheduled: { label: "Scheduled", tone: "neutral" },
     boarding: { label: "Boarding", tone: "info" },
-    on_route: { label: "On route", tone: "brand" },
+    on_route: { label: "On route", tone: "info" },
     completed: { label: "Completed", tone: "success" },
     cancelled: { label: "Cancelled", tone: "neutral" },
   },
@@ -95,7 +95,7 @@ export const STATUS_DISPLAY = {
     approved: { label: "Approved", tone: "success" },
     rejected: { label: "Rejected", tone: "danger" },
   },
-  /** Staff roles on the Users page. */
+  /** Staff roles on the tab All accounts. */
   role: {
     superadmin: { label: "Superadmin", tone: "brand" },
     admin: { label: "Admin", tone: "info" },
@@ -124,7 +124,7 @@ export function statusDisplay(domain: StatusDomain, value: string | null | undef
 
 /**
  * The tone of a count shown as a KPI: `tone` only when the count is above 0,
- * else neutral. So "Open incidents: 0" is not painted red.
+ * else neutral. So "Open reports: 0" is not painted red.
  */
 export function countTone(count: number | null | undefined, tone: StatusTone): StatusTone {
   return typeof count === "number" && count > 0 ? tone : "neutral"

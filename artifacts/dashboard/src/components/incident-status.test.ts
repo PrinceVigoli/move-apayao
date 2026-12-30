@@ -21,7 +21,7 @@ async function control(over: Partial<ReportControlProps> = {}) {
 
 test("'Resolved' asks first, 'Reviewing' is done at once", async () => {
   const { parts, calls } = await control()
-  const choose = parts.find((e) => e.props.onValueChange)!.props.onValueChange as Handler
+  const choose = parts.find((e) => e.props.onChoose)!.props.onChoose as Handler
   choose("resolved")
   assert.deepEqual(calls, ["ask resolved"])
   choose("reviewing")
@@ -42,7 +42,7 @@ test("an SOS leads to its page, whatever its state; who may not change reports h
     const { parts } = await control({ report: report({ type: "sos", status }), canChange: false })
     const link = parts.find((e) => e.props.href)!
     assert.deepEqual([link.props.href, textOf(link)], ["/sos/12", "Open SOS"])
-    assert.ok(!parts.some((e) => e.props.onValueChange || e.props.onClick), "and it can't be closed from here")
+    assert.ok(!parts.some((e) => e.props.onChoose || e.props.onClick), "and it can't be closed from here")
   }
   assert.deepEqual((await control({ canChange: false })).parts, [])
 })

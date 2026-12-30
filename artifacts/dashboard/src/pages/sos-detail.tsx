@@ -35,7 +35,7 @@ import { loadState } from "@/lib/load-state"
 import { SOS_LIST_PATH, SOS_POLL_MS, canResolveSos, feedHealth, parseSosId, type SosAction } from "@/lib/sos"
 import { agoWords, helpNumbers, serverNow, sosFrom, sosLine, sosTown } from "@/lib/sos-words"
 
-const BACK = { href: SOS_LIST_PATH, label: "SOS alerts" }
+const BACK = { href: SOS_LIST_PATH, label: "SOS" }
 
 /**
  * A question that hangs is given up after 15 seconds. The next one goes out
@@ -66,7 +66,7 @@ function SosNotFound() {
   const { user } = useAuth()
   return (
     <div className="space-y-6">
-      <PageHeader back={BACK} title="SOS" icon={Siren} />
+      <PageHeader back={BACK} title="This SOS" icon={Siren} />
       <EmptyState
         icon={SearchX}
         title="SOS not found"
@@ -142,7 +142,7 @@ function SosDetail({ id }: { id: number }) {
   } else if (!sos) {
     page = (
       <div className="space-y-6">
-        <PageHeader back={BACK} title="SOS" icon={Siren} iconTone="danger" />
+        <PageHeader back={BACK} title="This SOS" icon={Siren} iconTone="danger" />
         {loadState(sosQuery) === "failed" ? (
           <ErrorState
             title="This SOS could not be loaded"

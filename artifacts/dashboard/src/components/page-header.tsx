@@ -8,6 +8,8 @@ import { TONE_SOFT } from "./tone"
 export interface PageHeaderProps {
   /** The page's only h1. Plain foreground colour on every page. */
   title: React.ReactNode
+  /** Links to the pages that belong together with this one, right under the title. */
+  tabs?: React.ReactNode
   /** One line under the title: what this page is for. */
   description?: React.ReactNode
   /** Optional icon in a small chip left of the title. */
@@ -20,7 +22,7 @@ export interface PageHeaderProps {
    * Pass several items as an array; they are separated with a dot.
    */
   meta?: React.ReactNode | React.ReactNode[]
-  /** Detail pages: a link back to the list ("Drivers", "SOS alerts"). */
+  /** Detail pages: a link back to the list ("Drivers", "SOS"). */
   back?: { href: string; label: string }
   /** Right-aligned actions. Put the page's one primary Button last. */
   actions?: React.ReactNode
@@ -37,6 +39,7 @@ export interface PageHeaderProps {
  */
 export function PageHeader({
   title,
+  tabs,
   description,
   icon: Icon,
   iconTone = "neutral",
@@ -78,6 +81,7 @@ export function PageHeader({
             {title}
           </h1>
         </div>
+        {tabs && <div className="pt-1.5">{tabs}</div>}
         {description && <p className="max-w-3xl text-sm text-muted-foreground md:text-base">{description}</p>}
         {metaItems.length > 0 && (
           // The dots stand left of the edge that is cut off, so no line begins or ends with one.

@@ -4,6 +4,8 @@
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+/* A low window with a mouse, as on a small laptop: the whole menu fits without scrolling. */
+@custom-variant short (@media (min-width: 48rem) and (max-height: 860px) and (pointer: fine));
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -290,6 +292,13 @@
   .hover-elevate-2:hover:not(.no-default-hover-elevate)::after,
   .active-elevate-2:active:not(.no-default-active-elevate)::after {
     background-color: var(--elevate-2);
+  }
+}
+
+/* The turning sign of a button that is busy. The words beside it say the same. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation: none;
   }
 }
 

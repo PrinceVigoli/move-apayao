@@ -1,11 +1,11 @@
 /**
- * What the Fleet Map shows about a driver's active trip, per viewer. Pure, so
+ * What the page Map shows about a driver's active trip, per viewer. Pure, so
  * it is tested without the map.
  *
  * A provincial admin sees the trip number, the passenger's drop-off address
- * and a link to the Trips page. A municipal admin (owner ruling 2026-12-17,
+ * and a link to the page Rides. A municipal admin (owner ruling 2026-12-17,
  * "Allow map positions") sees their own town's drivers on the map but never
- * a passenger's position, and has no Trips page: the server sends a null
+ * a passenger's position, and has no page Rides: the server sends a null
  * drop-off for them, and the popup shows no trip line (the status already
  * says "On trip").
  */

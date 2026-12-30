@@ -248,7 +248,7 @@ const SOS_PLACE = {
 const VIEW = { earnings: "Earnings", work_summary: "Work summary" }
 const DRIVER_LIST = {
   applications: "Drivers",
-  live: "Fleet map",
+  live: "Map of the drivers",
   shift_checks: "Shift checks",
   sos: "SOS",
   incidents: "SOS history",
@@ -442,7 +442,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   "admin.viewed_driver_earnings": ["views", "Looked at a driver's work", (f) => join([spelled(f.view, VIEW), period(f.from, f.to)], ", ")],
   "admin.driver_trips_exported": ["views", "Downloaded a driver's trips", (f) => join([period(f.from, f.to), formatName(f.format)], ", ")],
   "driver.trips_exported": ["views", "Driver downloaded own trips", (f) => join([period(f.from, f.to), formatName(f.format)], ", ")],
-  "report.downloaded": ["views", "Report downloaded", (f) =>
+  "report.downloaded": ["views", "File downloaded", (f) =>
     join([
       REPORTS.find(({ key }) => key === f.report)?.title ?? spelled(f.report),
       period(f.from, f.to),

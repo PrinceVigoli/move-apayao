@@ -31,6 +31,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiReference } from "./components/ApiReference";
 import { InternalRunbooks } from "./components/InternalRunbooks";
 import { LanguageGuides } from "./components/LanguageGuides";
+import { MoveSign } from "./components/MoveSign";
 import { ReleaseNotes } from "./components/ReleaseNotes";
 import { SystemStatus } from "./components/SystemStatus";
 import { WorkflowGuide } from "./components/WorkflowGuide";
@@ -92,7 +93,7 @@ const pages: Page[] = [
         bullets: [
           "Passenger — booking, pickup PIN, live vehicle tracking, trip history, and feedback.",
           "Driver — shift control, ride requests, navigation, trip states, and GPS telemetry.",
-          "Dashboard — approvals, fleet monitoring, fares, incidents, analytics, and audit logs.",
+          "Dashboard — approvals, the map, fares, reports from people, statistics, and audit logs.",
           "API + GIS — authentication, dispatch, PostGIS history, route intelligence, and notifications.",
         ],
       },
@@ -232,7 +233,7 @@ const pages: Page[] = [
     id: "dashboard",
     category: "Applications",
     title: "Operations dashboard",
-    summary: "Roles, driver decisions, fleet monitoring, fares, analytics, incidents, and auditability.",
+    summary: "Roles, driver decisions, the map, fares, statistics, reports from people, and auditability.",
     icon: Gauge,
     keywords: "admin superadmin developer fare analytics audit fleet approval",
     sections: [
@@ -241,7 +242,7 @@ const pages: Page[] = [
         table: {
           headings: ["Role", "Operational scope"],
           rows: [
-            ["Provincial admin", "Daily operations, driver review, trips, fares, incidents, users, and audit views."],
+            ["Provincial admin", "Daily operations, driver review, rides, fares, reports from people, accounts, and audit views."],
             ["Superadmin", "Provincial capabilities plus restricted platform administration and GIS access."],
             ["Developer", "Technical monitoring, GIS intelligence, integration health, and diagnostics."],
           ],
@@ -252,16 +253,16 @@ const pages: Page[] = [
         paragraphs: ["Pending driver applications can be approved or rejected with documentation. Approved access can later be revoked with a required reason. Revocation is preferable to deletion because the decision remains auditable."],
       },
       {
-        title: "Planning and analytics",
-        paragraphs: ["Analytics combines demand by hour and location, completed versus cancelled bookings, passenger headcount, vehicle utilization, revenue, route performance, wait time, incidents, and reliability. Authorized staff—not charts—make planning decisions."],
+        title: "Statistics",
+        paragraphs: ["The page Statistics shows the rides, the recorded fares and the kilometres, day by day. People decide, not charts."],
       },
       {
-        title: "Configure the fare policy",
+        title: "Set the c-trike fare",
         steps: [
-          ["Review the active policy", "Record the current base fare, included distance, per-kilometre rate, minimum fare, and effective date."],
+          ["Review the fares in use", "Record the current base fare, per-kilometre rate, minimum fare, and extra passenger fee."],
           ["Enter the approved matrix", "Use only values approved for the pilot; preview representative short and long trips before saving."],
-          ["Publish with an effective date", "Do not rewrite historical trip fares. New policy values apply only according to the configured effective date."],
-          ["Verify and monitor", "Book a controlled test trip, compare the quoted and recorded fare, then watch audit logs and fare analytics."],
+          ["Save the new fares", "They count at once, for new bookings only. Rides already booked keep the rates they were booked with."],
+          ["Verify and monitor", "Book a controlled test trip, compare the quoted and recorded fare, then look in Audit logs (under More) and Statistics."],
         ],
       },
     ],
@@ -590,7 +591,7 @@ export function App() {
       <header className="topbar">
         <button className="mobile-menu" type="button" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><Menu /></button>
         <a className="brand" href={routeFor("overview")} onClick={(event) => { event.preventDefault(); navigate("overview"); }}>
-          <span className="brand-mark"><Map size={20} /></span>
+          <MoveSign className="brand-mark" />
           <span><strong>MOVE <em>Apayao</em></strong><small>Documentation</small></span>
         </a>
         <div className="top-search">

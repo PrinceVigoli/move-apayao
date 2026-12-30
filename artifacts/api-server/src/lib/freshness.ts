@@ -49,8 +49,8 @@ export const FUTURE_FIX_SKEW_MS = 30_000;
 export const NO_SHOW_LOCATION_FRESH_MS = LIVE_POSITION_MAX_AGE_MS;
 
 /**
- * An active trip or open walk-up older than this is listed for admins as
- * possibly stuck (D3), so it can be force-closed. Nothing closes it
- * automatically (rule 13).
+ * An active trip, an open walk-up or an e-jeep trip that began longer ago than
+ * this counts as not ended: it is listed for the office (D3) and waits on its
+ * first page. Nothing closes it automatically (rule 13).
  */
 export const STUCK_ACTIVE_WORK_MS = 3 * 60 * 60_000;

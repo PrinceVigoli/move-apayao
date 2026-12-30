@@ -4,14 +4,14 @@ import type { Request, RequestHandler, Response } from "express";
 
 process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
 delete process.env.REDIS_URL;
-const { officeSosLimiter, signInAddressLimiter, signInLimiter } = await import("./rate-limit");
+const { officeSosLimiter, reportDownloadLimiter, signInAddressLimiter, signInLimiter } = await import("./rate-limit");
 const { signAccessToken } = await import("./tokens");
 
-/** Sends one request through these counters: true when it goes on to the route. */
-async function passes(limiters: RequestHandler[], req: Partial<Request> & { ip: string }): Promise<boolean> {
+/** Sends one request through these counters: true when it goes on to the route. `refused` gets what the person reads when it does not. */
+async function passes(limiters: RequestHandler[], req: Partial<Request> & { ip: string }, refused: unknown[] = []): Promise<boolean> {
   for (const limiter of limiters) {
     const went = await new Promise<boolean>((resolve, reject) => {
-      const res = { headersSent: false, writableEnded: false, setHeader() {}, append() {}, getHeader() {}, status: () => res, send: () => resolve(false) };
+      const res = { headersSent: false, writableEnded: false, setHeader() {}, append() {}, getHeader() {}, status: () => res, send: (body: unknown) => { refused.push(body); resolve(false); } };
       void limiter({ headers: {}, cookies: {}, app: { get: () => false }, ...req } as unknown as Request, res as unknown as Response, (err?: unknown) => (err ? reject(err) : resolve(true)));
     });
     if (!went) return false;
@@ -42,6 +42,12 @@ test("ten wrong passwords for one name do not keep the others at the same addres
 test("one address tries 60 names a minute, not more", async () => {
   let n = 0;
   assert.equal(await times(70, () => passes([signInAddressLimiter, signInLimiter], { ip: "10.0.1.1", body: { identifier: `person${n++}@example.com` } })), 60);
+});
+
+test("ten files a minute; who wants an eleventh reads how long to wait", async () => {
+  const refused: unknown[] = [];
+  assert.equal(await times(11, () => passes([reportDownloadLimiter], { ip: "10.0.3.1" }, refused)), 10);
+  assert.deepEqual(refused, [{ error: "Too many downloads. Wait a minute and try again." }]);
 });
 
 test("a stranger at the address of the office can't use up what the office may ask about an SOS", async () => {

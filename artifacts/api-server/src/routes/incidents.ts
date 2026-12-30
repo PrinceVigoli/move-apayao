@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, ne } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { auditLogsTable, incidentReportsTable, SOS_CLOSING_NOTE_MAX, SOS_CLOSING_RESULTS, tripsTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
@@ -19,6 +19,10 @@ const router: IRouter = Router();
 /** Every incident type. `sos` is raised only through POST /drivers/me/sos (Part 17). */
 const INCIDENT_TYPES = ["accident", "flood", "fleet_issue", "safety_report", "chat_report", "sos"] as const;
 const IncidentTypeFilter = z.enum(INCIDENT_TYPES).optional();
+const INCIDENT_STATUSES = ["open", "reviewing", "resolved"] as const;
+const IncidentStatusFilter = z.enum(INCIDENT_STATUSES).optional();
+/** The word itself is read: `z.coerce.boolean()` takes "false" for true. */
+const WithoutSosFilter = z.enum(["true", "false"]).optional();
 
 const CreateIncidentBody = z.object({
   type: z.enum(["accident", "flood", "fleet_issue"]),
@@ -69,33 +73,48 @@ router.post("/incidents", requireAuth, async (req, res): Promise<void> => {
 
 type IncidentRow = typeof incidentReportsTable.$inferSelect;
 type IncidentType = (typeof INCIDENT_TYPES)[number];
+type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+
+/** What a list is narrowed to. */
+export interface IncidentFilter {
+  type: IncidentType | undefined;
+  status: IncidentStatus | undefined;
+  withoutSos: boolean;
+}
 
 /** The reads behind GET /incidents and GET /incidents/:id; tests swap them. */
 export interface IncidentReadDeps {
-  listAll(type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
-  listOwn(userId: string, type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
-  listTownSos(scope: AdminScope, limit: number, offset: number): Promise<IncidentRow[]>;
+  listAll(filter: IncidentFilter, limit: number, offset: number): Promise<IncidentRow[]>;
+  listOwn(userId: string, filter: IncidentFilter, limit: number, offset: number): Promise<IncidentRow[]>;
+  listTownSos(scope: AdminScope, status: IncidentStatus | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
   byId(id: number): Promise<IncidentRow | null>;
   townSosById(scope: AdminScope, id: number): Promise<IncidentRow | null>;
   /** Records a municipal admin's view (no-op for anyone else). */
   audit(req: ScopedRequest): Promise<void>;
 }
 
+const matches = ({ type, status, withoutSos }: IncidentFilter) =>
+  and(
+    type ? eq(incidentReportsTable.type, type) : undefined,
+    status ? eq(incidentReportsTable.status, status) : undefined,
+    withoutSos ? ne(incidentReportsTable.type, "sos") : undefined,
+  );
+
 const appReadDeps: IncidentReadDeps = {
-  async listAll(type, limit, offset) {
+  async listAll(filter, limit, offset) {
     return db
       .select()
       .from(incidentReportsTable)
-      .where(type ? eq(incidentReportsTable.type, type) : undefined)
+      .where(matches(filter))
       .orderBy(desc(incidentReportsTable.createdAt))
       .limit(limit)
       .offset(offset);
   },
-  async listOwn(userId, type, limit, offset) {
+  async listOwn(userId, filter, limit, offset) {
     return db
       .select()
       .from(incidentReportsTable)
-      .where(and(eq(incidentReportsTable.reporterId, userId), type ? eq(incidentReportsTable.type, type) : undefined))
+      .where(and(eq(incidentReportsTable.reporterId, userId), matches(filter)))
       .orderBy(desc(incidentReportsTable.createdAt))
       .limit(limit)
       .offset(offset);
@@ -114,9 +133,9 @@ const appReadDeps: IncidentReadDeps = {
  *
  * Province: every report. Municipal admin: only SOS in their own town (see
  * lib/incident-access.ts), audited. Anyone else: their own reports, without
- * what the office wrote when it closed them. The `type` filter narrows a
- * view, never widens it; the town comes from the account, never from the
- * query.
+ * what the office wrote when it closed them. `type`, `status` and
+ * `withoutSos` narrow a view, never widen it; the town comes from the
+ * account, never from the query.
  */
 export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
   return async (req: Request, res: Response): Promise<void> => {
@@ -128,21 +147,33 @@ export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
       res.status(400).json({ error: `type must be one of ${INCIDENT_TYPES.join(", ")}` });
       return;
     }
+    const status = IncidentStatusFilter.safeParse(req.query.status === "" ? undefined : req.query.status);
+    if (!status.success) {
+      res.status(400).json({ error: `status must be one of ${INCIDENT_STATUSES.join(", ")}` });
+      return;
+    }
+    const withoutSos = WithoutSosFilter.safeParse(req.query.withoutSos);
+    if (!withoutSos.success) {
+      res.status(400).json({ error: "withoutSos must be true or false" });
+      return;
+    }
+    const filter: IncidentFilter = { type: type.data, status: status.data, withoutSos: withoutSos.data === "true" };
 
     const view = incidentVisibilityFor(authReq.user);
     let reports: IncidentRow[];
     switch (view.kind) {
       case "all":
-        reports = await deps.listAll(type.data, limit, offset);
+        reports = await deps.listAll(filter, limit, offset);
         break;
       case "own":
-        reports = (await deps.listOwn(authReq.user.id, type.data, limit, offset)).map(withoutOfficeNotes);
+        reports = (await deps.listOwn(authReq.user.id, filter, limit, offset)).map(withoutOfficeNotes);
         break;
       case "town_sos": {
         const scopedReq = authReq as ScopedRequest;
         scopedReq.adminScope = view.scope;
-        // Any other type is an empty list, never another type's rows.
-        reports = townSosTypeMatches(type.data) ? await deps.listTownSos(view.scope, limit, offset) : [];
+        // Any other type is an empty list, never another type's rows; so is a list without SOS.
+        reports =
+          townSosTypeMatches(filter.type) && !filter.withoutSos ? await deps.listTownSos(view.scope, filter.status, limit, offset) : [];
         await deps.audit(scopedReq);
         break;
       }
@@ -175,7 +206,7 @@ export function getIncidentHandler(deps: IncidentReadDeps = appReadDeps) {
     if (view.kind === "town_sos") {
       const report = await deps.townSosById(view.scope, incidentId);
       if (!report) {
-        res.status(404).json({ error: "Incident not found" });
+        res.status(404).json({ error: "This report was not found." });
         return;
       }
       const scopedReq = authReq as ScopedRequest;
@@ -185,13 +216,13 @@ export function getIncidentHandler(deps: IncidentReadDeps = appReadDeps) {
       return;
     }
     if (view.kind === "none") {
-      res.status(404).json({ error: "Incident not found" });
+      res.status(404).json({ error: "This report was not found." });
       return;
     }
 
     const report = await deps.byId(incidentId);
     if (!report) {
-      res.status(404).json({ error: "Incident not found" });
+      res.status(404).json({ error: "This report was not found." });
       return;
     }
 
@@ -316,7 +347,7 @@ router.patch(
     });
 
     if (outcome.kind === "not_found") {
-      res.status(404).json({ error: "Incident not found" });
+      res.status(404).json({ error: "This report was not found." });
       return;
     }
     if (outcome.kind === "not_an_sos") {

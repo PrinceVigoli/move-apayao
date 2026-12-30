@@ -75,7 +75,7 @@ await import("react-dom/client")
 const stopTheClock = () => mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: SOS_NOW })
 stopTheClock()
 const { SosBanner } = await import("./sos-banner")
-const { useSosAttention, useSosFeedOk } = await import("./attention")
+const { useSosAttention, useSosList } = await import("./attention")
 mock.timers.reset()
 
 let bar: { tree: () => ReactNode; end: () => Promise<void> } | null = null
@@ -220,10 +220,10 @@ async function seconds(count: number) {
   for (let past = 0; past < count; past += 0.5) await happens(() => mock.timers.tick(500))
 }
 let client: QueryClient
-/** The box "Needs attention" of the first page: it reads the bar's list and asks nothing itself. */
+/** The card "To do today" of the first page: it reads the bar's list and asks nothing itself. */
 function FirstPage() {
   useSosAttention()
-  useSosFeedOk()
+  useSosList()
   return null
 }
 async function openBar({ firstPage = false } = {}) {

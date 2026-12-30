@@ -1,6 +1,6 @@
 /**
  * The rules and words of the card "Police, rescue team and hospital" on the
- * page "Phone numbers". Pure. Which number the office gets to see on the page
+ * page "Office phone". Pure. Which number the office gets to see on the page
  * of an SOS is in sos-words.ts (helpNumbers).
  */
 import {

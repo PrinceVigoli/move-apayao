@@ -3,6 +3,8 @@ import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement, type ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { Router } from "wouter"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { User } from "@workspace/api-client-react"
 
@@ -26,10 +28,8 @@ async function openPage(t: TestContext, users: User[]) {
   const { default: Users } = await import("./users")
   const { Select, SelectItem } = await import("../components/ui/select")
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
-  const page = await run(
-    () => Users(),
-    (node) => createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, node)),
-  )
+  const around = (node: ReactNode) => createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, node))
+  const page = await run(() => Users(), around)
   t.after(async () => {
     await page.end()
     client.clear()
@@ -44,6 +44,9 @@ async function openPage(t: TestContext, users: User[]) {
     await settle()
   }
   return {
+    /** All words on the page, from above. */
+    words: () =>
+      renderToStaticMarkup(around(createElement(Router, { ssrPath: "/users" }, page.tree()))).replace(/(<[^>]*>)+/g, "|"),
     /** What stands in each line of the list. */
     lines: () => elementsIn(page.tree()).filter((element) => users.some((one) => one.id === element.key)).map(textOf),
     searchWords: () => [searchField().props.label, searchField().props.placeholder],
@@ -72,7 +75,12 @@ test("an account in use never reads as deleted, whatever address its person type
   assert.match(page.lines()[0]!, /Ben Agustinben@deleted\.invalid.*Active/)
 })
 
-test("the ID that Incidents shows for the person who sent a report finds this person", async (t) => {
+test("all accounts are the third part of People: under the title stand the ways to the drivers", async (t) => {
+  const page = await openPage(t, [user("p2", "Wilma Accad", "passenger")])
+  assert.match(page.words(), /^\|People\|Drivers\|New drivers\|All accounts\|Everybody who has an account.*\|Wilma Accad\|/)
+})
+
+test("the ID that Reports from people shows for the person who sent a report finds this person", async (t) => {
   const wilma = "1a2b3c4d-9f3e-4c1b-8a53-9c1e2f6d1f0c"
   const page = await openPage(t, [user(wilma, "Wilma Accad", "passenger"), user("5e6f7a8b-0c1b-4a53-9c1e-2f6d1f0c9a11", "Ben Agustin", "passenger")])
   assert.equal(page.lines().length, 2)

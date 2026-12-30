@@ -1,31 +1,36 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { getTableColumns } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
+import { db, incidentReportsTable } from "@workspace/db";
 import { canActOnDriver, type AdminScope, type ScopedRequest } from "../lib/admin-scope";
 import { incidentVisibilityFor, townSosTypeMatches } from "../lib/incident-access";
 import { requireRole } from "../middlewares/auth";
-import { getIncidentHandler, listIncidentsHandler, UpdateIncidentBody, type IncidentReadDeps } from "./incidents";
+import { getIncidentHandler, listIncidentsHandler, UpdateIncidentBody, type IncidentFilter, type IncidentReadDeps } from "./incidents";
 
 type Row = Awaited<ReturnType<IncidentReadDeps["byId"]>> & object;
 
 const LUNA: AdminScope = { kind: "municipality", municipality: "Luna" };
 
-/** An incident row; only the fields the handlers read matter. The office has closed every SOS here. */
-function incident(id: number, type: string, reporterId: string): Row {
-  const closed = type === "sos" ? { closingResult: "false_alarm", closingNote: "He pressed it for fun." } : { closingResult: null, closingNote: null };
-  return { id, type, reporterId, createdAt: new Date(2027, 0, id), ...closed } as unknown as Row;
+/** An incident row; only the fields the handlers read matter. The office wrote down how a closed SOS ended. */
+function incident(id: number, type: string, reporterId: string, status: "open" | "reviewing" | "resolved"): Row {
+  const closed =
+    type === "sos" && status === "resolved"
+      ? { closingResult: "false_alarm", closingNote: "He pressed it for fun." }
+      : { closingResult: null, closingNote: null };
+  return { id, type, reporterId, status, createdAt: new Date(2027, 0, id), ...closed } as unknown as Row;
 }
 
 // Drivers by id -> the town on their profile.
 const TOWN: Record<string, string | null> = { "d-luna": "Luna", "d-pudtol": "Pudtol", "d-none": null, "p-1": null };
 const ROWS: Row[] = [
-  incident(1, "sos", "d-luna"),
-  incident(2, "sos", "d-pudtol"),
-  incident(3, "sos", "d-none"),
-  incident(4, "flood", "d-luna"),
-  incident(5, "accident", "d-luna"),
-  incident(6, "sos", "d-luna"),
-  incident(7, "sos", "p-1"),
+  incident(1, "sos", "d-luna", "resolved"),
+  incident(2, "sos", "d-pudtol", "open"),
+  incident(3, "sos", "d-none", "resolved"),
+  incident(4, "flood", "d-luna", "open"),
+  incident(5, "accident", "d-luna", "reviewing"),
+  incident(6, "sos", "d-luna", "open"),
+  incident(7, "sos", "p-1", "resolved"),
 ];
 
 type Captured = {
@@ -40,18 +45,20 @@ type Captured = {
 /** Fake reads that apply the SOS routes' town rule (`canActOnDriver`) to ROWS. */
 function fakeDeps(captured: Captured): IncidentReadDeps {
   const inTown = (scope: AdminScope) => ROWS.filter((r) => r.type === "sos" && canActOnDriver(scope, TOWN[r.reporterId]));
+  const matches = ({ type, status, withoutSos }: IncidentFilter) => (r: Row) =>
+    (!type || r.type === type) && (!status || r.status === status) && !(withoutSos && r.type === "sos");
   return {
-    async listAll(type, limit, offset) {
-      captured.allCalls.push([type, limit, offset]);
-      return ROWS.filter((r) => !type || r.type === type).slice(offset, offset + limit);
+    async listAll(filter, limit, offset) {
+      captured.allCalls.push([filter, limit, offset]);
+      return ROWS.filter(matches(filter)).slice(offset, offset + limit);
     },
-    async listOwn(userId, type, limit, offset) {
-      captured.ownCalls.push([userId, type, limit, offset]);
-      return ROWS.filter((r) => r.reporterId === userId && (!type || r.type === type)).slice(offset, offset + limit);
+    async listOwn(userId, filter, limit, offset) {
+      captured.ownCalls.push([userId, filter, limit, offset]);
+      return ROWS.filter((r) => r.reporterId === userId).filter(matches(filter)).slice(offset, offset + limit);
     },
-    async listTownSos(scope, limit, offset) {
+    async listTownSos(scope, status, limit, offset) {
       captured.townListCalls.push({ scope, limit, offset });
-      return inTown(scope).slice(offset, offset + limit);
+      return inTown(scope).filter((r) => !status || r.status === status).slice(offset, offset + limit);
     },
     async byId(id) {
       return ROWS.find((r) => r.id === id) ?? null;
@@ -197,10 +204,88 @@ test("ordinary users still list only their own reports", async () => {
   for (const role of ["driver", "passenger", "driver_applicant"]) {
     const got = await list({ role, id: "d-luna", municipality: "Luna" });
     assert.deepEqual(ids(got), [1, 4, 5, 6], role);
-    assert.deepEqual(got.ownCalls[0]?.slice(0, 2), ["d-luna", undefined], role);
+    assert.equal(got.ownCalls[0]?.[0], "d-luna", role);
     assert.deepEqual(got.audits, [], role);
   }
   assert.deepEqual(ids(await list({ role: "driver", id: "d-luna" }, { type: "flood" })), [4]);
+});
+
+test("status and withoutSos: the office gets the reports it asks for, and no others", async () => {
+  const admin = (query: Record<string, unknown>) => list({ role: "admin" }, query).then(ids);
+  assert.deepEqual(await admin({ status: "open", withoutSos: "true" }), [4], "what waits on the first page");
+  assert.deepEqual(await admin({ status: "open" }), [2, 4, 6]);
+  assert.deepEqual(await admin({ status: "reviewing" }), [5]);
+  assert.deepEqual(await admin({ status: "resolved" }), [1, 3, 7]);
+  assert.deepEqual(await admin({ withoutSos: "true" }), [4, 5]);
+  assert.deepEqual(await admin({ withoutSos: "false" }), [1, 2, 3, 4, 5, 6, 7], "the word false is a no");
+  assert.deepEqual(await admin({ status: "open", type: "sos", withoutSos: "false" }), [2, 6]);
+  assert.deepEqual(await admin({ type: "sos", withoutSos: "true" }), [], "an SOS that is no SOS");
+  // As with `type`, an empty choice is none.
+  assert.deepEqual(await admin({ status: "" }), [1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("status and withoutSos narrow what a person sees anyway, and show nothing more", async () => {
+  const driver = (query: Record<string, unknown>) => list({ role: "driver", id: "d-luna" }, query).then(ids);
+  assert.deepEqual(await driver({ status: "open" }), [4, 6]);
+  assert.deepEqual(await driver({ status: "open", withoutSos: "true" }), [4]);
+
+  assert.deepEqual(ids(await list(lunaAdmin, { status: "open" })), [6]);
+  assert.deepEqual(ids(await list(lunaAdmin, { status: "resolved", type: "sos" })), [1]);
+  assert.deepEqual(ids(await list(lunaAdmin, { withoutSos: "false" })), [1, 6]);
+  // A town has nothing but SOS. The empty answer is a view, as with another type.
+  for (const query of [{ withoutSos: "true" }, { withoutSos: "true", type: "sos" }, { withoutSos: "true", status: "open" }]) {
+    const got = await list(lunaAdmin, query);
+    assert.deepEqual([got.status, got.body, got.townListCalls, got.audits], [200, { reports: [], limit: 50, offset: 0 }, [], [LUNA]], JSON.stringify(query));
+  }
+});
+
+test("a status or withoutSos that does not exist is 400 and names what does, for everybody", async () => {
+  const STATUS = "status must be one of open, reviewing, resolved";
+  const WITHOUT_SOS = "withoutSos must be true or false";
+  for (const user of [{ role: "admin" }, lunaAdmin, { role: "driver", id: "d-luna" }]) {
+    for (const [query, error] of [
+      [{ status: "closed" }, STATUS],
+      [{ status: ["open", "resolved"] }, STATUS],
+      [{ withoutSos: "1" }, WITHOUT_SOS],
+      [{ withoutSos: "" }, WITHOUT_SOS],
+      [{ withoutSos: ["true", "false"] }, WITHOUT_SOS],
+    ] as const) {
+      const got = await list(user, query);
+      assert.deepEqual([got.status, got.body, got.audits], [400, { error }, []], `${user.role} ${JSON.stringify(query)}`);
+      assert.deepEqual([got.townListCalls, got.allCalls, got.ownCalls], [[], [], []], "nothing is read");
+    }
+  }
+});
+
+/** What the server reads by itself for a list. The table is played: it gives the rows of ROWS that fit every condition it is asked for. */
+async function fromDatabase(t: TestContext, user: Record<string, unknown>, query: Record<string, unknown>): Promise<number[]> {
+  const client = (db as unknown as { $client: { query: unknown } }).$client as { query(asked: { text: string }, params: unknown[]): Promise<unknown> };
+  t.mock.method(client, "query", async ({ text }: { text: string }, params: unknown[]) => {
+    // The other question is the audit line of a town.
+    if (!text.includes(` from "incident_reports"`)) return { rows: [] };
+    const conditions = [...text.matchAll(/"\w+"\."(\w+)" (=|<>) \$(\d+)/g)];
+    const stored = ROWS.map((r) => ({ id: r.id, type: r.type, status: r.status, reporter_id: r.reporterId, municipality: TOWN[r.reporterId] }) as Record<string, unknown>);
+    const found = stored.filter((row) => conditions.every(([, column, sign, n]) => (row[column!] === params[Number(n) - 1]) === (sign === "=")));
+    return { rows: found.map((row) => Object.values(getTableColumns(incidentReportsTable)).map(({ name }) => row[name] ?? null)) };
+  });
+  return ids(await call(() => listIncidentsHandler(), user, { query }));
+}
+
+test("the database is asked for the same: in every view the choice is part of the question", async (t) => {
+  const [admin, driver] = [{ role: "admin" }, { role: "driver", id: "d-luna" }];
+  for (const [user, query, expected] of [
+    [admin, {}, [1, 2, 3, 4, 5, 6, 7]],
+    [admin, { status: "open" }, [2, 4, 6]],
+    [admin, { status: "open", withoutSos: "true" }, [4]],
+    [admin, { type: "sos", status: "resolved" }, [1, 3, 7]],
+    [driver, {}, [1, 4, 5, 6]],
+    [driver, { status: "open" }, [4, 6]],
+    [driver, { withoutSos: "true" }, [4, 5]],
+    [lunaAdmin, {}, [1, 6]],
+    [lunaAdmin, { status: "open" }, [6]],
+  ] as const) {
+    assert.deepEqual(await fromDatabase(t, user, query), expected, `${user.role} ${JSON.stringify(query)}`);
+  }
 });
 
 test("detail: a municipal admin gets an in-town SOS, audited", async () => {
@@ -214,7 +299,7 @@ test("detail: out-of-town, no-town, non-SOS and missing rows are 404 (never 403)
   for (const id of ["2", "3", "4", "5", "7", "999"]) {
     const got = await detail(lunaAdmin, id);
     assert.equal(got.status, 404, id);
-    assert.deepEqual(got.body, { error: "Incident not found" }, id);
+    assert.deepEqual(got.body, { error: "This report was not found." }, id);
     assert.deepEqual(got.audits, [], id);
   }
   // A townless municipal admin gets the same 404, even for a row of their own.

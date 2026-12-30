@@ -38,7 +38,7 @@ export default function SosAlerts() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="SOS alerts"
+        title="SOS"
         icon={Siren}
         iconTone="danger"
         description={`Every SOS of a driver${town ? ` in ${town}` : ""} that is not closed yet.`}
@@ -79,7 +79,7 @@ export default function SosAlerts() {
             title={health.ok ? "No open SOS" : "No answer from the server"}
             description={
               health.ok
-                ? "When a driver presses SOS, it appears here and in a red bar on every page."
+                ? "When a driver presses SOS, it appears here and in a red line on top of every page."
                 : `There was no open SOS at ${readAt}. A newer one would not be shown here.`
             }
           />

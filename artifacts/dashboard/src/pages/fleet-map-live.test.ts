@@ -3,10 +3,11 @@ import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
 import { afterEach, beforeEach, mock, test } from "node:test"
-import { act, createElement, Fragment, type ReactNode } from "react"
+import { act, createElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { InfoWindow, Marker } from "@vis.gl/react-google-maps"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { Router } from "wouter"
 
 // This page is about the map, so it gets a map key.
 registerHooks({
@@ -86,7 +87,8 @@ const press = (handler: unknown) => act(async () => (handler as () => void)())
 const pressMarker = (name: string) => press(find((props, type) => type === Marker && String(props.title).startsWith(name))!.onClick)
 const pressRow = (id: string) => press(find((props) => props.onPick !== undefined && (props.driver as typeof rosa).userId === id)!.onPick)
 const popup = () => find((_, type) => type === InfoWindow)
-const popupText = () => renderToStaticMarkup(createElement(Fragment, null, popup()!.children as ReactNode)).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|")
+const popupHtml = () => renderToStaticMarkup(createElement(Router, { ssrPath: "/fleet" }, popup()!.children as ReactNode))
+const popupText = () => popupHtml().replace(/<[^>]*>/g, "|").replace(/\|+/g, "|")
 
 test("an open pop-up on the map shows where the driver is now and the newest status, and closes when the driver is no longer in the list", async () => {
   await pressMarker("Rosa Tamayo")
@@ -101,6 +103,14 @@ test("an open pop-up on the map shows where the driver is now and the newest sta
   drivers = [nilo]
   await seconds(16)
   assert.equal(popup(), undefined)
+})
+
+test("the pop-up of a driver with a passenger leads to this one ride, not to the list of all", async () => {
+  drivers = [nilo, { ...rosa, status: "on_trip", activeTrip: { id: 410, dropoffAddress: "Dagupan Gym, Luna" } }]
+  await seconds(16)
+  await pressMarker("Rosa Tamayo")
+  assert.match(popupText(), /\|On a ride\|.*\|Trip #410 to Dagupan Gym, Luna \|Show the ride\|/)
+  assert.match(popupHtml(), /<a[^>]*href="\/trips\?find=%23410"[^>]*>Show the ride</)
 })
 
 test("the line hangs and no question has failed yet: the rows of the list count on, like the line above them", async () => {

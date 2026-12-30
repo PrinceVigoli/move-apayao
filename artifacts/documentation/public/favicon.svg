@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#123f2b"/>
-  <path d="M10 39 23 21l9 10 9-15 14 23H10Z" fill="#b9ef50"/>
-  <path d="M12 46c9-5 17-5 25 0 6 4 11 4 16 1" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="80 114 864 864">
+  <!-- The sign of MOVE Apayao in its simplest form, readable at 16 pixels: the road in the shape of an M and the stop. With the pin it stands on the website and in the admin page. -->
+  <rect x="80" y="114" width="864" height="864" rx="190.08" fill="#F9F5F0"/>
+  <path d="M236 800L298.85 350.84A46 46 0 0 1 384.69 335.01L512 566L640.51 332.83A46 46 0 0 1 726.28 348.16L784 730" fill="none" stroke="#075F36" stroke-width="156" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="786" cy="768" r="150" fill="#F9F5F0"/>
+  <circle cx="786" cy="770" r="108" fill="#FF5331"/>
 </svg>

@@ -8,27 +8,34 @@
  * `PATCH /admin/drivers/:id/approval`) plus, since Task 38, `GET
  * /admin/shift-checks` and, since Task 46, `GET /admin/drivers/:id/earnings`
  * and `/work-summary` (the driver detail's Earnings tab, no new page, so no
- * matrix change); every other admin route returns 403. So the municipal
- * admin may open only the Drivers page, the driver detail page and the Shift
- * checks page, which those routes back.
+ * matrix change), and what is named below; every other admin route returns
+ * 403.
  *
- * Fleet Map: since the owner's 2026-12-17 ruling ("Allow map positions"),
+ * Overview (owner, 2026-12-30): `GET /admin/waits` tells a municipal admin
+ * what waits in their own town, so "/" is in MUNICIPAL_PATHS. It is a page of
+ * its own (pages/town-overview.tsx): the province's Overview asks for more.
+ *
+ * Map: since the owner's 2026-12-17 ruling ("Allow map positions"),
  * `GET /admin/drivers/live` returns a municipal admin's own town's drivers
  * WITH positions (never another town's, never a passenger's drop-off), so
  * `/fleet` is in MUNICIPAL_PATHS. The page loads only that feed.
  *
- * Reports: since Task 35, `GET /admin/reports/:report` also admits a
- * municipal admin and filters every report on the server to their own
- * municipality, so `/reports` is in MUNICIPAL_PATHS (Part 14 puts "Reports"
- * in the municipal admin's nav). The page is the same; it shows the scope.
+ * Files to download: since Task 35, `GET /admin/reports/:report` also admits
+ * a municipal admin and filters every file on the server to their own
+ * municipality, so `/reports` is in MUNICIPAL_PATHS. The page is the same; it
+ * shows the scope.
  *
- * Phone numbers (owner, 2026-12-24): `GET /admin/office-phones` gives a
+ * Office phone (owner, 2026-12-24): `GET /admin/office-phones` gives a
  * municipal admin the provincial number and their own town's, and `PUT` lets
  * them change only their own, so `/office-phone` is in MUNICIPAL_PATHS.
  *
  * Places (owner, 2026-12-28): `/admin/places` gives a municipal admin the
  * places of their own town and takes changes to those only, so `/places` is in
  * MUNICIPAL_PATHS.
+ *
+ * Help (owner, 2026-12-30): `/help` asks the server for nothing of its own and
+ * explains only the pages in the account's own menu, so it is open to the
+ * province and to a town. A developer has one page and needs none.
  *
  * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
  * can see SOS (admin, superadmin, municipal admin), never to a developer.
@@ -55,7 +62,7 @@ export function isDashboardRole(role: unknown): role is DashboardRole {
  */
 export const ETRIKE_ROUTES_PATH = "/etrike-routes"
 
-/** Every page a provincial admin may open, in the menu's order. */
+/** Every page a provincial admin may open. The order of the menu stands in nav.ts. */
 export const PROVINCIAL_PATHS = [
   "/",
   "/trips",
@@ -80,6 +87,7 @@ export const PROVINCIAL_PATHS = [
   "/users",
   "/office-phone",
   "/audit-logs",
+  "/help",
 ] as const
 
 export const GIS_PATH = "/gis-intelligence"
@@ -110,8 +118,8 @@ export function canManageWellness(role: string | null | undefined): boolean {
 }
 
 /**
- * Whether the "Wellness access" toggle applies to a target account on the
- * Users page: admins can be granted it; superadmins always have it (shown, not
+ * Whether the "Wellness access" toggle applies to a target account in the list
+ * of all accounts: admins can be granted it; superadmins always have it (shown, not
  * switchable); every other role is refused by the server (409).
  */
 export function wellnessAccessTarget(role: string | null | undefined): "toggle" | "always" | "none" {
@@ -143,20 +151,23 @@ export function asksForWellnessSwitch(user: WellnessAccessSubject | null | undef
 const OFF_MENU_PATHS: readonly string[] = ["/shift-checks"]
 
 /**
- * The only pages a municipal admin may open. Shift checks (Task 38 added
- * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
- * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
- * own town's SOS, positions included, but not resolve them. Reports (Task 35),
- * scoped to their town by the server. Fleet Map (owner ruling 2026-12-17):
- * their own town's drivers' live positions, in the provincial nav's order.
- * Incidents (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
+ * The only pages a municipal admin may open. Overview (owner, 2026-12-30):
+ * what waits in their own town. Shift checks (Task 38 added
+ * `GET /admin/shift-checks`, scoped to the admin's town). SOS and one SOS
+ * (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
+ * own town's SOS, positions included, but not resolve them. Files (Task 35),
+ * scoped to their town by the server. Map (owner ruling 2026-12-17): their
+ * own town's drivers' live positions.
+ * SOS history (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
  * `GET /incidents/:id` give them only SOS in their own town (past alerts);
  * the page opens filtered to SOS with no type filter and no resolve control
- * (`incidentsViewFor` in lib/incidents-view.ts). Phone numbers (owner,
+ * (`incidentsViewFor` in lib/incidents-view.ts). Office phone (owner,
  * 2026-12-24): the number their own town's drivers call. Places (owner,
- * 2026-12-28): their own town's places in the c-trike search. A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ * 2026-12-28): their own town's places in the c-trike search. Help (owner,
+ * 2026-12-30): what these pages are for. A path added here also needs its
+ * `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone"] as const
+export const MUNICIPAL_PATHS = ["/", "/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/places", "/office-phone", "/help"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {
@@ -203,7 +214,7 @@ function menuPaths(paths: readonly string[]): string[] {
   return paths.filter((path) => !OFF_MENU_PATHS.includes(path))
 }
 
-/** Driver wellness sits right after Drivers. */
+/** The place in this list does not matter: the order of the menu stands in nav.ts. */
 function withWellness(paths: string[]): string[] {
   return paths.flatMap((path) => (path === "/drivers" ? [path, WELLNESS_PATH] : [path]))
 }
@@ -233,13 +244,11 @@ export function canOpenPath(role: string | null | undefined, path: string, optio
   }
 }
 
-/** Where a role lands after sign-in, or when it opens "/" and may not. */
+/** Where a role starts, and where the button on a page that is closed for it leads. */
 export function homePathFor(role: string | null | undefined): string {
   switch (role) {
     case "developer":
       return GIS_PATH
-    case "municipal_admin":
-      return "/drivers"
     default:
       return "/"
   }

@@ -216,7 +216,7 @@ test("confirm copy says what the switch and the grant do", () => {
   assert.equal(accessConfirmCopy(false, "Ana Cruz").confirm, "Remove access")
   assert.equal(accessConfirmCopy(true, "  ").title, "Give this admin wellness access?")
   // An open tab picks up a grant on its next profile re-check (lib/profile-recheck.ts), not at once.
-  assert.match(accessConfirmCopy(true, "Ana Cruz").description, /next time they switch back to it .* or reload it\./)
+  assert.match(accessConfirmCopy(true, "Ana Cruz").description, /Driver wellness appears under More the next time they switch back to it .* or reload it\./)
 })
 
 // ---- Source checks: the page stays view-only and unexported ----------------

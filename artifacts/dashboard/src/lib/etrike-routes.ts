@@ -21,7 +21,7 @@ import { isMunicipality } from "./create-admin"
 import { normaliseName } from "./ejeep-stops"
 import { maybeSaved, requestErrorText } from "./request-error"
 
-/** The list refreshes as often as the Fleet map. */
+/** The list refreshes as often as the page Map. */
 export const ETRIKE_ROUTES_POLL_MS = 15_000
 
 export const ROUTE_NAME_MAX = 120

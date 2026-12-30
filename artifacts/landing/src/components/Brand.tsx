@@ -1,26 +1,29 @@
 import { Leaf } from "lucide-react";
 
+/**
+ * The sign of MOVE Apayao: a road in the shape of an M, from the pin to the
+ * stop, as on the icons of the apps. It brings its own light ground.
+ * public/favicon.svg shows the same sign in a simpler form for the browser tab.
+ */
 export function BrandMark({ className = "" }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 64 64"
-      aria-hidden="true"
-      className={className}
-      fill="none"
-    >
+    <svg viewBox="70 92 880 880" aria-hidden="true" className={className}>
+      <rect x="70" y="92" width="880" height="880" rx="193.6" fill="#F9F5F0" />
       <path
-        d="M6 34 21 16l8 9L38 10l20 24H6Z"
-        fill="currentColor"
-        opacity=".96"
+        d="M236 700L290.85 336.28A48 48 0 0 1 380.37 320.31L510 556L639.52 320.5A48 48 0 0 1 729.05 336.52L788 730"
+        fill="none"
+        stroke="#075F36"
+        strokeWidth="150"
+        strokeLinejoin="round"
       />
-      <path d="m18 31 4-5 7 8 9-12 11 12H18Z" fill="white" opacity=".9" />
+      <circle cx="230" cy="712" r="134" fill="#F9F5F0" />
+      <circle cx="794" cy="742" r="134" fill="#F9F5F0" />
       <path
-        d="M8 38c10-5 18-4 25 1 7 5 14 5 23-1M8 47c10-5 18-4 25 1 7 5 14 5 23-1"
-        stroke="currentColor"
-        strokeWidth="5"
-        strokeLinecap="round"
+        d="M132 706a98 98 0 0 1 196 0c0 35-14 57-28 75l-52 64a23 23 0 0 1-36 0l-52-64c-14-18-28-40-28-75Z"
+        fill="#075F36"
       />
-      <circle cx="51" cy="12" r="5" fill="#FFB020" />
+      <circle cx="230" cy="706" r="41" fill="#F9F5F0" />
+      <circle cx="794" cy="744" r="99" fill="#FF5331" />
     </svg>
   );
 }
@@ -28,9 +31,7 @@ export function BrandMark({ className = "" }: { className?: string }) {
 export function BrandLockup({ inverse = false }: { inverse?: boolean }) {
   return (
     <span className="inline-flex items-center gap-3">
-      <BrandMark
-        className={`h-11 w-11 ${inverse ? "text-white" : "text-primary"}`}
-      />
+      <BrandMark className="h-11 w-11 shrink-0" />
       <span className="leading-none">
         <span
           className={`block text-lg font-extrabold tracking-[-0.035em] ${inverse ? "text-white" : "text-foreground"}`}

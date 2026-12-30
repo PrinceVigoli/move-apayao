@@ -125,11 +125,11 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   ["trip_chat.viewed", { tripId: 410 }, "Trip chat read", "Trip #410"],
   ["trip_chat.photo_viewed", { tripId: 410, messageId: 42 }, "Photo in a trip chat opened", "Trip #410"],
   ["municipal_admin.viewed_driver", { municipality: "Luna" }, "Municipal admin looked at a driver", "Luna"],
-  ["municipal_admin.viewed_drivers", { municipality: "Luna", list: "live" }, "Municipal admin looked at a list", "Fleet map, Luna"],
+  ["municipal_admin.viewed_drivers", { municipality: "Luna", list: "live" }, "Municipal admin looked at a list", "Map of the drivers, Luna"],
   ["admin.viewed_driver_earnings", { municipality: "Luna", view: "work_summary", from: "2026-12-01", to: "2026-12-28" }, "Looked at a driver's work", "Work summary, 1 Dec 2026 to 28 Dec 2026"],
   ["admin.driver_trips_exported", { from: "2026-12-28", to: "2026-12-28", format: "xlsx", scope: "province" }, "Downloaded a driver's trips", "28 Dec 2026, Excel"],
   ["driver.trips_exported", { from: "2026-12-01", to: "2026-12-28", format: "pdf" }, "Driver downloaded own trips", "1 Dec 2026 to 28 Dec 2026, PDF"],
-  ["report.downloaded", { report: "safety", from: "2026-12-01", to: "2026-12-28", format: "pdf", municipality: "Luna" }, "Report downloaded", "Incidents, feedback and tracker alerts, 1 Dec 2026 to 28 Dec 2026, PDF, Luna"],
+  ["report.downloaded", { report: "safety", from: "2026-12-01", to: "2026-12-28", format: "pdf", municipality: "Luna" }, "File downloaded", "Incidents, feedback and tracker alerts, 1 Dec 2026 to 28 Dec 2026, PDF, Luna"],
   ["wellness.viewed_list", { driverIds: [UUID], count: 1 }, "Looked at driver wellness", "1 driver"],
   ["wellness.viewed_driver", { hours: 24 }, "Looked at a driver's wellness", "The last 24 hours"],
 ]

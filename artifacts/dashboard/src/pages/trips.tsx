@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react"
-import { useSearch } from "wouter"
+import { useLocation, useSearch } from "wouter"
 import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
 import type { Trip } from "@workspace/api-client-react"
+import { useAddressChoices } from "@/hooks/use-address-choices"
 import {
   CANCEL_ACTOR_LABEL,
   REASON_FILTER_GROUPS,
@@ -24,18 +25,37 @@ import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { RidesNotEnded } from "@/components/rides-not-ended"
 import { TripChatDialog } from "@/components/trip-chat-panel"
+import { WaitsBox, useWaiting } from "@/components/waits-box"
 import { MapPin, MessageSquare, Route } from "lucide-react"
 
 const PAGE_SIZE = 50
 const COLUMN_COUNT = 7
+
+/** What the address can say, as in "/trips?show=not-ended". */
+const CHOICES = { show: ["all", "not-ended", "requested", "in_progress", "completed", "cancelled"] } as const
+type Show = (typeof CHOICES.show)[number]
+
+const SHOW_LABELS: Record<Show, string> = {
+  all: "All rides",
+  "not-ended": "Not ended",
+  requested: "Requested",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+}
+
+/** What was pressed is gone in a moment, and the keyboard would go with it. */
+const keepKeyboard = () =>
+  requestAnimationFrame(() => document.getElementById("main-content")?.focus({ preventScroll: true }))
 
 function pointText(address: string | null | undefined, lat: number, lon: number): string {
   return address || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
 }
 
 /**
- * The search box filters only the trips already on screen (the latest 50
+ * The search box filters only the rides already on screen (the latest 50
  * for the chosen filters). It never changes what is requested from the
  * server.
  */
@@ -53,18 +73,38 @@ function tripNumber(query: string): string | null {
 }
 
 export default function Trips() {
-  const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [{ show }, choose] = useAddressChoices(CHOICES)
+  const [, navigate] = useLocation()
+  const waiting = useWaiting("/trips")
   const [chatTripId, setChatTripId] = useState<number | null>(null)
   const chatOpenerRef = useRef<HTMLElement | null>(null)
 
+  // These two are only for cancelled rides. The address says what is shown, so
+  // the entry in the menu ends them too.
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
-  // Read once: the page of an SOS leads here with the number of its ride.
-  const address = useSearch()
-  const [search, setSearch] = useState(() => new URLSearchParams(address).get("find") ?? "")
+  const [shownBefore, setShownBefore] = useState(show)
+  if (shownBefore !== show) {
+    setShownBefore(show)
+    if (show !== "cancelled") {
+      setCancelledBy("all")
+      setReasonFilter("all")
+    }
+  }
 
+  // The page of an SOS and the map lead here with the number of a ride.
+  const find = new URLSearchParams(useSearch()).get("find") ?? ""
+  const [search, setSearch] = useState(find)
+  const [foundBefore, setFoundBefore] = useState(find)
+  if (foundBefore !== find) {
+    setFoundBefore(find)
+    setSearch(find)
+  }
+
+  // These rides have their own list, and the server does not know this word.
+  const notEnded = show === "not-ended"
   const filterParams = buildTripFilterParams(
-    { status: statusFilter, cancelledBy, reason: reasonFilter },
+    { status: notEnded ? "all" : show, cancelledBy, reason: reasonFilter },
     { limit: PAGE_SIZE, offset: 0 },
   )
   // Any filter is applied by the server (/analytics/trips), never in the
@@ -74,7 +114,7 @@ export default function Trips() {
 
   const plain = useListTrips(
     { limit: PAGE_SIZE, offset: 0 },
-    { query: { queryKey: ["list-trips", 50, 0], enabled: !serverFiltered } }
+    { query: { queryKey: ["list-trips", 50, 0], enabled: !serverFiltered && !notEnded } }
   )
   const filtered = useGetAllTrips(filterParams, {
     query: { queryKey: ["list-trips-filtered", ...tripFilterKey(filterParams)], enabled: serverFiltered },
@@ -96,73 +136,83 @@ export default function Trips() {
   ]
 
   const changeStatus = (value: string) => {
-    setStatusFilter(value)
-    if (value !== "cancelled") {
-      setCancelledBy("all")
-      setReasonFilter("all")
-    }
+    choose({ show: value as Show })
+    if (value === "not-ended") keepKeyboard()
   }
   const changeCancelledBy = (value: string) => {
     setCancelledBy(value)
     setReasonFilter("all")
-    if (value !== "all") setStatusFilter("cancelled")
+    if (value !== "all") choose({ show: "cancelled" })
   }
   const changeReason = (value: string) => {
     setReasonFilter(value)
-    if (value !== "all") setStatusFilter("cancelled")
+    if (value !== "all") choose({ show: "cancelled" })
   }
-  const clearFilters = () => {
-    changeStatus("all")
+  /** To "/trips" itself: a "?find=" that stays in the address brings the search back with the next reload. */
+  const showAll = () => {
+    navigate("/trips", { replace: true })
     setSearch("")
+    keepKeyboard()
   }
 
-  const filtersActive = serverFiltered || statusFilter !== "all"
+  if (notEnded) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Rides" icon={navIcon("/trips")} />
+        <RidesNotEnded onShowAll={showAll} />
+      </div>
+    )
+  }
+
   const oneTrip = tripNumber(query)
 
   const footer = !data
     ? null
     : query
-      ? `${shownTrips.length} of the latest ${loadedTrips.length} trips match the search. The search looks only at the trips loaded here.`
+      ? `${shownTrips.length} of the latest ${loadedTrips.length} rides ${shownTrips.length === 1 ? "matches" : "match"} the search. The search looks only at the rides listed here.`
       : loadedTrips.length >= PAGE_SIZE
-        ? `Showing the latest ${PAGE_SIZE} trips${filtersActive ? " that match the filters" : ""}. Older trips are not listed here.`
-        : `Showing ${loadedTrips.length} ${loadedTrips.length === 1 ? "trip" : "trips"}${filtersActive ? " that match the filters" : ""}.`
+        ? `Showing the latest ${PAGE_SIZE} rides${serverFiltered ? " that match the filters" : ""}. Older rides are not listed here.`
+        : `Showing ${loadedTrips.length} ${loadedTrips.length === 1 ? "ride" : "rides"}${serverFiltered ? " that match the filters" : ""}.`
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Trips"
+        title="Rides"
         icon={navIcon("/trips")}
-        description="Monitor passenger trips across the network, including why trips were cancelled."
-        meta={["Newest first", `Latest ${PAGE_SIZE} trips`]}
+        description="The rides that passengers order, and why some were cancelled. The e-jeep has its own page."
+        meta={["Newest first", `The latest ${PAGE_SIZE} rides`]}
       />
 
+      <WaitsBox waiting={waiting} href="/trips?show=not-ended" action="Look" />
+
       <SectionCard
-        title="Trip log"
+        aria-label="Latest rides"
         flush
         footer={footer}
         toolbar={
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <SearchInput
-              label="Search loaded trips by ID or address"
-              placeholder="Trip ID or address…"
+              label="Search these rides by number or address"
+              placeholder="Number or address"
               value={search}
               onValueChange={setSearch}
               className="sm:w-56"
+              inputClassName="h-11 sm:h-10"
             />
-            <Select value={statusFilter} onValueChange={changeStatus}>
-              <SelectTrigger aria-label="Trip status" className="w-full sm:w-[150px]">
-                <SelectValue placeholder="Trip status" />
+            <Select value={show} onValueChange={changeStatus}>
+              <SelectTrigger aria-label="Status of the ride" className="h-11 w-full sm:h-10 sm:w-[150px]">
+                <SelectValue placeholder="Status of the ride" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="requested">Requested</SelectItem>
-                <SelectItem value="in_progress">In progress</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
+                {CHOICES.show.map((choice) => (
+                  <SelectItem key={choice} value={choice}>
+                    {SHOW_LABELS[choice]}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Select value={cancelledBy} onValueChange={changeCancelledBy}>
-              <SelectTrigger aria-label="Cancelled by" className="w-full sm:w-[180px]">
+              <SelectTrigger aria-label="Cancelled by" className="h-11 w-full sm:h-10 sm:w-[190px]">
                 <SelectValue placeholder="Cancelled by" />
               </SelectTrigger>
               <SelectContent>
@@ -175,7 +225,7 @@ export default function Trips() {
               </SelectContent>
             </Select>
             <Select value={reasonFilter} onValueChange={changeReason}>
-              <SelectTrigger aria-label="Cancel reason" className="w-full sm:w-[200px]">
+              <SelectTrigger aria-label="Cancel reason" className="h-11 w-full sm:h-10 sm:w-[200px]">
                 <SelectValue placeholder="Cancel reason" />
               </SelectTrigger>
               <SelectContent>
@@ -196,8 +246,8 @@ export default function Trips() {
             <TableRow className="hover:bg-transparent">
               <TableHead scope="col" className="w-[90px]">Trip</TableHead>
               <TableHead scope="col">Status</TableHead>
-              <TableHead scope="col" className="min-w-[240px]">Route</TableHead>
-              <TableHead scope="col" className="text-right">Fare / distance</TableHead>
+              <TableHead scope="col" className="min-w-[240px]">From and to</TableHead>
+              <TableHead scope="col" className="text-right">Fare</TableHead>
               <TableHead scope="col">{serverFiltered ? "Cancellation" : "Rating / cancellation"}</TableHead>
               <TableHead scope="col">Requested</TableHead>
               <TableHead scope="col" className="text-right">
@@ -207,13 +257,13 @@ export default function Trips() {
           </TableHeader>
           <TableBody>
             {state === "loading" ? (
-              <TableSkeletonRows columns={COLUMN_COUNT} label="Loading trips" />
+              <TableSkeletonRows columns={COLUMN_COUNT} label="Loading the rides" />
             ) : state === "failed" ? (
               <TableStateRow colSpan={COLUMN_COUNT}>
                 <ErrorState
                   className="m-4"
-                  title="Trips could not be loaded"
-                  message="An empty list here does not mean that there are no trips. Check your connection and try again."
+                  title="The rides could not be loaded"
+                  message="An empty list here does not mean that there are no rides. Check your connection and try again."
                   onRetry={() => refetch()}
                   retrying={isFetching}
                 />
@@ -225,25 +275,25 @@ export default function Trips() {
                   icon={Route}
                   title={
                     oneTrip
-                      ? `Trip #${oneTrip} is not among the latest ${PAGE_SIZE} trips${filtersActive ? " that match the filters" : ""}`
+                      ? `Trip #${oneTrip} is not among the latest ${PAGE_SIZE} rides${serverFiltered ? " that match the filters" : ""}`
                       : query
-                      ? "No loaded trips match the search"
-                      : filtersActive
-                        ? "No trips match these filters"
-                        : "No trips yet"
+                      ? "No ride here matches the search"
+                      : serverFiltered
+                        ? "No ride matches these filters"
+                        : "No rides yet"
                   }
                   description={
                     oneTrip
-                      ? "Older trips are not listed here."
+                      ? "Older rides are not listed here."
                       : query
-                      ? "The search looks at trip numbers and addresses of the trips loaded here."
-                      : filtersActive
-                        ? "Change or clear the filters to see more trips."
-                        : "Trips appear here as soon as passengers request them."
+                      ? "The search looks at the numbers and addresses of the rides listed here."
+                      : serverFiltered
+                        ? "Change or clear the filters to see more rides."
+                        : "Rides appear here as soon as passengers order them."
                   }
                   action={
-                    query || filtersActive ? (
-                      <Button variant="outline" size="sm" onClick={clearFilters}>
+                    query || serverFiltered ? (
+                      <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={showAll}>
                         Clear search and filters
                       </Button>
                     ) : undefined
@@ -279,7 +329,10 @@ export default function Trips() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "Not known yet"}</div>
+                      {/* The server keeps the estimate of a cancelled ride, but nobody has paid it. */}
+                      <div className="whitespace-nowrap font-medium tabular-nums">
+                        {trip.status === "cancelled" ? "—" : trip.fareAmount ? formatPHP(trip.fareAmount) : "Not known yet"}
+                      </div>
                       <div className="text-xs tabular-nums text-muted-foreground">
                         {trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "—"}
                       </div>
@@ -334,11 +387,12 @@ export default function Trips() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="h-11 sm:h-9"
                         onClick={(e) => {
                           chatOpenerRef.current = e.currentTarget
                           setChatTripId(trip.id)
                         }}
-                        aria-label={`Open chat transcript for trip ${trip.id}`}
+                        aria-label={`Open the chat of trip #${trip.id}`}
                       >
                         <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                         Chat

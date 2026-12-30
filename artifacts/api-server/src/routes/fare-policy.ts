@@ -53,7 +53,7 @@ router.put(
     const authReq = req as AuthenticatedRequest;
     const parsed = FarePolicyBody.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid fare policy" });
+      res.status(400).json({ error: "These fares can't be saved." });
       return;
     }
     const policy = await db.transaction(async (trx) => {

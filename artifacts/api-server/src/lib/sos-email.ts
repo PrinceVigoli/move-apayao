@@ -65,7 +65,7 @@ export function sosEmail({ raisedAt, url }: { raisedAt: Date; url: string | null
     heading: "SOS from a driver",
     paragraphs: [
       `An SOS from a driver came in at ${clock} on ${day}. On the admin page you see who it is and where, and you can call.`,
-      ...(url ? [] : ["Open the admin page and look at SOS alerts."]),
+      ...(url ? [] : ["Open the admin page and press SOS in the menu."]),
     ],
     button: url ? { label: "Open the SOS", url } : null,
     small: "Other admins may have this email too. On the admin page you see whether somebody has already taken the SOS.",

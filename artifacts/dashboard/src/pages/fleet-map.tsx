@@ -181,9 +181,9 @@ export default function FleetMapPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
-        title="Fleet map"
+        title="Map"
         icon={navIcon("/fleet")}
-        description="Where every driver is right now, and who is available, on a trip or offline."
+        description="Where every driver is right now, and who is available, on a ride or offline."
         meta={[
           <FeedStatus key="feed" state={state} since={dataUpdatedAt} />,
           "New positions every 15 seconds",
@@ -211,7 +211,7 @@ export default function FleetMapPage() {
               options={[
                 { value: "all", label: "All", count: data && statusCounts.all },
                 { value: "available", label: "Available", count: data && statusCounts.available },
-                { value: "on_trip", label: "On trip", count: data && statusCounts.on_trip },
+                { value: "on_trip", label: "On a ride", count: data && statusCounts.on_trip },
                 { value: "offline", label: "Offline", count: data && statusCounts.offline },
               ]}
             />
@@ -297,7 +297,7 @@ export default function FleetMapPage() {
         </section>
 
         <section
-          aria-label="Fleet map"
+          aria-label="Map of the drivers"
           className="order-1 flex shrink-0 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm lg:order-2 lg:min-h-0 lg:flex-1"
         >
           {mapAvailable ? (
@@ -349,7 +349,7 @@ export default function FleetMapPage() {
               </div>
             </div>
           ) : (
-            <MapUnavailable title="Fleet map unavailable" className="min-h-[420px] rounded-none border-0">
+            <MapUnavailable title="The map can't be shown" className="min-h-[420px] rounded-none border-0">
               <p className="max-w-sm text-sm text-muted-foreground">
                 The driver list still shows every driver's status and when they were last seen.
               </p>
@@ -406,9 +406,12 @@ function DriverPopup({ driver, listAge, provincial }: { driver: FleetDriver; lis
       {tripLine && (
         <div className="text-xs">
           {tripLine.text}{" "}
-          {tripLine.showTripsLink && (
-            <Link href="/trips" className="font-medium text-primary-strong underline underline-offset-2">
-              view trips
+          {tripLine.showTripsLink && driver.activeTrip && (
+            <Link
+              href={`/trips?find=%23${driver.activeTrip.id}`}
+              className="font-medium text-primary-strong underline underline-offset-2"
+            >
+              Show the ride
             </Link>
           )}
         </div>

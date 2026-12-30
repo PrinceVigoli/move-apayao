@@ -45,6 +45,7 @@ import driverTripExportRouter from "./driver-trip-export";
 import receiptsRouter from "./receipts";
 import officePhoneRouter from "./office-phone";
 import emergencyPhonesRouter from "./emergency-phones";
+import waitsRouter from "./waits";
 
 const router = Router();
 
@@ -94,6 +95,7 @@ router.use(driverTripExportRouter);
 router.use(receiptsRouter);
 router.use(officePhoneRouter);
 router.use(emergencyPhonesRouter);
+router.use(waitsRouter);
 
 
 export default router;

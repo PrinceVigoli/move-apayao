@@ -157,7 +157,7 @@ Hard-wired trackers (Teltonika class) don't speak the JSON contract above.
 forwards each position as JSON to the API. Traccar is **not deployed yet**;
 the steps below are the rollout plan and need the operator's go-ahead.
 
-1. Register each tracker in the dashboard (Trackers page) or with
+1. Register each tracker in the dashboard (Trackers page, under More) or with
    `POST /api/admin/trackers` `{ "vehicleId", "imei", "label?" }`. The 15-digit
    IMEI becomes the device `externalId` with protocol `traccar`. No device
    token is issued: Traccar authenticates with a shared secret instead, and it

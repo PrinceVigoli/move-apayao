@@ -205,6 +205,8 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/places",
   "POST /admin/places",
   "PUT /admin/places/:id",
+  // What waits for the office: only the new drivers and the missing numbers of their own town (waits.db.test.ts).
+  "GET /admin/waits",
 ];
 
 type Layer = {

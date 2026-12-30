@@ -13,6 +13,8 @@ import {
   type Tracker,
   type TrackerAlert,
 } from "@workspace/api-client-react"
+import { useDoubleClickGuard } from "@/hooks/use-double-click-guard"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import {
   ALERT_KIND_LABEL,
@@ -24,6 +26,7 @@ import {
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
+import { askWaitsAgain } from "@/lib/waits-query"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -90,20 +93,33 @@ export default function Trackers() {
   const registerMutation = useRegisterTracker({
     mutation: { mutationFn: givesUp(({ data }, options) => registerTracker(data, options)) },
   })
-  const acknowledgeMutation = useAcknowledgeTrackerAlert()
 
   const trackers = trackersQuery.data?.trackers ?? []
   const alerts = alertsQuery.data?.alerts ?? []
   const trackersState = loadState(trackersQuery)
-  const alertsState = loadState(alertsQuery)
+  const alertsState = useListState(alertsQuery, {
+    part: "trackers",
+    counted: alertsQuery.data?.unacknowledgedOpenCount ?? null,
+    shown: alerts.length,
+  })
   const now = Date.now()
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: getListTrackersQueryKey() })
     void queryClient.invalidateQueries({ queryKey: [getListFleetVehiclesQueryKey()[0]] })
-    // Prefix key: refreshes the open list, the history list and the nav badge.
+    // Prefix key: refreshes the open list and the history list.
     void queryClient.invalidateQueries({ queryKey: [getListTrackerAlertsQueryKey()[0]] })
   }
+
+  const acknowledgeMutation = useAcknowledgeTrackerAlert({
+    mutation: {
+      // Also after an error: somebody else was faster, or it is saved all the same.
+      onSettled: () => {
+        refreshAll()
+        askWaitsAgain(queryClient)
+      },
+    },
+  })
 
   // Active vehicles with no active tracker (a vehicle can have one). A driver is optional.
   const vehicleOptions = useMemo(
@@ -167,13 +183,11 @@ export default function Trackers() {
       { id: alert.id },
       {
         onSuccess: () => {
-          refreshAll()
-          toast({ title: "Alert acknowledged" })
+          toast({ title: "Alert acknowledged", description: alert.plateNumber })
         },
         onError: (error) => {
-          // 409: already closed, or another admin acknowledged it. Refetch to show the truth.
+          // 409: already closed, or another admin acknowledged it.
           if ((error as { status?: number }).status === 409) {
-            refreshAll()
             toast({ title: "Alert already handled", description: requestErrorText(error), variant: "destructive" })
           } else {
             toast({
@@ -187,11 +201,14 @@ export default function Trackers() {
     )
   }
 
-  const sortedAlerts = [...alerts].sort((a, b) => {
-    const aOpen = a.endedAt === null ? 0 : 1
-    const bOpen = b.endedAt === null ? 0 : 1
-    return aOpen - bOpen || Date.parse(b.startedAt) - Date.parse(a.startedAt)
-  })
+  /** First what nobody has acknowledged, then what somebody takes care of, then what is over. */
+  const rank = ({ endedAt, acknowledgedAt }: TrackerAlert) => (endedAt !== null ? 2 : acknowledgedAt ? 1 : 0)
+  const sortedAlerts = [...alerts].sort(
+    (a, b) => rank(a) - rank(b) || Date.parse(b.startedAt) - Date.parse(a.startedAt),
+  )
+
+  // An acknowledged alert moves down, and the next one comes up with a button at the same place.
+  const guard = useDoubleClickGuard(sortedAlerts.map(({ id }) => id).join())
 
   const openUnacknowledged = alerts.filter((alert) => alert.endedAt === null && !alert.acknowledgedAt).length
 
@@ -231,8 +248,8 @@ export default function Trackers() {
           </label>
         }
       >
-        <NotUpToDate query={alertsQuery} className="m-4" />
-        <Table className="min-w-[680px]">
+        {alertsState !== "failed" && <NotUpToDate query={alertsQuery} className="m-4" />}
+        <Table className="min-w-[680px]" {...guard}>
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
               <TableHead scope="col">Vehicle</TableHead>
@@ -294,6 +311,7 @@ export default function Trackers() {
                       {isOpen && !alert.acknowledgedAt && (
                         <Button
                           size="sm"
+                          className="h-11 sm:h-9"
                           disabled={acknowledgeMutation.isPending}
                           onClick={() => handleAcknowledge(alert)}
                           aria-label={`Acknowledge ${ALERT_KIND_LABEL[alert.kind].toLowerCase()} alert for ${alert.plateNumber}`}

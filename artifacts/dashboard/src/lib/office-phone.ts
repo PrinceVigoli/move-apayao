@@ -1,6 +1,6 @@
 /**
- * The rules and words of the page "Phone numbers" and of its card "Office
- * phone"; the other card is in emergency-phones.ts. Pure. The server decides
+ * The rules and words of the page "Office phone" and of its card "The number
+ * that drivers call"; the other card is in emergency-phones.ts. Pure. The server decides
  * who may change which number (`canEdit`) and what a full number is; the page
  * shows its sentence under the field and never repeats the rule.
  */

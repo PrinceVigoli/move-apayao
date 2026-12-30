@@ -8,7 +8,7 @@ A private random reference shows the request status and any recorded retention e
 
 ## Administrator processing
 
-Review the dashboard's **Account deletion** queue regularly. The published processing target is 30 days; contact the requester about unresolved holds or delays.
+Review the dashboard's **Account deletion** queue (under More) regularly. The published processing target is 30 days; contact the requester about unresolved holds or delays.
 
 1. Review the verified request and resolve active trips/reservations, pending top-ups and wallet balances. Reassign or disable an enabled fixed-loop service before deleting its driver account. The server blocks completion until these holds are resolved.
 2. Inspect applicable operational history and backup/service-provider obligations. If records must be retained, document the specific record categories, verified lawful basis and retention end date. These details are shown on the private receipt. Do not invent a statutory retention period or include names, passwords or email addresses in this explanation.

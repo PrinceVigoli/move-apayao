@@ -47,8 +47,8 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
     const runId = readId(data, "activeRunId")
     if (runId) {
       return {
-        title: "E-jeep run in progress",
-        description: `This driver is on E-jeep run #${runId}. You can revoke access once the run has ended.`,
+        title: "E-jeep trip in progress",
+        description: `This driver is on E-jeep trip #${runId}. You can revoke access once it has ended.`,
       }
     }
     const tripId = readId(data, "activeTripId")
@@ -63,10 +63,10 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
     const walkUpId = readId(data, "activeWalkUpId")
     if (walkUpId) {
       return {
-        title: "Walk-up trip still open",
+        title: "A ride from the road has not ended",
         description: options.provincial
-          ? `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. If it is stuck, ask the technical team to close it.`
-          : `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. Ask the provincial office if it is stuck.`,
+          ? `This driver has a ride from the road that has not ended (#${walkUpId}). Wait for it to end, then try again. If it is stuck, ask the technical team to close it.`
+          : `This driver has a ride from the road that has not ended (#${walkUpId}). Wait for it to end, then try again. Ask the provincial office if it is stuck.`,
       }
     }
     return {

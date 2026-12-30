@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, desc, inArray, sql, getTableColumns, gt, isNull, lt, or } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, getTableColumns, gt, isNull, or } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   tripsTable,
@@ -45,9 +45,8 @@ import {
   forceCloseOutcomeAllowed,
 } from "../lib/trip-status";
 import { uniqueConstraint } from "../lib/pg-errors";
-import { walkUpTripsTable } from "@workspace/db";
-import { WALK_UP_OPEN } from "../lib/walk-up";
 import { STUCK_ACTIVE_WORK_MS } from "../lib/freshness";
+import { listRidesNotEnded } from "../lib/rides-not-ended-db";
 import { logger } from "../lib/logger";
 import { recordTripDistance } from "../lib/trail-distance-db";
 import { sendPushToUser } from "../lib/push";
@@ -1257,40 +1256,17 @@ router.post(
 /**
  * GET /api/admin/trips/stuck
  *
- * Trips in a live status and walk-ups in progress whose work began more than
- * STUCK_ACTIVE_WORK_MS ago, oldest first, for the dashboard's force-close list.
+ * Trips in a live status, walk-ups in progress and e-jeep trips that are
+ * boarding or on the road, whose work began more than STUCK_ACTIVE_WORK_MS
+ * ago, oldest first, for the dashboard's list of rides that have not ended.
  */
 router.get(
   "/admin/trips/stuck",
   requireAuth,
   requireRole("admin"),
   async (_req, res): Promise<void> => {
-    const cutoff = new Date(Date.now() - STUCK_ACTIVE_WORK_MS);
-    const since = sql<Date>`coalesce(${tripsTable.startedAt}, ${tripsTable.arrivedAt}, ${tripsTable.acceptedAt}, ${tripsTable.matchedAt}, ${tripsTable.createdAt})`;
-    const trips = await db
-      .select({
-        id: tripsTable.id,
-        status: tripsTable.status,
-        passengerId: tripsTable.passengerId,
-        driverId: tripsTable.driverId,
-        since: since.mapWith(tripsTable.createdAt),
-      })
-      .from(tripsTable)
-      .where(and(inArray(tripsTable.status, [...FORCE_CLOSABLE]), lt(since, cutoff)))
-      .orderBy(since)
-      .limit(200);
-    const walkUps = await db
-      .select({
-        id: walkUpTripsTable.id,
-        status: walkUpTripsTable.status,
-        driverId: walkUpTripsTable.driverId,
-        since: walkUpTripsTable.startedAt,
-      })
-      .from(walkUpTripsTable)
-      .where(and(inArray(walkUpTripsTable.status, [...WALK_UP_OPEN]), lt(walkUpTripsTable.startedAt, cutoff)))
-      .orderBy(walkUpTripsTable.startedAt)
-      .limit(200);
-    res.json({ trips, walkUps, stuckAfterMinutes: STUCK_ACTIVE_WORK_MS / 60_000 });
+    const rides = await listRidesNotEnded(new Date(Date.now() - STUCK_ACTIVE_WORK_MS));
+    res.json({ ...rides, stuckAfterMinutes: STUCK_ACTIVE_WORK_MS / 60_000 });
   },
 );
 

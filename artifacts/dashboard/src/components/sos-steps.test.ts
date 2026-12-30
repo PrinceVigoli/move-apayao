@@ -9,6 +9,7 @@ import { SOS_NOW, aHelpNumber, aPlace, anSos, closedSos, takenSos } from "../tes
 
 const { SosSteps } = await import("./sos-steps")
 const { SosOutcome } = await import("./sos-outcome")
+const { EMERGENCY_CARD_TITLE } = await import("./emergency-phones-card")
 const { Button } = await import("@/components/ui/button")
 
 type Props = ComponentProps<typeof SosSteps>
@@ -114,9 +115,10 @@ test("a driver without a number, or without a name", () => {
   assert.match(shown, /the driver sees that help is coming\./)
 })
 
-test("a missing number says so, and who may change it finds the page", () => {
+test("a missing number says so, and who may change it comes to the right one of the two cards on that page", () => {
   assert.match(text(steps()), /\|Hospital of Luna\|No number is saved\.\|/)
-  assert.match(html(steps()), /<a[^>]*href="\/office-phone"[^>]*>Phone numbers<\/a>/)
+  assert.match(html(steps()), /<a[^>]*href="\/office-phone\?show=emergency"[^>]*>Office phone<\/a>/)
+  assert.ok(text(steps()).replaceAll("&quot;", '"').includes(`|Office phone|, under "${EMERGENCY_CARD_TITLE}".|`), text(steps()))
   assert.doesNotMatch(html(steps({ mayChangeNumbers: false })), /office-phone/)
 })
 

@@ -670,6 +670,92 @@ export interface DriverApprovalResponse {
   profile: DriverProfile;
 }
 
+export interface WaitingCount {
+  count: number;
+  /** When the one that waits longest began to wait; null when nothing waits. */
+  oldestAt: string | null;
+}
+
+export interface WaitingFromPeople {
+  count: number;
+  /** When the one that waits longest began to wait; null when nothing waits. */
+  oldestAt: string | null;
+  fromPassengers: number;
+  /** Everybody who is no passenger. */
+  fromDrivers: number;
+}
+
+export type WaitingRidesOldestKind = typeof WaitingRidesOldestKind[keyof typeof WaitingRidesOldestKind];
+
+
+export const WaitingRidesOldestKind = {
+  trip: 'trip',
+  walk_up: 'walk_up',
+  ejeep: 'ejeep',
+} as const;
+
+export type WaitingRidesOldest = {
+  kind: WaitingRidesOldestKind;
+  id: number;
+  status: string;
+} | null;
+
+/**
+ * Trips, walk-ups and e-jeep trips that began more than 3 hours ago and that nobody ended.
+ */
+export interface WaitingRides {
+  count: number;
+  /** When the one that waits longest began to wait; null when nothing waits. */
+  oldestAt: string | null;
+  oldest: WaitingRidesOldest;
+}
+
+export interface WaitingOfficePhone {
+  /** The municipalities whose drivers can't call an office, because neither their own nor the province's number is saved. */
+  townsWithout: Municipality[];
+}
+
+export type EmergencyPhoneKind = typeof EmergencyPhoneKind[keyof typeof EmergencyPhoneKind];
+
+
+export const EmergencyPhoneKind = {
+  police: 'police',
+  rescue: 'rescue',
+  hospital: 'hospital',
+} as const;
+
+export type WaitingEmergencyPhonesMissingItem = {
+  kind: EmergencyPhoneKind;
+  towns: Municipality[];
+};
+
+export interface WaitingEmergencyPhones {
+  /** The kinds of number that are neither saved for the province nor for all municipalities. */
+  missing: WaitingEmergencyPhonesMissingItem[];
+}
+
+/**
+ * A part that is null could not be checked. A part that is missing is not for this account.
+ */
+export interface WaitsResponse {
+  checkedAt: string;
+  /** The municipality of a municipal admin; null for the province. */
+  municipality: string | null;
+  /** Reports from people that are open, without SOS. */
+  reports?: WaitingFromPeople | null;
+  rides?: WaitingRides | null;
+  /** Drivers who wait for a yes or a no. */
+  applications: WaitingCount | null;
+  /** Requests to delete an account that are pending or being reviewed. */
+  deletions?: WaitingCount | null;
+  /** Messages about the app that are open. */
+  feedback?: WaitingFromPeople | null;
+  /** Tracker alerts that are still true and that nobody acknowledged. */
+  trackers?: WaitingCount | null;
+  officePhone: WaitingOfficePhone | null;
+  emergencyPhones: WaitingEmergencyPhones | null;
+}
+
 /**
  * Where an office number is for, the whole province or one Municipality.
  */
@@ -707,15 +793,6 @@ export interface OfficePhoneBody {
   /** The number as typed; null or an empty text removes it. */
   phone: string | null;
 }
-
-export type EmergencyPhoneKind = typeof EmergencyPhoneKind[keyof typeof EmergencyPhoneKind];
-
-
-export const EmergencyPhoneKind = {
-  police: 'police',
-  rescue: 'rescue',
-  hospital: 'hospital',
-} as const;
 
 export interface EmergencyPhone {
   area: OfficePhoneArea;
@@ -1338,6 +1415,8 @@ export interface StuckTrip {
   driverId: string | null;
   /** When the current stage of the trip began. */
   since: string;
+  /** Missing from an older server. Null when there is no driver, or a driver without a saved name. */
+  driverName?: string | null;
 }
 
 export interface StuckWalkUp {
@@ -1345,11 +1424,27 @@ export interface StuckWalkUp {
   status: string;
   driverId: string;
   since: string;
+  /** Missing from an older server. Null when the driver has no saved name. */
+  driverName?: string | null;
+}
+
+export interface StuckEjeepRun {
+  id: number;
+  /** `boarding` or `on_route`. */
+  status: string;
+  unitLabel: string;
+  /** The driver who started the trip or, before it started, the driver of this e-jeep. */
+  driverId: string | null;
+  driverName: string | null;
+  /** When it left, or when it should have left while people still get in. */
+  since: string;
 }
 
 export interface StuckWorkResponse {
   trips: StuckTrip[];
   walkUps: StuckWalkUp[];
+  /** Missing from an older server, which never looked at the e-jeep trips. */
+  ejeepRuns?: StuckEjeepRun[];
   stuckAfterMinutes: number;
 }
 
@@ -6207,9 +6302,26 @@ export type ListIncidentsParams = {
  * Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.
  */
 type?: IncidentType;
+/**
+ * Only incidents with this status. An unknown status is 400.
+ */
+status?: ListIncidentsStatus;
+/**
+ * `true` leaves out the SOS, which have a page of their own. Anything but `true` or `false` is 400.
+ */
+withoutSos?: boolean;
 limit?: number;
 offset?: number;
 };
+
+export type ListIncidentsStatus = typeof ListIncidentsStatus[keyof typeof ListIncidentsStatus];
+
+
+export const ListIncidentsStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
 
 export type GetDailyAnalyticsParams = {
 startDate?: string;
@@ -6297,6 +6409,9 @@ limit?: number;
  * @minimum 0
  */
 offset?: number;
+/**
+ * `open` is everything that still has to be done (pending and reviewing), oldest first. The others are newest first.
+ */
 status?: ListAccountDeletionRequestsStatus;
 };
 
@@ -6304,6 +6419,7 @@ export type ListAccountDeletionRequestsStatus = typeof ListAccountDeletionReques
 
 
 export const ListAccountDeletionRequestsStatus = {
+  open: 'open',
   pending: 'pending',
   reviewing: 'reviewing',
   completed: 'completed',
