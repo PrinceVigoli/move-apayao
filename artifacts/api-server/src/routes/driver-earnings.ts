@@ -41,7 +41,7 @@ async function auditEarningsView(
  * - GET /admin/drivers/:id/earnings and /work-summary: the same responses for
  *   the dashboard, scoped with requireAdminScope (a municipal admin sees only
  *   their own town's drivers, any other driver is 404, and never where a
- *   passenger got off: `dropoffLabel` is null).
+ *   passenger got in or off: `pickupLabel` and `dropoffLabel` are null).
  *
  * Periods are Manila days (`?period=today|week|month|custom&from&to`).
  * The old GET /analytics/earnings stays for older app builds.

@@ -39,7 +39,7 @@ async function earningsOf(t: TestContext, reader: object) {
   client.setQueryData(getGetAdminDriverEarningsQueryKey("d1", { period: "today", offset: 0, limit: 50 }), earnings)
   const tab = createElement(DriverEarningsTab, { driverId: "d1", serviceClass: "ctrike" })
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, tab)))
-  const table = html.match(/<table(?:(?!<table)[\s\S])*Luna Market[\s\S]*?<\/table>/)![0]
+  const table = html.match(/<table(?:(?!<table)[\s\S])*>Completed<[\s\S]*?<\/table>/)![0]
   const rows = [...table.matchAll(/<tr[\s\S]*?<\/tr>/g)].map(([row]) =>
     [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(([, cell]) => cell!.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()),
   )
@@ -51,11 +51,11 @@ test("the province reads where a ride went", async (t) => {
   assert.deepEqual(rows.map((row) => row[2]), ["Route", "Luna Market to Pudtol Hall", "Walk-up"])
 })
 
-test("a town admin reads the pickup only: no drop-off, no empty column, also when the server sent one", async (t) => {
+test("a town admin reads neither the pickup nor the drop-off, only the kind of trip, also when the server sent both", async (t) => {
   const { html, rows } = await earningsOf(t, { role: "municipal_admin", municipality: "Luna" })
-  assert.deepEqual(rows.map((row) => row[2]), ["Pickup", "Luna Market", "Walk-up"])
+  assert.deepEqual(rows.map((row) => row[2]), ["Trip", "App trip", "Walk-up"])
   assert.ok(rows.every((row) => row.length === rows[0]!.length))
-  assert.doesNotMatch(html, /Pudtol Hall|[Dd]rop-off/)
+  assert.doesNotMatch(html, /Luna Market|Pudtol Hall|[Dd]rop-off/)
 })
 
 test("days and times are written as everywhere, and a walk-up fare says who entered it", async (t) => {

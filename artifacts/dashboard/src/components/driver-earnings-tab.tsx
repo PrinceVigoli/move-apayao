@@ -229,8 +229,8 @@ function EarningsBody({
   busy: boolean
 }) {
   const { user } = useAuth()
-  // Where a passenger went is for the province only. The server leaves it out for a town.
-  const showsDropoff = isProvincialAdmin(user?.role)
+  // Where a passenger got in and off is for the province only. The server leaves both out for a town.
+  const showsPlaces = isProvincialAdmin(user?.role)
   const { totals } = data
   const lines = breakdownLines(totals)
   const online = onlineHoursLabel(totals.onlineMinutes)
@@ -323,7 +323,7 @@ function EarningsBody({
                 <TableRow className="hover:bg-transparent">
                   <TableHead scope="col"><span className="sr-only">Breakdown</span></TableHead>
                   <TableHead scope="col">Completed</TableHead>
-                  <TableHead scope="col">{showsDropoff ? "Route" : "Pickup"}</TableHead>
+                  <TableHead scope="col">{showsPlaces ? "Route" : "Trip"}</TableHead>
                   <TableHead scope="col" className="text-right">Distance</TableHead>
                   <TableHead scope="col" className="text-right">Passengers</TableHead>
                   <TableHead scope="col" className="text-right">Fare</TableHead>
@@ -364,16 +364,14 @@ function EarningsBody({
                         <TableCell className="text-sm">
                           {trip.source === "walk_up" ? (
                             <span className="text-muted-foreground">Walk-up</span>
-                          ) : (
+                          ) : showsPlaces ? (
                             <>
                               {trip.pickupLabel ?? "—"}
-                              {showsDropoff && (
-                                <>
-                                  <span className="text-muted-foreground"> to </span>
-                                  {trip.dropoffLabel ?? "—"}
-                                </>
-                              )}
+                              <span className="text-muted-foreground"> to </span>
+                              {trip.dropoffLabel ?? "—"}
                             </>
+                          ) : (
+                            "App trip"
                           )}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{trip.km != null ? formatKm(trip.km) : <span className="text-muted-foreground">Not measured</span>}</TableCell>

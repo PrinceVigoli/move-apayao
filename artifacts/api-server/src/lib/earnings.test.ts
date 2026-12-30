@@ -337,13 +337,16 @@ test("earnings: walk-ups have no breakdown, their own label and total, and no un
   assert.equal(e.totals.passengers, 3);
 });
 
-test("earnings for the admin of a town: where a passenger got off is left out, and nothing else", () => {
-  const rows = { range, appTrips: [appTrip({}), appTrip({ id: 2, dropoffAddress: null })], walkUps: [walkUp({})] };
+test("earnings for the admin of a town: where a passenger got in and off is left out, and nothing else", () => {
+  const rows = { range, appTrips: [appTrip({}), appTrip({ id: 2, pickupAddress: null, dropoffAddress: null })], walkUps: [walkUp({})] };
   const all = buildEarnings(rows);
-  assert.deepEqual(all.trips.map((t) => [t.source, t.id, t.dropoffLabel]), [["walk_up", 1, null], ["app", 2, null], ["app", 1, "Apayao State College"]]);
-  const forTown = buildEarnings({ ...rows, hideDropoff: true });
-  assert.ok(!JSON.stringify(forTown).includes("Apayao State College"));
-  assert.deepEqual(forTown, { ...all, trips: all.trips.map((t) => ({ ...t, dropoffLabel: null })) });
+  assert.deepEqual(
+    all.trips.map((t) => [t.source, t.id, t.pickupLabel, t.dropoffLabel]),
+    [["walk_up", 1, null, null], ["app", 2, null, null], ["app", 1, "Luna Public Market", "Apayao State College"]],
+  );
+  const forTown = buildEarnings({ ...rows, hidePlaces: true });
+  assert.doesNotMatch(JSON.stringify(forTown), /Luna Public Market|Apayao State College/);
+  assert.deepEqual(forTown, { ...all, trips: all.trips.map((t) => ({ ...t, pickupLabel: null, dropoffLabel: null })) });
 });
 
 test("earnings: totals and days equal the sum of their rows exactly, to the centavo", () => {

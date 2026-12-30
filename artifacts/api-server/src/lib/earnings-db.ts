@@ -188,7 +188,7 @@ export async function getDriverEarnings(
     return loadEarningsRows(trx, driverId, range);
   }, SNAPSHOT);
   // onlineMinutes: availability sessions are not recorded, so null (Part 18).
-  return buildEarnings({ range, ...rows, onlineMinutes: null, ...page, hideDropoff: scope?.kind === "municipality" });
+  return buildEarnings({ range, ...rows, onlineMinutes: null, ...page, hidePlaces: scope?.kind === "municipality" });
 }
 
 /** A driver's E-Jeep work summary for `range`; `scope` as getDriverEarnings. */

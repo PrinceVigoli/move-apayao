@@ -328,8 +328,8 @@ export function buildEarnings(input: {
   onlineMinutes?: number | null;
   offset?: number;
   limit?: number;
-  /** For the admin of a town, who never reads where a passenger got off. */
-  hideDropoff?: boolean;
+  /** For the admin of a town, who never reads where a passenger got in or off. */
+  hidePlaces?: boolean;
 }): EarningsResult {
   const lines: Line[] = [];
   for (const t of input.appTrips) {
@@ -349,8 +349,8 @@ export function buildEarnings(input: {
         id: t.id,
         source: "app",
         completedAt: t.completedAt.toISOString(),
-        pickupLabel: t.pickupAddress,
-        dropoffLabel: input.hideDropoff ? null : t.dropoffAddress,
+        pickupLabel: input.hidePlaces ? null : t.pickupAddress,
+        dropoffLabel: input.hidePlaces ? null : t.dropoffAddress,
         routeKm: t.distanceKm,
         pickupKm: t.pickupLegKm,
         km: metres == null ? null : toKm(metres),
