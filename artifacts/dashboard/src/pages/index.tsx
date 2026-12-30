@@ -4,21 +4,16 @@ import { day } from "@/lib/dates"
 import { useLiveDrivers } from "@/lib/fleet"
 import { NOT_LOADED, loadState } from "@/lib/load-state"
 import { presetRange } from "@/lib/reports"
+import { useSosNow } from "@/lib/sos-ticker"
 import { countTone } from "@/lib/status-display"
-import { Activity, AlertTriangle, CarFront, CheckCircle2, LayoutDashboard, MapPin, Radio, Siren, Users, Wallet } from "lucide-react"
+import { useWaits, waitsState } from "@/lib/waits-query"
+import { Activity, AlertTriangle, CarFront, CheckCircle2, LayoutDashboard, Users, Wallet } from "lucide-react"
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { StatCard, StatGrid } from "@/components/stat-card"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
-import {
-  AttentionPanel,
-  sosAttentionText,
-  useSosAttention,
-  useSosFeedOk,
-  useTrackerAlertAttention,
-  type AttentionItem,
-} from "@/components/attention"
+import { ToDoCard, TodayLine } from "@/components/to-do-card"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const MINUTE_MS = 60_000
@@ -29,8 +24,8 @@ function counted(count: number, noun: string): string {
 }
 
 /**
- * Reference page for the 2026-12 admin refresh: PageHeader, "Needs
- * attention" first, StatGrid of StatCards (tone from the data), SectionCards
+ * Reference page for the 2026-12 admin refresh: PageHeader, what waits for
+ * the office first, StatGrid of StatCards (tone from the data), SectionCards
  * with h2 titles, and shared loading / empty / error states.
  *
  * The office reads this page from afar and leaves it open for hours. So the
@@ -72,18 +67,9 @@ export default function Overview() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Overview"
-        icon={LayoutDashboard}
-        description="What is going on in MOVE Apayao right now."
-        meta={[
-          <>
-            <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-            Pudtol, Apayao service area
-          </>,
-          "The numbers renew themselves",
-        ]}
-      />
+      <PageHeader title="Overview" icon={LayoutDashboard} description={<TodayLine />} />
+
+      <ToDoCard />
 
       {troubled.length > 0 && (
         <ErrorState
@@ -94,54 +80,38 @@ export default function Overview() {
         />
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <NeedsAttention
-          incidents={summary?.incidents}
-          incidentsFailed={summaryState === "failed" || summaryState === "old"}
-          className="xl:col-span-1"
+      <StatGrid columns={4}>
+        <StatCard
+          label="Rides now"
+          icon={Activity}
+          href="/trips"
+          {...figure(({ trips }) => String(trips.inProgress), () => "On the road right now")}
         />
-
-        <div className="space-y-4 xl:col-span-2">
-          <StatGrid columns={2}>
-            <StatCard
-              label="Active trips"
-              icon={Activity}
-              href="/trips"
-              {...figure(({ trips }) => String(trips.inProgress), () => "On the road right now")}
-            />
-            <StatCard
-              label="Recorded fare"
-              icon={Wallet}
-              {...figure(({ trips }) => formatPHP(Number(trips.totalRevenue)), () => "What passengers had to pay in all completed trips")}
-            />
-            <StatCard
-              label="Active drivers"
-              icon={CarFront}
-              href="/fleet"
-              loading={driversLoading}
-              value={summary && fleet ? `${activeDrivers} of ${summary.users.drivers}` : "—"}
-              hint={summary && fleet ? "Available or on a trip right now" : driversLoading ? undefined : NOT_LOADED}
-            />
-            <StatCard
-              label="Open incidents"
-              icon={AlertTriangle}
-              tone={countTone(summary && openIncidents(summary.incidents), "danger")}
-              href="/incidents"
-              {...figure(({ incidents }) => String(openIncidents(incidents)), ({ incidents }) => reportedSoFar(incidents))}
-            />
-          </StatGrid>
-        </div>
-      </div>
+        <StatCard
+          label="Recorded fare"
+          icon={Wallet}
+          {...figure(({ trips }) => formatPHP(Number(trips.totalRevenue)), () => "What passengers had to pay in all completed rides")}
+        />
+        <StatCard
+          label="Active drivers"
+          icon={CarFront}
+          href="/fleet"
+          loading={driversLoading}
+          value={summary && fleet ? `${activeDrivers} of ${summary.users.drivers}` : "—"}
+          hint={summary && fleet ? "Available or on a ride right now" : driversLoading ? undefined : NOT_LOADED}
+        />
+        <OpenReports hint={summary && reportedSoFar(summary.incidents)} />
+      </StatGrid>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <SectionCard className="lg:col-span-2" title="Trips per day" description="The last seven days">
+        <SectionCard className="lg:col-span-2" title="Rides per day" description="The last seven days">
           <div className="h-[300px] w-full">
             {dailyState === "loading" ? (
-              <LoadingState variant="block" label="Loading the trips per day" className="h-full" />
+              <LoadingState variant="block" label="Loading the rides per day" className="h-full" />
             ) : dailyState === "failed" ? (
               <ErrorState
                 compact
-                title="The trips per day could not be loaded"
+                title="The rides per day could not be loaded"
                 message="The chart comes as soon as the server answers."
                 onRetry={() => dailyQuery.refetch()}
                 retrying={dailyQuery.isFetching}
@@ -151,8 +121,8 @@ export default function Overview() {
                 compact
                 className="h-full"
                 icon={Activity}
-                title="No trips in the last seven days"
-                description="Every trip that a passenger orders appears here."
+                title="No rides in the last seven days"
+                description="Every ride that a passenger orders appears here."
               />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -184,7 +154,7 @@ export default function Overview() {
                   <Area
                     type="monotone"
                     dataKey="trips"
-                    name="Trips"
+                    name="Rides"
                     stroke="hsl(var(--primary))"
                     strokeWidth={3}
                     fillOpacity={1}
@@ -198,10 +168,10 @@ export default function Overview() {
 
         <SectionCard title="Totals" description="Everything counted so far">
           <dl className="space-y-2.5">
-            <TotalRow icon={CheckCircle2} label="Completed trips" value={summary?.trips.completed} loading={summaryState === "loading"} />
+            <TotalRow icon={CheckCircle2} label="Completed rides" value={summary?.trips.completed} loading={summaryState === "loading"} />
             <TotalRow icon={Users} label="Registered passengers" value={summary?.users.passengers} loading={summaryState === "loading"} />
             <TotalRow icon={CarFront} label="Registered drivers" value={summary?.users.drivers} loading={summaryState === "loading"} />
-            <TotalRow icon={AlertTriangle} label="Reported incidents" value={summary?.incidents.total} loading={summaryState === "loading"} />
+            <TotalRow icon={AlertTriangle} label="Reports and SOS" value={summary?.incidents.total} loading={summaryState === "loading"} />
           </dl>
           {!summary && summaryState !== "loading" && <p className="mt-3 text-xs text-muted-foreground">{NOT_LOADED}</p>}
         </SectionCard>
@@ -210,68 +180,31 @@ export default function Overview() {
   )
 }
 
-/** Without the SOS, which have a line of their own. After an update that was taken back the server counts only all of them. */
-function openIncidents({ openWithoutSos, open }: AnalyticsSummaryResponse["incidents"]): number {
-  return openWithoutSos ?? open
-}
-
 function reportedSoFar(incidents: AnalyticsSummaryResponse["incidents"]): string {
   return `${counted(incidents.accidents, "accident")} and ${counted(incidents.floods, "flood")} reported so far`
 }
 
-/** Its own component: the check of the SOS feed looks every second. */
-function NeedsAttention({
-  incidents,
-  incidentsFailed,
-  className,
-}: {
-  incidents: AnalyticsSummaryResponse["incidents"] | undefined
-  incidentsFailed: boolean
-  className?: string
-}) {
-  // Both read caches the shell and the SOS banner already poll: no new requests.
-  const sos = useSosAttention()
-  const sosOk = useSosFeedOk()
-  const trackers = useTrackerAlertAttention()
-
-  const items: AttentionItem[] = [
-    {
-      id: "sos",
-      icon: Siren,
-      label: "SOS alerts not taken yet",
-      // A known SOS stays while the server is away; an old "none" does not count.
-      count: sos.open > 0 || (sos.loaded && sosOk) ? sos.open : null,
-      failed: !sosOk,
-      busy: sos.handling > 0,
-      detail: sosAttentionText(sos.open, sos.handling),
-      clearText: sosAttentionText(0, sos.handling),
-      href: "/sos",
-      tone: "danger",
-    },
-    {
-      id: "trackers",
-      icon: Radio,
-      label: "Tracker alerts not acknowledged",
-      count: trackers.unacknowledged,
-      failed: trackers.failed,
-      detail: "A tracker is silent, or its power was cut.",
-      clearText: "No new tracker alert.",
-      href: "/trackers",
-      tone: "warning",
-    },
-    {
-      id: "incidents",
-      icon: AlertTriangle,
-      label: "Open incidents",
-      count: incidents ? openIncidents(incidents) : null,
-      failed: incidentsFailed,
-      detail: "Accidents, floods and other reports that wait.",
-      clearText: "No open incidents.",
-      href: "/incidents",
-      tone: "danger",
-    },
-  ]
-  return <AttentionPanel items={items} className={className} />
+/**
+ * The same number as in the list and in the menu. An old one stays, like its
+ * line in the list; an old 0 would say that nothing waits. Its own component:
+ * whether the answer is old is looked at every second.
+ */
+function OpenReports({ hint }: { hint: string | undefined }) {
+  const waits = useWaits()
+  const state = waitsState(waits, useSosNow())
+  const count = waits.data?.reports?.count
+  const known = state === "ready" || count ? count : undefined
+  return (
+    <StatCard
+      label="Open reports"
+      icon={AlertTriangle}
+      href="/incidents?status=open"
+      tone={countTone(known, "danger")}
+      loading={state === "loading"}
+      value={known ?? "—"}
+      hint={known !== undefined ? hint : state === "loading" ? undefined : NOT_LOADED}
+    />
+  )
 }
 
 function TotalRow({
