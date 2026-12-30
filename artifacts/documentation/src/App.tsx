@@ -31,6 +31,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiReference } from "./components/ApiReference";
 import { InternalRunbooks } from "./components/InternalRunbooks";
 import { LanguageGuides } from "./components/LanguageGuides";
+import { MoveSign } from "./components/MoveSign";
 import { ReleaseNotes } from "./components/ReleaseNotes";
 import { SystemStatus } from "./components/SystemStatus";
 import { WorkflowGuide } from "./components/WorkflowGuide";
@@ -590,7 +591,7 @@ export function App() {
       <header className="topbar">
         <button className="mobile-menu" type="button" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><Menu /></button>
         <a className="brand" href={routeFor("overview")} onClick={(event) => { event.preventDefault(); navigate("overview"); }}>
-          <span className="brand-mark"><Map size={20} /></span>
+          <MoveSign className="brand-mark" />
           <span><strong>MOVE <em>Apayao</em></strong><small>Documentation</small></span>
         </a>
         <div className="top-search">

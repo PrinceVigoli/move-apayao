@@ -41,7 +41,7 @@ code, pre { font-family: "Spline Sans Mono", ui-monospace, monospace; }
 }
 
 .brand { display: inline-flex; align-items: center; gap: 11px; width: max-content; }
-.brand-mark { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--lime); background: var(--green-dark); box-shadow: 0 8px 24px rgba(12, 56, 38, .18); }
+.brand-mark { width: 40px; height: 40px; flex: none; }
 .brand strong { display: block; font-size: 16px; letter-spacing: -.04em; }
 .brand em { color: var(--green); font-style: normal; }
 .brand small { display: block; margin-top: 3px; color: var(--muted); font: 600 9px/1 "Spline Sans Mono"; letter-spacing: .14em; text-transform: uppercase; }
