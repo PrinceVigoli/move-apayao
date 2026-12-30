@@ -24,6 +24,7 @@ import {
 import { dateTime } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { failedTitle, givesUp, requestErrorText } from "@/lib/request-error"
+import { askWaitsAgain } from "@/lib/waits-query"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
@@ -90,7 +91,6 @@ export default function Trackers() {
   const registerMutation = useRegisterTracker({
     mutation: { mutationFn: givesUp(({ data }, options) => registerTracker(data, options)) },
   })
-  const acknowledgeMutation = useAcknowledgeTrackerAlert()
 
   const trackers = trackersQuery.data?.trackers ?? []
   const alerts = alertsQuery.data?.alerts ?? []
@@ -101,9 +101,19 @@ export default function Trackers() {
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: getListTrackersQueryKey() })
     void queryClient.invalidateQueries({ queryKey: [getListFleetVehiclesQueryKey()[0]] })
-    // Prefix key: refreshes the open list, the history list and the nav badge.
+    // Prefix key: refreshes the open list and the history list.
     void queryClient.invalidateQueries({ queryKey: [getListTrackerAlertsQueryKey()[0]] })
   }
+
+  const acknowledgeMutation = useAcknowledgeTrackerAlert({
+    mutation: {
+      // Also after an error: somebody else was faster, or it is saved all the same.
+      onSettled: () => {
+        refreshAll()
+        askWaitsAgain(queryClient)
+      },
+    },
+  })
 
   // Active vehicles with no active tracker (a vehicle can have one). A driver is optional.
   const vehicleOptions = useMemo(
@@ -167,13 +177,11 @@ export default function Trackers() {
       { id: alert.id },
       {
         onSuccess: () => {
-          refreshAll()
           toast({ title: "Alert acknowledged" })
         },
         onError: (error) => {
-          // 409: already closed, or another admin acknowledged it. Refetch to show the truth.
+          // 409: already closed, or another admin acknowledged it.
           if ((error as { status?: number }).status === 409) {
-            refreshAll()
             toast({ title: "Alert already handled", description: requestErrorText(error), variant: "destructive" })
           } else {
             toast({
@@ -294,6 +302,7 @@ export default function Trackers() {
                       {isOpen && !alert.acknowledgedAt && (
                         <Button
                           size="sm"
+                          className="h-11 sm:h-9"
                           disabled={acknowledgeMutation.isPending}
                           onClick={() => handleAcknowledge(alert)}
                           aria-label={`Acknowledge ${ALERT_KIND_LABEL[alert.kind].toLowerCase()} alert for ${alert.plateNumber}`}

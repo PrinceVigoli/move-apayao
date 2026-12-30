@@ -1,10 +1,19 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getListFeedbackQueryKey, useListFeedback, useUpdateFeedback } from "@workspace/api-client-react";
+import {
+  getListFeedbackQueryKey,
+  useListFeedback,
+  useUpdateFeedback,
+  type ListFeedbackParams,
+} from "@workspace/api-client-react";
 import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
+import { useAddressChoices } from "@/hooks/use-address-choices";
+import { useToast } from "@/hooks/use-toast";
+import { readAgain } from "@/lib/change-loaded";
 import { dateTime } from "@/lib/dates";
 import { loadState } from "@/lib/load-state";
 import { failedTitle, requestErrorText } from "@/lib/request-error";
+import { WAITS_POLL_MS, askWaitsAgain } from "@/lib/waits-query";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -14,11 +23,14 @@ import { SectionCard } from "@/components/section-card";
 import { FilterChips } from "@/components/filter-chips";
 import { StatusBadge, ToneBadge } from "@/components/status-badge";
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state";
+import { WaitsBox, useWaiting } from "@/components/waits-box";
 
 const PAGE_SIZE = 50;
 const COLUMN_COUNT = 5;
 
-type StatusFilter = "all" | "open" | "reviewing" | "resolved";
+/** What the address can say, as in "/feedback?status=open". */
+const CHOICES = { status: ["all", "open", "reviewing", "resolved"] } as const;
+type StatusFilter = (typeof CHOICES.status)[number];
 
 const categoryLabels: Record<string, string> = { bug: "App bug", suggestion: "Suggestion", other: "Other feedback" };
 const platformLabels: Record<string, string> = { android: "Android", ios: "iPhone", web: "Website" };
@@ -30,19 +42,56 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "resolved", label: "Resolved" },
 ];
 
+const STATUS_FILTER = "Feedback status";
+const statusChoiceId = (id: number) => `feedback-${id}-status`;
+
+const focusStatusFilter = () =>
+  document.querySelector<HTMLElement>(`[aria-label="${STATUS_FILTER}"] [data-state="on"]`)?.focus();
+
 export default function Feedback() {
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [{ status }, choose] = useAddressChoices(CHOICES);
   const [offset, setOffset] = useState(0);
   const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
+  const waiting = useWaiting("/feedback");
+  const { toast } = useToast();
   const client = useQueryClient();
-  const list = useListFeedback({
+
+  const turnTo = (first: number) => {
+    setOffset(first);
+    setProblem(null);
+  };
+
+  // The page number belongs to the choice, and a choice also comes from the menu or from Back.
+  const [chosen, setChosen] = useState(status);
+  if (chosen !== status) {
+    setChosen(status);
+    turnTo(0);
+  }
+
+  const params: ListFeedbackParams = {
     limit: PAGE_SIZE,
     offset,
     status: status === "all" ? undefined : status,
+  };
+  const list = useListFeedback(params, {
+    // As often as the number in the menu, so that both say the same.
+    query: { queryKey: getListFeedbackQueryKey(params), refetchInterval: WAITS_POLL_MS },
   });
   const { data, isFetching, refetch } = list;
   const state = loadState(list);
-  const update = useUpdateFeedback();
+  const update = useUpdateFeedback({
+    mutation: {
+      // Also after an error: a change without an answer may be saved.
+      onSettled: () => {
+        readAgain(client, { queryKey: getListFeedbackQueryKey() });
+        askWaitsAgain(client);
+      },
+    },
+  });
+
+  // The answer to a change can come after another choice.
+  const statusNow = useRef(status);
+  statusNow.current = status;
 
   const changeStatus = (id: number, value: string) => {
     if (value !== "open" && value !== "reviewing" && value !== "resolved") return;
@@ -50,25 +99,21 @@ export default function Feedback() {
     update.mutate(
       { id, data: { status: value } },
       {
+        onSuccess: () => {
+          if (statusNow.current === "all" || statusNow.current === value) return;
+          const { label } = STATUS_OPTIONS.find((option) => option.value === value)!;
+          toast({ title: `The message stands under "${label}" now.` });
+          // The keyboard goes with the row, unless it is somewhere else by now.
+          const active = document.activeElement;
+          if (!active || active === document.body || active.id === statusChoiceId(id)) focusStatusFilter();
+        },
         onError: (error) =>
           setProblem({
             title: failedTitle(error, "Status not changed", "the status was changed"),
             message: requestErrorText(error),
           }),
-        // Also after an error: a change without an answer may be saved.
-        onSettled: () => client.invalidateQueries({ queryKey: getListFeedbackQueryKey() }),
       },
     );
-  };
-
-  const turnTo = (first: number) => {
-    setOffset(first);
-    setProblem(null);
-  };
-
-  const changeFilter = (value: StatusFilter) => {
-    setStatus(value);
-    turnTo(0);
   };
 
   const page = Math.floor(offset / PAGE_SIZE) + 1;
@@ -84,19 +129,26 @@ export default function Feedback() {
         meta={["Newest first", `${PAGE_SIZE} per page`]}
       />
 
+      {status !== "open" && <WaitsBox waiting={waiting} href="/feedback?status=open" action="Read" />}
+
       <SectionCard
         title="Feedback inbox"
+        description={
+          status === "open" &&
+          rows.length > 0 &&
+          'When you have read a message, choose "Resolved". Then it no longer waits on the first page.'
+        }
         flush
         actions={
           <>
             <FilterChips<StatusFilter>
-              label="Feedback status"
+              label={STATUS_FILTER}
               size="sm"
               value={status}
-              onValueChange={changeFilter}
+              onValueChange={(value) => choose({ status: value })}
               options={STATUS_OPTIONS}
             />
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
               Refresh
             </Button>
@@ -112,7 +164,7 @@ export default function Feedback() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 bg-card"
+                className="h-11 bg-card sm:h-8"
                 disabled={offset === 0 || state === "loading"}
                 onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}
               >
@@ -122,7 +174,7 @@ export default function Feedback() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 bg-card"
+                className="h-11 bg-card sm:h-8"
                 disabled={!canGoNext}
                 onClick={() => turnTo(offset + PAGE_SIZE)}
               >
@@ -167,11 +219,36 @@ export default function Feedback() {
                 <EmptyState
                   compact
                   icon={MessageSquare}
-                  title="No feedback in this view"
+                  title={
+                    offset > 0
+                      ? "No messages on this page"
+                      : status === "open"
+                        ? "No new messages"
+                        : "No feedback in this view"
+                  }
                   description={
-                    status === "all"
-                      ? "Feedback sent from the passenger app appears here."
-                      : "Choose another status to see more feedback."
+                    offset > 0
+                      ? 'Press "Previous" to go back.'
+                      : status === "all"
+                        ? "Feedback sent from the passenger app appears here."
+                        : status !== "open" && "Choose another status to see more feedback."
+                  }
+                  action={
+                    offset === 0 &&
+                    status === "open" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-11 sm:h-9"
+                        onClick={() => {
+                          choose({ status: "all" });
+                          // This button goes, and the keyboard would go with it. "All" is pressed in a moment.
+                          requestAnimationFrame(focusStatusFilter);
+                        }}
+                      >
+                        Show all messages
+                      </Button>
+                    )
                   }
                 />
               </TableStateRow>
@@ -198,7 +275,7 @@ export default function Feedback() {
                   <TableCell className="whitespace-nowrap align-top tabular-nums">{dateTime(item.createdAt)}</TableCell>
                   <TableCell className="align-top">
                     <Select value={item.status} onValueChange={(value) => changeStatus(item.id, value)} disabled={update.isPending}>
-                      <SelectTrigger className="w-40" aria-label={`Status for feedback ${item.id}`}>
+                      <SelectTrigger id={statusChoiceId(item.id)} className="h-11 w-40 sm:h-10" aria-label={`Status for feedback ${item.id}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

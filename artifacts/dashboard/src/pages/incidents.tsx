@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react"
-import { useSearch } from "wouter"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   getListIncidentsQueryKey,
@@ -8,6 +7,7 @@ import {
   type IncidentType,
   type ListIncidentsParams,
 } from "@workspace/api-client-react"
+import { useAddressChoices } from "@/hooks/use-address-choices"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth-context"
 import { dateTime } from "@/lib/dates"
@@ -15,14 +15,16 @@ import { singleFlight } from "@/lib/driver-approval"
 import { saveStatus } from "@/lib/incident-save"
 import {
   INCIDENT_TYPES,
-  incidentTypeFromSearch,
+  REPORTS_AT_ONCE,
   incidentTypeLabel,
-  incidentTypeWord,
   incidentsViewFor,
+  isShown,
   reportCountText,
   reportStatus,
+  showingText,
   statusQuestion,
   whoMayClose,
+  type NewStatus,
 } from "@/lib/incidents-view"
 import { loadState } from "@/lib/load-state"
 import { failedTitle, requestErrorText } from "@/lib/request-error"
@@ -37,6 +39,7 @@ import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows } from "@/components/query-state"
+import { WaitsBox, useWaiting } from "@/components/waits-box"
 import {
   AlertTriangle,
   Check,
@@ -50,10 +53,19 @@ import {
   Wrench,
 } from "lucide-react"
 
-const PAGE_SIZE = 50
 const COLUMN_COUNT = 6
 const MINUTE_MS = 60_000
 const STATUS_FILTER_ID = "report-status-filter"
+
+/** What the address can say: "/incidents?status=open", or "/incidents?type=sos" from the page SOS. */
+const CHOICES = {
+  type: ["all", ...INCIDENT_TYPES],
+  status: ["all", "open", "reviewing", "resolved"],
+} as const
+
+const nameOf = (report: IncidentReport) => `${incidentTypeLabel(report.type)} #${report.id}`
+
+const focusStatusFilter = () => document.getElementById(STATUS_FILTER_ID)?.focus()
 
 function TypeIcon({ type }: { type: string }) {
   const props = { className: "h-4 w-4 shrink-0", "aria-hidden": true as const }
@@ -119,20 +131,23 @@ function ReporterId({ id }: { id: string }) {
 }
 
 export default function Incidents() {
-  const [statusFilter, setStatusFilter] = useState<"all" | IncidentReport["status"]>("all")
-  // `/incidents?type=sos` (the SOS page's "SOS history" link) opens filtered.
-  const search = useSearch()
-  const [typeFilter, setTypeFilter] = useState<IncidentType | "all">(() => incidentTypeFromSearch(search) ?? "all")
+  const [chosen, choose] = useAddressChoices(CHOICES)
   const { toast } = useToast()
 
   // A municipal admin sees only their own town's SOS history: the type is
   // forced to SOS, with no type filter and no status controls (the server
   // enforces the same; see lib/incidents-view).
   const { user } = useAuth()
-  const view = incidentsViewFor(user?.role, typeFilter === "all" ? null : typeFilter)
+  const view = incidentsViewFor(user?.role, chosen.type === "all" ? null : chosen.type)
+  const waiting = useWaiting("/incidents")
 
-  // The type filter is applied by the server (`GET /incidents?type=`).
-  const params: ListIncidentsParams = { limit: PAGE_SIZE, offset: 0, ...(view.type == null ? {} : { type: view.type as IncidentType }) }
+  const params: ListIncidentsParams = {
+    limit: REPORTS_AT_ONCE,
+    offset: 0,
+    ...(view.type === null ? { withoutSos: true } : { type: view.type as IncidentType }),
+    // A town always asks the same: each of its questions is written into the audit logs.
+    ...(view.canChangeStatus && chosen.status !== "all" && { status: chosen.status }),
+  }
   const list = useListIncidents(params, {
     query: {
       queryKey: getListIncidentsQueryKey(params),
@@ -142,20 +157,43 @@ export default function Incidents() {
   })
   const state = loadState(list)
   const incidents = list.data?.reports ?? []
-  const filtered = statusFilter === "all" ? incidents : incidents.filter((incident) => incident.status === statusFilter)
-  const isFiltered = statusFilter !== "all" || (view.showTypeFilter && typeFilter !== "all")
+  const shows = (report: IncidentReport) => isShown(report, view, chosen.status)
+  const filtered = incidents.filter(shows)
+  const count = reportCountText(filtered, view, chosen.status)
+  /** The page shows exactly what the number in the menu counts. */
+  const openReports = view.type === null && chosen.status === "open"
+  // The SOS history is a list of its own, only its status is a filter.
+  const isFiltered = chosen.status !== "all" || (view.type !== null && view.type !== "sos")
 
   const queryClient = useQueryClient()
+  // The answer to a change can come after another choice.
+  const showsNow = useRef(shows)
+  showsNow.current = shows
+  /** Says where a changed report is when the list does not show it any more. */
+  const tellWhere = (report: IncidentReport, to: NewStatus): boolean => {
+    if (showsNow.current({ ...report, status: to })) return false
+    toast({ title: nameOf(report), description: `It stands under "${view.statusLabels[to]}" now.` })
+    return true
+  }
+
   const review = useMutation(saveStatus(queryClient))
-  const startReview = (report: IncidentReport) =>
-    review.mutateAsync({ id: report.id, status: "reviewing" }).catch((error: unknown) => {
-      const which = `${incidentTypeLabel(report.type)} #${report.id}`
+  const startReview = async (report: IncidentReport) => {
+    const which = nameOf(report)
+    try {
+      await review.mutateAsync({ id: report.id, status: "reviewing" })
+    } catch (error) {
       toast({
         title: failedTitle(error, `${which} was not changed`, `${which} was changed`),
         description: requestErrorText(error),
         variant: "destructive",
       })
-    })
+      return
+    }
+    if (!tellWhere(report, "reviewing")) return
+    // The keyboard goes with the row, unless it is somewhere else by now.
+    const active = document.activeElement
+    if (!active || active === document.body || active.id === reportControlId(report.id)) focusStatusFilter()
+  }
 
   const [question, setQuestion] = useState<ReportQuestion | null>(null)
   // The last question keeps its words while the dialog fades out.
@@ -172,13 +210,8 @@ export default function Incidents() {
       return
     }
     setQuestion(null)
-    toast({ title: statusQuestion(report.type, to).done, description: `${incidentTypeLabel(report.type)} #${report.id}` })
+    if (!tellWhere(report, to)) toast({ title: statusQuestion(report.type, to).done, description: nameOf(report) })
   }
-
-  const count = incidents.length
-  const footer = count === 0
-    ? null
-    : `Showing ${count >= PAGE_SIZE ? `the latest ${PAGE_SIZE}` : count} ${view.type === "sos" ? "SOS" : count === 1 ? "report" : "reports"}${view.type && view.type !== "sos" ? ` of type ${incidentTypeWord(view.type)}` : ""}.${statusFilter === "all" ? "" : ` The status filter looks only at ${count === 1 ? "this one" : `these ${count}`}.`}`
 
   return (
     <div className="space-y-6">
@@ -189,27 +222,40 @@ export default function Incidents() {
         meta={["Newest first", "Times are Manila time"]}
       />
 
+      {!openReports && <WaitsBox waiting={waiting} href="/incidents?status=open" action="Read" />}
+
       <SectionCard
-        title={view.showTypeFilter ? "Incident log" : "SOS log"}
-        description={reportCountText(incidents, view)}
+        title={view.type === "sos" ? "SOS" : "Reports"}
+        description={
+          count && (
+            <>
+              {count}
+              {view.type !== "sos" && chosen.status === "open" && (
+                <span className="block">
+                  Choose "Reviewing" when you start with a report and "Resolved" when it is done.
+                </span>
+              )}
+            </>
+          )
+        }
         flush
-        footer={footer}
+        footer={showingText(filtered.length, incidents.length, view)}
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             {view.showTypeFilter && (
-              <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as typeof typeFilter)}>
+              <Select value={chosen.type} onValueChange={(value) => choose({ type: value as typeof chosen.type })}>
                 <SelectTrigger aria-label="Filter by type" className="h-11 w-full sm:h-10 sm:w-[180px]">
                   <SelectValue placeholder="Filter by type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All types</SelectItem>
+                  <SelectItem value="all">All reports</SelectItem>
                   {INCIDENT_TYPES.map((type) => (
-                    <SelectItem key={type} value={type}>{incidentTypeLabel(type)}</SelectItem>
+                    <SelectItem key={type} value={type}>{type === "sos" ? "SOS history" : incidentTypeLabel(type)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
-            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+            <Select value={chosen.status} onValueChange={(value) => choose({ status: value as typeof chosen.status })}>
               <SelectTrigger id={STATUS_FILTER_ID} aria-label="Filter by status" className="h-11 w-full sm:h-10 sm:w-[190px]">
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
@@ -237,7 +283,8 @@ export default function Incidents() {
           <EmptyState
             compact
             icon={ClipboardList}
-            title={isFiltered ? "Nothing fits the filter" : view.emptyText}
+            title={openReports ? "No open reports" : isFiltered ? "Nothing fits the filter" : view.emptyText}
+            description={incidents.length >= REPORTS_AT_ONCE && `Only the latest ${REPORTS_AT_ONCE} were looked at.`}
             action={
               isFiltered ? (
                 <Button
@@ -245,11 +292,12 @@ export default function Incidents() {
                   size="sm"
                   className="h-11 sm:h-9"
                   onClick={() => {
-                    setStatusFilter("all")
-                    setTypeFilter("all")
+                    choose(view.type === "sos" ? { status: "all" } : { type: "all", status: "all" })
+                    // This button goes, and the keyboard would go with it.
+                    focusStatusFilter()
                   }}
                 >
-                  Clear filters
+                  {openReports ? "Show all reports" : "Clear filters"}
                 </Button>
               ) : undefined
             }
@@ -348,7 +396,8 @@ export default function Incidents() {
             event.preventDefault()
             // A report that left the filtered list has no control any more.
             const control = lastQuestion.current && document.getElementById(reportControlId(lastQuestion.current.report.id))
-            ;(control ?? document.getElementById(STATUS_FILTER_ID))?.focus()
+            if (control) control.focus()
+            else focusStatusFilter()
           }}
         />
       )}

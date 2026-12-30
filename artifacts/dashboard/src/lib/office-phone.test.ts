@@ -1,9 +1,11 @@
 import { elementsIn, textOf } from "../test-support/render"
+import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { createElement } from "react"
+import { act, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { Router } from "wouter"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getListOfficePhonesQueryKey, OfficePhoneArea, type OfficePhone, type OfficePhonesResponse } from "@workspace/api-client-react"
 import {
@@ -21,6 +23,7 @@ import {
   typed,
   withSavedRow,
 } from "./office-phone"
+import { WAITS_QUERY } from "./waits-query"
 
 const NOW = new Date("2026-12-24T03:00:00Z") // 11:00 AM in Manila
 const AREAS = Object.values(OfficePhoneArea)
@@ -232,24 +235,65 @@ test("a town admin gets one row and what happens when it is empty", async () => 
   assert.doesNotMatch(html, /Provincial office/)
 })
 
-test("the page shows the rows the server lets this admin change, and first that it is loading", async () => {
+async function page(list?: OfficePhonesResponse, search = "") {
   const { default: Page } = await import("../pages/office-phone")
-  const render = (list?: OfficePhonesResponse) => {
-    const client = new QueryClient()
-    if (list) client.setQueryData(getListOfficePhonesQueryKey(), list)
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Page)))
-  }
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
+  if (list) client.setQueryData(getListOfficePhonesQueryKey(), list)
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(Router, { ssrPath: "/office-phone", ssrSearch: search }, createElement(Page))),
+  )
+}
+
+test("the page shows the rows the server lets this admin change, and first that it is loading", async () => {
   const inputs = (html: string) => html.split("<input").length - 1
-  assert.match(render(), /Loading the office phone numbers/)
-  assert.equal(inputs(render()), 0)
-  assert.equal(inputs(render(province())), 8)
-  assert.equal(inputs(render(luna(null, "09170000001"))), 1)
-  assert.equal(render(province()).split("<h1").length - 1, 1)
+  assert.match(await page(), /Loading the office phone numbers/)
+  assert.equal(inputs(await page()), 0)
+  assert.equal(inputs(await page(province())), 8)
+  assert.equal(inputs(await page(luna(null, "09170000001"))), 1)
+  assert.equal((await page(province())).split("<h1").length - 1, 1)
+})
+
+test("who comes to add the number of the police finds its card on top, not the field for the drivers' calls", async () => {
+  const headings = (html: string) => [...html.matchAll(/<h[12][^>]*>([^<]+)</g)].map(([, title]) => title)
+  const cards = ["The number that drivers call", "Police, rescue team and hospital"]
+  for (const list of [province(), undefined]) {
+    assert.deepEqual(headings(await page(list)), ["Office phone", ...cards])
+    assert.deepEqual(headings(await page(list, "show=emergency")), ["Office phone", ...cards.toReversed()])
+  }
+})
+
+test("after a number is saved or removed the first page asks again what waits, also when no answer came", async (t) => {
+  let answer = async (phone: string | null) => Response.json(row("Luna", phone))
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit = {}) =>
+    init.body ? answer((JSON.parse(String(init.body)) as { phone: string | null }).phone) : Response.json({ items: [], canEdit: AREAS }))
+  const { default: Page } = await import("../pages/office-phone")
+  const { OfficePhoneCard } = await import("../components/office-phone-card")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  client.setQueryData(getListOfficePhonesQueryKey(), province())
+  const view = await run(
+    () => Page(),
+    (node) => createElement(QueryClientProvider, { client }, createElement(Router, { hook: () => ["/office-phone", () => {}], searchHook: () => "" }, node)),
+  )
+  t.after(async () => {
+    await view.end()
+    client.clear()
+  })
+  const card = () => elementsIn(view.tree()).find((element) => element.type === OfficePhoneCard)!.props as unknown as Parameters<typeof OfficePhoneCard>[0]
+  const asksAgainAfter = async (text: string) => {
+    client.setQueryData(WAITS_QUERY.queryKey, {})
+    await act(async () => card().onType("Luna", text))
+    await act(async () => card().onSave("Luna"))
+    await act(async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 1)) })
+    return client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated
+  }
+  assert.equal(await asksAgainAfter("0917 000 1109"), true)
+  assert.equal(await asksAgainAfter(""), true)
+  answer = () => Promise.reject(new TypeError("Failed to fetch"))
+  assert.equal(await asksAgainAfter("0917 000 1110"), true)
 })
 
 test("the page asks before it is left with a number that is not saved", () => {
   const page = readFileSync(new URL("../pages/office-phone.tsx", import.meta.url), "utf8")
-  assert.match(page, /title="Phone numbers"/)
   assert.match(page, /useUnsavedChangesGuard\(/)
   assert.match(page, /aria-live="polite"/)
   // A read that began before the save must not put the old number back.

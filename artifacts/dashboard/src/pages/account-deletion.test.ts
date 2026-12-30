@@ -3,26 +3,32 @@ import { run } from "../test-support/mount"
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement, type ReactNode } from "react"
+import { Router } from "wouter"
+import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { ErrorState } from "../components/query-state"
+import { EmptyState, ErrorState } from "../components/query-state"
 import { useToast } from "../hooks/use-toast"
+import { WAITS_POLL_MS, WAITS_QUERY } from "../lib/waits-query"
 
 const NO_ANSWER = "The server did not answer. Check your connection and try again."
 const RIDES_OPEN = "First finish the open rides, bookings and top-ups, and empty the wallet. The request stays open."
 
 /** The page with the requests of Rosa and Joel, and a server that keeps what it is told and forgets who was deleted. */
-async function openPage(t: TestContext) {
+async function openPage(t: TestContext, address = "/account-deletion") {
   const rows: { reference: string; name: string | null; email: string | null; role: string; status: string; requestedAt: string }[] =
     [["r1", "Rosa Cruz"], ["r2", "Joel Malana"]].map(([reference, name]) => ({ reference: reference!, name: name!, email: `${reference}@example.ph`, role: "passenger", status: "pending", requestedAt: "2026-12-28T01:00:00.000Z" }))
   const complete = (row: (typeof rows)[number]) => Object.assign(row, { status: "completed", name: null, email: null })
   const sent: unknown[] = []
-  const server = { losesAnswers: false, isAway: false, refuses: false, thinks: null as Promise<void> | null }
+  const asked: string[] = []
+  const server = { losesAnswers: false, isAway: false, refuses: false, isOlder: false, thinks: null as Promise<void> | null }
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     if (server.isAway) throw new TypeError("Failed to fetch")
     const at = new URL(url, "https://x")
     if (init.method !== "PATCH") {
-      const offset = Number(at.searchParams.get("offset"))
-      return Response.json({ requests: rows.filter((row) => row.status === at.searchParams.get("status")).slice(offset, offset + 50), limit: 50, offset })
+      const [offset, status] = [Number(at.searchParams.get("offset")), at.searchParams.get("status")]
+      asked.push(`${status} ${offset}`)
+      if (server.isOlder && status === "open") return Response.json({ error: "Invalid status" }, { status: 400 })
+      return Response.json({ requests: rows.filter((row) => (status === "open" ? row.status !== "completed" : row.status === status)).slice(offset, offset + 50), limit: 50, offset })
     }
     const body = JSON.parse(String(init.body))
     sent.push(body)
@@ -36,7 +42,12 @@ async function openPage(t: TestContext) {
   })
   const { default: AccountDeletion } = await import("./account-deletion")
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
-  const page = await run(() => AccountDeletion(), (node: ReactNode) => createElement(QueryClientProvider, { client }, node))
+  client.setQueryData(WAITS_QUERY.queryKey, { checkedAt: "2026-12-28T02:00:00.000Z", municipality: null, officePhone: null, emergencyPhones: null })
+  const location = memoryLocation({ path: address })
+  const page = await run(
+    () => AccountDeletion(),
+    (node) => createElement(QueryClientProvider, { client }, createElement(Router, { hook: location.hook, searchHook: location.searchHook }, node)),
+  )
   const corner = await run(() => {
     const [message] = useToast().toasts
     return message ? `${message.title}: ${message.description}` : null
@@ -65,6 +76,9 @@ async function openPage(t: TestContext) {
   }
   return {
     sent,
+    asked,
+    client,
+    navigate: (to: string) => happens(() => location.navigate(to)),
     server,
     rows,
     complete,
@@ -80,7 +94,11 @@ async function openPage(t: TestContext) {
     text: () => textOf(page.tree()),
     message: () => corner.tree(),
     names: () => all().filter((el) => el.type === "h3").map((el) => textOf(el).split(" · ")[0]),
+    empty: () => all().find((el) => el.type === EmptyState)?.props.description,
     readAgain: () => happens(() => void client.invalidateQueries()),
+    aMinutePasses: () => happens(() => t.mock.timers.tick(WAITS_POLL_MS)),
+    /** The newest answer about what waits says that it is this time on the server. */
+    serverSays: (checkedAt: string) => happens(() => void client.setQueryData(WAITS_QUERY.queryKey, { checkedAt })),
     /** Presses the last button for one person. The server answers when the returned function is called. */
     erase: async (name: string) => {
       const answer = hold()
@@ -133,7 +151,7 @@ test("a problem with one request never stands in the request of somebody else", 
   // It works at the second try, and what is typed for Rosa stays.
   page.server.isAway = false
   await page.press("Mark as reviewing", "Joel Malana")
-  assert.deepEqual([page.problems(), page.names()], [[], ["Rosa Cruz"]])
+  assert.deepEqual([page.problems(), page.names()], [[], ["Rosa Cruz", "Joel Malana"]], "it is still open")
   assert.equal(page.message(), "Marked as reviewing: The request of Joel Malana stands under “Reviewing” now.")
   assert.match(page.text(), /This removes for good/, "her request is still open")
 })
@@ -147,7 +165,7 @@ test("somebody else was faster: the page says where the request is now", async (
   page.complete(page.rows[0]!)
   page.server.losesAnswers = true
   await page.press("Mark as reviewing", "Rosa Cruz")
-  assert.deepEqual(page.problems(), [above("It is not sure that the request of Rosa Cruz was updated", LOOK("“Reviewing” or “Completed”"))])
+  assert.deepEqual(page.problems(), [above("It is not sure that the request of Rosa Cruz was updated", LOOK("“Completed”"))])
 })
 
 /** A problem that stands above the list, at nobody's button. */
@@ -164,11 +182,11 @@ test("somebody looks at another list while an account is being deleted: the page
   assert.deepEqual(page.problems(), [above(NO, `${RIDES_OPEN} ${LOOK("“Pending” or “Reviewing”")}`)])
 
   // Back in the first list before the answer: her request is there, but closed.
-  await page.look("pending")
+  await page.look("open")
   assert.deepEqual(page.problems(), [])
   answer = await page.erase("Rosa Cruz")
   await page.look("completed")
-  await page.look("pending")
+  await page.look("open")
   await answer()
   assert.deepEqual([page.names(), page.problems()], [["Rosa Cruz", "Joel Malana"], [above(NO, RIDES_OPEN)]])
 
@@ -176,9 +194,18 @@ test("somebody looks at another list while an account is being deleted: the page
   answer = await page.erase("Rosa Cruz")
   await answer()
   assert.deepEqual(page.problems().map(([name, title]) => [name, title]), [["Rosa Cruz", NO]])
+  page.complete(page.rows[0]!)
+  await page.readAgain()
+  assert.deepEqual(page.problems(), [above(NO, `${RIDES_OPEN} ${LOOK("“Completed”")}`)])
+})
+
+test("a request that has left the pending ones is looked for in the two other lists, not under “Open”", async (t) => {
+  const page = await openPage(t, "/account-deletion?status=pending")
+  page.server.refuses = true
+  await (await page.erase("Rosa Cruz"))()
   page.rows[0]!.status = "reviewing"
   await page.readAgain()
-  assert.deepEqual(page.problems(), [above(NO, `${RIDES_OPEN} ${LOOK("“Reviewing” or “Completed”")}`)])
+  assert.deepEqual(page.problems(), [above("The request of Rosa Cruz could not be updated", `${RIDES_OPEN} ${LOOK("“Reviewing” or “Completed”")}`)])
 })
 
 test("the list has more pages: the request can also stand on another one", async (t) => {
@@ -191,7 +218,7 @@ test("the list has more pages: the request can also stand on another one", async
   await answer()
   assert.deepEqual(page.problems(), [above(
     "The request of Rosa Cruz could not be updated",
-    `${RIDES_OPEN} It is not on this page. Look for the reference r1 on the other pages, or under “Reviewing” or “Completed”.`,
+    `${RIDES_OPEN} It is not on this page. Look for the reference r1 on the other pages, or under “Completed”.`,
   )])
 })
 
@@ -238,8 +265,71 @@ test("an account is deleted, but the answer gets lost: the list is read again an
   page.server.losesAnswers = true
   await page.press("Delete the personal data for good", "Rosa Cruz")
   assert.deepEqual(page.names(), ["Joel Malana"])
-  assert.deepEqual(page.problems(), [above("It is not sure that the request of Rosa Cruz was updated", LOOK("“Reviewing” or “Completed”"))])
+  assert.deepEqual(page.problems(), [above("It is not sure that the request of Rosa Cruz was updated", LOOK("“Completed”"))])
+  assert.equal(page.client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated, true, "the number in the menu is asked for again too")
   await page.look("completed")
   assert.deepEqual([page.names(), page.problems()], [["Deleted account"], []])
   assert.match(page.text(), /Referencer1/, "her reference")
+})
+
+test("another choice starts at its first page and closes the open request, whoever makes it: a chip, the menu or Back", async (t) => {
+  const page = await openPage(t, "/account-deletion?status=completed")
+  for (let i = 3; i <= 60; i++) page.complete(page.rows[page.rows.push({ ...page.rows[1]!, reference: `r${i}` }) - 1]!)
+  await page.readAgain()
+  await page.turnPage()
+  assert.equal(page.asked.at(-1), "completed 50")
+  await page.navigate("/account-deletion")
+  assert.deepEqual([page.asked.at(-1), page.names()], ["open 0", ["Rosa Cruz", "Joel Malana"]])
+
+  await page.press("Review permanent deletion", "Rosa Cruz")
+  await page.navigate("/account-deletion?status=pending")
+  assert.deepEqual(page.names(), ["Rosa Cruz", "Joel Malana"])
+  assert.doesNotMatch(page.text(), /This removes for good/)
+  await page.navigate("/account-deletion?status=completed")
+  assert.equal(page.names().length, 50, "the first page, not where it was left")
+})
+
+test("a request that comes in while the page is open shows up by itself, when the number in the menu does; what is typed stays", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] })
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Rosa Cruz")
+  await page.change((props) => props.id === "deletion-r1-reason", { value: "The tax law asks for the ride receipts." })
+  page.rows.push({ ...page.rows[1]!, reference: "r3", name: "Liza Bangayan" })
+  await page.aMinutePasses()
+  assert.deepEqual([page.names(), page.reason()], [["Rosa Cruz", "Joel Malana", "Liza Bangayan"], "The tax law asks for the ride receipts."])
+})
+
+test("the last day is a day in Manila on the server's clock, whatever the clock of this computer says", async (t) => {
+  const page = await openPage(t)
+  for (const row of page.rows) row.requestedAt = "2026-11-28T01:00:00.000Z"
+  await page.readAgain()
+  await page.serverSays("2026-12-28T15:59:00.000Z")
+  assert.match(page.text(), /Finish by28 Dec 2026/)
+  assert.doesNotMatch(page.text(), /overdue/i, "11:59 PM on the last day")
+  await page.serverSays("2026-12-28T16:01:00.000Z")
+  assert.match(page.text(), /Overdue.*This request is overdue\./)
+})
+
+test("the page says that nothing is open only when that is so", async (t) => {
+  const page = await openPage(t)
+  for (let i = 3; i <= 51; i++) page.rows.push({ ...page.rows[1]!, reference: `r${i}`, name: `Person ${i}` })
+  await page.readAgain()
+  await page.turnPage()
+  page.complete(page.rows[0]!)
+  await page.readAgain()
+  assert.equal(page.empty(), 'No requests on this page. Press "Previous" to go back.', "49 others are open")
+  page.rows.forEach(page.complete)
+  await page.look("pending")
+  await page.look("open")
+  assert.equal(page.empty(), "No open requests. New requests from the apps and the website appear here.")
+})
+
+test("an older server does not know the word “open”: the page says that the requests could not be loaded", async (t) => {
+  const page = await openPage(t, "/account-deletion?status=pending")
+  page.server.isOlder = true
+  await page.look("open")
+  assert.deepEqual([page.empty(), page.names()], [undefined, []])
+  assert.deepEqual(page.problems().map(([, title]) => title), ["Account deletion requests could not be loaded"])
+  await page.look("pending")
+  assert.deepEqual(page.names(), ["Rosa Cruz", "Joel Malana"])
 })

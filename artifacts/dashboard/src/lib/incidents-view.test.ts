@@ -1,8 +1,18 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { incidentsViewFor, incidentTypeFromSearch, reportCountText, reportStatus, statusQuestion, whoMayClose } from "./incidents-view"
+import {
+  incidentsViewFor,
+  isShown,
+  reportCountText,
+  reportStatus,
+  showingText,
+  statusQuestion,
+  whoMayClose,
+  type StatusChoice,
+} from "./incidents-view"
 
 const province = incidentsViewFor("admin", null)
+const sosHistory = incidentsViewFor("admin", "sos")
 const town = incidentsViewFor("municipal_admin", null)
 
 test("a municipal admin's Incidents page is SOS only: type forced to sos, no type filter, no status controls", () => {
@@ -26,14 +36,29 @@ test("province keeps the full page: its chosen type, the type filter and status 
     const view = incidentsViewFor(role, null)
     assert.equal(view.showTypeFilter, true, role)
     assert.equal(view.canChangeStatus, true, role)
-    assert.equal(view.title, "Incidents", role)
   }
 })
 
-test("the type in the URL is read only when it is a known type", () => {
-  assert.equal(incidentTypeFromSearch("?type=sos"), "sos")
-  assert.equal(incidentTypeFromSearch("type=flood"), "flood")
-  for (const search of ["", "?type=nope", "?type=", "?type=toString"]) assert.equal(incidentTypeFromSearch(search), null, search)
+test("the page has the name of what it shows: the past SOS are no reports from people", () => {
+  assert.deepEqual([province.title, incidentsViewFor("admin", "flood").title], ["Reports from people", "Reports from people"])
+  assert.deepEqual([sosHistory.title, town.title], ["SOS history", "SOS history"])
+  assert.match(province.description, /Past SOS stand under "SOS history"\.$/)
+  assert.equal(sosHistory.description, "Past and current SOS from all drivers.")
+  assert.deepEqual([province.emptyText, sosHistory.emptyText, town.emptyText], ["No reports yet", "No SOS yet", "No SOS from your town yet"])
+})
+
+test("the list holds what is chosen, also when the answer holds more", () => {
+  const rows = [
+    { id: 1, type: "sos", status: "open" },
+    { id: 2, type: "flood", status: "open" },
+    { id: 3, type: "flood", status: "resolved" },
+    { id: 4, type: "accident", status: "open" },
+  ] as const
+  const shown = (view: typeof province, status: StatusChoice) => rows.filter((row) => isShown(row, view, status)).map(({ id }) => id)
+  assert.deepEqual(shown(province, "all"), [2, 3, 4])
+  assert.deepEqual(shown(province, "open"), [2, 4])
+  assert.deepEqual(shown(incidentsViewFor("admin", "flood"), "open"), [2])
+  assert.deepEqual([shown(sosHistory, "all"), shown(town, "open"), shown(town, "resolved")], [[1], [1], []])
 })
 
 test("an SOS is taken and closed: its row never says open, reviewing or resolved", () => {
@@ -65,9 +90,25 @@ test("closing a report and opening it again each ask first; only a chat report c
 
 test("the line over the list counts what is not done yet, for SOS in the words of an SOS", () => {
   const rows = (...status: ("open" | "reviewing" | "resolved")[]) => status.map((s) => ({ status: s }))
-  assert.equal(reportCountText(rows("open", "open", "reviewing", "resolved"), province), "2 open in the latest 4")
-  assert.equal(reportCountText(rows("resolved"), province), "None open in the latest 1")
-  assert.equal(reportCountText(rows("open", "reviewing", "resolved"), town), "2 still open in the latest 3")
-  assert.equal(reportCountText(rows("resolved", "resolved"), town), "None still open in the latest 2")
-  assert.equal(reportCountText([], province), null, "an empty list says so itself")
+  assert.equal(reportCountText(rows("open", "open", "reviewing", "resolved"), province, "all"), "2 open in the latest 4")
+  assert.equal(reportCountText(rows("resolved"), province, "all"), "None open in the latest 1")
+  assert.equal(reportCountText(rows("open", "reviewing", "resolved"), town, "all"), "2 still open in the latest 3")
+  assert.equal(reportCountText(rows("resolved", "resolved"), town, "all"), "None still open in the latest 2")
+  assert.equal(reportCountText([], province, "all"), null, "an empty list says so itself")
+})
+
+test("with a status chosen the line only counts, for one, for several and for more than the page can hold", () => {
+  const resolved = (count: number) => Array.from({ length: count }, () => ({ status: "resolved" as const }))
+  assert.deepEqual([1, 3].map((count) => reportCountText(resolved(count), province, "resolved")), ["1 report", "3 reports"])
+  assert.deepEqual([1, 2].map((count) => reportCountText(resolved(count), town, "resolved")), ["1 SOS", "2 SOS"])
+  assert.equal(reportCountText(resolved(100), province, "resolved"), "The latest 100 reports")
+})
+
+test("the line under the list says how many there are, and when there can be more", () => {
+  assert.equal(showingText(1, 1, province), "Showing 1 report.")
+  assert.equal(showingText(3, 3, incidentsViewFor("admin", "fleet_issue")), "Showing 3 reports of type vehicle problem.")
+  assert.equal(showingText(100, 100, province), "Showing the latest 100 reports.")
+  // The status that a town chooses is looked for on the page only.
+  assert.deepEqual([showingText(3, 40, town), showingText(3, 100, town)], ["Showing 3 SOS.", "Showing 3 of the latest 100 SOS."])
+  assert.equal(showingText(0, 100, town), null)
 })

@@ -1,8 +1,11 @@
 import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import {
+  getListAccountDeletionRequestsQueryKey,
   useListAccountDeletionRequests,
   useReviewAccountDeletionRequest,
   type AccountDeletionAdminItem,
+  type ListAccountDeletionRequestsParams,
 } from "@workspace/api-client-react"
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw, UserX } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -15,12 +18,19 @@ import { FilterChips } from "@/components/filter-chips"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
+import { useAddressChoices } from "@/hooks/use-address-choices"
 import { useToast } from "@/hooks/use-toast"
+import { readAgain } from "@/lib/change-loaded"
 import { dateTime, day } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
 import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
+import { serverNow } from "@/lib/sos-words"
+import { WAITS_POLL_MS, askWaitsAgain, useWaits } from "@/lib/waits-query"
+import { deletionDaysLeft, deletionDeadline } from "@/lib/what-waits"
 
-type RequestStatus = "pending" | "reviewing" | "completed"
+/** What the address can say. "open" is what the menu counts: pending and reviewing, the oldest first. */
+const CHOICES = { status: ["open", "pending", "reviewing", "completed"] } as const
+type RequestStatus = (typeof CHOICES.status)[number]
 
 const PAGE_SIZE = 50
 /** The server takes no shorter one. */
@@ -38,6 +48,7 @@ interface Problem {
 }
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: RequestStatus; label: string }> = [
+  { value: "open", label: "Open" },
   { value: "pending", label: "Pending" },
   { value: "reviewing", label: "Reviewing" },
   { value: "completed", label: "Completed" },
@@ -50,23 +61,21 @@ const ROLE_LABEL: Record<string, string> = {
 }
 
 const EMPTY_TEXT: Record<RequestStatus, string> = {
+  open: "No open requests. New requests from the apps and the website appear here.",
   pending: "No pending requests. New requests from the apps and the website appear here.",
   reviewing: "No requests are being reviewed.",
   completed: "No completed requests on this page.",
 }
 
 export default function AccountDeletion() {
-  const [status, setStatus] = useState<RequestStatus>("pending")
+  const [{ status }, choose] = useAddressChoices(CHOICES)
   const [offset, setOffset] = useState(0)
-  const query = useListAccountDeletionRequests({ status, limit: PAGE_SIZE, offset })
-  const mutation = useReviewAccountDeletionRequest()
   const [selected, setSelected] = useState<AccountDeletionAdminItem | null>(null)
   const [reason, setReason] = useState("")
   const [until, setUntil] = useState("")
   const [confirmed, setConfirmed] = useState(false)
   const [problem, setProblem] = useState<Problem | null>(null)
   const { toast } = useToast()
-  const isDeleting = mutation.isPending && mutation.variables?.data.action === "complete"
 
   /** Opens the request of one person with nothing typed, or closes the open one. */
   function open(item: AccountDeletionAdminItem | null) {
@@ -76,6 +85,39 @@ export default function AccountDeletion() {
     setConfirmed(false)
     setProblem(null)
   }
+
+  function turnTo(first: number) {
+    setOffset(first)
+    open(null)
+  }
+
+  // The page number and the open request belong to the choice, and a choice also comes from the menu or from Back.
+  const [chosen, setChosen] = useState(status)
+  if (chosen !== status) {
+    setChosen(status)
+    turnTo(0)
+  }
+
+  const params: ListAccountDeletionRequestsParams = { status, limit: PAGE_SIZE, offset }
+  const query = useListAccountDeletionRequests(params, {
+    // As often as the number in the menu, so that both say the same.
+    query: { queryKey: getListAccountDeletionRequestsQueryKey(params), refetchInterval: WAITS_POLL_MS },
+  })
+  const waits = useWaits()
+  /** The server's clock: the one of the office computer can be wrong. */
+  const now = new Date(serverNow(waits.data && { serverTime: waits.data.checkedAt }, waits.dataUpdatedAt, Date.now()))
+
+  const queryClient = useQueryClient()
+  const mutation = useReviewAccountDeletionRequest({
+    mutation: {
+      // Also after an error: a change without an answer may be done.
+      onSettled: () => {
+        readAgain(queryClient, { queryKey: getListAccountDeletionRequestsQueryKey() })
+        askWaitsAgain(queryClient)
+      },
+    },
+  })
+  const isDeleting = mutation.isPending && mutation.variables?.data.action === "complete"
 
   function act(item: AccountDeletionAdminItem, action: Action) {
     if (action === "complete" && !confirmed) return
@@ -118,20 +160,8 @@ export default function AccountDeletion() {
             message: requestErrorText(error),
             unsure: maybeSaved(error),
           }),
-        // Also after an error: a change without an answer may be done.
-        onSettled: () => void query.refetch(),
       },
     )
-  }
-
-  function changeStatus(value: RequestStatus) {
-    setStatus(value)
-    turnTo(0)
-  }
-
-  function turnTo(first: number) {
-    setOffset(first)
-    open(null)
   }
 
   const requests = query.data?.requests ?? []
@@ -146,7 +176,10 @@ export default function AccountDeletion() {
   /** A deleted account has no name any more, but every request keeps its reference. */
   function whereToLook({ item, message, unsure }: Problem) {
     if (state !== "ready" || (place && !unsure)) return message
-    const others = STATUS_OPTIONS.filter((option) => option.value !== status).map((option) => `“${option.label}”`).join(" or ")
+    // “Open” has the same requests as two of the others.
+    const others = STATUS_OPTIONS.filter(({ value }) =>
+      status === "open" ? value === "completed" : value !== status && value !== "open",
+    ).map(({ label }) => `“${label}”`).join(" or ")
     const hasMorePages = offset > 0 || requests.length === PAGE_SIZE
     const look = place
       ? `Look for the reference ${item.reference} in this list.`
@@ -164,7 +197,7 @@ export default function AccountDeletion() {
         description="Requests from the apps and the website to delete an account. Each person confirmed it with their password. Finish a request within 30 days: that is what we promise."
         meta={[`${PAGE_SIZE} requests per page`]}
         actions={
-          <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
+          <Button variant="outline" className="h-11 sm:h-10" onClick={() => query.refetch()} disabled={query.isFetching}>
             <RefreshCw
               className={`mr-2 h-4 w-4 ${query.isFetching ? "motion-safe:animate-spin" : ""}`}
               aria-hidden="true"
@@ -181,7 +214,7 @@ export default function AccountDeletion() {
           <FilterChips<RequestStatus>
             label="Request status"
             value={status}
-            onValueChange={changeStatus}
+            onValueChange={(value) => choose({ status: value })}
             options={STATUS_OPTIONS}
           />
         }
@@ -197,6 +230,7 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 sm:h-9"
                 disabled={offset === 0 || state === "loading"}
                 onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}
               >
@@ -206,6 +240,7 @@ export default function AccountDeletion() {
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 sm:h-9"
                 disabled={requests.length < PAGE_SIZE}
                 onClick={() => turnTo(offset + PAGE_SIZE)}
               >
@@ -229,12 +264,16 @@ export default function AccountDeletion() {
               retrying={query.isFetching}
             />
           ) : requests.length === 0 ? (
-            <EmptyState compact icon={UserX} title="No requests in this view" description={EMPTY_TEXT[status]} />
+            <EmptyState
+              compact
+              icon={UserX}
+              title="No requests in this view"
+              description={offset > 0 ? 'No requests on this page. Press "Previous" to go back.' : EMPTY_TEXT[status]}
+            />
           ) : (
             <ul className="space-y-4">
               {requests.map((item) => {
-                const due = new Date(new Date(item.requestedAt).getTime() + 30 * 86400_000)
-                const overdue = item.status !== "completed" && due.getTime() < Date.now()
+                const overdue = item.status !== "completed" && deletionDaysLeft(item.requestedAt, now) < 0
                 const isOpen = selected?.reference === item.reference
                 const headingId = `deletion-${item.reference}`
                 return (
@@ -273,7 +312,7 @@ export default function AccountDeletion() {
                         <div>
                           <dt className="text-xs font-medium text-muted-foreground">Finish by</dt>
                           <dd className={overdue ? "font-semibold tabular-nums text-destructive-strong" : "tabular-nums"}>
-                            {day(due)}
+                            {day(deletionDeadline(item.requestedAt))}
                           </dd>
                         </div>
                       </dl>
@@ -293,7 +332,7 @@ export default function AccountDeletion() {
                             <span className="font-medium">Keep until:</span>{" "}
                             <span className="tabular-nums">{day(item.retentionUntil)}</span>
                           </p>
-                          {Date.parse(item.retentionUntil!) < Date.now() && (
+                          {Date.parse(item.retentionUntil!) < now.getTime() && (
                             <p className="font-semibold text-destructive-strong">
                               This date has passed. Delete these records, or take the personal details out of them, the way
                               it was written down. Check first if there is still a legal reason to keep them.
@@ -304,12 +343,18 @@ export default function AccountDeletion() {
 
                       {item.status !== "completed" && (
                         <div className="flex flex-wrap gap-2">
-                          <Button disabled={mutation.isPending} variant="outline" onClick={() => act(item, "review")}>
+                          <Button
+                            disabled={mutation.isPending}
+                            variant="outline"
+                            className="h-11 sm:h-10"
+                            onClick={() => act(item, "review")}
+                          >
                             Mark as reviewing
                           </Button>
                           <Button
                             disabled={mutation.isPending}
                             variant="destructive"
+                            className="h-11 sm:h-10"
                             aria-expanded={isOpen}
                             // Opened again it would lose what is typed in it.
                             onClick={() => isOpen || open(item)}
@@ -354,7 +399,7 @@ export default function AccountDeletion() {
                             <Input
                               id={`${headingId}-until`}
                               type="date"
-                              className="w-full sm:w-56"
+                              className="h-11 w-full sm:h-10 sm:w-56"
                               value={until}
                               onChange={(e) => setUntil(e.target.value)}
                             />
@@ -381,13 +426,19 @@ export default function AccountDeletion() {
                           <div className="flex flex-wrap gap-2">
                             <Button
                               variant="destructive"
+                              className="h-11 sm:h-10"
                               disabled={!confirmed || mutation.isPending}
                               onClick={() => act(item, "complete")}
                             >
                               {isDeleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                               {isDeleting ? "Deleting…" : "Delete the personal data for good"}
                             </Button>
-                            <Button variant="outline" disabled={mutation.isPending} onClick={() => open(null)}>
+                            <Button
+                              variant="outline"
+                              className="h-11 sm:h-10"
+                              disabled={mutation.isPending}
+                              onClick={() => open(null)}
+                            >
                               Close
                             </Button>
                           </div>

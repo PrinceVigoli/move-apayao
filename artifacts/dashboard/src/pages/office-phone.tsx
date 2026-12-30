@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getListEmergencyPhonesQueryKey,
@@ -36,16 +36,21 @@ import {
 } from "@/lib/office-phone"
 import { GIVE_UP_MS } from "@/lib/request-error"
 import { changeLoaded } from "@/lib/change-loaded"
+import { askWaitsAgain } from "@/lib/waits-query"
+import { useAddressChoices } from "@/hooks/use-address-choices"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { EMERGENCY_CARD_TITLE, EmergencyPhonesCard } from "@/components/emergency-phones-card"
 import { navIcon } from "@/components/nav-icons"
-import { OfficePhoneCard } from "@/components/office-phone-card"
+import { OFFICE_CARD_TITLE, OfficePhoneCard } from "@/components/office-phone-card"
 import { PageHeader } from "@/components/page-header"
 import { ErrorState, LoadingState } from "@/components/query-state"
 import { SectionCard } from "@/components/section-card"
 
 const queryKey = getListOfficePhonesQueryKey()
 const emergencyKey = getListEmergencyPhonesQueryKey()
+
+/** Which card stands on top. The line "Emergency numbers are missing" on the first page opens "?show=emergency". */
+const CHOICES = { show: ["drivers", "emergency"] } as const
 
 /**
  * The MOVE office number behind the drivers' "Call the office" buttons, and
@@ -54,6 +59,7 @@ const emergencyKey = getListEmergencyPhonesQueryKey()
  * change.
  */
 export default function PhoneNumbersPage() {
+  const [{ show }] = useAddressChoices(CHOICES)
   const queryClient = useQueryClient()
   const office = useListOfficePhones()
   const emergency = useListEmergencyPhones()
@@ -81,6 +87,7 @@ export default function PhoneNumbersPage() {
       setEdits((current) => saveFailed(current, area, saveErrorText(failure)))
     } finally {
       void queryClient.invalidateQueries({ queryKey })
+      askWaitsAgain(queryClient)
     }
   }
 
@@ -105,28 +112,11 @@ export default function PhoneNumbersPage() {
     )
     if (results.every(Boolean)) setAnnouncement(`The numbers of ${ownerName(area)} are saved.`)
     void queryClient.invalidateQueries({ queryKey: emergencyKey })
+    askWaitsAgain(queryClient)
   }
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Phone numbers"
-        icon={navIcon("/office-phone")}
-        description="The number that drivers call, and the numbers the office calls when a driver needs help."
-        meta="Times are Manila time"
-      />
-      <p className="sr-only" role="status" aria-live="polite">
-        {announcement}
-      </p>
-      {notUpToDate.length > 0 && (
-        <ErrorState
-          compact
-          title="The numbers are not up to date"
-          message="The last try to load them did not work. The page keeps trying."
-          onRetry={() => notUpToDate.forEach((query) => void query.refetch())}
-          retrying={notUpToDate.some((query) => query.isFetching)}
-        />
-      )}
+  const cards = [
+    <Fragment key="drivers">
       {office.data ? (
         <OfficePhoneCard
           list={office.data}
@@ -136,7 +126,7 @@ export default function PhoneNumbersPage() {
           onSave={(area) => void save(area)}
         />
       ) : loadState(office) === "loading" ? (
-        <SectionCard title="Office phone">
+        <SectionCard title={OFFICE_CARD_TITLE}>
           <LoadingState label="Loading the office phone numbers" rows={4} />
         </SectionCard>
       ) : (
@@ -147,6 +137,8 @@ export default function PhoneNumbersPage() {
           retrying={office.isFetching}
         />
       )}
+    </Fragment>,
+    <Fragment key="emergency">
       {emergency.data ? (
         <EmergencyPhonesCard
           list={emergency.data}
@@ -167,6 +159,30 @@ export default function PhoneNumbersPage() {
           retrying={emergency.isFetching}
         />
       )}
+    </Fragment>,
+  ]
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Office phone"
+        icon={navIcon("/office-phone")}
+        description="The number that drivers call, and the numbers the office calls when a driver needs help."
+        meta="Times are Manila time"
+      />
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
+      {notUpToDate.length > 0 && (
+        <ErrorState
+          compact
+          title="The numbers are not up to date"
+          message="The last try to load them did not work. The page keeps trying."
+          onRetry={() => notUpToDate.forEach((query) => void query.refetch())}
+          retrying={notUpToDate.some((query) => query.isFetching)}
+        />
+      )}
+      {show === "emergency" ? cards.reverse() : cards}
     </div>
   )
 }
