@@ -136,9 +136,16 @@ test("after the window the keyboard is on the button that opened it, or on the p
 
 test("before somebody says yes the window shows the papers, and names what is missing", async (t) => {
   const { Papers } = await import("./driver-approval-dialog")
+  const { AlertDialogDescription } = await import("./ui/alert-dialog")
   const shown = async (decision: Decision) => {
     const { parts } = await open(t, decision)
     const list = parts().find((el) => el.type === Papers)
+    // Only what stands in the description is read out when the window opens.
+    const description = parts().find((el) => el.type === AlertDialogDescription)!
+    assert.equal(
+      elementsIn(description).some((el) => el.type === Papers),
+      list !== undefined,
+    )
     t.mock.restoreAll()
     if (!list) return null
     const cells = elementsIn(Papers(list.props as unknown as Parameters<typeof Papers>[0])).filter(

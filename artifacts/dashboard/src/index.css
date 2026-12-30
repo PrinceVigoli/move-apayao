@@ -295,6 +295,13 @@
   }
 }
 
+/* The turning sign of a button that is busy. The words beside it say the same. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation: none;
+  }
+}
+
 /* Driver wellness is health data: never printed. The history dialog renders
    through a portal (outside the page's print:hidden wrapper), so hide the
    marked element and the portal container that holds it and its overlay. */

@@ -8,20 +8,21 @@ import {
 } from "@workspace/api-client-react";
 import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { useAddressChoices } from "@/hooks/use-address-choices";
+import { useListState } from "@/hooks/use-list-state";
 import { useToast } from "@/hooks/use-toast";
 import { readAgain } from "@/lib/change-loaded";
 import { dateTime } from "@/lib/dates";
-import { loadState } from "@/lib/load-state";
 import { failedTitle, requestErrorText } from "@/lib/request-error";
 import { WAITS_POLL_MS, askWaitsAgain } from "@/lib/waits-query";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons";
 import { SectionCard } from "@/components/section-card";
 import { FilterChips } from "@/components/filter-chips";
 import { StatusBadge, ToneBadge } from "@/components/status-badge";
+import { StatusSelect } from "@/components/status-select";
 import { EmptyState, ErrorState, NotUpToDate, TableSkeletonRows, TableStateRow } from "@/components/query-state";
 import { WaitsBox, useWaiting } from "@/components/waits-box";
 
@@ -78,7 +79,14 @@ export default function Feedback() {
     query: { queryKey: getListFeedbackQueryKey(params), refetchInterval: WAITS_POLL_MS },
   });
   const { data, isFetching, refetch } = list;
-  const state = loadState(list);
+  const rows = data?.feedback ?? [];
+  /** Every open message is in this list, so it can be compared with the number in the menu. */
+  const holdsAllOpen = ["all", "open"].includes(status) && offset === 0 && rows.length < PAGE_SIZE;
+  const state = useListState(list, {
+    part: "feedback",
+    counted: holdsAllOpen ? rows.filter((item) => item.status === "open").length : null,
+    shown: rows.length,
+  });
   const update = useUpdateFeedback({
     mutation: {
       // Also after an error: a change without an answer may be saved.
@@ -117,7 +125,6 @@ export default function Feedback() {
   };
 
   const page = Math.floor(offset / PAGE_SIZE) + 1;
-  const rows = data?.feedback ?? [];
   const canGoNext = rows.length >= PAGE_SIZE;
 
   return (
@@ -190,7 +197,7 @@ export default function Feedback() {
             <ErrorState compact {...problem} />
           </div>
         )}
-        <NotUpToDate query={list} className="m-4" />
+        {state !== "failed" && <NotUpToDate query={list} className="m-4" />}
         <Table className="min-w-[860px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">
@@ -274,22 +281,24 @@ export default function Feedback() {
                   </TableCell>
                   <TableCell className="whitespace-nowrap align-top tabular-nums">{dateTime(item.createdAt)}</TableCell>
                   <TableCell className="align-top">
-                    <Select value={item.status} onValueChange={(value) => changeStatus(item.id, value)} disabled={update.isPending}>
-                      <SelectTrigger id={statusChoiceId(item.id)} className="h-11 w-40 sm:h-10" aria-label={`Status for feedback ${item.id}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="open">
-                          <StatusBadge domain="feedback" status="open" />
-                        </SelectItem>
-                        <SelectItem value="reviewing">
-                          <StatusBadge domain="feedback" status="reviewing" />
-                        </SelectItem>
-                        <SelectItem value="resolved">
-                          <StatusBadge domain="feedback" status="resolved" />
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <StatusSelect
+                      id={statusChoiceId(item.id)}
+                      label={`Status for feedback ${item.id}`}
+                      value={item.status}
+                      saving={update.isPending}
+                      onChoose={(value) => changeStatus(item.id, value)}
+                      className="h-11 w-40 sm:h-10"
+                    >
+                      <SelectItem value="open">
+                        <StatusBadge domain="feedback" status="open" />
+                      </SelectItem>
+                      <SelectItem value="reviewing">
+                        <StatusBadge domain="feedback" status="reviewing" />
+                      </SelectItem>
+                      <SelectItem value="resolved">
+                        <StatusBadge domain="feedback" status="resolved" />
+                      </SelectItem>
+                    </StatusSelect>
                   </TableCell>
                 </TableRow>
               ))

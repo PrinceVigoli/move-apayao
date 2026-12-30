@@ -97,7 +97,8 @@ export function DriverRow({ application, now, disabled, onDecide, onTown }: RowP
           </div>
         )}
         <Standing application={application} now={now} />
-        <div className="mt-2 flex flex-wrap gap-2 lg:mt-0 lg:min-w-44 lg:justify-end">
+        {/* Its own layer: a press between the two buttons does not open the driver. */}
+        <div className="relative mt-2 flex flex-wrap gap-2 lg:mt-0 lg:min-w-44 lg:justify-end">
           {DECISIONS[approvalStatus].map(({ words, status, about }) => (
             <Button
               key={words}
@@ -105,7 +106,7 @@ export function DriverRow({ application, now, disabled, onDecide, onTown }: RowP
               size="sm"
               // The loud colour is for what the office is asked for.
               variant={approvalStatus === "pending" && status === "approved" ? "default" : "outline"}
-              className="relative h-11 sm:h-9"
+              className="h-11 sm:h-9"
               disabled={disabled || (status === "approved" && !isActive)}
               onClick={(event) => onDecide(application, status, event.currentTarget)}
               aria-label={`${about} ${who}`}

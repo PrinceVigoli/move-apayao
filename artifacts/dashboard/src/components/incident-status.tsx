@@ -12,8 +12,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { StatusSelect } from "@/components/status-select"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SelectItem } from "@/components/ui/select"
 
 const CONTROL_CLASS = "ml-auto h-11 w-[120px] text-xs sm:h-9"
 
@@ -62,20 +63,18 @@ export function ReportControl({ report, canChange, saving, onReview, onAsk }: Re
     )
   }
   return (
-    <Select
+    <StatusSelect
+      id={id}
+      label={`Change status of ${name}`}
       value={report.status}
-      onValueChange={(status) => (status === "resolved" ? onAsk(status) : onReview())}
-      disabled={saving}
+      saving={saving}
+      onChoose={(status) => (status === "resolved" ? onAsk(status) : onReview())}
+      className={CONTROL_CLASS}
     >
-      <SelectTrigger id={id} className={CONTROL_CLASS} aria-label={`Change status of ${name}`}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="open" disabled>Open</SelectItem>
-        <SelectItem value="reviewing">Reviewing</SelectItem>
-        <SelectItem value="resolved">Resolved</SelectItem>
-      </SelectContent>
-    </Select>
+      <SelectItem value="open" disabled>Open</SelectItem>
+      <SelectItem value="reviewing">Reviewing</SelectItem>
+      <SelectItem value="resolved">Resolved</SelectItem>
+    </StatusSelect>
   )
 }
 

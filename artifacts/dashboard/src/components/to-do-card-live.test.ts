@@ -232,6 +232,17 @@ test("the computer slept over night: in the morning nobody reads 'Nothing waits 
   assert.doesNotMatch(text(), NOTHING)
 })
 
+test("the computer slept over night, and only the SOS are there: the card says that it still checks the rest", async () => {
+  items = [WILMA]
+  await open()
+  assert.match(text(), /\|SOS from Wilma Accad, CT-122\|.*\|Nothing waits for you: [^|]*\.\|$/)
+  instead = { waits: never }
+  mock.timers.setTime(Date.parse("2026-12-29T00:00:00Z"))
+  await seconds(1)
+  assert.match(text(), /\|SOS from Wilma Accad, CT-122\|.*\|Checking what waits…\|/)
+  assert.doesNotMatch(text(), NOTHING)
+})
+
 test("midnight comes while the page is open: the date changes, and 'today' becomes 'yesterday'", async () => {
   mock.timers.setTime(Date.parse("2026-12-28T15:59:30Z"))
   waiting = { reports: { count: 2, oldestAt: "2026-12-28T01:07:00Z", fromPassengers: 2, fromDrivers: 0 } }

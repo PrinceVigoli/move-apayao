@@ -81,8 +81,11 @@ test("everything else stands on the page of the driver: the whole line leads the
   )
   for (const [, about] of links) assert.match(about!, /after:absolute after:inset-0/)
   assert.equal(html.match(/<li class="relative/g)?.length, 2, "the link covers its own line")
-  // A button under the cover of the link would open the page of the driver instead.
-  for (const [button] of html.matchAll(/<button\b[^>]*>/g)) assert.match(button, /class="[^"]*\brelative\b/)
+  // Under the cover of the link a button, or the gap between two of them, would open the page of the driver instead.
+  const aboveTheLink = /class="(?:[^"]* )?relative /
+  for (const [box] of html.matchAll(/<div\b[^>]*><button\b[^>]*aria-label="(?:Approve|Reject) [^>]*>/g))
+    assert.match(box.slice(0, box.indexOf("><")), aboveTheLink)
+  assert.match(/<button\b[^>]*aria-label="Set the municipality of [^>]*>/.exec(html)![0], aboveTheLink)
 })
 
 test("a screen reader hears whom each button is about", () => {

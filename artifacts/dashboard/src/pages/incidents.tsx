@@ -9,6 +9,7 @@ import {
   type ListIncidentsParams,
 } from "@workspace/api-client-react"
 import { useAddressChoices } from "@/hooks/use-address-choices"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth-context"
 import { dateTime } from "@/lib/dates"
@@ -27,7 +28,6 @@ import {
   whoMayClose,
   type NewStatus,
 } from "@/lib/incidents-view"
-import { loadState } from "@/lib/load-state"
 import { failedTitle, requestErrorText } from "@/lib/request-error"
 import { formatSosPosition } from "@/lib/sos"
 import { cn } from "@/lib/utils"
@@ -156,10 +156,17 @@ export default function Incidents() {
       refetchInterval: view.canChangeStatus && MINUTE_MS,
     },
   })
-  const state = loadState(list)
   const incidents = list.data?.reports ?? []
   const shows = (report: IncidentReport) => isShown(report, view, chosen.status)
   const filtered = incidents.filter(shows)
+  /** Every open report is in this list, so it can be compared with the number in the menu. */
+  const holdsAllOpen =
+    view.type === null && ["all", "open"].includes(chosen.status) && incidents.length < REPORTS_AT_ONCE
+  const state = useListState(list, {
+    part: "reports",
+    counted: holdsAllOpen ? filtered.filter(({ status }) => status === "open").length : null,
+    shown: filtered.length,
+  })
   const count = reportCountText(filtered, view, chosen.status)
   /** The page shows exactly what the number in the menu counts. */
   const openReports = view.type === null && chosen.status === "open"
@@ -228,6 +235,8 @@ export default function Incidents() {
                 <Link
                   href="/incidents?type=sos"
                   className="font-medium text-primary-strong underline underline-offset-4"
+                  // The list takes the place of this link, and the keyboard would go with it.
+                  onClick={() => document.getElementById("main-content")?.focus({ preventScroll: true })}
                 >
                   SOS history
                 </Link>
@@ -286,7 +295,7 @@ export default function Incidents() {
           </div>
         }
       >
-        <NotUpToDate query={list} className="m-4" />
+        {state !== "failed" && <NotUpToDate query={list} className="m-4" />}
         {/* These two stand outside of the table: it is wider than a phone, so they would be cut off in it. */}
         {state === "failed" ? (
           <ErrorState

@@ -56,6 +56,7 @@ import { SERVICE_CLASS_LABEL, classChangeWarnings } from "@/lib/service-class"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { useAddressChoices } from "@/hooks/use-address-choices"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import {
@@ -78,6 +79,7 @@ import {
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
 import { showDriverChange } from "@/lib/driver-lists"
 import { useLiveDrivers, formatLastSeen, secondsSince, type FleetDriver } from "@/lib/fleet"
+import { useServerNow } from "@/lib/waits-query"
 import type { MenuNumber } from "@/lib/what-waits"
 import {
   Pencil,
@@ -99,6 +101,7 @@ const CHOICES = { tab: DRIVER_LISTS, status: ["pending", "approved", "rejected",
 type ApplicationFilter = (typeof CHOICES.status)[number]
 
 const SEARCH_ID = "driver-search"
+const TOWN_FILTER_ID = "driver-town-filter"
 const STATUS_FILTER_ID = "driver-status-filter"
 /** For a button that goes when it is pressed. */
 const focusOn = (id: string) => document.getElementById(id)?.focus()
@@ -193,7 +196,6 @@ export default function Drivers() {
       refetchInterval: 30000,
     },
   })
-  const applicationState = loadState(applicationList)
 
   const classMutation = useUpdateDriverServiceClass({
     mutation: {
@@ -233,18 +235,10 @@ export default function Drivers() {
   // Counted on the client so the box follows the Municipality filter (the
   // server's `counts` are over the same unpaginated list).
   const { pending } = useMemo(() => countApplications(applications, townFilter), [applications, townFilter])
+  /** In every town, as the number at the tab and in the menu counts them. */
+  const { pending: pendingAnywhere } = useMemo(() => countApplications(applications, "all"), [applications])
   const fromTown =
     townFilter === "all" ? "" : townFilter === "none" ? " without a municipality" : ` from ${townFilter}`
-  // Counted in the list of this page: the link in the yellow box shows exactly
-  // these. Until the list is there, the menu knows how many they are.
-  const inMenu = useWaiting("/drivers")
-  const one = pending === 1
-  const inList: MenuNumber = {
-    count: pending,
-    tone: "warning",
-    label: `${pending} new ${one ? "driver" : "drivers"}${fromTown} ${one ? "waits" : "wait"} for your yes`,
-  }
-  const waiting = pending > 0 ? inList : applicationState === "loading" && townFilter === "all" ? inMenu : null
   const townDriverCount = useMemo(
     () => drivers.filter((driver) => matchesMunicipality(driver.municipality, townFilter)).length,
     [drivers, townFilter],
@@ -286,6 +280,26 @@ export default function Drivers() {
   }, [applicationFilter, applications, q, townFilter])
   const showsAllWaiting = applicationFilter === "pending" && !q
 
+  const applicationState = useListState(applicationList, {
+    part: "applications",
+    counted: pendingAnywhere,
+    shown: filteredApplications.length,
+  })
+  const now = useServerNow()
+
+  // Counted in the list of this page: the link in the yellow box shows exactly
+  // these. Until the list can be read, the menu knows how many they are.
+  const inMenu = useWaiting("/drivers")
+  const one = pending === 1
+  const inList: MenuNumber = {
+    count: pending,
+    tone: "warning",
+    label: `${pending} new ${one ? "driver" : "drivers"}${fromTown} ${one ? "waits" : "wait"} for your yes`,
+  }
+  const waiting = pending > 0 ? inList : applicationState !== "ready" && townFilter === "all" ? inMenu : null
+  /** The number at the tab counts them too, but the chosen town hides them. */
+  const hiddenByTown = showsAllWaiting ? pendingAnywhere - pending : 0
+
   const beginReview = (
     application: DriverApplication,
     status: "approved" | "rejected" | "revoked",
@@ -307,6 +321,10 @@ export default function Drivers() {
   const showAll = () => {
     choose({ status: "all" })
     focusOn(STATUS_FILTER_ID)
+  }
+  const showAllTowns = () => {
+    setMunicipalityFilter("all")
+    focusOn(TOWN_FILTER_ID)
   }
   const clearSearch = () => {
     setSearch("")
@@ -339,7 +357,11 @@ export default function Drivers() {
               value={municipalityFilter}
               onValueChange={(value) => setMunicipalityFilter(value as MunicipalityFilter)}
             >
-              <SelectTrigger className="h-11 w-full sm:h-10 sm:w-52 [&>span]:mr-auto" aria-label="Filter by municipality">
+              <SelectTrigger
+                id={TOWN_FILTER_ID}
+                className="h-11 w-full sm:h-10 sm:w-52 [&>span]:mr-auto"
+                aria-label="Filter by municipality"
+              >
                 <MapPinned className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <SelectValue />
               </SelectTrigger>
@@ -601,7 +623,7 @@ export default function Drivers() {
             </>
           }
         >
-          <NotUpToDate query={applicationList} className="m-4" />
+          {applicationState !== "failed" && <NotUpToDate query={applicationList} className="m-4" />}
           {applicationState === "loading" ? (
             <LoadingState label="Loading driver applications" rows={3} className="p-4" />
           ) : applicationState === "failed" ? (
@@ -617,11 +639,13 @@ export default function Drivers() {
               icon={applications.length === 0 ? ClipboardCheck : ListX}
               title={showsAllWaiting ? `Nobody${fromTown} waits for your yes` : "No applications found"}
               description={
-                showsAllWaiting
-                  ? "Somebody may have checked them a moment ago."
+                hiddenByTown > 0
+                  ? `${hiddenByTown} ${hiddenByTown === 1 ? "other waits" : "others wait"} for your yes.`
                   : applications.length === 0
                     ? "New driver applications will appear here."
-                    : "Try another status or search term."
+                    : showsAllWaiting
+                      ? "Somebody may have checked them a moment ago."
+                      : `Try another status${provincial ? ", search term or municipality" : " or search term"}.`
               }
               action={
                 applications.length > 0 && (q || applicationFilter !== "all") ? (
@@ -629,9 +653,15 @@ export default function Drivers() {
                     variant="outline"
                     size="sm"
                     className="h-11 sm:h-9"
-                    onClick={applicationFilter === "all" ? clearSearch : showAll}
+                    onClick={hiddenByTown > 0 ? showAllTowns : applicationFilter === "all" ? clearSearch : showAll}
                   >
-                    {applicationFilter === "all" ? "Clear search" : "Show all applications"}
+                    {hiddenByTown > 0
+                      ? "Show all municipalities"
+                      : applicationFilter === "all"
+                        ? "Clear search"
+                        : q
+                          ? "Search all applications"
+                          : "Show all applications"}
                   </Button>
                 ) : undefined
               }
@@ -639,7 +669,7 @@ export default function Drivers() {
           ) : (
             <NewDrivers
               applications={filteredApplications}
-              now={new Date()}
+              now={now}
               disabled={approval !== null}
               onDecide={beginReview}
               onTown={provincial ? beginMunicipalityEdit : undefined}

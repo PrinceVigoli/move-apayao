@@ -8,7 +8,7 @@ import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AppFeedback } from "@workspace/api-client-react"
 import { FilterChips } from "../components/filter-chips"
-import { EmptyState, ErrorState } from "../components/query-state"
+import { EmptyState, ErrorState, TableSkeletonRows } from "../components/query-state"
 import { WaitsBox } from "../components/waits-box"
 import { useToast } from "../hooks/use-toast"
 import { WAITS_POLL_MS, WAITS_QUERY } from "../lib/waits-query"
@@ -25,7 +25,7 @@ const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Pro
 /** The page at this address, in front of a server that holds these messages. `waiting` is the number in the menu. */
 async function openPage(t: TestContext, address: string, rows: AppFeedback[], waiting?: number) {
   /** What the server says to a change that it has saved. */
-  const server = { answer: async (row: AppFeedback): Promise<Response> => Response.json({ feedback: row }) }
+  const server = { answer: async (row: AppFeedback): Promise<Response> => Response.json({ feedback: row }), reading: () => Promise.resolve() }
   const asked: string[] = []
   t.mock.method(globalThis, "fetch", async (address: string, init: RequestInit = {}) => {
     const url = new URL(address, "https://x")
@@ -34,12 +34,16 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
       return server.answer(Object.assign(row, JSON.parse(String(init.body))))
     }
     asked.push(url.search)
+    await server.reading()
     const [status, offset] = [url.searchParams.get("status"), Number(url.searchParams.get("offset"))]
     return Response.json({ feedback: rows.filter((row) => !status || row.status === status).slice(offset, offset + 50), limit: 50, offset })
   })
   const { default: Feedback } = await import("./feedback")
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
-  if (waiting !== undefined) client.setQueryData(WAITS_QUERY.queryKey, { checkedAt: at, municipality: null, feedback: { count: waiting, oldestAt: at, fromPassengers: waiting, fromDrivers: 0 } })
+  /** The number in the menu, read so many milliseconds from now. */
+  const inMenu = (count: number, later = 0) =>
+    client.setQueryData(WAITS_QUERY.queryKey, { checkedAt: at, municipality: null, feedback: { count, oldestAt: at, fromPassengers: count, fromDrivers: 0 } }, { updatedAt: Date.now() + later })
+  if (waiting !== undefined) inMenu(waiting)
   const location = memoryLocation({ path: address, record: true })
   const page = await run(
     () => Feedback(),
@@ -66,7 +70,7 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
   /** The choice of the status in the row of a message. */
   const choice = (id: number) => {
     const row = parts().find((el) => el.key === String(id))
-    return elementsIn(row).find((el) => el.props.onValueChange !== undefined)?.props as { value: string; onValueChange: (value: string) => void } | undefined
+    return elementsIn(row).find((el) => el.props.onChoose !== undefined)?.props as { value: string; onChoose: (value: string) => void } | undefined
   }
   return {
     server,
@@ -76,7 +80,7 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
     doing,
     navigate: (to: string) => doing(() => location.navigate(to)),
     address: () => location.history.at(-1),
-    change: (id: number, to: string) => doing(() => choice(id)!.onValueChange(to)),
+    change: (id: number, to: string) => doing(() => choice(id)!.onChoose(to)),
     choose: (status: string) => doing(() => chips().onValueChange(status)),
     press: (words: string) => doing(() => (parts().find((el) => el.props.onClick !== undefined && textOf(el) === words)!.props.onClick as () => void)()),
     corner: () => corner.tree(),
@@ -88,6 +92,8 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
       const { waiting, href } = (parts().find((el) => el.type === WaitsBox)?.props ?? {}) as { waiting?: { label: string } | null; href?: string }
       return waiting ? `${waiting.label} ${href}` : null
     },
+    menuSays: (count: number) => doing(() => inMenu(count, 1000)),
+    isLoading: () => parts().some((el) => el.type === TableSkeletonRows),
     numberIsAskedAgain: () => client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated,
   }
 }
@@ -173,6 +179,29 @@ test("a message that comes in while the page is open shows up by itself, when th
   rows.push(message(9))
   await page.doing(() => t.mock.timers.tick(WAITS_POLL_MS))
   assert.deepEqual([page.empty(), page.choice(9)?.value], ["", "open"])
+})
+
+test("the menu knows of a new message first: the page reads again at once, and until then it does not say that there are none", async (t) => {
+  for (const address of ["/feedback?status=open", "/feedback"]) {
+    const rows: AppFeedback[] = []
+    const page = await openPage(t, address, rows, 0)
+    assert.deepEqual([page.empty() !== "", page.isLoading()], [true, false], address)
+    rows.push(message(9))
+    let read = () => {}
+    page.server.reading = () => new Promise((resolve) => (read = resolve))
+    await page.menuSays(1)
+    assert.deepEqual([page.empty(), page.isLoading()], ["", true], address)
+    await page.doing(() => read())
+    assert.deepEqual([page.choice(9)?.value, page.isLoading()], ["open", false], address)
+  }
+})
+
+test("a list that does not hold every new message is not compared with the number in the menu", async (t) => {
+  for (const [address, rows] of [["/feedback?status=resolved", []], ["/feedback?status=open", messages(60)]] as const) {
+    const page = await openPage(t, address, [...rows])
+    await page.menuSays(70)
+    assert.deepEqual([page.asked.length, page.numberIsAskedAgain()], [1, false], address)
+  }
 })
 
 test("another choice starts at its first page, whoever makes it: a chip, the menu or Back", async (t) => {

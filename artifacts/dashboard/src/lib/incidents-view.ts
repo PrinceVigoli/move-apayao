@@ -128,7 +128,9 @@ export function showingText(shown: number, loaded: number, view: IncidentsView):
   const latest = `the latest ${counted(REPORTS_AT_ONCE, view)}`
   const what =
     loaded < REPORTS_AT_ONCE ? counted(shown, view) : shown === loaded ? latest : `${shown} of ${latest}`
-  return `Showing ${what}${view.type && view.type !== "sos" ? ` of type ${incidentTypeWord(view.type)}` : ""}.`
+  // The type is asked from the server, so a chosen one brings the older reports of it.
+  const older = view.type === null && loaded >= REPORTS_AT_ONCE ? " There may be more. Choose a type to see older ones." : ""
+  return `Showing ${what}${view.type && view.type !== "sos" ? ` of type ${incidentTypeWord(view.type)}` : ""}.${older}`
 }
 
 export type NewStatus = UpdateIncidentBody["status"]

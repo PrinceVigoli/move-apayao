@@ -213,14 +213,19 @@ export function DriverApprovalDialog({
                 ? "Revoke driver access?"
                 : "Reject this application?"}
           </AlertDialogTitle>
-          <AlertDialogDescription>
-            {status === "approved"
-              ? `${name ?? "This applicant"} can then work as a driver. They must sign in again.`
-              : status === "revoked"
-                ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
-                : `${name ?? "This applicant"} will not become a driver.`}
+          {/* The papers too: a screen reader reads the description when the window opens. */}
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                {status === "approved"
+                  ? `${name ?? "This applicant"} can then work as a driver. They must sign in again.`
+                  : status === "revoked"
+                    ? `${name ?? "This driver"} can't work as a driver any more and is signed out at once. You can't do this while the driver is on a trip, a walk-up trip or an e-jeep run.`
+                    : `${name ?? "This applicant"} will not become a driver.`}
+              </p>
+              {status === "approved" && shown?.papers && <Papers papers={shown.papers} />}
+            </div>
           </AlertDialogDescription>
-          {status === "approved" && shown?.papers && <Papers papers={shown.papers} />}
           {status && status !== "approved" && (
             <div className="space-y-2 pt-2">
               <Label htmlFor="review-reason">

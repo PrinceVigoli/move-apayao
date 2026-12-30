@@ -19,13 +19,12 @@ import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { navIcon } from "@/components/nav-icons"
 import { useAddressChoices } from "@/hooks/use-address-choices"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import { readAgain } from "@/lib/change-loaded"
 import { dateTime, day } from "@/lib/dates"
-import { loadState } from "@/lib/load-state"
 import { failedTitle, maybeSaved, requestErrorText } from "@/lib/request-error"
-import { serverNow } from "@/lib/sos-words"
-import { WAITS_POLL_MS, askWaitsAgain, useWaits } from "@/lib/waits-query"
+import { WAITS_POLL_MS, askWaitsAgain, useServerNow } from "@/lib/waits-query"
 import { deletionDaysLeft, deletionDeadline } from "@/lib/what-waits"
 
 /** What the address can say. "open" is what the menu counts: pending and reviewing, the oldest first. */
@@ -103,9 +102,14 @@ export default function AccountDeletion() {
     // As often as the number in the menu, so that both say the same.
     query: { queryKey: getListAccountDeletionRequestsQueryKey(params), refetchInterval: WAITS_POLL_MS },
   })
-  const waits = useWaits()
-  /** The server's clock: the one of the office computer can be wrong. */
-  const now = new Date(serverNow(waits.data && { serverTime: waits.data.checkedAt }, waits.dataUpdatedAt, Date.now()))
+  const requests = query.data?.requests ?? []
+  const state = useListState(query, {
+    part: "deletions",
+    // The number in the menu counts exactly what stands under "Open", when it fits on the first page.
+    counted: status === "open" && offset === 0 && requests.length < PAGE_SIZE ? requests.length : null,
+    shown: requests.length,
+  })
+  const now = useServerNow()
 
   const queryClient = useQueryClient()
   const mutation = useReviewAccountDeletionRequest({
@@ -164,8 +168,6 @@ export default function AccountDeletion() {
     )
   }
 
-  const requests = query.data?.requests ?? []
-  const state = loadState(query)
   const page = Math.floor(offset / PAGE_SIZE) + 1
   /** Right at the button that was pressed: the list is long, and no other person's button may be near. */
   const problemAt = (item: AccountDeletionAdminItem, action: Action) =>
@@ -253,7 +255,7 @@ export default function AccountDeletion() {
       >
         <div className="space-y-4">
           {isElsewhere && <ErrorState compact title={problem.title} message={whereToLook(problem)} />}
-          <NotUpToDate query={query} />
+          {state !== "failed" && <NotUpToDate query={query} />}
           {state === "loading" ? (
             <LoadingState label="Loading account deletion requests" rows={3} />
           ) : state === "failed" ? (

@@ -3,9 +3,10 @@ import { run, tab } from "../test-support/mount"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test, { type TestContext } from "node:test"
-import { createElement, type ReactNode } from "react"
+import { act, createElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { Router } from "wouter"
+import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getGetAdminWaitsQueryKey, getListActiveSosQueryKey, type AdminSos, type WaitsResponse } from "@workspace/api-client-react"
 import { menuNumbers } from "@/lib/what-waits"
@@ -104,8 +105,8 @@ const linesOf = (html: string) =>
 const numberOf = (line: Tag) => tagsIn(line).find(({ attributes }) => attributes.role === "img")
 const wordOf = (line: Tag) => wordsIn({ ...line, children: line.children.filter((child) => child !== numberOf(line)) })
 
-/** Runs the frame with its hooks: what it draws, and what it asks the server itself. */
-async function runShell(t: TestContext, user: Record<string, unknown>, path = "/office-phone") {
+/** The frame with its hooks, at an address that can change. */
+async function openShell(t: TestContext, user: Record<string, unknown>, path = "/office-phone") {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
   t.after(() => original && Object.defineProperty(globalThis, "localStorage", original))
   Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => JSON.stringify(user) }, configurable: true })
@@ -113,15 +114,29 @@ async function runShell(t: TestContext, user: Record<string, unknown>, path = "/
   const { Shell } = await import("./shell")
   const { AuthProvider } = await import("../lib/auth-context")
   const client = new QueryClient()
+  const { hook, searchHook, navigate } = memoryLocation({ path })
   const shell = await run(
     () => Shell({ children: "The page" }),
     (node) =>
-      createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, createElement(Router, { hook: () => [path, () => {}] }, node))),
+      createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, createElement(Router, { hook, searchHook }, node))),
   )
-  const parts = elementsIn(shell.tree())
+  return {
+    client,
+    parts: () => elementsIn(shell.tree()),
+    navigate: (to: string) => act(async () => navigate(to)),
+    end: async () => {
+      await shell.end()
+      client.clear()
+    },
+  }
+}
+
+/** What the frame draws at first, and what it asks the server itself. */
+async function runShell(...account: Parameters<typeof openShell>) {
+  const { client, parts: drawn, end } = await openShell(...account)
+  const parts = drawn()
   const asks = client.getQueryCache().getAll().filter(({ state }) => state.fetchStatus === "fetching").map(({ queryKey }) => queryKey[0])
-  await shell.end()
-  client.clear()
+  await end()
   return { parts, asks }
 }
 
@@ -148,6 +163,63 @@ test("nobody sees what the person before typed: pages and bar begin anew for ano
   const elsewhere = await keysFor(t, luna, "/drivers")
   assert.notEqual(elsewhere.page, first.page, "a page that was lost must not block the next one")
   assert.equal(elsewhere.bar, first.bar, "the bar must not forget for which SOS it has rung")
+})
+
+type Press = (event: object) => void
+
+test("the second half of a double click presses nothing on the list that has just come, and the menu and the SOS bar are not held", async (t) => {
+  const { SidebarBody } = await import("./shell")
+  const { SosBanner } = await import("./sos-banner")
+  const frame = await openShell(t, office, "/incidents")
+  t.after(frame.end)
+  const content = () => frame.parts().find((el) => el.props.onPointerDownCapture !== undefined)!
+  const inside = elementsIn(content()).map((el) => el.type)
+  assert.ok(!inside.includes(SidebarBody as never) && !inside.includes(SosBanner as never))
+  /** A press with the mouse, and whether it was stopped. */
+  const press = (clientX: number, clientY: number) => {
+    let stopped = 0
+    const stop = { preventDefault: () => void stopped++, stopPropagation() {} }
+    ;(content().props.onPointerDownCapture as Press)({ timeStamp: performance.now(), clientX, clientY, ...stop })
+    ;(content().props.onClickCapture as Press)({ detail: 1, ...stop })
+    return stopped > 0
+  }
+  assert.deepEqual([press(1270, 280), press(1270, 280)], [false, false], "nothing has changed")
+  // "Read" in the yellow box: the same page, only another list of it.
+  await frame.navigate("/incidents?status=open")
+  assert.deepEqual([press(1272, 281), press(700, 500)], [true, false])
+  await frame.navigate("/drivers?tab=applications")
+  assert.equal(press(702, 498), true)
+})
+
+test("a press in the menu starts at the top, also when the page is open already with another list of it", async (t) => {
+  const { SidebarBody } = await import("./shell")
+  const tops: unknown[] = []
+  Object.assign(tab, { scrollTo: (...to: unknown[]) => void tops.push(to) })
+  t.after(() => Object.assign(tab, { scrollTo: undefined }))
+  const frame = await openShell(t, office, "/incidents?status=open")
+  t.after(frame.end)
+  const menus = frame.parts().filter((el) => el.type === SidebarBody)
+  assert.equal(menus.length, 2, "beside the page, and in the drawer of a phone")
+  tops.length = 0
+  for (const { props } of menus) await act(async () => (props.onNavigate as () => void)())
+  assert.deepEqual(tops, [[0, 0], [0, 0]])
+  // A filter of the page itself does not jump.
+  await frame.navigate("/incidents?status=resolved")
+  assert.equal(tops.length, 2)
+})
+
+test("the menu of a phone is closed without a choice: the keyboard is on its button again", async (t) => {
+  const { SheetContent } = await import("./ui/sheet")
+  const frame = await openShell(t, office)
+  t.after(frame.end)
+  let focused = 0
+  const button = Object.assign(new HTMLElement(), { isConnected: true, focus: () => void focused++ })
+  const opens = frame.parts().find((el) => el.props["aria-label"] === "Open menu")!
+  await act(async () => (opens.props.onClick as Press)({ currentTarget: button }))
+  let isHeld = false
+  const drawer = frame.parts().find((el) => el.type === SheetContent)!
+  ;(drawer.props.onCloseAutoFocus as Press)({ preventDefault: () => (isHeld = true) })
+  assert.deepEqual([isHeld, focused], [true, 1])
 })
 
 test("signing out leaves the page too: the button is marked, so that typed words are asked about", async (t) => {

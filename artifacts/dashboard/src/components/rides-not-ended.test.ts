@@ -54,11 +54,12 @@ const GONE = "The driver can't see this trip in the app any more. The technical 
 
 /** The card in front of a server that sends this; null: no answer comes. `computer` is the clock of the office computer. */
 async function open(t: TestContext, answer: Partial<StuckWorkResponse> | null, computer = NOW) {
-  const server = { answer, asked: 0 }
+  const server = { answer, asked: 0, reading: () => Promise.resolve() }
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: computer })
   t.mock.method(globalThis, "fetch", async (url: string) => {
     assert.equal(url, "/api/admin/trips/stuck")
     server.asked++
+    await server.reading()
     if (!server.answer) throw new TypeError("Failed to fetch")
     return Response.json({ trips: [], walkUps: [], ejeepRuns: [], stuckAfterMinutes: 180, ...server.answer })
   })
@@ -95,6 +96,14 @@ async function open(t: TestContext, answer: Partial<StuckWorkResponse> | null, c
     links: () =>
       [...html().matchAll(/<a [^>]*>/g)].map(([a]) => [/aria-label="(.*?)"/.exec(a)?.[1], /href="(.*?)"/.exec(a)?.[1]]),
     seconds: (count: number) => happens(() => t.mock.timers.tick(count * 1000)),
+    happens,
+    /** The number in the menu, read a moment after the list. */
+    menuSays: (count: number) =>
+      happens(() => {
+        const answer = { checkedAt: new Date(NOW).toISOString(), rides: { count, oldestAt: null, oldest: null } }
+        client.setQueryData(WAITS_QUERY.queryKey, answer, { updatedAt: Date.now() + 1000 })
+      }),
+    numberIsAskedAgain: () => client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated,
     press: (words: string) => {
       const parts = elementsIn(card.tree()).flatMap((el) => [el, ...elementsIn(el.props.actions as ReactNode)])
       return happens(
@@ -189,6 +198,28 @@ test("the office calls the driver, and half a minute after the driver has ended 
   assert.doesNotMatch(card.text(), /Trip #409/)
   assert.match(card.text(), /\|A ride from the road\|/)
   assert.equal(card.server.asked, 2)
+})
+
+test("the menu knows first that a ride has not ended: the list is read again at once, and until then it does not say that all have", async (t) => {
+  const card = await open(t, {})
+  card.server.answer = { ejeepRuns: [ejeep()] }
+  let read = () => {}
+  card.server.reading = () => new Promise((resolve) => (read = resolve))
+  await card.menuSays(1)
+  assert.equal(card.text(), "|Rides that have not ended|Show all rides|Loading the rides that have not ended…|")
+  await card.happens(() => read())
+  assert.match(card.text(), /\|E-jeep trip #12\|/)
+  assert.equal(card.server.asked, 2)
+})
+
+test("the list knows first that the ride has ended: the number in the menu is asked for at once", async (t) => {
+  const card = await open(t, { trips: [trip()] })
+  await card.menuSays(1)
+  assert.equal(card.numberIsAskedAgain(), false)
+  card.server.answer = {}
+  await card.seconds(30)
+  assert.ok(card.text().includes(NOBODY), card.text())
+  assert.equal(card.numberIsAskedAgain(), true)
 })
 
 test("no answer: the page does not call that empty, and has the rides by itself when the server is back", async (t) => {

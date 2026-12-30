@@ -400,7 +400,7 @@ export function toDoList(input: WhatWaits): ToDo {
     href: "/trackers",
     detail: oldest(
       trackers,
-      (at) => `A tracker in a vehicle has been silent or without power since ${sinceWords(at, now)}.`,
+      (at) => `A tracker in a vehicle is silent or has no power. The alert is from ${fromWords(at, now)}.`,
       (at) => `The oldest is from ${fromWords(at, now)}.`,
     ),
   }))

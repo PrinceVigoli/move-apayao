@@ -171,8 +171,10 @@ export function ToDoCard() {
   })
   // There is an answer from before, and the newest try got none. An answer can be old without that.
   const newestTryFailed = loadState(waits) === "old"
-  // An old answer in which nothing waited is no news, and an empty card would look like "nothing".
-  const checking = state === "loading" || (state === "old" && !newestTryFailed && lines.length === 0)
+  // An old answer in which nothing waited is no news, and an empty card would look like
+  // "nothing". The lines about SOS are no part of it: they come from their own list.
+  const onlySos = lines.every((line) => ("ask" in line ? line.ask === "sos" : ["sos", "sosTaken"].includes(line.kind)))
+  const checking = state === "loading" || (state === "old" && !newestTryFailed && onlySos)
   const checkingSos = sos.state === "loading"
   const readAt = [sos.query.dataUpdatedAt, waits.dataUpdatedAt].filter((at) => at > 0)
 

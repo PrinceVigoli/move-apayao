@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useLocation, Link as WouterLink } from "wouter"
+import { useLocation, useSearch, Link as WouterLink } from "wouter"
 import {
   LogOut,
   MapPinned,
@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
 import { useMenuPaths } from "@/hooks/use-menu-paths"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 import { isProvincialAdmin, roleLabel } from "@/lib/admin-access"
 import { canSeeSos, SOS_LIST_PATH } from "@/lib/sos"
 import { doubleClickGuard } from "@/lib/double-click"
@@ -285,11 +286,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [])
 
   // A new page starts at the top (the content area scrolls, not the window, on desktop).
-  React.useEffect(() => {
+  const toTheTop = () => {
     scrollRef.current?.scrollTo({ top: 0 })
     if (typeof window.scrollTo === "function") window.scrollTo(0, 0)
     setMobileOpen(false)
-  }, [location])
+  }
+  React.useEffect(toTheTop, [location])
+
+  // "Check" and "Read" lead to another page, or to another list of the same one,
+  // with other buttons under the pointer. The menu is not in it, nor the SOS bar.
+  const [guard] = React.useState(doubleClickGuard)
+  const address = `${location}?${useSearch()}`
+  const shownAddress = React.useRef(address)
+  React.useLayoutEffect(() => {
+    if (shownAddress.current === address) return
+    shownAddress.current = address
+    guard.switched()
+  }, [address, guard])
+
+  const menuFocus = useReturnFocus()
 
   useWaitsFeed(isProvincialAdmin(user?.role) || isMunicipal, location)
   const { data: waits } = useWaits()
@@ -327,7 +342,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setMobileOpen(true)}
+            onClick={(event) => {
+              menuFocus.remember(event.currentTarget)
+              setMobileOpen(true)
+            }}
             aria-label="Open menu"
             aria-expanded={mobileOpen}
             className="h-11 w-11 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring"
@@ -342,6 +360,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <SheetContent
           side="left"
           aria-describedby={undefined}
+          onCloseAutoFocus={menuFocus.onCloseAutoFocus}
           className="flex w-72 flex-col gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground md:hidden [&>button]:right-2 [&>button]:top-2 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center [&>button]:text-sidebar-foreground"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
@@ -351,7 +370,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             collapsed={false}
             numbers={numbers}
             envLabel={envLabel}
-            onNavigate={() => setMobileOpen(false)}
+            onNavigate={toTheTop}
           />
         </SheetContent>
       </Sheet>
@@ -369,6 +388,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           collapsed={collapsed}
           numbers={numbers}
           envLabel={envLabel}
+          // Also when the page is open already, with another list of it on the screen.
+          onNavigate={toTheTop}
           onToggleCollapsed={toggleCollapsed}
         />
       </aside>
@@ -387,7 +408,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         )}
-        <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col md:overflow-y-auto">
+        <div
+          ref={scrollRef}
+          onPointerDownCapture={guard.onPointerDownCapture}
+          onClickCapture={guard.onClickCapture}
+          className="relative flex min-h-0 flex-1 flex-col md:overflow-y-auto"
+        >
           <div
             className={cn(
               "mx-auto flex w-full flex-1 flex-col p-4 md:p-6 lg:p-8",

@@ -10,6 +10,7 @@ import { getAdminWaits, getGetAdminWaitsQueryKey, useGetAdminWaits } from "@work
 import { askTwice } from "./ask-twice"
 import { readAgain } from "./change-loaded"
 import { loadState, type LoadLike, type LoadState } from "./load-state"
+import { serverNow } from "./sos-words"
 
 export const WAITS_POLL_MS = 60_000
 
@@ -17,7 +18,7 @@ export const WAITS_POLL_MS = 60_000
 const FRESH_MS = 10_000
 
 /** Three questions that nobody asked: the tab was hidden or the computer slept. */
-const OLD_MS = 180_000
+export const OLD_MS = 180_000
 
 /** A question that hangs is given up, so that the page can say that the numbers are old. */
 const ANSWER_LIMIT_MS = 15_000
@@ -52,6 +53,12 @@ export function useWaitsFeed(enabled: boolean, page: string): void {
 /** For everybody else: reads the last answer and never asks. */
 export function useWaits() {
   return useGetAdminWaits({ query: { ...WAITS_QUERY, enabled: false } })
+}
+
+/** The server's clock now: the one of the office computer can be wrong. Until the first answer there is only that one. */
+export function useServerNow(): Date {
+  const { data, dataUpdatedAt } = useWaits()
+  return new Date(serverNow(data && { serverTime: data.checkedAt }, dataUpdatedAt, Date.now()))
 }
 
 /**

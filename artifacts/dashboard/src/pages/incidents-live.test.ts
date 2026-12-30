@@ -7,6 +7,7 @@ import { Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ReportControl, ReportQuestionView, type ReportControlProps, type ReportQuestionViewProps } from "../components/incident-status"
+import { TableSkeletonRows } from "../components/query-state"
 import { Select } from "../components/ui/select"
 import { WAITS_QUERY } from "../lib/waits-query"
 
@@ -27,7 +28,7 @@ async function open(t: TestContext, address: string, reports: Row[], user: objec
     return Response.json({ report: reports.find((report) => report.id === id) })
   }
   /** A test can put something else in the place of these: what the server does with a change, and before it reads a list. */
-  const server = { change: async (id: number, status: string): Promise<Response> => save(id, status), save, reading: () => Promise.resolve() }
+  const server = { change: async (id: number, status: string): Promise<Response> => save(id, status), save, reading: () => Promise.resolve(), add: (report: Row) => void (reports = [report, ...reports]) }
   t.mock.method(globalThis, "fetch", async (address: string, init: RequestInit = {}) => {
     if (address.includes("/auth/refresh")) return Response.json({ accessToken: "token", expiresIn: 900 })
     if (address.includes("/auth/")) return Response.json({ user: account })
@@ -73,6 +74,10 @@ async function open(t: TestContext, address: string, reports: Row[], user: objec
     focused,
     client,
     address: () => location.history.at(-1),
+    /** The number in the menu, read a moment after the list. */
+    menuSays: (count: number) =>
+      doing(() => client.setQueryData(WAITS_QUERY.queryKey, { checkedAt: "2026-12-28T10:06:00.000Z", reports: { count, oldestAt: null } }, { updatedAt: Date.now() + 1000 })),
+    isLoading: () => parts().some((el) => el.type === TableSkeletonRows),
     message: messages.tree,
     words: () => parts().flatMap((el) => [el.props.title, el.props.description]).filter((text) => typeof text === "string"),
     rows: () => parts().filter((el) => el.type === ReportControl).map((el) => (el.props as unknown as ReportControlProps).report.id),
@@ -122,6 +127,32 @@ test("a report that somebody starts with leaves the open ones; a message says wh
   await page.press("Show all reports")
   assert.deepEqual([page.address(), page.rows()], ["/incidents", [30, 29]])
   assert.equal(page.focused.length, 2, "the pressed button is gone")
+})
+
+test("the menu knows of a new report first: the page reads again at once, and until then it does not say that there are none", async (t) => {
+  for (const address of ["/incidents?status=open", "/incidents"]) {
+    // The SOS is no part of this number, and an older server sends it all the same.
+    const page = await open(t, address, [row(31, { type: "sos" })])
+    const says = () => page.words().filter((words) => /^No (open )?reports/.test(String(words))).length
+    assert.deepEqual([says(), page.isLoading()], [1, false], address)
+    let read = () => {}
+    page.server.reading = () => new Promise((resolve) => (read = resolve))
+    await page.menuSays(1)
+    assert.deepEqual([says(), page.isLoading()], [0, true], address)
+    page.server.add(row(32))
+    await page.doing(() => read())
+    assert.deepEqual([page.rows(), page.isLoading()], [[32], false], address)
+  }
+})
+
+test("a list that does not hold every open report is not compared with the number in the menu", async (t) => {
+  const floods = Array.from({ length: 100 }, (_, i) => row(200 - i, { type: "flood" }))
+  for (const [address, reports] of [["/incidents?status=resolved", []], ["/incidents?type=flood", []], ["/incidents?status=open", floods]] as const) {
+    const page = await open(t, address, [...reports])
+    await page.menuSays(143)
+    assert.equal(page.asked.length, 1, address)
+    assert.equal(page.client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated, false, address)
+  }
 })
 
 test("where the changed report stays in the list, nobody is sent away from it", async (t) => {

@@ -1,11 +1,10 @@
 import { Clock, Route } from "lucide-react"
 import { Link } from "wouter"
 import { getListStuckTripsQueryKey, useListStuckTrips, type StuckWorkResponse } from "@workspace/api-client-react"
+import { useListState } from "@/hooks/use-list-state"
 import { day } from "@/lib/dates"
-import { loadState } from "@/lib/load-state"
-import { serverNow } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
-import { useWaits } from "@/lib/waits-query"
+import { useServerNow } from "@/lib/waits-query"
 import { rideName, rideState, type RideKind } from "@/lib/what-waits"
 import { EmptyState, ErrorState, LoadingState, NotUpToDate } from "./query-state"
 import { SectionCard } from "./section-card"
@@ -84,14 +83,16 @@ function RideLine({ ride, now }: { ride: Ride; now: Date }) {
  */
 export function RidesNotEnded({ onShowAll }: { onShowAll: () => void }) {
   const query = useListStuckTrips({ query: { queryKey: getListStuckTripsQueryKey(), refetchInterval: POLL_MS } })
-  const waits = useWaits()
-  /** The server's clock: the one of the office computer can be wrong. */
-  const now = new Date(serverNow(waits.data && { serverTime: waits.data.checkedAt }, waits.dataUpdatedAt, Date.now()))
+  const now = useServerNow()
 
-  const state = loadState(query)
   const rides = query.data ? ridesIn(query.data) : []
   /** An older server knows only the other two kinds. */
   const ejeepNotChecked = query.data !== undefined && query.data.ejeepRuns === undefined
+  const state = useListState(query, {
+    part: "rides",
+    counted: ejeepNotChecked ? null : rides.length,
+    shown: rides.length,
+  })
 
   return (
     <SectionCard
@@ -118,7 +119,7 @@ export function RidesNotEnded({ onShowAll }: { onShowAll: () => void }) {
         )
       }
     >
-      <NotUpToDate query={query} className="m-4" />
+      {state !== "failed" && <NotUpToDate query={query} className="m-4" />}
       {ejeepNotChecked && (
         <ErrorState
           compact

@@ -29,7 +29,8 @@ async function incidentsPage(t: TestContext, prepare: (client: QueryClient) => v
   })
   const { default: Incidents } = await import("./incidents")
   const { AuthProvider } = await import("../lib/auth-context")
-  const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+  // What is put in here counts as read just now.
+  const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false, staleTime: Infinity } } })
   prepare(client)
   const html = renderToStaticMarkup(
     createElement(QueryClientProvider, { client }, createElement(AuthProvider, null, createElement(Router, { ssrPath: "/incidents", ssrSearch }, createElement(Incidents)))),

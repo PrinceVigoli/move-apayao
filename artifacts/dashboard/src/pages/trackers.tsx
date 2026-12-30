@@ -13,6 +13,7 @@ import {
   type Tracker,
   type TrackerAlert,
 } from "@workspace/api-client-react"
+import { useListState } from "@/hooks/use-list-state"
 import { useToast } from "@/hooks/use-toast"
 import {
   ALERT_KIND_LABEL,
@@ -95,7 +96,11 @@ export default function Trackers() {
   const trackers = trackersQuery.data?.trackers ?? []
   const alerts = alertsQuery.data?.alerts ?? []
   const trackersState = loadState(trackersQuery)
-  const alertsState = loadState(alertsQuery)
+  const alertsState = useListState(alertsQuery, {
+    part: "trackers",
+    counted: alertsQuery.data?.unacknowledgedOpenCount ?? null,
+    shown: alerts.length,
+  })
   const now = Date.now()
 
   const refreshAll = () => {
@@ -195,11 +200,11 @@ export default function Trackers() {
     )
   }
 
-  const sortedAlerts = [...alerts].sort((a, b) => {
-    const aOpen = a.endedAt === null ? 0 : 1
-    const bOpen = b.endedAt === null ? 0 : 1
-    return aOpen - bOpen || Date.parse(b.startedAt) - Date.parse(a.startedAt)
-  })
+  /** First what nobody has acknowledged, then what somebody takes care of, then what is over. */
+  const rank = ({ endedAt, acknowledgedAt }: TrackerAlert) => (endedAt !== null ? 2 : acknowledgedAt ? 1 : 0)
+  const sortedAlerts = [...alerts].sort(
+    (a, b) => rank(a) - rank(b) || Date.parse(b.startedAt) - Date.parse(a.startedAt),
+  )
 
   const openUnacknowledged = alerts.filter((alert) => alert.endedAt === null && !alert.acknowledgedAt).length
 
@@ -239,7 +244,7 @@ export default function Trackers() {
           </label>
         }
       >
-        <NotUpToDate query={alertsQuery} className="m-4" />
+        {alertsState !== "failed" && <NotUpToDate query={alertsQuery} className="m-4" />}
         <Table className="min-w-[680px]">
           <TableHeader className="bg-surface-sunken">
             <TableRow className="hover:bg-transparent">

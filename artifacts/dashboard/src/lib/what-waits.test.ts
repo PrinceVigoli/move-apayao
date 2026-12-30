@@ -273,7 +273,7 @@ test("new drivers and trackers", () => {
   )
   assert.equal(
     only({ trackers: { count: 1, oldestAt: "2026-12-28T01:07:00Z" } }),
-    "yellow | 1 tracker alert waits | A tracker in a vehicle has been silent or without power since 9:07 AM. | Look /trackers",
+    "yellow | 1 tracker alert waits | A tracker in a vehicle is silent or has no power. The alert is from today, 9:07 AM. | Look /trackers",
   )
   assert.equal(
     only({ trackers: { count: 2, ...since } }),

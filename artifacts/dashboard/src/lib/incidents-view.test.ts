@@ -106,7 +106,15 @@ test("with a status chosen the line only counts, for one, for several and for mo
 test("the line under the list says how many there are, and when there can be more", () => {
   assert.equal(showingText(1, 1, province), "Showing 1 report.")
   assert.equal(showingText(3, 3, incidentsViewFor("admin", "fleet_issue")), "Showing 3 reports of type vehicle problem.")
-  assert.equal(showingText(100, 100, province), "Showing the latest 100 reports.")
+  assert.equal(
+    showingText(100, 100, province),
+    "Showing the latest 100 reports. There may be more. Choose a type to see older ones.",
+  )
+  assert.equal(
+    showingText(100, 100, incidentsViewFor("admin", "flood")),
+    "Showing the latest 100 reports of type flood.",
+    "a type is chosen already",
+  )
   // The status that a town chooses is looked for on the page only.
   assert.deepEqual([showingText(3, 40, town), showingText(3, 100, town)], ["Showing 3 SOS.", "Showing 3 of the latest 100 SOS."])
   assert.equal(showingText(0, 100, town), null)

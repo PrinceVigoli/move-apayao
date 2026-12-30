@@ -6,7 +6,7 @@ import { act, createElement, type ReactNode } from "react"
 import { Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { EmptyState, ErrorState } from "../components/query-state"
+import { EmptyState, ErrorState, LoadingState } from "../components/query-state"
 import { useToast } from "../hooks/use-toast"
 import { WAITS_POLL_MS, WAITS_QUERY } from "../lib/waits-query"
 
@@ -20,13 +20,14 @@ async function openPage(t: TestContext, address = "/account-deletion") {
   const complete = (row: (typeof rows)[number]) => Object.assign(row, { status: "completed", name: null, email: null })
   const sent: unknown[] = []
   const asked: string[] = []
-  const server = { losesAnswers: false, isAway: false, refuses: false, isOlder: false, thinks: null as Promise<void> | null }
+  const server = { losesAnswers: false, isAway: false, refuses: false, isOlder: false, thinks: null as Promise<void> | null, reading: null as Promise<void> | null }
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
     if (server.isAway) throw new TypeError("Failed to fetch")
     const at = new URL(url, "https://x")
     if (init.method !== "PATCH") {
       const [offset, status] = [Number(at.searchParams.get("offset")), at.searchParams.get("status")]
       asked.push(`${status} ${offset}`)
+      await server.reading
       if (server.isOlder && status === "open") return Response.json({ error: "Invalid status" }, { status: 400 })
       return Response.json({ requests: rows.filter((row) => (status === "open" ? row.status !== "completed" : row.status === status)).slice(offset, offset + 50), limit: 50, offset })
     }
@@ -78,6 +79,7 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     sent,
     asked,
     client,
+    settle,
     navigate: (to: string) => happens(() => location.navigate(to)),
     server,
     rows,
@@ -99,6 +101,10 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     aMinutePasses: () => happens(() => t.mock.timers.tick(WAITS_POLL_MS)),
     /** The newest answer about what waits says that it is this time on the server. */
     serverSays: (checkedAt: string) => happens(() => void client.setQueryData(WAITS_QUERY.queryKey, { checkedAt })),
+    /** The number in the menu, read a moment after the list. */
+    menuSays: (count: number) =>
+      happens(() => void client.setQueryData(WAITS_QUERY.queryKey, { checkedAt: "2026-12-28T02:01:00.000Z", deletions: { count, oldestAt: null } }, { updatedAt: Date.now() + 1000 })),
+    isLoading: () => all().some((el) => el.type === LoadingState),
     /** Presses the last button for one person. The server answers when the returned function is called. */
     erase: async (name: string) => {
       const answer = hold()
@@ -297,6 +303,27 @@ test("a request that comes in while the page is open shows up by itself, when th
   page.rows.push({ ...page.rows[1]!, reference: "r3", name: "Liza Bangayan" })
   await page.aMinutePasses()
   assert.deepEqual([page.names(), page.reason()], [["Rosa Cruz", "Joel Malana", "Liza Bangayan"], "The tax law asks for the ride receipts."])
+})
+
+test("the menu knows of a new request first: the page reads again at once, and until then it does not say that nothing is open", async (t) => {
+  const page = await openPage(t)
+  const [rosa] = page.rows.splice(0)
+  await page.readAgain()
+  assert.equal(page.empty(), "No open requests. New requests from the apps and the website appear here.")
+  page.rows.push(rosa!)
+  let read = () => {}
+  page.server.reading = new Promise((resolve) => (read = resolve))
+  await page.menuSays(1)
+  assert.deepEqual([page.empty(), page.isLoading()], [undefined, true])
+  read()
+  await page.settle()
+  assert.deepEqual([page.names(), page.isLoading()], [["Rosa Cruz"], false])
+
+  // Here the number would count something else.
+  await page.look("reviewing")
+  const before = page.asked.length
+  await page.menuSays(5)
+  assert.deepEqual([page.asked.length, page.empty()], [before, "No requests are being reviewed."])
 })
 
 test("the last day is a day in Manila on the server's clock, whatever the clock of this computer says", async (t) => {
