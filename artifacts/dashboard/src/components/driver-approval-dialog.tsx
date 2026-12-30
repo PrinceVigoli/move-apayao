@@ -58,10 +58,11 @@ export interface ApprovalRequest {
 export function Papers({ papers }: { papers: DriverPapers }) {
   const { vehicleColor, vehicleType, capacity, plateNumber, licenseNumber, phone, municipality } = papers
   const vehicle = [vehicleColor, vehicleType].filter(Boolean).join(" ")
+  const kind = vehicle.charAt(0).toUpperCase() + vehicle.slice(1)
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-surface-sunken p-3 text-left text-sm">
       {[
-        ["Vehicle", `${vehicle}, ${capacity} ${capacity === 1 ? "seat" : "seats"}`],
+        ["Vehicle", `${kind}, ${capacity} ${capacity === 1 ? "seat" : "seats"}`],
         ["Plate number", plateNumber],
         ["Licence number", licenseNumber],
         ["Phone", phone],
@@ -69,7 +70,7 @@ export function Papers({ papers }: { papers: DriverPapers }) {
       ].map(([label, value]) => (
         <Fragment key={label}>
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className={cn("min-w-0 break-words font-medium first-letter:uppercase", !value && "text-destructive-strong")}>
+          <dd className={cn("min-w-0 break-words font-medium", !value && "text-destructive-strong")}>
             {value || "Not provided"}
           </dd>
         </Fragment>
@@ -81,14 +82,14 @@ export function Papers({ papers }: { papers: DriverPapers }) {
 /** What the office reads instead of "Pending review": it is the one that has to decide. */
 export const WAITING_FOR_YES = "Waiting for your yes"
 
-/** Where a driver stands with this decision, on the page Drivers and on the driver's own page. */
+/** Where a driver stands with this decision, in the list of new drivers and on the driver's own page. */
 export function ApprovalBadge({ status }: { status: ApprovalTarget["approvalStatus"] }) {
   return <StatusBadge domain="application" status={status} label={status === "pending" ? WAITING_FOR_YES : undefined} />
 }
 
 /**
  * The confirm step for approve, reject, revoke and restore (Part 14). Used by
- * the Drivers page and the driver detail page, for both admin roles.
+ * the tab New drivers and the driver's own page, for both admin roles.
  *
  * - Single-flight: the confirm button sends at most one request; a second
  *   click while it runs is ignored, and the dialog stays open (and can't be

@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the Driver wellness page, the superadmin switch and the
- * Users page "Wellness access" toggle (Part 13, Task 32).
+ * "Wellness access" toggle of the tab All accounts (Part 13, Task 32).
  *
  * This is health data, so the page only shows neutral numbers: no alerts, no
  * verdict words, no red/amber/green. Times are Manila, never the browser's

@@ -18,7 +18,7 @@ import { givesUp, maybeSaved } from "@/lib/request-error"
 import { accessConfirmCopy, mutationErrorMessage } from "@/lib/wellness"
 
 /**
- * The Users page "Wellness access" cell (superadmin viewers only). An admin
+ * The "Wellness access" cell of the tab All accounts (superadmin viewers only). An admin
  * gets a switch behind a confirm step, one request at a time; a superadmin
  * always has access, so it is shown, not switchable; every other role has
  * none and the server refuses it.

@@ -95,7 +95,7 @@ export const STATUS_DISPLAY = {
     approved: { label: "Approved", tone: "success" },
     rejected: { label: "Rejected", tone: "danger" },
   },
-  /** Staff roles on the Users page. */
+  /** Staff roles on the tab All accounts. */
   role: {
     superadmin: { label: "Superadmin", tone: "brand" },
     admin: { label: "Admin", tone: "info" },

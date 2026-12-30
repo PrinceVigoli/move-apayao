@@ -149,7 +149,7 @@ test("before somebody says yes the window shows the papers, and names what is mi
   const yes: Decision = { approval: ["pending", "approved"], button: "Approve driver", papers: PAPERS }
   assert.equal(
     await shown(yes),
-    "Vehicle | green C-trike, 3 seats | Plate number | CT-131 | Licence number | B02-26-00131 | Phone | 0917 000 1131 | Municipality | Flora",
+    "Vehicle | Green C-trike, 3 seats | Plate number | CT-131 | Licence number | B02-26-00131 | Phone | 0917 000 1131 | Municipality | Flora",
   )
   assert.equal(
     await shown({
