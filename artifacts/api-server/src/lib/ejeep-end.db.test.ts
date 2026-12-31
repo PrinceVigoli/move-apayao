@@ -152,7 +152,7 @@ test("a trip that nobody ended for hours: it ended when it should have, or at it
     await aged(busy, 300);
     await hop(busy, "on");
     await t.db.execute(t.sql`update fixed_loop_taps set created_at = ${minutesAgo(200)} where run_id = ${busy} and created_at > now() - interval '1 minute'`);
-    await t.db.execute(t.sql`update fixed_loop_reservations set boarded_at = ${minutesAgo(200)} where run_id = ${busy} and boarded_at > now() - interval '1 minute'`);
+    await t.db.execute(t.sql`update fixed_loop_reservations set boarded_at = ${minutesAgo(220)} where run_id = ${busy} and boarded_at > now() - interval '1 minute'`);
     ok(await control(busy, "finish", { confirmAlighted: true }));
     assert.equal(await endOf(busy), 200, "also when the driver ends it");
 
@@ -163,6 +163,15 @@ test("a trip that nobody ended for hours: it ended when it should have, or at it
     await t.db.execute(t.sql`update audit_logs set created_at = ${minutesAgo(180)} where action = 'fixed_loop.stop_confirmed' and metadata->>'runId' = ${String(stops)}`);
     ok(await end(stops, "arrived"));
     assert.equal(await endOf(stops), 180);
+
+    // So is somebody who got on: the office's own list has no tap.
+    const rode = await t.trip({ status: "on_route", departsInMin: 0 });
+    const last = await book(rode, await t.passenger());
+    await board(last);
+    await aged(rode, 300);
+    await t.db.execute(t.sql`update fixed_loop_reservations set boarded_at = ${minutesAgo(190)} where id = ${last}`);
+    ok(await end(rode, "arrived"));
+    assert.equal(await endOf(rode), 190);
 
     // Less than two hours: a slow trip, not a forgotten one.
     const slow = await t.trip({ status: "on_route", departsInMin: 0 });
@@ -215,7 +224,9 @@ test("the driver's own buttons: a trip that somebody rode was not cancelled, it 
     assert.equal(ok(await control(await t.trip({ status: "on_route", current: 1, departsInMin: -12 }), "cancel")).run.status, "completed");
     // Started by mistake: nobody rode, it stands at the first stop. That is a cancelled trip.
     const mistake = await t.trip({ status: "on_route", departsInMin: -13 });
+    await t.db.execute(t.sql`update loop_vehicles set status = 'on_route' where id = ${t.vehicleId}`);
     assert.equal(ok(await control(mistake, "cancel")).run.status, "cancelled");
+    assert.equal((await t.rows(t.sql`select status from loop_vehicles where id = ${t.vehicleId}`))[0].status, "idle", "the e-jeep is free again");
     assert.deepEqual([(await t.run(mistake)).cancelled_by, (await audits(mistake, ENDS)).length], ["driver", 1]);
     // A trip that arrived stays what it is.
     const done = await t.trip({ status: "on_route", departsInMin: -14 });
