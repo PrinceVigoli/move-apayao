@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { FIXED_LOOP_CANCEL_REASONS } from "@workspace/db/schema";
 import { cancelRuns, endRun, restoreRuns } from "../lib/ejeep-cancel";
+import { ejeepDay } from "../lib/ejeep-day";
 import { changeEjeepDriver, otherEjeepDrivers } from "../lib/ejeep-driver";
 import { switchEjeep } from "../lib/ejeep-switch";
 import { FixedLoopError } from "../lib/fixed-loop";
@@ -30,6 +31,10 @@ function bodyOf<T extends z.ZodTypeAny>(schema: T, body: unknown): z.output<T> {
   if (!parsed.success) throw new FixedLoopError(400, parsed.error.issues[0]?.message ?? "Invalid request.");
   return parsed.data;
 }
+
+router.get("/admin/fixed-loop/day", ...admin, safe(async (req, res) => {
+  res.json(await ejeepDay(typeof req.query.date === "string" ? req.query.date : undefined));
+}));
 
 router.get("/admin/fixed-loop/drivers", ...admin, safe(async (_req, res) => {
   res.json({ items: await otherEjeepDrivers() });

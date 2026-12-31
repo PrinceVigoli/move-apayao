@@ -5236,7 +5236,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
+          description: Access denied, or for a driver a trip that is over and was before yesterday (RUN_TOO_OLD) or that another driver had (NOT_YOUR_TRIP)
         '409':
           description: Availability or run state changed
   /fixed-loop/reservations/{id}/receipt:
@@ -5946,7 +5946,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
+          description: Access denied, or for a driver a trip that is over and was before yesterday (RUN_TOO_OLD) or that another driver had (NOT_YOUR_TRIP)
         '409':
           description: Availability or run state changed
   /fixed-loop/runs/{id}/walk-ins:

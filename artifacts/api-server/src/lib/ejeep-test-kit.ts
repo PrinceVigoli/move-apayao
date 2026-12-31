@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import {
+  CancelEjeepRunsResponse, ChangeEjeepDriverResponse, EndEjeepRunResponse, GetAdminWaitsResponse, GetEjeepDayResponse, ListEjeepDriversResponse,
+  RestoreEjeepRunsResponse, SwitchEjeepResponse,
+} from "@workspace/api-zod";
 import type { SQL } from "drizzle-orm";
+import { fitsContract } from "./fixtures/fits-contract";
 import { savedLoop, type Place, type StopKey } from "./fixtures/saved-loop";
 
 /**
@@ -21,6 +26,18 @@ export const ejeepTestSkip = !process.env.TEST_DATABASE_URL
  * same address they would use up each other's requests.
  */
 export const callerAddress = { "x-forwarded-for": `10.${[1, 2, 3].map(() => Math.floor(Math.random() * 256)).join(".")}` };
+
+/** What the office gets: every such answer in a test has to fit the contract. */
+const OFFICE_ANSWERS: Record<string, { parse(answer: unknown): unknown }> = {
+  "GET /admin/fixed-loop/day": GetEjeepDayResponse,
+  "GET /admin/fixed-loop/drivers": ListEjeepDriversResponse,
+  "PUT /admin/fixed-loop/driver": ChangeEjeepDriverResponse,
+  "PUT /admin/fixed-loop/enabled": SwitchEjeepResponse,
+  "POST /admin/fixed-loop/cancel": CancelEjeepRunsResponse,
+  "POST /admin/fixed-loop/restore": RestoreEjeepRunsResponse,
+  "POST /admin/fixed-loop/runs/:id/end": EndEjeepRunResponse,
+  "GET /admin/waits": GetAdminWaitsResponse,
+};
 
 export type Account = { id: string; token: string };
 export type Answer = { status: number; json: any };
@@ -94,6 +111,8 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
     const text = await res.text();
     let json: any = null;
     try { json = JSON.parse(text); } catch { /* the plain-text rate limit answer */ }
+    const contract = OFFICE_ANSWERS[`${method} ${path.split("?")[0]!.replace(/\/\d+\//, "/:id/")}`];
+    if (contract && res.status === 200) fitsContract(contract, json, `${method} ${path}`);
     return { status: res.status, json };
   };
 
