@@ -441,28 +441,38 @@ test("a late trip came back and is cancelled once more: who read that it runs af
   });
 });
 
-test("too late to book: who had lost the ride before reads that it comes, and not that they must book", { skip }, async (ctx) => {
-  await withOffice(ctx, async (t, { cancel, restore, book, later, phones }) => {
-    const [ben, eva] = await t.passengers(2) as [Account, Account];
-    const phone = { ben: await phones.phoneOf(ben.id), eva: await phones.phoneOf(eva.id) };
-    const run = await t.trip({ departsInMin: 30 });
-    await book(run, ben);
-    await book(run, eva);
-    ok(await cancel([run]));
-    await later(run, 16);
-    ok(await restore([run]));
-    await phones.next(4);
-    // Eva books again, Ben does not.
-    await book(run, eva);
-    await t.db.execute(t.sql`update fixed_loop_runs set departure_at = now() - interval '25 minutes' where id = ${run}`);
-    ok(await cancel([run]));
-    await phones.next(2);
-    const { told } = ok(await restore([run]));
-    assert.deepEqual([told.people, told.told], [1, 1]);
-    const read = new Map((await phones.next(2)).map(({ to, title, body }) => [to, [title, String(body).split(". ").slice(1).join(". ")]]));
-    assert.deepEqual(read.get(phone.eva), ["E-jeep trip runs after all", "Your place is still yours."]);
-    assert.deepEqual(read.get(phone.ben), ["E-jeep trip runs again", "Your old ticket does not count. You can get on without a booking when there is space."]);
-    assert.equal((await t.book(ben, run)).json.code, "PICKUP_CLOSED", "it is true");
+test("too late to book: who had lost the ride before reads that it comes, and when it breaks down on the way", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { admin, cancel, restore, book, later, phones, control }) => {
+    for (const how of ["cannot_go_on", "arrived"]) {
+      const [ben, eva] = await t.passengers(2) as [Account, Account];
+      const phone = { ben: await phones.phoneOf(ben.id), eva: await phones.phoneOf(eva.id) };
+      const run = await t.trip({ departsInMin: 30 });
+      await book(run, ben);
+      await book(run, eva);
+      ok(await cancel([run]));
+      await later(run, 16);
+      ok(await restore([run]));
+      await phones.next(4);
+      // Eva books again, Ben does not.
+      await book(run, eva);
+      await t.db.execute(t.sql`update fixed_loop_runs set departure_at = now() - interval '25 minutes' where id = ${run}`);
+      ok(await cancel([run]));
+      await phones.next(2);
+      const { told } = ok(await restore([run]));
+      assert.deepEqual([told.people, told.told], [1, 1]);
+      const read = new Map((await phones.next(2)).map(({ to, title, body }) => [to, [title, String(body).split(". ").slice(1).join(". ")]]));
+      assert.deepEqual(read.get(phone.eva), ["E-jeep trip runs after all", "Your place is still yours."]);
+      assert.deepEqual(read.get(phone.ben), ["E-jeep trip runs again", "Your old ticket does not count. You can get on without a booking when there is space."]);
+      assert.equal((await t.book(ben, run)).json.code, "PICKUP_CLOSED", "it is true");
+
+      // So Ben waits at his stop as well. Only Eva lost a place.
+      await control(run, "start");
+      const end = ok(await t.call("POST", `/admin/fixed-loop/runs/${run}/end`, admin, { how, ...(how === "cannot_go_on" && { reason: "broken" }) }));
+      const isBroken = how === "cannot_go_on";
+      assert.deepEqual([end.told.people, end.told.told, end.told.toCall], isBroken ? [1, 1, []] : [0, 0, []]);
+      const heard = (await phones.next(isBroken ? 2 : 0)).map(({ to, title }) => [to, title]);
+      assert.deepEqual(heard.sort(), isBroken ? [phone.ben, phone.eva].map((to) => [to, "E-jeep trip can't go on"]).sort() : []);
+    }
   });
 });
 

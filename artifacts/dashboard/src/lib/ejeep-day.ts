@@ -86,6 +86,8 @@ function rodeWords({ carried, distanceKm, distanceSource }: EjeepDayRun): string
   return `${carried === 0 ? "Nobody" : people(carried)} rode, ${km.endsWith("km") ? km : `${km} km`}`
 }
 
+/** Nobody had ended the trip, so it could still be booked. */
+const bookedTooLate = (n: number) => `${people(n)} booked it after it had arrived.`
 const waitWords = (n: number) => `${n} ${n === 1 ? "waits" : "wait"} at a stop`
 const notMarked = (n: number) => `${n === 1 ? "was" : "were"} not marked as on board`
 
@@ -108,7 +110,7 @@ export function tripLine(run: EjeepDayRun, now: Date): string {
       return `${onBoard || "Nobody"} on board${waiting === 0 ? "" : `, ${rest}`}`
     }
     case "completed":
-      return rodeWords(run)
+      return lost === 0 ? rodeWords(run) : `${rodeWords(run)}. ${bookedTooLate(lost)}`
     case "ended_early":
       return sentences(whyWords(run), `${rodeWords(run)}.`, lost > 0 && `${lost} still waited at a stop.`)
     case "cancelled":
@@ -646,7 +648,7 @@ export function endDone({ endedEarly, carried, told }: EndEjeepRunResponse, run:
     ? told.people === 0
       ? "Nobody waited at a stop."
       : `${people(told.people)} ${leftLongAgo(run, now) ? notMarked(told.people) : "still waited at a stop"}.`
-    : told.people > 0 && `${people(told.people)} booked it after it had arrived.`
+    : told.people > 0 && bookedTooLate(told.people)
   return {
     ok: true,
     title: `${capital(tripName(run, now))} ${endedEarly ? "could not go on" : "is done"}`,

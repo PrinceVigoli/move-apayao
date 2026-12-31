@@ -411,6 +411,12 @@ test("a trip that people were getting on yesterday can only be cancelled by itse
   assert.ok(
     words().includes("2 people booked. The trip should have left more than an hour ago, so they get no message."),
   )
+  // Somebody else cancels it: the page has it no more, and there is nothing left to choose or to press.
+  await refresh({ today: anEjeepDay() })
+  assert.deepEqual(words().slice(-3), ["This trip is over already.", "Keep the trip", "Cancel the trip of Wed, Dec 30"])
+  assert.equal(await isOver("Cancel the trip of Wed, Dec 30"), true)
+
+  await refresh({ today: anEjeepDay({ open: [open] }) })
   answers["POST /cancel"] = says(cancelled(90))
   await press("Cancel the trip of Wed, Dec 30")
   assert.deepEqual(asked, [["POST /cancel", { runIds: [90], reason: "other" }]])

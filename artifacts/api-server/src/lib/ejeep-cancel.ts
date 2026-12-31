@@ -119,9 +119,9 @@ async function daysOver(tx: Transaction, trips: readonly FixedRun[], now: Date):
 }
 
 /**
- * Everybody whose ride these trips took away, as the trips are saved now. For a
- * cancelled trip also who lost it the first time and did not book again: they
- * read "runs again" in between and may come to the stop.
+ * Everybody whose ride these trips took away, as the trips are saved now. Unless
+ * the trip arrived, also who lost it the first time and did not book again: they
+ * read "runs again" in between and may wait at a stop.
  */
 export async function ridersWhoLost(tx: Transaction, trips: readonly FixedRun[], now: Date): Promise<Rider[]> {
   if (trips.length === 0) return [];
@@ -134,7 +134,8 @@ export async function ridersWhoLost(tx: Transaction, trips: readonly FixedRun[],
   return newestBookings(await partiesOf(tx, idsOf(trips))).flatMap((booking): Rider[] => {
     const run = trips.find(({ id }) => id === booking.runId)!;
     const last = lostAtTheEnd(booking, run);
-    if (booking.runCancelledAt === null || (!last && run.status !== "cancelled")) return [];
+    const arrived = run.status === "completed" && run.cancelledBy === null;
+    if (booking.runCancelledAt === null || (!last && arrived)) return [];
     return [{
       run, booking, people: last ? booking.lost : 0, message: message(run, last && booking.boardedAt !== null), opens: "ticket", until: helpsUntil(run, booking),
     }];

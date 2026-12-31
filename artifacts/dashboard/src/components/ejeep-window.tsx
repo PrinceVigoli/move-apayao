@@ -289,8 +289,11 @@ function CancelWindow({
 
   const other = days.other ?? another.data
   const otherTrips = other?.runs ?? []
-  const chosen =
+  const found =
     choice === null ? [] : choice === "another" ? tripsOf("day", otherTrips, null) : tripsOf(choice, trips, runId)
+  // Of an earlier day the page has only what nobody has ended or cancelled.
+  const isGone = choice === "trip" && found.length === 0
+  const chosen = isGone ? [run!] : found
   const isOne = chosen.length === 1
 
   const option = (one: CancelChoice) => {
@@ -334,14 +337,16 @@ function CancelWindow({
         setDraft(next)
       }}
       lines={
-        chosen.length === 0
-          ? [{ text: "Choose which trips and why, then you see the message here." }]
-          : cancelMessage(chosen, choice === "another" ? otherTrips : trips, reason, now)
+        isGone
+          ? [{ text: "This trip is over already." }]
+          : chosen.length === 0
+            ? [{ text: "Choose which trips and why, then you see the message here." }]
+            : cancelMessage(chosen, choice === "another" ? otherTrips : trips, reason, now)
       }
       back={isOne ? "Keep the trip" : "Keep the trips"}
       go={`Cancel ${theTrips(chosen, now)}`}
       ready={choice !== null && reason !== null}
-      isOver={chosen.length === 0 || isCancelled(chosen)}
+      isOver={isGone || chosen.length === 0 || isCancelled(chosen)}
       onGo={() =>
         void send(
           async () =>

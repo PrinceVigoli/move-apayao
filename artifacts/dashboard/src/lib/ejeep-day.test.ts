@@ -124,6 +124,11 @@ test("the second line under way and after it: who rode, and the kilometres with 
   assert.equal(line(doneTrip("08:00", 14, 14.2, "gps")), "14 people rode, 14.2 km")
   assert.equal(line(doneTrip("08:00", 1, 9.13, "gps_partial")), "1 person rode, ~9.1 km")
   assert.equal(line(doneTrip("08:00", 0, null, "no_gps")), "Nobody rode, — km")
+  // Nobody had ended it, so others could still book it. The office may have to call them.
+  assert.equal(
+    line(doneTrip("08:00", 14, 14.2, "gps", { lost: 2 })),
+    "14 people rode, 14.2 km. 2 people booked it after it had arrived.",
+  )
 })
 
 test("the second line of a cancelled trip says why, or who did it", () => {
