@@ -71,7 +71,7 @@ test("route gating: App.tsx mounts the pages of a town in the municipal admin's 
   // The Overview of the province asks for numbers that the server gives to no town.
   assert.ok(municipalSwitch.includes('<Route path="/" component={TownOverview} />'))
   assert.ok(!municipalSwitch.includes("{Overview}"))
-  for (const provincialOnly of ["/trackers", "/loops", "/etrike-routes", "/trips", "/terminals"]) {
+  for (const provincialOnly of ["/trackers", "/loops", "/loops/stops", "/etrike-routes", "/trips", "/terminals"]) {
     assert.ok(!municipalSwitch.includes(`<Route path="${provincialOnly}"`), provincialOnly)
   }
   // The provincial Switch: the first <Switch> after the municipal block's </Switch>, up to its own </Switch>.
@@ -79,6 +79,7 @@ test("route gating: App.tsx mounts the pages of a town in the municipal admin's 
   assert.ok(provincialStart > 0, "provincial Switch found")
   const provincialSwitch = app.slice(provincialStart, app.indexOf("</Switch>", provincialStart))
   assert.ok(provincialSwitch.includes('<Route path="/etrike-routes" component={EtrikeRoutes} />'))
+  assert.ok(provincialSwitch.includes('<Route path="/loops/stops" component={LoopsStops} />'))
   // The fleet page reads only the scoped live feed (no trackers, loops or trips hooks).
   const page = readFileSync(new URL("../pages/fleet-map.tsx", here), "utf8")
   assert.match(page, /useLiveDrivers\(/)
@@ -97,6 +98,15 @@ test("E-trike routes: provincial admins only", () => {
   assert.ok(!navPathsFor("municipal_admin").includes("/etrike-routes"))
   const nav = navPathsFor("admin")
   assert.equal(nav[nav.indexOf("/loops") + 1], "/etrike-routes")
+})
+
+test("the stops of the e-jeep have a page of their own: provincial admins only, as the page of its trips", () => {
+  for (const path of ["/loops", "/loops/stops"]) {
+    for (const role of ["admin", "superadmin"]) assert.equal(canOpenPath(role, path), true, `${role} ${path}`)
+    for (const role of ["municipal_admin", "developer", "driver", null]) assert.equal(canOpenPath(role, path), false, `${role} ${path}`)
+  }
+  // It is no entry of the menu: the page E-jeep leads there.
+  assert.ok(!navPathsFor("superadmin", { canViewWellness: true, wellnessOn: true }).includes("/loops/stops"))
 })
 
 test("allow matrix: the fleet map route per role", () => {
