@@ -248,12 +248,21 @@ async function clickElsewhere() {
   await pointerDown()
   await pointerUp()
 }
-async function click(words: string, { nth = 0, detail = 1 } = {}) {
-  const place = [...buttons().keys()].filter((i) => textOf(buttons()[i]).endsWith(words))[nth]
-  assert.ok(place !== undefined, `no button "${words}"`)
-  // The mouse goes down first. That starts the sound, and the button can have other words before it is clicked.
-  await pointerDown()
-  await pointerUp(() => (buttons()[place]!.props.onClick as (event: unknown) => void)({ detail }))
+/** "Mute sound" or "Turn the sound on". It can have the other words before it is clicked. */
+const soundButton = () => buttons().find((button) => /(Mute sound|Turn the sound on)$/.test(textOf(button)))!
+const clickSound = (detail: number) => (soundButton().props.onClick as (event: unknown) => void)({ detail })
+/** The mouse goes down on it, which also starts the sound. What comes back lets the mouse go up again. */
+async function down(words: string) {
+  assert.match(textOf(soundButton()), new RegExp(`${words}$`))
+  await happens(() => {
+    page.dispatchEvent(new Event("pointerdown"))
+    ;(soundButton().props.onPointerDown as (() => void) | undefined)?.()
+  })
+  return (detail = 1) => pointerUp(() => clickSound(detail))
+}
+async function click(words: string, { detail = 1 } = {}) {
+  const up = await down(words)
+  await up(detail)
 }
 
 test("an SOS rings at once and every 20 seconds, until somebody takes it", async () => {
@@ -673,6 +682,43 @@ test("\"Mute sound\" is only for the SOS that wait at that moment: the next one 
   assert.equal(rings().length, 5)
 })
 
+test("an SOS that comes while the button is down rings: the press was for what stood there before", async () => {
+  audio.allowed = true
+  items = [anSos()]
+  await openBar()
+  let up = await down("Mute sound")
+  items = [from(9, "Ben Uy"), anSos()]
+  await seconds(10)
+  await up()
+  assert.equal(silent(), "7")
+  let before = rings().length
+  await seconds(41)
+  assert.equal(rings().length, before + 2)
+
+  // The button had other words when it went up: "Mute sound", because the new one is not silent.
+  items = [anSos()]
+  await seconds(10)
+  up = await down("Turn the sound on")
+  items = [from(10, "Eva Dao"), anSos()]
+  await seconds(10)
+  await up()
+  assert.equal(silent(), "")
+  before = rings().length
+  await seconds(41)
+  assert.equal(rings().length, before + 2)
+
+  // A press that ended beside the button has nothing to do with the next one, which comes from a key.
+  await down("Mute sound")
+  await pointerUp()
+  items = [from(11, "Ana Ramos"), ...items]
+  await seconds(10)
+  await happens(() => clickSound(0))
+  assert.equal(silent(), "11,10,7")
+  // A program that reads the screen aloud can click without a pointer that goes down.
+  await happens(() => clickSound(1))
+  assert.equal(silent(), "")
+})
+
 test("an SOS that was silent rings when it is open again, because the account of the one who took it was switched off", async () => {
   audio.allowed = true
   items = [anSos()]
@@ -785,7 +831,8 @@ test("\"I take it\" asks about the SOS of its own row", async () => {
   await openBar()
   const question = () => parts().find((part) => "request" in part.props)!.props
   assert.equal(question().request, null)
-  await click("I take it", { nth: 1 })
+  const second = buttons().filter((button) => textOf(button) === "I take it")[1]!
+  await happens(second.props.onClick as () => void)
   assert.deepEqual(question().request, { id: 1, action: "acknowledge", label: "SOS: Ben Uy · CT-122 · 2 min ago" })
   await happens(question().onClose as () => void)
   assert.equal(question().request, null)

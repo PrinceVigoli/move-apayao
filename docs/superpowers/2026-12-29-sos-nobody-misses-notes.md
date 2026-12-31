@@ -74,6 +74,7 @@ None.
 - When the same driver sends more than three SOS in ten minutes, the fourth brings no new email and no push. The office computers ring all the same.
 - An open window of a page, such as "Change class", covers the red SOS bar until it is closed. The alarm sounds all the same.
 - An SOS that is taken stops the alarm for every office, also when a town office took it.
+- An SOS that was made silent on a computer stays silent there when it is taken and open again while that computer sleeps or the page is closed. The red bar stands there all the same, with "Turn the sound on".
 - The number of emails sent today is counted in memory, so a restart begins at 0 again. When the ordinary emails of a day are used up, a password link is made but not sent.
 - Without signal a phone sends the SOS later, and the page shows only when it arrived. The page says so.
 - While an SOS is taken but not closed, the driver's phone opens the old one instead of sending a new one.

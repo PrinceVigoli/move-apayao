@@ -188,6 +188,10 @@ export function SosBanner() {
     if (muted) sound.stop()
   }, [muted, sound])
 
+  // The list can change while the button is down. The press is for what stood there before: an SOS that comes then rings.
+  const shown = { muted, ids: banner.open.map(({ id }) => id) }
+  const pressed = useRef<typeof shown | null>(null)
+
   // "Mute sound" is for the whole computer, so the other tabs follow at once.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -299,11 +303,15 @@ export function SosBanner() {
               <Button
                 size="sm"
                 variant="ghost"
+                onPointerDown={() => (pressed.current = shown)}
                 onClick={(event) => {
                   // Many people click twice, and the second click must not undo the first.
                   if (event.detail > 1) return
+                  // Not for a key: a press of the mouse that ended beside the button is still remembered.
+                  const { muted, ids } = (event.detail > 0 && pressed.current) || shown
+                  pressed.current = null
                   if (muted) void ring()
-                  else silence(banner.open.map(({ id }) => id))
+                  else silence(ids)
                 }}
                 className="ml-auto h-11 shrink-0 gap-1.5 text-white hover:bg-white/15 hover:text-white md:ml-0 md:h-8"
               >

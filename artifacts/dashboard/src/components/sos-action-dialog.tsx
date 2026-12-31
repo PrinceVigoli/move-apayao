@@ -207,7 +207,7 @@ export function SosTakenView({
   driver: string | null
   phone: string | null
   path: string
-  /** The alarm goes on for another SOS. */
+  /** Nobody has taken another SOS yet. */
   anotherWaits: boolean
   onClose: () => void
 }) {
@@ -258,7 +258,7 @@ export function SosActionView({
   action: SosAction
   driver: string | null
   label: string
-  /** The alarm goes on for another SOS. */
+  /** Nobody has taken another SOS yet. */
   anotherWaits: boolean
   /** No number is saved for this driver. */
   noPhone: boolean
@@ -285,7 +285,7 @@ export function SosActionView({
           {closing
             ? `Close it only when ${name} is safe or help has come. The SOS then ends on ${name}'s phone too.`
             : anotherWaits
-              ? `${sentence(name)}'s phone shows that the office is responding. The sound goes on for the other SOS.${next}`
+              ? `${sentence(name)}'s phone shows that the office is responding.${next} Another SOS is still waiting.`
               : `The sound stops on all computers, and ${name}'s phone shows that the office is responding.${next}`}
         </AlertDialogDescription>
       </AlertDialogHeader>
