@@ -210,8 +210,10 @@ export function ticketResponse(reservation: Reservation, run: FixedRun, roads: R
   const dropoff = routePlace(run, reservation, "dropoff");
   // While a group is on board: the places of those who have not got off yet.
   const { seats, standing } = placeNumbers(reservation.status === "boarded" ? allocations.filter(p => p.releasedAt === null) : allocations);
+  // Whoever still waited when a trip could not go on has lost it like any cancelled one, and the installed app only knows that word.
+  const runStatus = run.status === "completed" && reservation.runCancelledAt !== null ? "cancelled" : run.status;
   return {
-    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse(run, roads),
+    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse({ ...run, status: runStatus }, roads),
     pickupIndex: reservation.pickupIndex, dropoffIndex: reservation.dropoffIndex,
     // Installed apps show these two as they are.
     pickupName: pickup.label, dropoffName: dropoff.label, pickup, dropoff, seats, standing,

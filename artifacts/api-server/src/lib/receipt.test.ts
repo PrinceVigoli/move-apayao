@@ -246,7 +246,7 @@ test("receiptSummary: one line with the route and the total", () => {
   );
   assert.equal(
     receiptSummary(buildReservationReceipt(reservation())),
-    "Luna-Pudtol E-Jeep (To Pudtol), 2027-03-10: Luna Plaza to Pudtol Market. Fare: none recorded.",
+    "Luna-Pudtol E-Jeep (To Pudtol), 2027-03-10. Boarding stop: Luna Plaza. Drop-off stop: Pudtol Market. Fare: none recorded.",
   );
 });
 

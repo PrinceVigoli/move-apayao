@@ -62,8 +62,7 @@ export function loadOf(held: HeldPlace[], from: number): RunLoad {
     onBoard: aboard.length, seated, standing: aboard.length - seated,
     booked: held.filter((place) => place.status === "confirmed" && isHeld(place)).length,
     capacity: CAPACITY, placesFree, full: placesFree === 0,
-    // A cancelled trip had people on board too.
-    carried: held.filter((place) => ["boarded", "completed"].includes(place.status) || place.boardedAt !== null).length,
+    carried: held.filter((place) => place.status === "boarded" || place.status === "completed").length,
   };
 }
 

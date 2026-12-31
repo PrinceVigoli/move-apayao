@@ -43,7 +43,7 @@ export async function switchEjeep(actorId: string, { enabled, reason }: { enable
     await assertMayDrive(tx, service);
     await tx.update(services).set({ enabled }).where(eq(services.id, service.id));
     const taken = await tx.select().from(runs).where(takenBySwitch(service.id, now)).orderBy(asc(runs.id)).for("update");
-    const { saved, riders, keptPlaces } = await bringBack(tx, service, taken.filter((run) => comeBack(run, now) !== null), now);
+    const { saved, riders, keptPlaces, wereAboard } = await bringBack(tx, service, taken.filter((run) => comeBack(run, now) !== null), now);
     // Today's earlier departures did not run. Made later as planned ones, they would look as if the driver had not come.
     const over = departuresOf(service, today).filter(({ departureAt }) => departureAt < now);
     if (over.length > 0) {
@@ -51,7 +51,7 @@ export async function switchEjeep(actorId: string, { enabled, reason }: { enable
         .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
     }
     const told = await tellRiders(tx, outbox, riders, now);
-    const driver = await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), switchedOn());
+    const driver = await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), switchedOn(wereAboard));
     await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.switched_on", metadata: { runIds: saved.map(({ id }) => id), people: told.people, keptPlaces } });
     return { serviceId: service.id, answer: { ...nothing, changed: true, trips: saved.length, keptPlaces, told: { ...told, driver } } };
   });

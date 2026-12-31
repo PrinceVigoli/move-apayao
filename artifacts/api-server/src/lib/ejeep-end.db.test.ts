@@ -90,6 +90,9 @@ test("the e-jeep broke down: who is on board has ridden, who still waits loses t
     assert.deepEqual([await rowOf(tickets.ana), await rowOf(tickets.ben), await rowOf(tickets.cora), await rowOf(tickets.eva)],
       [["completed", null, false, 0], ["cancelled", null, true, 0], ["cancelled", null, true, 0], ["no_show", "driver", false, 0]]);
     assert.equal((await t.reservation(tickets.ana)).driver_name_snapshot, "Rider 0.", "the receipt keeps the driver");
+    // The installed app says "This trip was cancelled." only when it reads so. Who rode it, or did not come, has another ticket.
+    const onTicket = async (user: Account, id: number) => ok(await t.call("GET", `/fixed-loop/reservations/${id}`, user)).reservation.run.status;
+    assert.deepEqual([await onTicket(ben, tickets.ben), await onTicket(ana, tickets.ana), await onTicket(eva, tickets.eva)], ["cancelled", "completed", "completed"]);
     assert.equal((await t.rows(t.sql`select status from loop_vehicles where id = ${t.vehicleId}`))[0].status, "idle");
     assert.deepEqual(await audits(run, ENDS), [["fixed_loop.run_ended", { runId: run, how: "cannot_go_on", reason: "broken", people: 4 }]]);
     assert.deepEqual(t.published.slice(live), [`fixedloop:updates:${t.serviceId} {"runId":0}`]);
@@ -118,6 +121,45 @@ test("the driver forgot to end it: the office says that it arrived", { skip }, a
     assert.deepEqual([row.status, row.cancel_reason_code, row.cancelled_by, row.current_stop_index], ["completed", null, null, row.stops.length - 1]);
     assert.deepEqual(await audits(run, ENDS), [["fixed_loop.run_ended", { runId: run, how: "arrived", reason: null, people: 0 }]]);
     assert.deepEqual(ok(await end(run, "arrived")), answer);
+  });
+});
+
+test("the office says that it arrived: who booked it after that is told, by the plan or by its last sign", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { phones, end, control, book, hop, aged, minutesAgo, rowOf, nameOf }) => {
+    const [rosa, tom, eva] = await t.passengers(3) as [Account, Account, Account];
+    const [toRosa, toEva] = [await phones.phoneOf(rosa.id), await phones.phoneOf(eva.id)];
+    await t.db.execute(t.sql`update users set full_name = 'Tom Agbayani' where id = ${tom.id}`);
+    const onTheWay = async (run: number, user: Account) => ok(await t.book(user, run, { pickup: stop(3), dropoff: stop(4) })).reservation.id as number;
+    // An hour is planned in these tests. It left 95 minutes ago and nobody ended it, so people can still book it.
+    const run = await t.trip({ status: "on_route", departsInMin: 0 });
+    const before = await book(run, eva);
+    await aged(run, 95);
+    const after = [await onTheWay(run, rosa), await onTheWay(run, tom)];
+    const answer = ok(await end(run, "arrived"));
+    assert.deepEqual([answer.endedEarly, answer.told.people, answer.told.told, answer.told.toCall.map(({ name }: { name: string }) => name)], [false, 2, 1, ["Tom Agbayani"]]);
+    assert.deepEqual((await phones.next(1)).map(({ to, body }) => [to, body]), [[toRosa, `${await nameOf(run)} is over already. Please book another trip.`]], `not ${toEva}`);
+    assert.deepEqual([await rowOf(before), await rowOf(after[0]!), await rowOf(after[1]!)], [["no_show", "run_end", false, 0], ["cancelled", null, true, 0], ["cancelled", null, true, 0]]);
+    assert.ok(Date.now() - Date.parse((await t.run(run)).ended_at) < 60_000, "its hours are saved as before");
+    assert.deepEqual(ok(await end(run, "arrived")), answer, "pressed again");
+
+    // Somebody got on after the planned end: until then it was a slow trip.
+    const slow = await t.trip({ status: "on_route", departsInMin: 0 });
+    await aged(slow, 95);
+    await hop(slow, "on");
+    await t.db.execute(t.sql`update fixed_loop_taps set created_at = ${minutesAgo(20)} where run_id = ${slow}`);
+    await t.db.execute(t.sql`update fixed_loop_reservations set boarded_at = ${minutesAgo(20)} where run_id = ${slow}`);
+    const [early, late] = [await onTheWay(slow, eva), await onTheWay(slow, rosa)];
+    for (const [id, minutes] of [[early, 25], [late, 10]] as const) await t.db.execute(t.sql`update fixed_loop_reservations set created_at = ${minutesAgo(minutes)} where id = ${id}`);
+    assert.equal(ok(await end(slow, "arrived")).told.people, 1);
+    assert.deepEqual((await phones.next(1)).map(({ to }) => to), [toRosa]);
+    assert.deepEqual([await rowOf(early), await rowOf(late)], [["no_show", "run_end", false, 0], ["cancelled", null, true, 0]]);
+
+    // The driver ends a slow trip in the app: nobody knows of a rider who was not marked, so nobody reads "over already".
+    const own = await t.trip({ status: "on_route", departsInMin: 0 });
+    await aged(own, 95);
+    const evas = await onTheWay(own, eva);
+    ok(await control(own, "finish", { confirmAlighted: true }));
+    assert.deepEqual([await rowOf(evas), await phones.next(0)], [["no_show", "run_end", false, 0], []]);
   });
 });
 
@@ -242,8 +284,8 @@ test("the driver ends the trip far from the last stop while somebody still waits
     await t.db.execute(t.sql`update driver_profiles set is_on_shift = true where user_id = ${t.driver.id}`);
     const user = await t.passenger();
     await phones.phoneOf(user.id);
-    const finished = async (place: { lat: number; lon: number } | null, secondsAgo = 0, booked = true, minutes = 0) => {
-      const run = await t.trip({ status: "on_route", departsInMin: -20 });
+    const finished = async (place: { lat: number; lon: number } | null, secondsAgo = 0, booked = true, minutes = 0, current = 0) => {
+      const run = await t.trip({ status: "on_route", departsInMin: -20, current });
       const ticket = booked ? await book(run, user, 1, 2) : null;
       if (minutes) await aged(run, minutes);
       await t.vehicleAt(place, secondsAgo);
@@ -255,6 +297,8 @@ test("the driver ends the trip far from the last stop while somebody still waits
     assert.deepEqual(await finished(at(1.2), 200), [null, "no_show", 0], "an old place says nothing");
     assert.deepEqual(await finished(null), [null, "no_show", 0]);
     assert.deepEqual(await finished(at(1.2), 0, false), [null, null, 0], "nobody waits");
+    assert.deepEqual(await finished(at(1.2), 0, true, 0, 2), ["driver", "cancelled", 1], "it stands at the stop where somebody waits");
+    assert.deepEqual(await finished(at(1.2), 0, true, 0, 3), [null, "no_show", 0], "it passed the only stop where somebody had booked: they did not come");
     assert.deepEqual(await finished(at(30), 0, true, 180), [null, "no_show", 0], "hours later the driver is at home");
   });
 });

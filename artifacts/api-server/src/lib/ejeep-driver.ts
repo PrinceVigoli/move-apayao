@@ -48,8 +48,10 @@ export async function changeEjeepDriver(actorId: string, { driverId, expectedDri
       const [onTheRoad] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.vehicleId, service.vehicleId), eq(runs.status, "on_route"))).limit(1);
       if (onTheRoad) throw new FixedLoopError(409, "A trip is on the road. The e-jeep can get another driver when it has ended.", "TRIP_ON_THE_ROAD");
 
-      const [next] = await tx.select({ active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, serviceClass: driverProfilesTable.serviceClass })
-        .from(usersTable).leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, usersTable.id)).where(eq(usersTable.id, driverId));
+      const [next] = await tx.select({
+        active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, serviceClass: driverProfilesTable.serviceClass,
+        onDuty: driverProfilesTable.isOnShift,
+      }).from(usersTable).leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, usersTable.id)).where(eq(usersTable.id, driverId));
       if (!next || operatorProblem(next)) throw new FixedLoopError(400, "Choose an approved e-jeep driver.", "NOT_EJEEP_DRIVER");
       const [other] = await tx.select({ id: loopVehiclesTable.id }).from(loopVehiclesTable).where(eq(loopVehiclesTable.driverId, driverId)).limit(1);
       if (other) throw hasVehicle();
@@ -63,7 +65,7 @@ export async function changeEjeepDriver(actorId: string, { driverId, expectedDri
       return {
         serviceId: service.id,
         answer: {
-          changed: true, driver: await tellDriver(tx, outbox, driverId, driverHasIt()),
+          changed: true, driver: await tellDriver(tx, outbox, driverId, driverHasIt({ enabled: service.enabled, onDuty: next.onDuty ?? false })),
           before: await tellDriver(tx, outbox, before.driverId, driverLostIt(before.onShift ?? false)) as DriverToCall | null,
         },
       };

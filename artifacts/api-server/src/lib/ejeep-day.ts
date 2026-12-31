@@ -1,9 +1,9 @@
 import { and, asc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, fixedLoopPlacesTable as places, fixedLoopRunsTable as runs, fixedLoopServicesTable as services } from "@workspace/db";
 import { canStillRun, comeBack, ridersWhoLost, takenBySwitch, whyNotCancel } from "./ejeep-cancel";
-import { countPeople, partiesOf } from "./ejeep-people";
+import { countPeople, openBookings, partiesOf } from "./ejeep-people";
 import { ejeepProblems } from "./ejeep-problems";
-import { peopleToCall, type PersonToCall } from "./ejeep-tell";
+import { helpsUntil, peopleToCall, type PersonToCall } from "./ejeep-tell";
 import { ensureRuns, FixedLoopError, LATE_DEPARTURE_MS, operatorOf, type FixedRun, type Transaction } from "./fixed-loop";
 import { BOOKING_DAYS, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY } from "./fixed-loop-schedule";
 import { isIsoDate } from "./iso-date";
@@ -36,7 +36,13 @@ async function look(tx: Transaction, service: Service, now: Date, date?: string)
     inArray(runs.status, [...RUN_ACTIVE]), and(eq(runs.status, "scheduled"), gte(runs.serviceDate, today)), date === undefined ? undefined : eq(runs.serviceDate, date),
   ))).orderBy(asc(runs.departureAt));
   const parties = await partiesOf(tx, rows.map(({ id }) => id));
-  const trips = rows.map((run) => ({ run, people: countPeople(parties.filter(({ runId }) => runId === run.id), run) }));
+  const trips = rows.map((run) => {
+    const own = parties.filter(({ runId }) => runId === run.id);
+    const canCancel = (run.status === "scheduled" || run.status === "boarding") && whyNotCancel(run, today) === null;
+    // Whom a message about a cancel would not help any more. The window says so before the press.
+    const late = canCancel ? openBookings(own).filter((booking) => helpsUntil(run, booking) <= now) : [];
+    return { run, canCancel, people: { ...countPeople(own, run), tooLate: late.reduce((sum, { held }) => sum + held, 0) } };
+  });
 
   const operator = await operatorOf(tx, service.vehicleId);
   const onDuty = operator.onShift ?? false;
@@ -79,14 +85,14 @@ export async function ejeepDay(requested: string | undefined) {
     const toCall = await peopleToCall(tx, lost.filter(({ until }) => until > now));
     const canRun = service.enabled && operator.problem === null;
 
-    const view = ({ run, people }: (typeof trips)[number]) => {
+    const view = ({ run, canCancel, people }: (typeof trips)[number]) => {
       const isOpen = run.status === "scheduled" || run.status === "boarding";
       return {
         id: run.id, serviceDate: run.serviceDate, direction: run.direction, departureAt: run.departureAt.toISOString(), arrivalAt: run.arrivalAt.toISOString(),
         state: stateOf(run, now), startedAt: run.startedAt?.toISOString() ?? null, endedAt: run.endedAt?.toISOString() ?? null,
         ...people, free: isOpen ? CAPACITY - (held.get(run.id) ?? 0) : null,
         cancelReason: run.cancelReasonCode, cancelledBy: run.cancelledBy,
-        left: canStillRun(run, now), canCancel: isOpen && whyNotCancel(run, today) === null, canEnd: run.status === "on_route",
+        left: canStillRun(run, now), canCancel, canEnd: run.status === "on_route",
         comeBack: canRun ? comeBack(run, now) : null,
         toCall: toCall.filter((person: PersonToCall) => person.runId === run.id),
         distanceKm: run.distanceKm, distanceSource: run.distanceSource,
@@ -94,8 +100,9 @@ export async function ejeepDay(requested: string | undefined) {
     };
 
     const taken = service.enabled ? [] : await tx.select().from(runs).where(takenBySwitch(service.id, now));
-    const coming = trips.filter(({ run, people }) => people.booked > 0 && canStillRun(run, now));
-    const first = coming[0]?.run;
+    // What the switch would cancel: every trip that has not left, but none that was planned for an earlier day.
+    const coming = trips.filter(({ canCancel }) => canCancel);
+    const first = coming.find(({ people }) => people.booked > people.tooLate)?.run;
     return {
       date, today, lastDay: addDays(today, BOOKING_DAYS - 1), now: now.toISOString(), enabled: service.enabled,
       driver: {
@@ -104,7 +111,7 @@ export async function ejeepDay(requested: string | undefined) {
       },
       place: seen ? { at: seen.capturedAt.toISOString(), near: nearestPlace(named, seen) } : null,
       coming: {
-        trips: coming.length, people: coming.reduce((sum, { people }) => sum + people.booked, 0),
+        people: coming.reduce((sum, { people }) => sum + people.booked - people.tooLate, 0), tooLate: coming.reduce((sum, { people }) => sum + people.tooLate, 0),
         first: first ? { serviceDate: first.serviceDate, direction: first.direction, departureAt: first.departureAt.toISOString() } : null,
       },
       runAgain: taken.filter((run) => comeBack(run, now) !== null).length,

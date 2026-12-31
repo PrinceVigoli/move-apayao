@@ -131,6 +131,8 @@ error, and the new version starts on a database that is not ready for it.
 
 Back up first (section 9). The apps cannot reach the server between `stop api`
 and `up -d`, so do it at a quiet time and run the commands one after the other.
+Not in the minutes after somebody cancelled, ended or switched something on the
+page E-jeep: messages that are still on their way to the phones would be lost.
 The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.

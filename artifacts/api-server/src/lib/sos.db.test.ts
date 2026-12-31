@@ -765,6 +765,44 @@ test("the SOS comes before the taps that waited for the signal: the office reads
   });
 });
 
+test("an SOS after the trip was ended on the way: the office still reads how many people are at the e-jeep", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos, office) => {
+    const run = await onTheRoad(t, button);
+    for (const kind of ["on", "on", "on", "off"] as const) await hop(button, run, kind);
+    await office(`/admin/fixed-loop/runs/${run}/end`, { how: "cannot_go_on", reason: "broken" });
+    assert.deepEqual(await (await sos())(), { count: 2, state: "ended" });
+    const closed = () => t.db.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where reporter_id = ${t.driver.id}`);
+
+    // The next trip arrived: everybody has got off.
+    await closed();
+    const next = await onTheRoad(t, button);
+    await hop(button, next, "on");
+    await button(`/fixed-loop/runs/${next}/control`, { action: "finish", confirmAlighted: true });
+    assert.equal(await (await sos())(), null);
+
+    // Two hours after a breakdown the people are at home, and the driver is somewhere else.
+    await closed();
+    await t.db.execute(t.sql`update fixed_loop_runs set ended_at = now() - interval '121 minutes' where id = ${run}`);
+    await t.db.execute(t.sql`update fixed_loop_runs set ended_at = now() - interval '5 hours' where id = ${next}`);
+    assert.equal(await (await sos())(), null);
+  });
+});
+
+test("an SOS after the trip was ended on the way belongs to the driver who drove it", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const run = await onTheRoad(t, button);
+    await hop(button, run, "on");
+    // "Cancel trip" in the app, after somebody rode it.
+    await button(`/fixed-loop/runs/${run}/control`, { action: "cancel", confirmAlighted: true });
+    const other = await t.newDriver();
+    await t.db.execute(t.sql`update fixed_loop_runs set driver_id = ${other.id} where id = ${run}`);
+    assert.equal(await (await sos())(), null, "somebody else drove it");
+    await t.db.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where reporter_id = ${t.driver.id}`);
+    await t.db.execute(t.sql`update fixed_loop_runs set driver_id = ${t.driver.id} where id = ${run}`);
+    assert.deepEqual(await (await sos())(), { count: 1, state: "ended" });
+  });
+});
+
 test("an SOS that was closed does not count who gets on after it", { skip: ejeepTestSkip }, async (ctx) => {
   await withRealEjeep(ctx, async (t, button, sos) => {
     const run = await onTheRoad(t, button);

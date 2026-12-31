@@ -31,6 +31,8 @@ export async function partiesOf(reader: Reader, runIds: readonly number[]) {
 }
 
 const isBooking = (party: Party) => party.source === "app";
+/** Who still has the booking, on board or not. */
+export const openBookings = (parties: readonly Party[]) => parties.filter((party) => isBooking(party) && (party.status === "confirmed" || party.status === "boarded"));
 const total = (parties: readonly Party[], of: "held" | "lost" | "all") => parties.reduce((sum, party) => sum + party[of], 0);
 
 /**
@@ -38,8 +40,10 @@ const total = (parties: readonly Party[], of: "held" | "lost" | "all") => partie
  * cancelled again: who lost it the first time and did not book again has an
  * older moment.
  */
-export const lostAtTheEnd = (party: Party, trip: { endedAt: Date | null }) =>
-  isBooking(party) && party.runCancelledAt !== null && trip.endedAt !== null && party.runCancelledAt >= trip.endedAt;
+export const lostAtTheEnd = (party: Party, trip: { endedAt: Date | null }) => isBooking(party) && takenAtTheEnd(party, trip);
+/** The same, also for somebody without a booking. */
+export const takenAtTheEnd = (party: Party, trip: { endedAt: Date | null }) =>
+  party.runCancelledAt !== null && trip.endedAt !== null && party.runCancelledAt >= trip.endedAt;
 
 /** The people of one trip. */
 export function countPeople(parties: readonly Party[], trip: { endedAt: Date | null }) {
@@ -47,11 +51,11 @@ export function countPeople(parties: readonly Party[], trip: { endedAt: Date | n
   const waiting = parties.filter((party) => isBooking(party) && party.status === "confirmed");
   return {
     /** With an open booking, on board or not. */
-    booked: total([...waiting, ...aboard.filter(isBooking)], "held"),
+    booked: total(openBookings(parties), "held"),
     onBoard: total(aboard, "held"),
     waiting: total(waiting, "held"),
-    /** Who is or was on board. */
-    carried: total(parties.filter(({ status, boardedAt }) => status === "completed" || boardedAt !== null), "all"),
+    /** Who is on board or has ridden. Not who sat in it when it was cancelled: they keep `boardedAt` for an SOS. */
+    carried: total(parties.filter(({ status }) => status === "completed" || status === "boarded"), "all"),
     /** Who had booked and lost the ride by the trip. */
     lost: total(parties.filter((party) => lostAtTheEnd(party, trip)), "lost"),
   };

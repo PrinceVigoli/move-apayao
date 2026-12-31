@@ -29,6 +29,7 @@ async function setUp(t: Ejeep) {
       ok(await t.book(user, run, { pickup: stop(from), dropoff: stop(to), people })).reservation.id,
     board: async (id: number) => ok(await t.call("POST", `/fixed-loop/reservations/${id}/check-in`, t.driver, { action: "board" })),
     hop: async (run: number, kind = "on") => ok(await t.call("POST", `/fixed-loop/runs/${run}/hops`, t.driver, { tapId: randomUUID(), kind })),
+    bookedAgo: (id: number, minutes: number) => t.db.execute(t.sql`update fixed_loop_reservations set created_at = now() - make_interval(mins => ${minutes}) where id = ${id}`),
     set: (run: number, values: ReturnType<Ejeep["sql"]>) => t.db.execute(t.sql`update fixed_loop_runs set ${values} where id = ${run}`),
     onDuty: (on: boolean, since: string | null = null) => t.db.execute(t.sql`update driver_profiles set is_on_shift = ${on}, shift_started_at = ${since} where user_id = ${t.driver.id}`),
     count: async (date: string) => (await t.rows(t.sql`select count(*)::int as n from fixed_loop_runs where service_id = ${t.serviceId} and service_date = ${date}`))[0].n as number,
@@ -42,17 +43,16 @@ const withOffice = (ctx: { skip: (why: string) => void }, fn: (t: Ejeep, o: SetU
   });
 
 const NOTHING = {
-  startedAt: null, endedAt: null, booked: 0, onBoard: 0, waiting: 0, carried: 0, lost: 0, free: 29, cancelReason: null, cancelledBy: null,
+  startedAt: null, endedAt: null, booked: 0, tooLate: 0, onBoard: 0, waiting: 0, carried: 0, lost: 0, free: 29, cancelReason: null, cancelledBy: null,
   left: true, canCancel: true, canEnd: false, comeBack: null, toCall: [], distanceKm: null, distanceSource: null,
 };
 
 test("each trip of the day: how many people, what it is, and what the office can do with it", { skip }, async (ctx) => {
-  await withOffice(ctx, async (t, { see, cancel, book, board, hop, set }) => {
+  await withOffice(ctx, async (t, { see, cancel, book, bookedAgo, board, hop, set }) => {
     const [ana, ben, cora, dan] = await t.passengers(4) as [Account, Account, Account, Account];
     const planned = await t.trip({ departsInMin: 60 });
     assert.deepEqual(await see(planned), { ...NOTHING, state: "planned" });
-    await book(planned, ana, 4, 0, 1);
-    await book(planned, ben, 2, 1, 3);
+    const [anas, bens] = [await book(planned, ana, 4, 0, 1), await book(planned, ben, 2, 1, 3)];
     const gaveUp = await book(planned, cora, 5);
     ok(await t.call("POST", `/fixed-loop/reservations/${gaveUp}/cancel`, cora, {}));
     // Ben's two sit where Ana's four sat before: four places are taken on some stretch.
@@ -63,8 +63,14 @@ test("each trip of the day: how many people, what it is, and what the office can
     assert.equal((await see(planned)).state, "planned");
     await set(planned, t.sql`departure_at = now() - interval '21 minutes'`);
     assert.deepEqual(await see(planned), { ...NOTHING, state: "not_left", booked: 6, waiting: 6, free: 25 });
+    // An hour late. A message about a cancel still helps whoever booked it in the last hour.
     await set(planned, t.sql`departure_at = now() - interval '61 minutes'`);
     assert.deepEqual(await see(planned), { ...NOTHING, state: "not_left", booked: 6, waiting: 6, free: 25, left: false });
+    await bookedAgo(anas, 62);
+    await bookedAgo(bens, 58);
+    assert.equal((await see(planned)).tooLate, 4);
+    await bookedAgo(bens, 62);
+    assert.equal((await see(planned)).tooLate, 6);
 
     const getting = await t.trip({ status: "boarding", departsInMin: 5 });
     await book(getting, ana, 2);
@@ -98,7 +104,11 @@ test("each trip of the day: how many people, what it is, and what the office can
     });
     // An hour after its time nobody stands at the stop any more, and it can't come back.
     await set(planned, t.sql`departure_at = now() - interval '61 minutes'`);
-    assert.deepEqual([(await see(planned)).toCall, (await see(planned)).comeBack, (await see(planned)).lost], [[], null, 6]);
+    const past = await see(planned);
+    assert.deepEqual([past.toCall, past.comeBack, past.lost, past.tooLate], [[], null, 6, 0]);
+    // But who booked it just before the cancel does.
+    await bookedAgo(bens, 58);
+    assert.deepEqual((await see(planned)).toCall.map(({ people }: { people: number }) => people), [2]);
 
     const done = await t.trip({ status: "completed", departsInMin: -90 });
     await set(done, t.sql`ended_at = now(), distance_km = 14.2, distance_source = 'gps'`);
@@ -154,12 +164,12 @@ test("which days: today by the server's clock, six days ahead, and every past da
 });
 
 test("the driver, where they are, and who booked the coming trips", { skip }, async (ctx) => {
-  await withOffice(ctx, async (t, { look, book, onDuty, cancel }) => {
+  await withOffice(ctx, async (t, { look, book, bookedAgo, onDuty, cancel }) => {
     await t.db.execute(t.sql`update users set full_name = 'Benjie Orbino', phone = '09170001107' where id = ${t.driver.id}`);
     await t.vehicleAt(t.at(500, 1000), 70);
     const off = await look();
     assert.deepEqual([off.driver, off.place, off.coming], [
-      { id: t.driver.id, name: "Benjie Orbino", phone: "09170001107", onDutySince: null, problem: null }, null, { trips: 0, people: 0, first: null },
+      { id: t.driver.id, name: "Benjie Orbino", phone: "09170001107", onDutySince: null, problem: null }, null, { people: 0, tooLate: 0, first: null },
     ]);
     const since = new Date(Date.now() - 3_600_000).toISOString();
     await onDuty(true, since);
@@ -180,15 +190,23 @@ test("the driver, where they are, and who booked the coming trips", { skip }, as
 
     const [late, soon, far, taken] = [await t.trip({ departsInMin: 50 }), await t.trip({ departsInMin: 55 }), await t.trip({ departsInMin: 48 * 60, serviceDate: day(2) }), await t.trip({ departsInMin: 58 })];
     const users = await t.passengers(4) as [Account, Account, Account, Account];
-    await book(late, users[0], 6);
+    const lates = await book(late, users[0], 6);
     await book(soon, users[1], 2);
     await book(far, users[2], 3);
     await book(taken, users[3], 9);
     await cancel(taken);
     await t.db.execute(t.sql`update fixed_loop_runs set departure_at = now() - interval '61 minutes' where id = ${late}`);
     const first = await t.run(soon);
-    // Not the trip that should have left an hour ago: nobody waits for it any more.
-    assert.deepEqual((await look(day(1))).coming, { trips: 2, people: 5, first: { serviceDate: day(0), direction: "to_asc", departureAt: new Date(first.departure_at).toISOString() } });
+    const firstOf = (run: { departure_at: string }) => ({ serviceDate: day(0), direction: "to_asc", departureAt: new Date(run.departure_at).toISOString() });
+    // The switch cancels the trip that should have left an hour ago too. Who booked it a moment ago waits for it.
+    assert.deepEqual((await look(day(1))).coming, { people: 11, tooLate: 0, first: firstOf(await t.run(late)) });
+    await bookedAgo(lates, 62);
+    assert.deepEqual((await look(day(1))).coming, { people: 5, tooLate: 6, first: firstOf(first) });
+    // One of an earlier day that never left is not cancelled by the switch. One that people were getting on is.
+    await t.db.execute(t.sql`update fixed_loop_runs set service_date = ${day(-1)}, departure_at = departure_at - interval '1 day' where id = ${late}`);
+    assert.deepEqual([(await look()).coming.people, (await look()).coming.tooLate], [5, 0]);
+    await t.db.execute(t.sql`update fixed_loop_runs set status = 'boarding' where id = ${late}`);
+    assert.deepEqual([(await look()).coming.people, (await look()).coming.tooLate], [5, 6]);
   });
 });
 

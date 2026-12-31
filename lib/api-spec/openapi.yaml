@@ -12011,7 +12011,7 @@ components:
       properties:
         people: { type: integer, description: "Everybody whose booking is concerned, also those they booked for." }
         told: { type: integer, description: "People whose phone, or whose friend's phone, gets the message." }
-        tooLate: { type: integer, description: "People of trips that should have left more than an hour ago. No message goes out." }
+        tooLate: { type: integer, description: "People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left." }
         toCall:
           type: array
           items:
@@ -12040,9 +12040,10 @@ components:
         startedAt: { type: string, format: date-time, nullable: true }
         endedAt: { type: string, format: date-time, nullable: true }
         booked: { type: integer, description: "People with a booking that is open, on board or not." }
+        tooLate: { type: integer, description: "How many of `booked` a message about a cancel would reach too late; 0 when the trip can't be cancelled." }
         onBoard: { type: integer, description: "People on board now, with and without a booking." }
         waiting: { type: integer, description: "People with an open booking who are not on board." }
-        carried: { type: integer, description: "People who are or were on board." }
+        carried: { type: integer, description: "People who are on board or rode." }
         lost: { type: integer, description: "People who lost their ride because the trip was cancelled or could not go on." }
         free: { type: integer, nullable: true, description: "Places free on the whole way; null when the trip has left or is over." }
         cancelReason:
@@ -12060,12 +12061,12 @@ components:
           description: What bringing the trip back would do now; null when it can't come back.
         toCall:
           type: array
-          description: For a cancelled trip, until an hour after its time.
+          description: Who lost the ride and gets no message, as long as they may still wait for it.
           items:
             $ref: "#/components/schemas/EjeepPersonToCall"
         distanceKm: { type: number, nullable: true }
         distanceSource: { type: string, nullable: true, enum: [gps, gps_partial, no_gps, osrm_match, osrm_partial] }
-      required: [id, serviceDate, direction, departureAt, arrivalAt, state, startedAt, endedAt, booked, onBoard, waiting, carried, lost, free, cancelReason, cancelledBy, left, canCancel, canEnd, comeBack, toCall, distanceKm, distanceSource]
+      required: [id, serviceDate, direction, departureAt, arrivalAt, state, startedAt, endedAt, booked, onBoard, waiting, carried, lost, free, cancelReason, cancelledBy, left, canCancel, canEnd, comeBack, toCall, distanceKm, distanceSource, tooLate]
 
     EjeepProblem:
       type: object
@@ -12124,19 +12125,20 @@ components:
           required: [at, near]
         coming:
           type: object
-          description: The booked trips of today and later that have not left.
+          description: Who has booked the trips that would be cancelled when the e-jeep is switched off now.
           properties:
-            trips: { type: integer }
-            people: { type: integer }
+            people: { type: integer, description: "People whom a message would still help." }
+            tooLate: { type: integer, description: "People whom it would reach too late." }
             first:
               type: object
               nullable: true
+              description: The first trip of `people`.
               properties:
                 serviceDate: { type: string, format: date }
                 direction: { type: string, enum: [to_asc, to_pudtol] }
                 departureAt: { type: string, format: date-time }
               required: [serviceDate, direction, departureAt]
-          required: [trips, people, first]
+          required: [people, tooLate, first]
         runAgain: { type: integer, description: "How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on." }
         problems:
           type: array

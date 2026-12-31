@@ -6383,14 +6383,14 @@ export const GetEjeepDayResponse = zod.object({
 }).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable()
 }).nullable().describe('Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.'),
   "coming": zod.object({
-  "trips": zod.number(),
-  "people": zod.number(),
+  "people": zod.number().describe('People whom a message would still help.'),
+  "tooLate": zod.number().describe('People whom it would reach too late.'),
   "first": zod.object({
   "serviceDate": zod.coerce.date(),
   "direction": zod.enum(['to_asc', 'to_pudtol']),
   "departureAt": zod.coerce.date()
-}).nullable()
-}).describe('The booked trips of today and later that have not left.'),
+}).nullable().describe('The first trip of `people`.')
+}).describe('Who has booked the trips that would be cancelled when the e-jeep is switched off now.'),
   "runAgain": zod.number().describe('How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on.'),
   "problems": zod.array(zod.object({
   "kind": zod.enum(['trip_open', 'nobody_may_drive', 'not_left', 'not_on_duty']),
@@ -6413,9 +6413,10 @@ export const GetEjeepDayResponse = zod.object({
   "startedAt": zod.coerce.date().nullable(),
   "endedAt": zod.coerce.date().nullable(),
   "booked": zod.number().describe('People with a booking that is open, on board or not.'),
+  "tooLate": zod.number().describe('How many of `booked` a message about a cancel would reach too late; 0 when the trip can\'t be cancelled.'),
   "onBoard": zod.number().describe('People on board now, with and without a booking.'),
   "waiting": zod.number().describe('People with an open booking who are not on board.'),
-  "carried": zod.number().describe('People who are or were on board.'),
+  "carried": zod.number().describe('People who are on board or rode.'),
   "lost": zod.number().describe('People who lost their ride because the trip was cancelled or could not go on.'),
   "free": zod.number().nullable().describe('Places free on the whole way; null when the trip has left or is over.'),
   "cancelReason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullable(),
@@ -6432,7 +6433,7 @@ export const GetEjeepDayResponse = zod.object({
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
   "stop": zod.string().describe('Where they wanted to get on.')
-}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('For a cancelled trip, until an hour after its time.'),
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('Who lost the ride and gets no message, as long as they may still wait for it.'),
   "distanceKm": zod.number().nullable(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullable()
 })),
@@ -6446,9 +6447,10 @@ export const GetEjeepDayResponse = zod.object({
   "startedAt": zod.coerce.date().nullable(),
   "endedAt": zod.coerce.date().nullable(),
   "booked": zod.number().describe('People with a booking that is open, on board or not.'),
+  "tooLate": zod.number().describe('How many of `booked` a message about a cancel would reach too late; 0 when the trip can\'t be cancelled.'),
   "onBoard": zod.number().describe('People on board now, with and without a booking.'),
   "waiting": zod.number().describe('People with an open booking who are not on board.'),
-  "carried": zod.number().describe('People who are or were on board.'),
+  "carried": zod.number().describe('People who are on board or rode.'),
   "lost": zod.number().describe('People who lost their ride because the trip was cancelled or could not go on.'),
   "free": zod.number().nullable().describe('Places free on the whole way; null when the trip has left or is over.'),
   "cancelReason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullable(),
@@ -6465,7 +6467,7 @@ export const GetEjeepDayResponse = zod.object({
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
   "stop": zod.string().describe('Where they wanted to get on.')
-}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('For a cancelled trip, until an hour after its time.'),
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('Who lost the ride and gets no message, as long as they may still wait for it.'),
   "distanceKm": zod.number().nullable(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullable()
 })).describe('Trips of other days that were never ended.')
@@ -6535,7 +6537,7 @@ export const CancelEjeepRunsResponse = zod.object({
   "told": zod.object({
   "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
   "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
-  "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
   "direction": zod.enum(['to_asc', 'to_pudtol']),
@@ -6578,7 +6580,7 @@ export const RestoreEjeepRunsResponse = zod.object({
   "told": zod.object({
   "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
   "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
-  "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
   "direction": zod.enum(['to_asc', 'to_pudtol']),
@@ -6620,7 +6622,7 @@ export const EndEjeepRunResponse = zod.object({
   "told": zod.object({
   "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
   "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
-  "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
   "direction": zod.enum(['to_asc', 'to_pudtol']),
@@ -6657,7 +6659,7 @@ export const SwitchEjeepResponse = zod.object({
   "told": zod.object({
   "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
   "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
-  "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
   "direction": zod.enum(['to_asc', 'to_pudtol']),

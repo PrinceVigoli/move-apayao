@@ -14,8 +14,18 @@ type Reader = Pick<typeof db, "select" | "selectDistinct">;
 
 /** Until this long after the departure somebody may still stand at the stop. */
 export const WAITING_MS = 60 * 60_000;
-/** The last moment at which a message about this trip still helps. */
 export const waitsUntil = (run: Pick<FixedRun, "departureAt">) => new Date(run.departureAt.getTime() + WAITING_MS);
+
+/**
+ * The last moment at which a message about this trip still helps who booked it.
+ * A trip that people are getting on can be booked at any hour: who did it a
+ * moment ago waits from then on. On the road people wait longer, and they can
+ * book until it ends.
+ */
+export function helpsUntil(run: Pick<FixedRun, "status" | "departureAt" | "startedAt">, booking: { createdAt: Date }): Date {
+  const hasLeft = run.startedAt !== null || run.status === "on_route" || run.status === "completed";
+  return new Date(Math.max((run.startedAt ?? run.departureAt).getTime(), booking.createdAt.getTime()) + (hasLeft ? 2 : 1) * WAITING_MS);
+}
 const MIN_TTL_S = 10 * 60;
 
 /** One booking whose passenger must know something. */

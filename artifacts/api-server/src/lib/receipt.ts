@@ -140,7 +140,8 @@ export type Receipt = TripReceipt | ReservationReceipt;
 /** One line for the body of the receipt email (the PDF has the detail). */
 export function receiptSummary(receipt: Receipt): string {
   if (receipt.kind === "reservation") {
-    return `${receipt.loopName} (${receipt.directionLabel}), ${receipt.runDate}: ${receipt.boardingStop} to ${receipt.dropoffStop}. ${receipt.fareNote}.`;
+    // Not "from ... to ...": the trip may have ended before that stop.
+    return `${receipt.loopName} (${receipt.directionLabel}), ${receipt.runDate}. Boarding stop: ${receipt.boardingStop}. Drop-off stop: ${receipt.dropoffStop}. ${receipt.fareNote}.`;
   }
   const route = `${receipt.pickupLabel ?? "—"} to ${receipt.dropoffLabel ?? "—"}`;
   const when = receipt.dropoffAtManila ?? receipt.pickupAtManila;

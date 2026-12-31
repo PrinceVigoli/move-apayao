@@ -132,6 +132,19 @@ test("switched on again: what the switch cancelled comes back, what somebody can
   });
 });
 
+test("people were getting on when it was switched off: the driver must mark them again", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { phones, turn, book }) => {
+    await phones.phoneOf(t.driver.id);
+    const run = await t.trip({ status: "boarding", departsInMin: 10 });
+    const id = await book(run, await t.passenger(), 2);
+    ok(await t.call("POST", `/fixed-loop/reservations/${id}/check-in`, t.driver, { action: "board" }));
+    ok(await turn(false, "broken"));
+    await phones.next(1);
+    assert.equal(ok(await turn(true)).keptPlaces, 2);
+    assert.deepEqual((await phones.next(1)).map(({ body }) => body), ["Passengers can book it again. Look at your trips in the app. Mark again who is on board."]);
+  });
+});
+
 test("the page knows before the press how many trips run again", { skip }, async (ctx) => {
   await withOffice(ctx, async (t, { admin, turn, later }) => {
     const runAgain = async () => ok(await t.call("GET", "/admin/fixed-loop/day", admin)).runAgain as number;

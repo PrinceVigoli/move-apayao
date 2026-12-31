@@ -3,8 +3,8 @@ import {
   auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, loopVehiclesTable,
   type fixedLoopServicesTable, type FixedLoopCanceller, type FixedLoopCancelReason,
 } from "@workspace/db";
-import { countPeople, lostAtTheEnd, newestBookings, partiesOf, type Party } from "./ejeep-people";
-import { driverOf, NOBODY_TOLD, tellDriver, tellRiders, waitsUntil, WAITING_MS, type Rider, type Told } from "./ejeep-tell";
+import { countPeople, lostAtTheEnd, newestBookings, partiesOf, takenAtTheEnd, type Party } from "./ejeep-people";
+import { driverOf, helpsUntil, NOBODY_TOLD, tellDriver, tellRiders, waitsUntil, WAITING_MS, type Rider, type Told } from "./ejeep-tell";
 import {
   officeCancelled, officeEnded, officeRestored, rideAlreadyOver, rideCannotGoOn, rideDoesNotCome, rideRunsAfterAll, rideRunsAgain, type Message,
 } from "./ejeep-words";
@@ -126,20 +126,18 @@ async function daysOver(tx: Transaction, trips: readonly FixedRun[], now: Date):
 export async function ridersWhoLost(tx: Transaction, trips: readonly FixedRun[], now: Date): Promise<Rider[]> {
   if (trips.length === 0) return [];
   const over = await daysOver(tx, trips, now);
-  const message = (run: FixedRun, { boardedAt }: Party): Message => {
+  const message = (run: FixedRun, onBoard: boolean): Message => {
     if (run.status !== "cancelled") return run.cancelledBy === null ? rideAlreadyOver(run, now) : rideCannotGoOn(run, run.cancelReasonCode, now);
     const none = run.cancelledBy === "switch" ? "off" : over.has(run.serviceDate) ? "day" : undefined;
-    return rideDoesNotCome(run, run.cancelReasonCode, now, { onBoard: boardedAt !== null, ...(none && { none }) });
+    return rideDoesNotCome(run, run.cancelReasonCode, now, { onBoard, ...(none && { none }) });
   };
   return newestBookings(await partiesOf(tx, idsOf(trips))).flatMap((booking): Rider[] => {
     const run = trips.find(({ id }) => id === booking.runId)!;
     const last = lostAtTheEnd(booking, run);
     if (booking.runCancelledAt === null || (!last && run.status !== "cancelled")) return [];
-    // On the road people wait longer, and they can book until it ends.
-    const until = run.status === "cancelled"
-      ? waitsUntil(run)
-      : new Date(Math.max((run.startedAt ?? run.departureAt).getTime(), booking.createdAt.getTime()) + 2 * WAITING_MS);
-    return [{ run, booking, people: last ? booking.lost : 0, message: message(run, booking), opens: "ticket", until }];
+    return [{
+      run, booking, people: last ? booking.lost : 0, message: message(run, last && booking.boardedAt !== null), opens: "ticket", until: helpsUntil(run, booking),
+    }];
   });
 }
 
@@ -153,18 +151,25 @@ export async function cancelRuns(actorId: string, { runIds, reason }: { runIds: 
     const { chosen, skipped } = choose(runIds, found, (run) => whyNotCancel(run, manilaDate(now)));
     const fresh = await takeAway(tx, chosen.filter(({ status }) => status !== "cancelled"), { reason, by: "office", at: now });
     const isNew = (run: FixedRun) => fresh.includes(run);
-    const trips = chosen.map((run) => fresh.find(({ id }) => id === run.id) ?? run);
+    // The switch would bring these back. The office wants them cancelled for a reason of their own.
+    const bySwitch = idsOf(chosen.filter(({ cancelledBy }) => cancelledBy === "switch"));
+    const confirmed = bySwitch.length === 0 ? []
+      : await tx.update(runs).set({ cancelReasonCode: reason, cancelledBy: "office" }).where(inArray(runs.id, bySwitch)).returning();
+    const trips = chosen.map((run) => [...fresh, ...confirmed].find(({ id }) => id === run.id) ?? run);
 
     const riders = await ridersWhoLost(tx, trips, now);
     const told = await tellRiders(tx, outbox, riders, now, ({ run }) => isNew(run));
-    // Nothing to tell the driver about a trip that is long over.
-    const current = trips.filter((run) => waitsUntil(run) > now);
+    // Nothing to tell the driver about a trip that is long over. With people getting on they stand at the stop, however late it is.
+    const isCurrent = (run: FixedRun) => waitsUntil(run) > now || riders.some((rider) => rider.run.id === run.id && rider.until > now)
+      || (run.serviceDate === manilaDate(now) && chosen.some(({ id, status }) => id === run.id && status === "boarding"));
+    const current = trips.filter(isCurrent);
     const news = current.filter(isNew);
     const driver = current.length === 0 ? null
       : await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), news.length > 0 ? officeCancelled(news, now) : null);
-    if (fresh.length > 0) {
+    const logged = trips.filter((run) => isNew(run) || confirmed.includes(run));
+    if (logged.length > 0) {
       const people = riders.filter(({ run }) => isNew(run)).reduce((sum, rider) => sum + rider.people, 0);
-      await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.runs_cancelled", metadata: { runIds: idsOf(fresh), date: oneDay(fresh), reason, people } });
+      await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.runs_cancelled", metadata: { runIds: idsOf(logged), date: oneDay(logged), reason, people } });
     }
     return { serviceId: service.id, changed: fresh.length > 0, answer: { cancelled: idsOf(trips), skipped, told: { ...told, driver } satisfies Told } };
   });
@@ -184,12 +189,17 @@ export async function assertMayDrive(tx: Transaction, service: Service): Promise
 }
 
 /** Plans these cancelled trips again. The caller holds their locks and has checked them. */
-export async function bringBack(tx: Transaction, service: Service, trips: readonly FixedRun[], now: Date): Promise<{ saved: FixedRun[]; riders: Rider[]; keptPlaces: number }> {
-  if (trips.length === 0) return { saved: [], riders: [], keptPlaces: 0 };
+export async function bringBack(tx: Transaction, service: Service, trips: readonly FixedRun[], now: Date): Promise<{
+  saved: FixedRun[]; riders: Rider[]; keptPlaces: number; /** So soon after the cancel that who had been marked as on board may still be there. */ wereAboard: boolean;
+}> {
+  if (trips.length === 0) return { saved: [], riders: [], keptPlaces: 0, wereAboard: false };
   const parties = await partiesOf(tx, idsOf(trips));
   const tripOf = ({ runId }: Party) => trips.find(({ id }) => id === runId)!;
 
-  const kept = parties.filter((party) => comeBack(tripOf(party), now) === "same_places" && lostAtTheEnd(party, tripOf(party)));
+  const soon = parties.filter((party) => comeBack(tripOf(party), now) === "same_places");
+  const kept = soon.filter((party) => lostAtTheEnd(party, tripOf(party)));
+  // Also who had no booking.
+  const wereAboard = soon.some((party) => party.boardedAt !== null && takenAtTheEnd(party, tripOf(party)));
   // Usually one moment: that of the press.
   for (const at of new Set(kept.map(({ runCancelledAt }) => runCancelledAt!.getTime()))) {
     const ids = kept.filter(({ runCancelledAt }) => runCancelledAt!.getTime() === at).map(({ id }) => id);
@@ -212,10 +222,10 @@ export async function bringBack(tx: Transaction, service: Service, trips: readon
     const same = kept.some(({ id }) => id === booking.id);
     return {
       run, booking, people: lostAtTheEnd(booking, tripOf(booking)) ? booking.lost : 0,
-      message: same ? rideRunsAfterAll(run, now) : rideRunsAgain(run, now), opens: same ? "ticket" : "home", until: waitsUntil(run),
+      message: same ? rideRunsAfterAll(run, now) : rideRunsAgain(run, now), opens: same ? "ticket" : "home", until: helpsUntil(run, booking),
     };
   });
-  return { saved, riders, keptPlaces: kept.reduce((sum, { lost }) => sum + lost, 0) };
+  return { saved, riders, keptPlaces: kept.reduce((sum, { lost }) => sum + lost, 0), wereAboard };
 }
 
 /** POST /admin/fixed-loop/restore. */
@@ -227,11 +237,11 @@ export async function restoreRuns(actorId: string, runIds: number[]) {
     const found = await lockTrips(tx, service.id, runIds);
     const now = new Date();
     const { chosen, skipped } = choose(runIds, found, (run) => whyNotRestore(run, now));
-    const { saved, riders, keptPlaces } = await bringBack(tx, service, chosen.filter(({ status }) => status === "cancelled"), now);
+    const { saved, riders, keptPlaces, wereAboard } = await bringBack(tx, service, chosen.filter(({ status }) => status === "cancelled"), now);
     let told = NOBODY_TOLD;
     if (saved.length > 0) {
       const people = await tellRiders(tx, outbox, riders, now);
-      told = { ...people, driver: await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), officeRestored(saved, now)) };
+      told = { ...people, driver: await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), officeRestored(saved, now, wereAboard)) };
       await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.runs_restored", metadata: { runIds: idsOf(saved), date: oneDay(saved), people: people.people, keptPlaces } });
     }
     return { serviceId: service.id, changed: saved.length > 0, answer: { restored: idsOf(chosen), skipped, keptPlaces, told } };
@@ -243,7 +253,8 @@ export async function restoreRuns(actorId: string, runIds: number[]) {
 
 /** Ends a trip that is on the road; `early`: it could not go on. */
 async function endOnTheRoad(tx: Transaction, outbox: Outbox, run: FixedRun, actor: Actor, early: { reason: FixedLoopCancelReason | null } | null, now: Date) {
-  const saved = await closeRun(tx, run, now, early && { reason: early.reason, by: byDriver(actor) });
+  // A driver who arrives ends it with `completeInApp`, so here it is the office, and later.
+  const saved = await closeRun(tx, run, now, early ? { early: { reason: early.reason, by: byDriver(actor) } } : { arrivedBefore: true });
   const told = await tellRiders(tx, outbox, await ridersWhoLost(tx, [saved], now), now);
   await tx.insert(auditLogsTable).values({
     actorUserId: actor.id, action: "fixed_loop.run_ended",
@@ -307,7 +318,9 @@ async function stoppedOnTheWay(tx: Transaction, run: FixedRun, now: Date): Promi
   const end = run.stops.at(-1)!;
   // Hours later the driver is at home, and the place says nothing about the trip.
   if (end.lat == null || end.lon == null || isForgotten(run, now)) return false;
-  const [waiting] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.status, "confirmed"))).limit(1);
+  // Who booked from a stop that it has passed did not come.
+  const [waiting] = await tx.select({ id: reservations.id }).from(reservations)
+    .where(and(eq(reservations.runId, run.id), eq(reservations.status, "confirmed"), gte(reservations.pickupIndex, run.currentStopIndex))).limit(1);
   if (!waiting) return false;
   const driverId = await driverOf(tx, run.vehicleId);
   const at = (await getBestDriverLocations([driverId], tx)).get(driverId);

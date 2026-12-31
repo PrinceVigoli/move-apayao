@@ -63,6 +63,21 @@ test("a trip that comes back: with the old place, or book again", () => {
   });
 });
 
+test("a trip that comes back after its time runs late", () => {
+  const at = (time: string) => new Date(`2026-12-31T${time}:00+08:00`);
+  assert.equal(rideRunsAfterAll(toLuna, at("11:29")).body, "The 11:30 AM e-jeep to Luna runs after all. Your place is still yours.");
+  for (const time of ["11:30", "12:10"]) assert.equal(rideRunsAfterAll(toLuna, at(time)).body, "The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours.");
+  // After 20 minutes the driver's app shows it only in the list of the day.
+  assert.equal(officeRestored([toLuna], at("11:30")).body, "The 11:30 AM trip to Luna runs again. You find it under Details, Trips.");
+  assert.equal(officeRestored([toLuna, toPudtol], at("11:45")).body, "2 trips of today run again. You find them under Details, Trips.");
+});
+
+test("a trip comes back that people sat in: the driver marks them again", () => {
+  assert.equal(officeRestored([toLuna], now, true).body, "The 11:30 AM trip to Luna runs again. Mark again who is on board.");
+  assert.equal(officeRestored([toLuna], new Date("2026-12-31T11:40:00+08:00"), true).body, "The 11:30 AM trip to Luna runs again. You find it under Details, Trips. Mark again who is on board.");
+  assert.equal(switchedOn(true).body, "Passengers can book it again. Look at your trips in the app. Mark again who is on board.");
+});
+
 test("a trip that nobody had ended was booked again: it is over", () => {
   assert.deepEqual(rideAlreadyOver(toLuna, now), {
     title: "E-jeep trip cancelled", body: "The 11:30 AM e-jeep to Luna is over already. Please book another trip.",
@@ -84,7 +99,9 @@ test("the driver reads what the office did, once for all trips", () => {
 test("the switch and the change of the driver: what they must do now", () => {
   assert.deepEqual(switchedOff(), { title: "The e-jeep is switched off", body: "Passengers can't book it now. The office tells you when it runs again." });
   assert.deepEqual(switchedOn(), { title: "The e-jeep is switched on", body: "Passengers can book it again. Look at your trips in the app." });
-  assert.deepEqual(driverHasIt(), { title: "You drive the e-jeep now", body: "Press \"Start duty\" in the app. Then you see your trips." });
+  assert.deepEqual(driverHasIt({ enabled: true, onDuty: false }), { title: "You drive the e-jeep now", body: "Press \"Start duty\" in the app. Then you see your trips." });
+  assert.equal(driverHasIt({ enabled: true, onDuty: true }).body, "Look at your trips in the app.");
+  for (const onDuty of [true, false]) assert.equal(driverHasIt({ enabled: false, onDuty }).body, "The e-jeep is switched off now. The office tells you when it runs again.");
   assert.deepEqual(driverLostIt(true), { title: "Another driver has the e-jeep now", body: "Please press \"End duty\" in the app." });
   assert.deepEqual(driverLostIt(false), { title: "Another driver has the e-jeep now", body: "You don't need to do anything." });
 });

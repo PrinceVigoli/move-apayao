@@ -52,8 +52,10 @@ export function rideCannotGoOn(trip: TripTime, reason: FixedLoopCancelReason | n
   return { title: "E-jeep trip can't go on", body: sentences(`${ride(trip, now)} can't go on.`, reason !== null && reason !== "other" && REASON[reason]) };
 }
 
+const isLate = (trip: TripTime, now: Date) => trip.departureAt <= now;
+
 export const rideRunsAfterAll = (trip: TripTime, now: Date): Message =>
-  ({ title: "E-jeep trip runs after all", body: `${ride(trip, now)} runs after all. Your place is still yours.` });
+  ({ title: "E-jeep trip runs after all", body: `${ride(trip, now)} runs after all${isLate(trip, now) ? ", but late" : ""}. Your place is still yours.` });
 
 export const rideRunsAgain = (trip: TripTime, now: Date): Message =>
   ({ title: "E-jeep trip runs again", body: `${ride(trip, now)} runs again. Your old ticket does not count. Book again in the app.` });
@@ -74,9 +76,20 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 export const officeCancelled = (trips: readonly TripTime[], now: Date): Message =>
   ({ title: `E-jeep ${trips.length === 1 ? "trip" : "trips"} cancelled`, body: `The office cancelled ${tripsOf(trips, now)}.` });
 
-export function officeRestored(trips: readonly TripTime[], now: Date): Message {
-  const [noun, run] = trips.length === 1 ? ["trip", "runs"] : ["trips", "run"];
-  return { title: `E-jeep ${noun} ${run} again`, body: `${capital(tripsOf(trips, now))} ${run} again.` };
+/** The app takes nobody on board by itself when a trip comes back. */
+const markAgain = (wereAboard: boolean) => wereAboard && "Mark again who is on board.";
+
+export function officeRestored(trips: readonly TripTime[], now: Date, wereAboard = false): Message {
+  const [noun, run, it] = trips.length === 1 ? ["trip", "runs", "it"] : ["trips", "run", "them"];
+  return {
+    title: `E-jeep ${noun} ${run} again`,
+    body: sentences(
+      `${capital(tripsOf(trips, now))} ${run} again.`,
+      // The first page of the driver's app goes on to the next trip when one is 20 minutes late.
+      trips.some((trip) => isLate(trip, now)) && `You find ${it} under Details, Trips.`,
+      markAgain(wereAboard),
+    ),
+  };
 }
 
 export const officeEnded = (trip: TripTime, now: Date): Message =>
@@ -84,10 +97,13 @@ export const officeEnded = (trip: TripTime, now: Date): Message =>
 
 export const switchedOff = (): Message =>
   ({ title: "The e-jeep is switched off", body: "Passengers can't book it now. The office tells you when it runs again." });
-export const switchedOn = (): Message =>
-  ({ title: "The e-jeep is switched on", body: "Passengers can book it again. Look at your trips in the app." });
+export const switchedOn = (wereAboard = false): Message =>
+  ({ title: "The e-jeep is switched on", body: sentences("Passengers can book it again. Look at your trips in the app.", markAgain(wereAboard)) });
 
-export const driverHasIt = (): Message =>
-  ({ title: "You drive the e-jeep now", body: "Press \"Start duty\" in the app. Then you see your trips." });
+export const driverHasIt = ({ enabled, onDuty }: { enabled: boolean; onDuty: boolean }): Message => ({
+  title: "You drive the e-jeep now",
+  body: !enabled ? "The e-jeep is switched off now. The office tells you when it runs again."
+    : onDuty ? "Look at your trips in the app." : "Press \"Start duty\" in the app. Then you see your trips.",
+});
 export const driverLostIt = (onDuty: boolean): Message =>
   ({ title: "Another driver has the e-jeep now", body: onDuty ? "Please press \"End duty\" in the app." : "You don't need to do anything." });

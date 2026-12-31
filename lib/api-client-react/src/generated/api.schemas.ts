@@ -3211,7 +3211,7 @@ export interface EjeepTold {
   people: number;
   /** People whose phone, or whose friend's phone, gets the message. */
   told: number;
-  /** People of trips that should have left more than an hour ago. No message goes out. */
+  /** People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left. */
   tooLate: number;
   toCall: EjeepPersonToCall[];
   /** The driver of the e-jeep; null when there is nothing to tell them. */
@@ -3285,11 +3285,13 @@ export interface EjeepDayRun {
   endedAt: string | null;
   /** People with a booking that is open, on board or not. */
   booked: number;
+  /** How many of `booked` a message about a cancel would reach too late; 0 when the trip can't be cancelled. */
+  tooLate: number;
   /** People on board now, with and without a booking. */
   onBoard: number;
   /** People with an open booking who are not on board. */
   waiting: number;
-  /** People who are or were on board. */
+  /** People who are on board or rode. */
   carried: number;
   /** People who lost their ride because the trip was cancelled or could not go on. */
   lost: number;
@@ -3303,7 +3305,7 @@ export interface EjeepDayRun {
   canEnd: boolean;
   /** What bringing the trip back would do now; null when it can't come back. */
   comeBack: EjeepDayRunComeBack;
-  /** For a cancelled trip, until an hour after its time. */
+  /** Who lost the ride and gets no message, as long as they may still wait for it. */
   toCall: EjeepPersonToCall[];
   distanceKm: number | null;
   distanceSource: EjeepDayRunDistanceSource;
@@ -3372,6 +3374,9 @@ export const EjeepDayResponseComingFirstDirection = {
   to_pudtol: 'to_pudtol',
 } as const;
 
+/**
+ * The first trip of `people`.
+ */
 export type EjeepDayResponseComingFirst = {
   serviceDate: string;
   direction: EjeepDayResponseComingFirstDirection;
@@ -3379,11 +3384,14 @@ export type EjeepDayResponseComingFirst = {
 } | null;
 
 /**
- * The booked trips of today and later that have not left.
+ * Who has booked the trips that would be cancelled when the e-jeep is switched off now.
  */
 export type EjeepDayResponseComing = {
-  trips: number;
+  /** People whom a message would still help. */
   people: number;
+  /** People whom it would reach too late. */
+  tooLate: number;
+  /** The first trip of `people`. */
   first: EjeepDayResponseComingFirst;
 };
 
@@ -3398,7 +3406,7 @@ export interface EjeepDayResponse {
   driver: EjeepDriver;
   /** Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet. */
   place: EjeepDayResponsePlace;
-  /** The booked trips of today and later that have not left. */
+  /** Who has booked the trips that would be cancelled when the e-jeep is switched off now. */
   coming: EjeepDayResponseComing;
   /** How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on. */
   runAgain: number;

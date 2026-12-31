@@ -93,6 +93,28 @@ test("the e-jeep gets another driver: they start the trips from now on, both get
   });
 });
 
+test("what the new driver must do: start duty, look at the trips, or wait until the e-jeep runs again", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { change, named, onDuty, phones }) => {
+    const nestor = await named("ejeep", "Nestor Pagulayan");
+    await phones.phoneOf(nestor.id);
+    const read = async () => {
+      ok(await change(nestor.id));
+      const [push] = await phones.next(1);
+      await t.db.execute(t.sql`update loop_vehicles set driver_id = ${t.driver.id} where id = ${t.vehicleId}`);
+      return [push!.title, push!.body];
+    };
+    const title = "You drive the e-jeep now";
+    assert.deepEqual(await read(), [title, "Press \"Start duty\" in the app. Then you see your trips."]);
+    await onDuty(nestor.id);
+    assert.deepEqual(await read(), [title, "Look at your trips in the app."]);
+    await t.db.execute(t.sql`update fixed_loop_services set enabled = false where id = ${t.serviceId}`);
+    for (const on of [true, false]) {
+      await onDuty(nestor.id, on);
+      assert.deepEqual(await read(), [title, "The e-jeep is switched off now. The office tells you when it runs again."]);
+    }
+  });
+});
+
 test("when the e-jeep can't change hands", { skip }, async (ctx) => {
   await withOffice(ctx, async (t, { change, named, vehicle }) => {
     const nestor = await named("ejeep", "Nestor Pagulayan");

@@ -11,7 +11,7 @@
 - **Locks:** (the lock of the new driver, only for a change of driver) → the service row `FOR UPDATE` → the trips by id `FOR UPDATE` → the bookings, read in a new statement → places → trips → vehicle → activity log. One `now`, taken after the locks. `ensureRuns`, messages and live signals never run inside.
 - **Cancel** takes a list of trips. Trips of today or later that are planned, and every trip that people are getting on, are cancelled. What left, is over, or was cancelled by the driver is skipped and named. A trip that the office has cancelled already counts as cancelled and tells nobody again.
 - **A booking that lost its ride** has the status `cancelled` and `run_cancelled_at`. The reason stands at the trip, never at the booking: there it would read as if the passenger had cancelled.
-- **Who is told:** the newest booking of each passenger on the trip. Nobody is told about a trip that should have left more than 60 minutes ago. The answer to the office names the people without a phone for messages.
+- **Who is told:** the newest booking of each passenger on the trip. Nobody is told when it does not help any more: an hour after the time of the trip or after the booking, whichever came later; two hours when the trip had left. The answer to the office names the people without a phone for messages.
 - **Bring back:** only a trip that never started. When it was cancelled less than 15 minutes ago, the same places come back. Later people must book again.
 - **End a trip on the road:** `arrived` counts as done; `cannot_go_on` completes who is on board, cancels who still waits, and marks the trip as ended early (completed, with `cancelled_by`). A trip that was forgotten for more than two hours ends at its last sign, not now.
 - **Change of driver:** only the `driver_id` of the same vehicle row changes. Refused while a trip is on the road. The former driver sees the list of a finished trip only when they drove it.
@@ -23,15 +23,26 @@
 - [x] 1. Database step 0037 and its test (`lib/ejeep-office-schema.db.test.ts`).
 - [x] 2. Contract and generated code.
 - [x] 3. The messages: `lib/ejeep-words.ts`, `manilaWords` in `lib/manila-time.ts`.
-- [ ] 4. `lib/ejeep-cancel.ts`: cancel, bring back, end; the driver's buttons use it.
-- [ ] 5. `lib/ejeep-driver.ts`: who may drive, change of driver, who may open a passenger list.
-- [ ] 6. `lib/ejeep-switch.ts`: off and on; `ensureRuns` makes nothing while off.
-- [ ] 7. `lib/ejeep-day.ts`: one day for the office, the problems, the part in `GET /admin/waits`.
-- [ ] 8. `routes/admin-ejeep.ts`: the seven addresses; roles, refusals, `no-store`.
-- [ ] 9. Reports, SOS, rating and receipt know trips that ended on the way.
-- [ ] 10. The page, its windows and `/loops/stops`.
-- [ ] 11. To-do list, menu, Rides, Account deletion, Help, activity log, hosting guide.
-- [ ] 12. Reviews, all tests with a real database, the example system in a browser on a computer and a phone.
+- [x] 4. `lib/ejeep-cancel.ts`: cancel, bring back, end; the driver's buttons use it.
+- [x] 5. `lib/ejeep-driver.ts`: who may drive, change of driver, who may open a passenger list.
+- [x] 6. `lib/ejeep-switch.ts`: off and on; `ensureRuns` makes nothing while off.
+- [x] 7. `lib/ejeep-day.ts`: one day for the office, the problems, the part in `GET /admin/waits`.
+- [x] 8. `routes/admin-ejeep.ts`: the seven addresses; roles, refusals, `no-store`.
+- [x] 9. Reports, SOS, rating and receipt know trips that ended on the way.
+- [x] 10. The page, its windows and `/loops/stops`.
+- [x] 11. To-do list, menu, Rides, Account deletion, Help, activity log, hosting guide.
+- [x] 12. Reviews, all tests with a real database, the example system in a browser on a computer and a phone.
+
+## Changed after the review of the whole
+
+- People can book a trip that is boarding or on the road at any hour, so "too late for a message" counts from their booking too. The page knows the number before the press (`tooLate`).
+- A trip that is brought back after its time stays planned: people read "..., but late", the driver reads where it stands in the app.
+- One message at a time for each person, so that "runs after all" is never there before "cancelled".
+- Who sat in a trip that was cancelled before it left has not ridden (`carried`); the SOS still counts them.
+- The office cancels a trip that the switch had cancelled: from then on it is a cancel of the office, and stays one when the e-jeep is switched on.
+- The office ends a trip late as "arrived": who booked it after it should have arrived is told to book another one.
+- After a breakdown the installed app shows "This trip was cancelled." to those who still waited, and an SOS within two hours still says how many people are there.
+- The page: grey lines instead of an alarm for a list that is asked again just now; a window that says so when somebody else was faster; a card that says "Passengers can't book" also when only the driver is missing.
 
 ## What to look at when reviewing
 

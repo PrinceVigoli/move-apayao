@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   auditLogsTable,
@@ -168,6 +168,40 @@ export type RaiseResult =
     }
   | { kind: "reused" | "replay"; sos: SosRow; currentOpen: SosRow | null };
 
+/** After a breakdown the people stay with the e-jeep for a while. */
+const AFTER_BREAKDOWN_MS = 2 * 60 * 60_000;
+
+/**
+ * The e-jeep trip that an SOS belongs to: the one under way. Without one it is
+ * the trip that this driver drove last, when it could not go on: somebody may
+ * have ended it before the driver needs help, and the rescue team must still
+ * read how many people are there.
+ */
+async function ejeepTripOf(trx: Transaction, driverId: string, now: Date): Promise<{ id: number; unitLabel: string } | undefined> {
+  const shape = { id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel };
+  const [underWay] = await trx
+    .select(shape)
+    .from(fixedLoopRunsTable)
+    .innerJoin(loopVehiclesTable, eq(loopVehiclesTable.id, fixedLoopRunsTable.vehicleId))
+    .where(and(eq(loopVehiclesTable.driverId, driverId), inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])))
+    .limit(1);
+  if (underWay) return underWay;
+  const [last] = await trx
+    .select({ ...shape, cancelledBy: fixedLoopRunsTable.cancelledBy })
+    .from(fixedLoopRunsTable)
+    .where(
+      and(
+        eq(fixedLoopRunsTable.driverId, driverId),
+        eq(fixedLoopRunsTable.status, "completed"),
+        gt(fixedLoopRunsTable.endedAt, new Date(now.getTime() - AFTER_BREAKDOWN_MS)),
+      ),
+    )
+    .orderBy(desc(fixedLoopRunsTable.endedAt))
+    .limit(1);
+  // One that arrived has nobody on board any more.
+  return last?.cancelledBy ? last : undefined;
+}
+
 /**
  * POST /drivers/me/sos (A8). Under the driver lock (rule 4): a replay of the
  * same sosRequestId returns that SOS; an open SOS (any age) is reused and
@@ -245,12 +279,7 @@ export async function raiseSos(
       .from(tripsTable)
       .where(and(eq(tripsTable.driverId, driver.id), inArray(tripsTable.status, [...SOS_RIDE])))
       .limit(1);
-    const [run] = await trx
-      .select({ id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel })
-      .from(fixedLoopRunsTable)
-      .innerJoin(loopVehiclesTable, eq(loopVehiclesTable.id, fixedLoopRunsTable.vehicleId))
-      .where(and(eq(loopVehiclesTable.driverId, driver.id), inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])))
-      .limit(1);
+    const run = await ejeepTripOf(trx, driver.id, now);
 
     // Part 17: no position sent -> the driver's last known one; none -> null.
     const fromProfile =

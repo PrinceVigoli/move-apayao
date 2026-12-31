@@ -129,9 +129,8 @@ const FORGOTTEN_MS = 2 * 60 * 60_000;
 const startOf = (run: FixedRun) => run.startedAt ?? run.departureAt;
 export const isForgotten = (run: FixedRun, now: Date) => now.getTime() - startOf(run).getTime() > FORGOTTEN_MS;
 
-/** A forgotten trip ended when it should have, or at its last sign: a tap, somebody getting on, "Arrived at ...". Else its hours and kilometres would grow until somebody ends it. */
-async function realEnd(tx: Transaction, run: FixedRun, now: Date): Promise<Date> {
-  if (!isForgotten(run, now)) return now;
+/** When a trip should have arrived, or its last sign when that came later: a tap, somebody getting on, "Arrived at ...". */
+async function likelyEnd(tx: Transaction, run: FixedRun, now: Date): Promise<Date> {
   const started = startOf(run);
   const [tap] = await tx.select({ at: max(taps.createdAt) }).from(taps).where(eq(taps.runId, run.id));
   const [boarded] = await tx.select({ at: max(reservations.boardedAt) }).from(reservations).where(eq(reservations.runId, run.id));
@@ -148,14 +147,22 @@ async function realEnd(tx: Transaction, run: FixedRun, now: Date): Promise<Date>
  * (`early`), or they booked a trip that had arrived long before.
  */
 export async function closeRun(
-  tx: Transaction, run: FixedRun, now: Date, early: { reason: FixedLoopCancelReason | null; by: FixedLoopCanceller } | null = null,
+  tx: Transaction, run: FixedRun, now: Date,
+  { early = null, arrivedBefore = false }: {
+    early?: { reason: FixedLoopCancelReason | null; by: FixedLoopCanceller } | null;
+    /** The office ends what the driver forgot: whoever booked it after its likely end waits in vain. The driver ends it on arrival. */
+    arrivedBefore?: boolean;
+  } = {},
 ): Promise<FixedRun> {
-  const endedAt = await realEnd(tx, run, now);
+  const forgotten = isForgotten(run, now);
+  const over = forgotten || arrivedBefore ? await likelyEnd(tx, run, now) : now;
+  // The hours and kilometres of a forgotten trip would grow until somebody ends it.
+  const endedAt = forgotten ? over : now;
   const open = await tx.select().from(reservations).where(and(eq(reservations.runId, run.id), inArray(reservations.status, ["confirmed", "boarded"])));
   const lost: number[] = [];
   for (const { id, status, createdAt } of open) {
     if (status === "boarded") await releaseReservation(tx, id, "completed", null, endedAt);
-    else if (early || createdAt > endedAt) lost.push(id);
+    else if (early || createdAt > over) lost.push(id);
     else await releaseReservation(tx, id, "no_show", "run_end", endedAt);
   }
   await loseRides(tx, lost, now);
