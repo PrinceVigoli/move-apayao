@@ -21,6 +21,15 @@ export type FixedLoopRoadLine = {
   confirmedAt: string | null;
 };
 
+/** Why a trip was cancelled, or ended on the way. In the order of the office's window. */
+export const FIXED_LOOP_CANCEL_REASONS = ["broken", "weather", "road_closed", "no_driver", "holiday", "other"] as const;
+export type FixedLoopCancelReason = (typeof FIXED_LOOP_CANCEL_REASONS)[number];
+/** Who took a trip away. "switch": the office switched the whole e-jeep off. */
+export const FIXED_LOOP_CANCELLERS = ["driver", "office", "switch"] as const;
+export type FixedLoopCanceller = (typeof FIXED_LOOP_CANCELLERS)[number];
+
+const listOf = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(", "));
+
 export const fixedLoopServicesTable = pgTable("fixed_loop_services", {
   id: serial("id").primaryKey(),
   key: text("key").notNull().unique(),
@@ -57,6 +66,12 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   // Part 24: DB time the winning distance computation started; an older
   // computation never overwrites a newer one (like trips.travelled_km_computed_at).
   distanceComputedAt: timestamp("distance_computed_at", { withTimezone: true }),
+  /**
+   * Set on a cancelled trip, and on a completed one that ended on the way.
+   * No reason: the driver's app sends none, or an older server cancelled it.
+   */
+  cancelReasonCode: text("cancel_reason_code").$type<FixedLoopCancelReason>(),
+  cancelledBy: text("cancelled_by").$type<FixedLoopCanceller>(),
 }, table => [
   uniqueIndex("fixed_loop_runs_departure_idx").on(table.serviceId, table.departureAt),
   uniqueIndex("fixed_loop_one_active_run_idx").on(table.vehicleId).where(sql`${table.status} in ('boarding', 'on_route')`),
@@ -68,6 +83,8 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   check("fixed_loop_run_direction_check", sql`${table.direction} in ('to_asc', 'to_pudtol')`),
   check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial')`),
   check("fixed_loop_run_status_check", sql`${table.status} in ('scheduled', 'boarding', 'on_route', 'completed', 'cancelled')`),
+  check("fixed_loop_run_cancel_reason_check", sql`${table.cancelReasonCode} is null or ${table.cancelReasonCode} in (${listOf(FIXED_LOOP_CANCEL_REASONS)})`),
+  check("fixed_loop_run_cancelled_by_check", sql`${table.cancelledBy} is null or ${table.cancelledBy} in (${listOf(FIXED_LOOP_CANCELLERS)})`),
   check("fixed_loop_run_times_check", sql`${table.arrivalAt} > ${table.departureAt}`),
   check("fixed_loop_run_stop_index_check", sql`${table.currentStopIndex} >= 0 and ${table.currentStopIndex} < jsonb_array_length(${table.stops})`),
 ]);
@@ -105,6 +122,12 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   boardedStopIndex: integer("boarded_stop_index"),
   /** Who marked the no-show: the driver, or the end of the run. */
   noShowSource: text("no_show_source"),
+  /**
+   * When the TRIP took the ride away: cancelled, or ended on the way. Never set
+   * by the passenger's own cancel. It stays when the trip runs again and the
+   * passenger must book again.
+   */
+  runCancelledAt: timestamp("run_cancelled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   uniqueIndex("fixed_loop_reservation_run_id_idx").on(table.id, table.runId),
