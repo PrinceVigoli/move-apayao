@@ -1,9 +1,10 @@
-import { and, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, max, sql } from "drizzle-orm";
 import {
-  auditLogsTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, loopVehiclesTable,
+  auditLogsTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopTapsTable as taps,
+  loopVehiclesTable, type FixedLoopCanceller, type FixedLoopCancelReason,
 } from "@workspace/db";
 import {
-  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, isRunActive, placesAboard, releaseReservation, samePlace,
+  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, isRunActive, loseRides, placesAboard, releaseReservation, samePlace,
   type FixedRun, type Place, type Reservation, type Transaction,
 } from "./fixed-loop";
 
@@ -84,8 +85,9 @@ async function placesAgain(tx: Transaction, run: FixedRun, reservation: Reservat
 /**
  * "Arrived at …": the next stop. With `keepBoarded` the driver counts each rider off, so nobody is taken off here before
  * the last stop. The installed app does not send it: there the riders due at the stop get off on arrival.
+ * Null: that is the last stop, and the trip is over.
  */
-export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: string, keepBoarded: boolean): Promise<FixedRun> {
+export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: string, keepBoarded: boolean): Promise<FixedRun | null> {
   const next = run.currentStopIndex + 1;
   if (next >= run.stops.length) throw new FixedLoopError(409, "The last stop has already been reached.");
   if (!keepBoarded) {
@@ -94,7 +96,7 @@ export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: 
       .where(and(eq(reservations.runId, run.id), eq(reservations.status, "confirmed"), lte(reservations.pickupIndex, run.currentStopIndex))).limit(1);
     if (unmarked) throw new FixedLoopError(409, "Confirm boarding or no-show for passengers at this stop before advancing.");
   }
-  if (next === run.stops.length - 1) return completeRun(tx, run, actorId);
+  if (next === run.stops.length - 1) return null;
   if (!keepBoarded) {
     const boarded = await tx.select().from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.status, "boarded")));
     for (const reservation of boarded.filter((r) => r.dropoffIndex <= next)) await releaseReservation(tx, reservation.id, "completed");
@@ -104,28 +106,64 @@ export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: 
   return saved!;
 }
 
-/** "End this trip", from any stop. */
-export async function finishRun(tx: Transaction, run: FixedRun, actorId: string, confirmAlighted: boolean): Promise<FixedRun> {
-  if (run.status === "completed") return run;
+/** Whether "End this trip" ends it now, from any stop. False: it is over already. */
+export async function endsNow(tx: Transaction, run: FixedRun, confirmAlighted: boolean): Promise<boolean> {
+  if (run.status === "completed") return false;
   if (run.status === "cancelled") throw new FixedLoopError(409, "This trip is unavailable.");
   if (run.status !== "on_route") throw new FixedLoopError(409, "This trip has not left yet.");
   if (!confirmAlighted) {
     const [aboard] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.status, "boarded"))).limit(1);
     if (aboard) throw new FixedLoopError(409, "Confirm that everyone on board has got off before you end this trip.");
   }
-  return completeRun(tx, run, actorId);
+  return true;
 }
 
-/** The trip is over: who is on board has arrived, who was never answered did not ride. */
-async function completeRun(tx: Transaction, run: FixedRun, actorId: string): Promise<FixedRun> {
+export async function completeRun(tx: Transaction, run: FixedRun, actorId: string): Promise<FixedRun> {
+  const saved = await closeRun(tx, run, new Date());
+  await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.completed", metadata: { runId: run.id, stopIndex: saved.currentStopIndex, fromStopIndex: run.currentStopIndex } });
+  return saved;
+}
+
+/** A trip takes half an hour. Nobody ended one that left longer ago than this. */
+const FORGOTTEN_MS = 2 * 60 * 60_000;
+const startOf = (run: FixedRun) => run.startedAt ?? run.departureAt;
+export const isForgotten = (run: FixedRun, now: Date) => now.getTime() - startOf(run).getTime() > FORGOTTEN_MS;
+
+/** A forgotten trip ended when it should have, or at its last sign: a tap, somebody getting on, "Arrived at ...". Else its hours and kilometres would grow until somebody ends it. */
+async function realEnd(tx: Transaction, run: FixedRun, now: Date): Promise<Date> {
+  if (!isForgotten(run, now)) return now;
+  const started = startOf(run);
+  const [tap] = await tx.select({ at: max(taps.createdAt) }).from(taps).where(eq(taps.runId, run.id));
+  const [boarded] = await tx.select({ at: max(reservations.boardedAt) }).from(reservations).where(eq(reservations.runId, run.id));
+  const [stop] = await tx.select({ at: max(auditLogsTable.createdAt) }).from(auditLogsTable).where(and(
+    gte(auditLogsTable.createdAt, started), eq(auditLogsTable.action, "fixed_loop.stop_confirmed"), sql`${auditLogsTable.metadata}->>'runId' = ${String(run.id)}`));
+  const planned = started.getTime() + run.arrivalAt.getTime() - run.departureAt.getTime();
+  const signs = [tap, boarded, stop].map((sign) => sign?.at?.getTime() ?? 0);
+  return new Date(Math.min(now.getTime(), Math.max(planned, ...signs)));
+}
+
+/**
+ * The trip is over: who is on board has ridden. Who was never answered did not
+ * ride, unless the ride was taken from them: the e-jeep stopped on the way
+ * (`early`), or they booked a trip that had arrived long before.
+ */
+export async function closeRun(
+  tx: Transaction, run: FixedRun, now: Date, early: { reason: FixedLoopCancelReason | null; by: FixedLoopCanceller } | null = null,
+): Promise<FixedRun> {
+  const endedAt = await realEnd(tx, run, now);
   const open = await tx.select().from(reservations).where(and(eq(reservations.runId, run.id), inArray(reservations.status, ["confirmed", "boarded"])));
-  for (const { id, status } of open) {
-    if (status === "boarded") await releaseReservation(tx, id, "completed");
-    else await releaseReservation(tx, id, "no_show", "run_end");
+  const lost: number[] = [];
+  for (const { id, status, createdAt } of open) {
+    if (status === "boarded") await releaseReservation(tx, id, "completed", null, endedAt);
+    else if (early || createdAt > endedAt) lost.push(id);
+    else await releaseReservation(tx, id, "no_show", "run_end", endedAt);
   }
-  const last = run.stops.length - 1;
-  const [saved] = await tx.update(runs).set({ currentStopIndex: last, status: "completed", endedAt: new Date() }).where(eq(runs.id, run.id)).returning();
-  await tx.update(loopVehiclesTable).set({ status: "idle", updatedAt: new Date() }).where(eq(loopVehiclesTable.id, run.vehicleId));
-  await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.completed", metadata: { runId: run.id, stopIndex: last, fromStopIndex: run.currentStopIndex } });
+  await loseRides(tx, lost, now);
+  const [saved] = await tx.update(runs).set({
+    status: "completed", endedAt,
+    // It never came to the last stop.
+    ...(early ? { cancelReasonCode: early.reason, cancelledBy: early.by } : { currentStopIndex: run.stops.length - 1 }),
+  }).where(eq(runs.id, run.id)).returning();
+  await tx.update(loopVehiclesTable).set({ status: "idle", updatedAt: now }).where(eq(loopVehiclesTable.id, run.vehicleId));
   return saved!;
 }

@@ -24,7 +24,7 @@ export const callerAddress = { "x-forwarded-for": `10.${[1, 2, 3].map(() => Math
 
 export type Account = { id: string; token: string };
 export type Answer = { status: number; json: any };
-type TripOptions = { status?: string; current?: number; direction?: "to_asc" | "to_pudtol"; departsInMin?: number };
+type TripOptions = { status?: string; current?: number; direction?: "to_asc" | "to_pudtol"; departsInMin?: number; /** Default: today. */ serviceDate?: string };
 
 async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: boolean }) {
   const { sql } = await import("drizzle-orm");
@@ -45,15 +45,21 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
   const createUser = async (role: string): Promise<Account> => {
     const email = `ejeep-${mark}-${userIds.length}@example.test`;
     const [user] = await rows<{ id: string }>(
-      sql`insert into users (email, role, full_name) values (${email}, ${role}, ${`Rider ${userIds.length}`}) returning id`);
+      sql`insert into users (email, role, full_name, municipality)
+          values (${email}, ${role}, ${`Rider ${userIds.length}`}, ${role === "municipal_admin" ? "Luna" : null}) returning id`);
     userIds.push(user!.id);
     return { id: user!.id, token: await signAccessToken({ sub: user!.id, email, role }) };
   };
 
-  const driver = await createUser("driver");
-  await db.execute(sql`
-    insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, license_number, plate_number)
-    values (${driver.id}, 'e-jeepney', 'ejeep', 'approved', 'LIC', 'PLATE')`);
+  /** A driver with an approved account of this class, who has no vehicle yet. */
+  const newDriver = async (serviceClass = "ejeep"): Promise<Account> => {
+    const user = await createUser("driver");
+    await db.execute(sql`
+      insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, license_number, plate_number)
+      values (${user.id}, 'e-jeepney', ${serviceClass}, 'approved', 'LIC', 'PLATE')`);
+    return user;
+  };
+  const driver = await newDriver();
   const [route] = await rows<{ id: number }>(sql`insert into loop_routes (name) values (${`ejeep ${mark}`}) returning id`);
   const [vehicle] = await rows<{ id: number }>(
     sql`insert into loop_vehicles (route_id, driver_id, status) values (${route!.id}, ${driver.id}, 'idle') returning id`);
@@ -93,7 +99,7 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
 
   let trips = 0;
   /** A trip of today. The vehicle has one active trip at a time, so an earlier active one ends. */
-  const trip = async ({ status = "scheduled", current = 0, direction = "to_asc", departsInMin = 60 }: TripOptions = {}): Promise<number> => {
+  const trip = async ({ status = "scheduled", current = 0, direction = "to_asc", departsInMin = 60, serviceDate = manilaDate() }: TripOptions = {}): Promise<number> => {
     if (status === "boarding" || status === "on_route") {
       await db.execute(sql`update fixed_loop_runs set status = 'completed', ended_at = now() where service_id = ${serviceId} and status in ('boarding', 'on_route')`);
     }
@@ -102,7 +108,7 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
     const started = status === "on_route" || status === "completed";
     const [row] = await rows<{ id: number }>(sql`
       insert into fixed_loop_runs (service_id, vehicle_id, unit_label, service_date, direction, departure_at, arrival_at, stops, status, current_stop_index, started_at, driver_id)
-      values (${serviceId}, ${vehicle!.id}, 'EJ-1', ${manilaDate()}, ${direction}, ${departure.toISOString()}, ${new Date(departure.getTime() + 3_600_000).toISOString()},
+      values (${serviceId}, ${vehicle!.id}, 'EJ-1', ${serviceDate}, ${direction}, ${departure.toISOString()}, ${new Date(departure.getTime() + 3_600_000).toISOString()},
               ${JSON.stringify(direction === "to_asc" ? stops.outboundStops : stops.returnStops)}::jsonb, ${status}, ${current},
               ${started ? new Date().toISOString() : null}, ${started ? driver.id : null})
       returning id`);
@@ -141,9 +147,9 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
     await db.execute(sql`delete from fixed_loop_reservations where run_id in ${runs}`);
     await db.execute(sql`delete from fixed_loop_runs where service_id = ${serviceId}`);
     await db.execute(sql`delete from fixed_loop_services where id = ${serviceId}`);
-    await db.execute(sql`delete from loop_vehicles where id = ${vehicle!.id}`);
+    await db.execute(sql`delete from loop_vehicles where route_id = ${route!.id}`);
     await db.execute(sql`delete from loop_routes where id = ${route!.id}`);
-    await db.execute(sql`delete from driver_profiles where user_id = ${driver.id}`);
+    await db.execute(sql`delete from driver_profiles where user_id in (${users})`);
     await db.execute(sql`delete from users where id in (${users})`);
   };
   const passengers = async (count: number) => {
@@ -152,7 +158,8 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
     return list;
   };
   return {
-    db, sql, rows, loop, at: loop.at, stops, serviceId, driver, createUser, passenger: () => createUser("passenger"), passengers,
+    db, sql, rows, loop, at: loop.at, stops, serviceId, vehicleId: vehicle!.id, routeId: route!.id, driver, newDriver,
+    createUser, passenger: () => createUser("passenger"), passengers,
     trip, vehicleAt, base, call, book, reservation, reservationsOf, held, run, published, cleanup,
   };
 }
