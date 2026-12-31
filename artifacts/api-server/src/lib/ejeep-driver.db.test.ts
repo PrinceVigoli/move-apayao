@@ -195,7 +195,9 @@ test("while a driver has a trip under way they are not demoted, whoever started 
     const run = await t.trip({ status: "boarding" });
     const demote = (id: string) => t.call("PATCH", `/admin/drivers/${id}/approval`, superadmin, { status: "revoked", reason: "The papers are missing." });
     const reclass = (id: string) => t.call("PATCH", `/admin/drivers/${id}/service-class`, superadmin, { serviceClass: "ctrike" });
-    assert.deepEqual([(await demote(t.driver.id)).status, (await reclass(t.driver.id)).status], [409, 409]);
+    for (const refused of [await demote(t.driver.id), await reclass(t.driver.id)]) {
+      assert.deepEqual([refused.status, refused.json.error], [409, "This driver has an e-jeep trip under way. Wait until it ends, or the provincial office ends or cancels it on the page E-jeep."]);
+    }
     // The e-jeep goes to Nestor. Now Benjie is free and Nestor is not.
     ok(await change(nestor.id));
     assert.deepEqual([(await demote(nestor.id)).status, (await reclass(nestor.id)).status], [409, 409]);

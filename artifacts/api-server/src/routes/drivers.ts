@@ -1115,7 +1115,7 @@ router.patch(
     }
     if (result.kind === "active_run") {
       res.status(409).json({
-        error: "Driver access cannot be revoked during an e-jeep run in progress. Wait for the run to end first.",
+        error: "This driver has an e-jeep trip under way. Wait until it ends, or the provincial office ends or cancels it on the page E-jeep.",
         activeRunId: result.runId,
       });
       return;
@@ -1270,7 +1270,7 @@ router.patch(
       return;
     }
     if (result.kind === "active_run") {
-      res.status(409).json({ error: "Driver has an e-jeep run in progress" });
+      res.status(409).json({ error: "This driver has an e-jeep trip under way. Wait until it ends, or the provincial office ends or cancels it on the page E-jeep." });
       return;
     }
     if (result.leftQueue) await clearQueueOutMarks([userId]);
