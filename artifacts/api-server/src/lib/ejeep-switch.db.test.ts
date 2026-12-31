@@ -112,7 +112,7 @@ test("switched on again: what the switch cancelled comes back, what somebody can
     assert.deepEqual([answer.enabled, answer.changed, answer.trips, answer.keptPlaces, answer.told.people, answer.told.told], [true, true, 2, 2, 2, 2]);
     assert.deepEqual(seen(await phones.next(2)), [
       { to: phone.ana, title: "E-jeep trip runs after all", body: `The ${await clockOf(planned)} e-jeep to Luna runs after all. Your place is still yours.`, data: { type: "fixed_loop_cancelled", runId: planned, reservationId: ticket } },
-      { to: phone.driver, title: "The e-jeep is switched on", body: "Passengers can book it again. Look at your trips in the app.", data: { type: "ejeep_office" } },
+      { to: phone.driver, title: "The e-jeep is switched on", body: "Passengers can book it again. You find your trips under Details, Trips.", data: { type: "ejeep_office" } },
     ].sort(byPhone));
     assert.deepEqual(await states([planned, next, byOffice]), [["scheduled", null], ["scheduled", null], ["cancelled", "office"]]);
     assert.equal((await t.reservation(ticket)).status, "confirmed");
@@ -141,7 +141,7 @@ test("people were getting on when it was switched off: the driver must mark them
     ok(await turn(false, "broken"));
     await phones.next(1);
     assert.equal(ok(await turn(true)).keptPlaces, 2);
-    assert.deepEqual((await phones.next(1)).map(({ body }) => body), ["Passengers can book it again. Look at your trips in the app. Mark again who is on board."]);
+    assert.deepEqual((await phones.next(1)).map(({ body }) => body), ["Passengers can book it again. You find your trips under Details, Trips. Mark again who is on board."]);
   });
 });
 

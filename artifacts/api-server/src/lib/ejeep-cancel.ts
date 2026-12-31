@@ -8,7 +8,7 @@ import { driverOf, helpsUntil, NOBODY_TOLD, tellDriver, tellRiders, waitsUntil, 
 import {
   officeCancelled, officeEnded, officeRestored, rideAlreadyOver, rideCannotGoOn, rideDoesNotCome, rideRunsAfterAll, rideRunsAgain, type Message,
 } from "./ejeep-words";
-import { FixedLoopError, isRunActive, lockRun, loseRides, operatorOf, type FixedRun, type Transaction } from "./fixed-loop";
+import { FixedLoopError, isRunActive, lockRun, loseRides, operatorOf, pickupOpen, type FixedRun, type Transaction } from "./fixed-loop";
 import { closeRun, completeRun, endsNow, isForgotten } from "./fixed-loop-boarding";
 import { publishFixedLoopChange } from "./fixed-loop-live";
 import { FIXED_LOOP_KEY } from "./fixed-loop-schedule";
@@ -160,7 +160,7 @@ export async function cancelRuns(actorId: string, { runIds, reason }: { runIds: 
     const riders = await ridersWhoLost(tx, trips, now);
     const told = await tellRiders(tx, outbox, riders, now, ({ run }) => isNew(run));
     // Nothing to tell the driver about a trip that is long over. With people getting on they stand at the stop, however late it is.
-    const isCurrent = (run: FixedRun) => waitsUntil(run) > now || riders.some((rider) => rider.run.id === run.id && rider.until > now)
+    const isCurrent = (run: FixedRun) => helpsUntil(run) > now || riders.some((rider) => rider.run.id === run.id && rider.until > now)
       || (run.serviceDate === manilaDate(now) && chosen.some(({ id, status }) => id === run.id && status === "boarding"));
     const current = trips.filter(isCurrent);
     const news = current.filter(isNew);
@@ -168,7 +168,7 @@ export async function cancelRuns(actorId: string, { runIds, reason }: { runIds: 
       : await tellDriver(tx, outbox, await driverOf(tx, service.vehicleId), news.length > 0 ? officeCancelled(news, now) : null);
     const logged = trips.filter((run) => isNew(run) || confirmed.includes(run));
     if (logged.length > 0) {
-      const people = riders.filter(({ run }) => isNew(run)).reduce((sum, rider) => sum + rider.people, 0);
+      const people = riders.filter(({ run }) => logged.includes(run)).reduce((sum, rider) => sum + rider.people, 0);
       await tx.insert(auditLogsTable).values({ actorUserId: actorId, action: "fixed_loop.runs_cancelled", metadata: { runIds: idsOf(logged), date: oneDay(logged), reason, people } });
     }
     return { serviceId: service.id, changed: fresh.length > 0, answer: { cancelled: idsOf(trips), skipped, told: { ...told, driver } satisfies Told } };
@@ -214,16 +214,18 @@ export async function bringBack(tx: Transaction, service: Service, trips: readon
     const ids = idsOf(empty.filter((run) => run.direction === direction));
     if (ids.length > 0) await tx.update(runs).set({ stops }).where(inArray(runs.id, ids));
   }
-  const rows = await tx.update(runs).set({ status: "scheduled", endedAt: null, cancelReasonCode: null, cancelledBy: null }).where(inArray(runs.id, idsOf(trips))).returning();
+  const rows = await tx.update(runs).set({ status: "scheduled", endedAt: null, cancelReasonCode: null, cancelledBy: null, restoredAt: now }).where(inArray(runs.id, idsOf(trips))).returning();
   const saved = trips.map(({ id }) => rows.find((run) => run.id === id)!);
 
-  const riders = newestBookings(parties).filter(({ runCancelledAt }) => runCancelledAt !== null).map((booking): Rider => {
+  const riders = newestBookings(parties).filter(({ runCancelledAt }) => runCancelledAt !== null).flatMap((booking): Rider[] => {
     const run = saved.find(({ id }) => id === booking.runId)!;
     const same = kept.some(({ id }) => id === booking.id);
-    return {
+    // They lost it at an earlier cancel, and now it is too late to book: "does not come" stays the last word.
+    if (!same && !pickupOpen(run, now.getTime())) return [];
+    return [{
       run, booking, people: lostAtTheEnd(booking, tripOf(booking)) ? booking.lost : 0,
       message: same ? rideRunsAfterAll(run, now) : rideRunsAgain(run, now), opens: same ? "ticket" : "home", until: helpsUntil(run, booking),
-    };
+    }];
   });
   return { saved, riders, keptPlaces: kept.reduce((sum, { lost }) => sum + lost, 0), wereAboard };
 }

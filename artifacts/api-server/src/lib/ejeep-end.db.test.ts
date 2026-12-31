@@ -125,7 +125,7 @@ test("the driver forgot to end it: the office says that it arrived", { skip }, a
 });
 
 test("the office says that it arrived: who booked it after that is told, by the plan or by its last sign", { skip }, async (ctx) => {
-  await withOffice(ctx, async (t, { phones, end, control, book, hop, aged, minutesAgo, rowOf, nameOf }) => {
+  await withOffice(ctx, async (t, { admin, phones, end, control, book, hop, aged, minutesAgo, rowOf, nameOf }) => {
     const [rosa, tom, eva] = await t.passengers(3) as [Account, Account, Account];
     const [toRosa, toEva] = [await phones.phoneOf(rosa.id), await phones.phoneOf(eva.id)];
     await t.db.execute(t.sql`update users set full_name = 'Tom Agbayani' where id = ${tom.id}`);
@@ -141,6 +141,8 @@ test("the office says that it arrived: who booked it after that is told, by the 
     assert.deepEqual([await rowOf(before), await rowOf(after[0]!), await rowOf(after[1]!)], [["no_show", "run_end", false, 0], ["cancelled", null, true, 0], ["cancelled", null, true, 0]]);
     assert.ok(Date.now() - Date.parse((await t.run(run)).ended_at) < 60_000, "its hours are saved as before");
     assert.deepEqual(ok(await end(run, "arrived")), answer, "pressed again");
+    const shown = ok(await t.call("GET", "/admin/fixed-loop/day", admin)).runs.find(({ id }: { id: number }) => id === run);
+    assert.deepEqual([shown.state, shown.lost, shown.toCall], ["completed", 2, answer.told.toCall], "the page says it too, when the answer is closed or was lost");
 
     // Somebody got on after the planned end: until then it was a slow trip.
     const slow = await t.trip({ status: "on_route", departsInMin: 0 });

@@ -81,7 +81,8 @@ export async function ejeepDay(requested: string | undefined) {
     const held = new Map((trips.length === 0 ? [] : await tx
       .select({ runId: places.runId, people: sql<number>`count(distinct (${places.placeType}, ${places.placeNumber}))::int` }).from(places)
       .where(and(inArray(places.runId, trips.map(({ run }) => run.id)), isNull(places.releasedAt))).groupBy(places.runId)).map(({ runId, people }) => [runId, people]));
-    const lost = await ridersWhoLost(tx, trips.map(({ run }) => run).filter(({ status, cancelledBy }) => status === "cancelled" || cancelledBy !== null), now);
+    // Also of one that arrived: who booked it after that.
+    const lost = await ridersWhoLost(tx, trips.map(({ run }) => run).filter(({ status }) => status === "cancelled" || status === "completed"), now);
     const toCall = await peopleToCall(tx, lost.filter(({ until }) => until > now));
     const canRun = service.enabled && operator.problem === null;
 

@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable, usersTable } from "@workspace/db";
+import { takenAtTheEnd } from "./ejeep-people";
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
@@ -211,7 +212,7 @@ export function ticketResponse(reservation: Reservation, run: FixedRun, roads: R
   // While a group is on board: the places of those who have not got off yet.
   const { seats, standing } = placeNumbers(reservation.status === "boarded" ? allocations.filter(p => p.releasedAt === null) : allocations);
   // Whoever still waited when a trip could not go on has lost it like any cancelled one, and the installed app only knows that word.
-  const runStatus = run.status === "completed" && reservation.runCancelledAt !== null ? "cancelled" : run.status;
+  const runStatus = run.status === "completed" && takenAtTheEnd(reservation, run) ? "cancelled" : run.status;
   return {
     id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse({ ...run, status: runStatus }, roads),
     pickupIndex: reservation.pickupIndex, dropoffIndex: reservation.dropoffIndex,

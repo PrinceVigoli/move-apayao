@@ -17,14 +17,16 @@ export const WAITING_MS = 60 * 60_000;
 export const waitsUntil = (run: Pick<FixedRun, "departureAt">) => new Date(run.departureAt.getTime() + WAITING_MS);
 
 /**
- * The last moment at which a message about this trip still helps who booked it.
- * A trip that people are getting on can be booked at any hour: who did it a
- * moment ago waits from then on. On the road people wait longer, and they can
- * book until it ends.
+ * The last moment at which a message about this trip still helps. People wait
+ * from its time on, from their booking when that came later (a trip that people
+ * are getting on can be booked at any hour), or from the moment when they read
+ * that it runs after all. On the road they wait longer, and they can book until
+ * it ends. Without a booking it is about the driver.
  */
-export function helpsUntil(run: Pick<FixedRun, "status" | "departureAt" | "startedAt">, booking: { createdAt: Date }): Date {
+export function helpsUntil(run: Pick<FixedRun, "status" | "departureAt" | "startedAt" | "restoredAt">, booking?: { createdAt: Date }): Date {
   const hasLeft = run.startedAt !== null || run.status === "on_route" || run.status === "completed";
-  return new Date(Math.max((run.startedAt ?? run.departureAt).getTime(), booking.createdAt.getTime()) + (hasLeft ? 2 : 1) * WAITING_MS);
+  const since = [run.startedAt ?? run.departureAt, run.restoredAt, booking?.createdAt].map((at) => at?.getTime() ?? 0);
+  return new Date(Math.max(...since) + (hasLeft ? 2 : 1) * WAITING_MS);
 }
 const MIN_TTL_S = 10 * 60;
 

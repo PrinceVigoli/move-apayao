@@ -42,7 +42,7 @@ const total = (parties: readonly Party[], of: "held" | "lost" | "all") => partie
  */
 export const lostAtTheEnd = (party: Party, trip: { endedAt: Date | null }) => isBooking(party) && takenAtTheEnd(party, trip);
 /** The same, also for somebody without a booking. */
-export const takenAtTheEnd = (party: Party, trip: { endedAt: Date | null }) =>
+export const takenAtTheEnd = (party: Pick<Party, "runCancelledAt">, trip: { endedAt: Date | null }) =>
   party.runCancelledAt !== null && trip.endedAt !== null && party.runCancelledAt >= trip.endedAt;
 
 /** The people of one trip. */

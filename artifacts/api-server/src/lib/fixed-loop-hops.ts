@@ -25,7 +25,7 @@ type HopInput = z.infer<typeof HopBody>;
 
 /** One person's place on the trip, also after they left. */
 export type HeldPlace = Place
-  & Pick<Reservation, "status" | "source" | "dropoffKind" | "pickupIndex" | "dropoffIndex" | "boardedAt">
+  & Pick<Reservation, "status" | "source" | "dropoffKind" | "pickupIndex" | "dropoffIndex">
   & { reservationId: number; /** The stretches it is held for; none once it was given back. */ segments: number[] };
 
 /** How full the e-jeep is. The phone counts in the same way. */
@@ -99,7 +99,7 @@ type Reader = Pick<typeof db, "select">;
 function heldPlaces(reader: Reader, runId: number): Promise<HeldPlace[]> {
   return reader.select({
     reservationId: reservations.id, status: reservations.status, source: reservations.source, dropoffKind: reservations.dropoffKind,
-    pickupIndex: reservations.pickupIndex, dropoffIndex: reservations.dropoffIndex, boardedAt: reservations.boardedAt,
+    pickupIndex: reservations.pickupIndex, dropoffIndex: reservations.dropoffIndex,
     type: places.placeType, number: places.placeNumber,
     segments: sql<number[]>`coalesce(array_agg(${places.segment}) filter (where ${places.releasedAt} is null), '{}')`,
   }).from(places).innerJoin(reservations, eq(reservations.id, places.reservationId))

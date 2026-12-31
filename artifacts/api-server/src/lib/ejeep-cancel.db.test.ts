@@ -402,6 +402,90 @@ test("brought back later: people must book again, and a second cancel tells thos
   });
 });
 
+test("a late trip came back and is cancelled once more: who read that it runs after all is told, and the driver too", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { admin, cancel, restore, book, bookedAgo, phones, control }) => {
+    const [ana, ben] = await t.passengers(2) as [Account, Account];
+    const phone = { ana: await phones.phoneOf(ana.id), driver: await phones.phoneOf(t.driver.id) };
+    await t.db.execute(t.sql`update users set full_name = 'Ben Agbayani' where id = ${ben.id}`);
+    const passes = (minutes: number, run: number) => t.db.execute(t.sql`
+      update fixed_loop_runs set departure_at = departure_at - make_interval(mins => ${minutes}), restored_at = restored_at - make_interval(mins => ${minutes}) where id = ${run}`);
+    /** Booked three hours before; 35 minutes late it is cancelled and brought back, and that was half an hour ago. */
+    const late = async (users: Account[]) => {
+      const run = await t.trip({ departsInMin: 5 });
+      for (const user of users) await bookedAgo(await book(run, user), 180);
+      await passes(40, run);
+      ok(await cancel([run]));
+      ok(await restore([run]));
+      await phones.next(users.length === 0 ? 2 : 4);
+      await passes(30, run);
+      return run;
+    };
+    const readers = async () => (await phones.next(2)).map(({ to }) => to).sort();
+    for (const boards of [false, true]) {
+      const run = await late([ana, ben]);
+      if (boards) await control(run, "boarding");
+      const shown = ok(await t.call("GET", "/admin/fixed-loop/day", admin)).runs.find(({ id }: { id: number }) => id === run);
+      assert.deepEqual([shown.booked, shown.tooLate], [2, 0], "the window counts on the message too");
+      const { told } = ok(await cancel([run]));
+      assert.deepEqual([told.people, told.told, told.tooLate, told.toCall.map(({ name }: { name: string }) => name), told.driver?.told], [2, 1, 0, ["Ben Agbayani"], true]);
+      assert.deepEqual(await readers(), [phone.ana, phone.driver].sort());
+    }
+    // Nobody had booked: the driver still looks for it under Details.
+    const empty = await late([]);
+    assert.equal(ok(await cancel([empty])).told.driver?.told, true);
+    assert.deepEqual((await phones.next(1)).map(({ to }) => to), [phone.driver]);
+    // More than an hour after it came back nobody waits any more.
+    const old = await late([ana]);
+    await passes(31, old);
+    assert.deepEqual([ok(await cancel([old])).told.tooLate, await phones.next(0)], [1, []]);
+  });
+});
+
+test("too late to book: nobody reads that they must book again", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { cancel, restore, book, later, phones }) => {
+    const [ben, eva] = await t.passengers(2) as [Account, Account];
+    await phones.phoneOf(ben.id);
+    const phone = await phones.phoneOf(eva.id);
+    const run = await t.trip({ departsInMin: 30 });
+    await book(run, ben);
+    await book(run, eva);
+    ok(await cancel([run]));
+    await later(run, 16);
+    ok(await restore([run]));
+    await phones.next(4);
+    // Eva books again, Ben does not.
+    await book(run, eva);
+    await t.db.execute(t.sql`update fixed_loop_runs set departure_at = now() - interval '25 minutes' where id = ${run}`);
+    ok(await cancel([run]));
+    await phones.next(2);
+    const { told } = ok(await restore([run]));
+    assert.deepEqual([told.people, told.told], [1, 1]);
+    assert.deepEqual((await phones.next(1)).map(({ to, title }) => [to, title]), [[phone, "E-jeep trip runs after all"]]);
+  });
+});
+
+test("a trip that came back and ran was not cancelled, also not on a ticket from before", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { cancel, restore, book, board, later, control }) => {
+    const run = await t.trip({ status: "boarding", departsInMin: 20 });
+    const user = await t.passenger();
+    const onTicket = async (id: number) => ok(await t.call("GET", `/fixed-loop/reservations/${id}`, user)).reservation.run.status;
+    const old = await book(run, user);
+    ok(await cancel([run]));
+    assert.equal(await onTicket(old), "cancelled");
+    await later(run, 16);
+    ok(await restore([run]));
+    const again = await book(run, user);
+    await control(run, "boarding");
+    await board(again);
+    // Its time has come.
+    await t.db.execute(t.sql`update fixed_loop_runs set departure_at = now() - interval '1 minute' where id = ${run}`);
+    await control(run, "start");
+    assert.equal(await onTicket(old), "on_route");
+    await control(run, "finish");
+    assert.deepEqual([await onTicket(old), await onTicket(again)], ["completed", "completed"]);
+  });
+});
+
 test("who sat in it when it was cancelled did not ride, and does not sit in it when it comes back", { skip }, async (ctx) => {
   await withOffice(ctx, async (t, { admin, cancel, restore, book, board, walkIn, phones, later, control }) => {
     const ben = await t.passenger();
@@ -431,6 +515,23 @@ test("who sat in it when it was cancelled did not ride, and does not sit in it w
     await bodyAfter(() => cancel([other]));
     ok(await restore([other]));
     assert.deepEqual((await phones.next(1)).map(({ to, body }) => [to, body.endsWith(" runs again. Mark again who is on board.")]), [[toDriver, true]]);
+  });
+});
+
+test("the driver marks people again only when they sat in it at this cancel, a moment ago", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { cancel, restore, walkIn, later, phones }) => {
+    await phones.phoneOf(t.driver.id);
+    const run = await t.trip({ status: "boarding", departsInMin: 29 });
+    const read = async () => { ok(await restore([run])); return (await phones.next(1))[0]!.body as string; };
+    await walkIn(run);
+    ok(await cancel([run]));
+    await phones.next(1);
+    await later(run, 16);
+    assert.ok((await read()).endsWith(" runs again."), "by now they have gone home");
+    // Cancelled once more, and nobody had got on.
+    ok(await cancel([run]));
+    await phones.next(1);
+    assert.ok((await read()).endsWith(" runs again."));
   });
 });
 
@@ -486,7 +587,7 @@ test("the office cancels a trip that the switch had cancelled: it stays cancelle
     assert.deepEqual([answer.cancelled, answer.told.people, await phones.next(0)], [[run], 1, []], "nobody is told twice");
     const row = await t.run(run);
     assert.deepEqual([row.status, row.cancelled_by, row.cancel_reason_code, row.ended_at], ["cancelled", "office", "holiday", ended_at]);
-    assert.deepEqual(await audits("fixed_loop.runs_cancelled"), [{ runIds: [run], date: manilaDate(), reason: "holiday", people: 0 }]);
+    assert.deepEqual(await audits("fixed_loop.runs_cancelled"), [{ runIds: [run], date: manilaDate(), reason: "holiday", people: 1 }]);
 
     assert.equal((await turn(true)).trips, 1);
     assert.deepEqual([(await t.run(run)).status, (await t.run(other)).status], ["cancelled", "scheduled"]);

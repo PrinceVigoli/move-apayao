@@ -97,8 +97,9 @@ export const officeEnded = (trip: TripTime, now: Date): Message =>
 
 export const switchedOff = (): Message =>
   ({ title: "The e-jeep is switched off", body: "Passengers can't book it now. The office tells you when it runs again." });
+/** One that is late is not on the first page of the app, so this names the place where all of them are. */
 export const switchedOn = (wereAboard = false): Message =>
-  ({ title: "The e-jeep is switched on", body: sentences("Passengers can book it again. Look at your trips in the app.", markAgain(wereAboard)) });
+  ({ title: "The e-jeep is switched on", body: sentences("Passengers can book it again. You find your trips under Details, Trips.", markAgain(wereAboard)) });
 
 export const driverHasIt = ({ enabled, onDuty }: { enabled: boolean; onDuty: boolean }): Message => ({
   title: "You drive the e-jeep now",

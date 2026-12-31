@@ -72,6 +72,8 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
    */
   cancelReasonCode: text("cancel_reason_code").$type<FixedLoopCancelReason>(),
   cancelledBy: text("cancelled_by").$type<FixedLoopCanceller>(),
+  /** When it was brought back the last time. Who read then that it runs after all waits from that moment on, however late it is. */
+  restoredAt: timestamp("restored_at", { withTimezone: true }),
 }, table => [
   uniqueIndex("fixed_loop_runs_departure_idx").on(table.serviceId, table.departureAt),
   uniqueIndex("fixed_loop_one_active_run_idx").on(table.vehicleId).where(sql`${table.status} in ('boarding', 'on_route')`),

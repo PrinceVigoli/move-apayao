@@ -52,10 +52,10 @@ async function withOldRows(check: (tx: any, sql: typeof import("drizzle-orm").sq
 test("what the server before 0037 inserts still works, and the new columns are empty", { skip }, async () => {
   await withOldRows(async (tx, sql, { vehicle, run, reservation }) => {
     const { rows } = await tx.execute(sql`
-      select r.cancel_reason_code, r.cancelled_by, b.run_cancelled_at, v.driver_since
+      select r.cancel_reason_code, r.cancelled_by, r.restored_at, b.run_cancelled_at, v.driver_since
         from fixed_loop_runs r join fixed_loop_reservations b on b.run_id = r.id join loop_vehicles v on v.id = r.vehicle_id
        where r.id = ${run} and b.id = ${reservation} and v.id = ${vehicle}`);
-    assert.deepEqual(rows, [{ cancel_reason_code: null, cancelled_by: null, run_cancelled_at: null, driver_since: null }]);
+    assert.deepEqual(rows, [{ cancel_reason_code: null, cancelled_by: null, restored_at: null, run_cancelled_at: null, driver_since: null }]);
   });
 });
 

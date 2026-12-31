@@ -182,7 +182,7 @@ build guards intentionally reject localhost and ngrok URLs.
 
 ### Go back from the e-jeep update
 
-Leave the database as it is: `0037_ejeep_office` only adds four empty columns, and
+Leave the database as it is: `0037_ejeep_office` only adds five empty columns, and
 the older version does not use them. It shows a trip that ended on the way as
 completed.
 
