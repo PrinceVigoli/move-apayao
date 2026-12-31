@@ -126,12 +126,21 @@ test("the lines that are not in the drawing have their own signs too", () => {
   const waits: Partial<WaitsResponse> = {
     trackers: { count: 1, oldestAt: "2026-12-28T01:07:00Z" },
     emergencyPhones: { missing: [{ kind: "police", towns: TOWNS }] },
+    ejeep: {
+      problems: [
+        {
+          kind: "not_left", runId: 12, serviceDate: "2026-12-28", direction: "to_asc", departureAt: "2026-12-28T11:30:00+08:00",
+          startedAt: null, people: 6, more: 0, atFirstStop: true,
+        },
+      ],
+    },
   }
   const { lines } = card({ waits, sos: [takenSos()] })
   assert.deepEqual(
     lines.map((line) => line.split(" | ").slice(0, 2)),
     [
       ["yellow siren", "SOS from Wilma Accad, CT-122, is not closed"],
+      ["yellow waypoints", "The 11:30 AM trip to Luna has not left"],
       ["yellow phone-missed", "Emergency numbers are missing"],
       ["yellow radio", "1 tracker alert waits"],
     ],

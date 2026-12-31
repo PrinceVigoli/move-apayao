@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Link } from "wouter"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getListAccountDeletionRequestsQueryKey,
@@ -376,8 +377,12 @@ export default function AccountDeletion() {
                         <div className="space-y-4 border-t pt-4 text-sm">
                           <p>
                             First finish the open rides and seat bookings, the waiting top-ups and any money left in the
-                            wallet. If the person drives an e-jeep, give that e-jeep service to another driver or switch it
-                            off. The account can't be deleted before that.
+                            wallet. If the person drives the e-jeep, open the page{" "}
+                            <Link href="/loops" className="font-medium text-primary-strong underline underline-offset-4">
+                              E-jeep
+                            </Link>{" "}
+                            and press "Change driver", or "Switch off" when nobody else can drive it. The account can't be
+                            deleted before that.
                           </p>
                           <p>
                             This removes for good: the sign-in, the name, photo and contact details, the app feedback, the

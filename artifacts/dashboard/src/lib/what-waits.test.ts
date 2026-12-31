@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { AdminSos, Municipality, WaitsResponse } from "@workspace/api-client-react"
+import type { AdminSos, EjeepProblem, Municipality, WaitsResponse } from "@workspace/api-client-react"
 import { canOpenPath } from "./admin-access"
 import {
   deletionDaysLeft,
@@ -72,6 +72,27 @@ const DRAWN: WaitsResponse = {
   deletions: { count: 2, oldestAt: "2026-12-22T02:00:00Z" },
   feedback: { count: 2, oldestAt: "2026-12-27T02:00:00Z", fromPassengers: 2, fromDrivers: 0 },
   officePhone: { townsWithout: TOWNS },
+}
+
+/** Twelve minutes late, by the timetable of the e-jeep. */
+const LATE: EjeepProblem = {
+  kind: "not_left",
+  runId: 15,
+  serviceDate: "2026-12-28",
+  direction: "to_pudtol",
+  departureAt: "2026-12-28T10:00:00Z",
+  startedAt: null,
+  people: 6,
+  more: 0,
+  atFirstStop: true,
+}
+const NOT_ON_DUTY: EjeepProblem = {
+  ...LATE,
+  kind: "not_on_duty",
+  runId: 16,
+  direction: "to_asc",
+  departureAt: "2026-12-28T10:30:00Z",
+  people: 1,
 }
 
 const list = (waits: Partial<WaitsResponse> | undefined, change: Partial<WhatWaits> = {}) =>
@@ -261,6 +282,50 @@ test("rides: the oldest by its kind and its state", () => {
   )
 })
 
+test("the e-jeep: one line for each thing that is wrong, directly after the rides", () => {
+  const toDo = list({ ...DRAWN, ejeep: { problems: [LATE, NOT_ON_DUTY] } })
+  assert.deepEqual(read(toDo).slice(2, 6), [
+    "yellow | 1 ride has not ended | Trip #409, in progress since 10:45 AM. | Look /trips?show=not-ended",
+    "yellow | The 6:00 PM trip to Pudtol has not left | 12 minutes late. 6 people booked it. | Look /loops",
+    "yellow | The e-jeep driver is not on duty | The 6:30 PM trip to Luna leaves in 18 minutes. 1 person booked it. | Look /loops",
+    "yellow | 3 new drivers wait for your yes | The oldest has waited since 22 December. | Check /drivers?tab=applications",
+  ])
+  const keys = toDo.lines.map(({ key }) => key)
+  assert.equal(new Set(keys).size, keys.length)
+  assert.deepEqual(toDo.nothing, ["SOS", "trackers"])
+})
+
+test("the e-jeep: all is well, not checked, or not in the answer of an older server", () => {
+  const well = list({ ejeep: { problems: [] } })
+  assert.deepEqual(well.nothing, [
+    "SOS",
+    "office phone",
+    "reports",
+    "rides",
+    "e-jeep",
+    "new drivers",
+    "trackers",
+    "account deletion",
+    "messages",
+  ])
+  assert.equal(well.allClear, true)
+  assert.equal(only({ ejeep: null }), "yellow | Could not check: e-jeep. | ask waits")
+  assert.equal(list({ ejeep: null }).nothing.includes("e-jeep"), false)
+  assert.equal(list({}).nothing.includes("e-jeep"), false)
+})
+
+test("the minutes of a late e-jeep stop with an old answer: the trip can have left since", () => {
+  const seen = (waitsState: WhatWaits["waitsState"], problem = LATE, now = "2026-12-28T11:12:00Z") =>
+    only({ ejeep: { problems: [problem] } }, { waitsState, now: new Date(now) })
+  assert.match(seen("ready")!, /has not left \| 1 hour 12 minutes late\. 6 people booked it\. \|/)
+  assert.match(seen("old")!, /has not left \| 12 minutes late\. 6 people booked it\. \|/)
+  // When a trip leaves stands in the timetable, so this time goes on.
+  assert.match(
+    seen("old", NOT_ON_DUTY, "2026-12-28T10:29:00Z")!,
+    /\| The 6:30 PM trip to Luna leaves in 1 minute\. 1 person booked it\. \|/,
+  )
+})
+
 test("new drivers and trackers", () => {
   const since = { oldestAt: "2026-12-22T02:00:00Z" }
   assert.equal(
@@ -419,10 +484,11 @@ test("no line of the province leads to a page that is closed for it", () => {
       ...DRAWN,
       trackers: { count: 1, oldestAt: null },
       emergencyPhones: { missing: [{ kind: "police", towns: TOWNS }] },
+      ejeep: { problems: [LATE] },
     },
     { sos: [sos(9), sos(8), sos(7), sos(6), takenBy(5)] },
   )
-  assert.equal(all.lines.length, 13)
+  assert.equal(all.lines.length, 14)
   for (const line of all.lines) if ("href" in line) assert.ok(canOpenPath("admin", line.href), line.href)
 })
 
@@ -440,6 +506,13 @@ test("the numbers in the menu are the lines of the list", () => {
   })
   assert.equal(menuNumbers(undefined, { open: 0, handling: 2 })["/sos"]?.label, "2 SOS are not closed yet")
   assert.deepEqual(menuNumbers({ ...EMPTY, reports: null, rides: null }, { open: 0, handling: 0 }), {})
+  const ejeep = (problems: EjeepProblem[] | null) =>
+    menuNumbers({ ...EMPTY, ejeep: problems && { problems } }, { open: 0, handling: 0 })
+  assert.deepEqual(ejeep([LATE]), { "/loops": { count: 1, tone: "warning", label: "1 problem with the e-jeep" } })
+  assert.deepEqual(ejeep([LATE, NOT_ON_DUTY]), {
+    "/loops": { count: 2, tone: "warning", label: "2 problems with the e-jeep" },
+  })
+  assert.deepEqual([ejeep([]), ejeep(null)], [{}, {}])
 })
 
 test("behind More: the sum, red as soon as something in it is", () => {

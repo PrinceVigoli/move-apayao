@@ -139,11 +139,12 @@ After the update to release 2, open Office phone in the dashboard and type the
 MOVE office number. All numbers start empty, and without one the new driver apps
 show no "Call the office" button.
 
-Then open the E-jeep page. Click "Use the saved loop road", check the line on the
-map, and click "Yes, this is the road" for each direction. Until then passengers
-can only choose an e-jeep stop, not a spot on the road. An e-trike route without
-a road line needs its stops saved once: move one pin a little and click "Save
-changes" (the button stays grey without a change). That makes its road line.
+Then open E-jeep in the dashboard and press "Open" beside "Stops and road". Click
+"Use the saved loop road", check the line on the map, and click "Yes, this is the
+road" for each direction. Until then passengers can only choose an e-jeep stop,
+not a spot on the road. An e-trike route without a road line needs its stops saved
+once: move one pin a little and click "Save changes" (the button stays grey
+without a change). That makes its road line.
 
 Since `0034_places` and `0035_first_places` passengers search our own list of
 places first. Open Places in the dashboard and search for "hidden": four places
@@ -176,6 +177,51 @@ the offices one email: the version before sent none.
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
+
+### Go back from the e-jeep update
+
+Leave the database as it is: `0037_ejeep_office` only adds four empty columns, and
+the older version does not use them. It shows a trip that ended on the way as
+completed.
+
+The older dashboard has no switch for the e-jeep. Is the e-jeep switched off, and
+should it run again? Then open E-jeep in the dashboard and press "Switch on"
+before you go back. The coming trips that the switch cancelled come back too.
+
+Then copy this guide. The next step also puts back the old guide, and that one does
+not have these steps. Read the copy, `~/ejeep-guide.md`:
+
+```bash
+cp HOSTING_GUIDE.md ~/ejeep-guide.md
+```
+
+`OLD_COMMIT` is the version you wrote down before this update:
+
+```bash
+git checkout OLD_COMMIT
+docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard
+docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard
+```
+
+Is the e-jeep still switched off now, although it should run? This command switches
+it on without the page. It must print `UPDATE 1`:
+
+```bash
+docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+  psql -U move_apayao -d move_apayao -c "UPDATE fixed_loop_services SET enabled = true WHERE key = 'pudtol-luna';"
+```
+
+The switch also cancelled the trips of today and of up to six more days. They stay
+cancelled, and nobody can book them. This command brings back the ones that are
+still to come, and prints how many they are. People must book again, and they get
+no message:
+
+```bash
+docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+  psql -U move_apayao -d move_apayao -c "UPDATE fixed_loop_runs SET status = 'scheduled', ended_at = NULL, cancel_reason_code = NULL, cancelled_by = NULL WHERE status = 'cancelled' AND cancelled_by = 'switch' AND departure_at > now();"
+```
+
+Before the next update run `git checkout main`; `git pull` needs it.
 
 ### Go back from the SOS update to our own list of places
 

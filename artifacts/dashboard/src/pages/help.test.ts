@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getGetWellnessSettingQueryKey, getListActiveSosQueryKey } from "@workspace/api-client-react"
 import { Router } from "wouter"
 import { canOpenPath, navPathsFor } from "@/lib/admin-access"
-import { helpGroups } from "@/lib/help"
+import { ejeepAnswers, helpGroups } from "@/lib/help"
 import { menuWordFor } from "@/lib/nav"
 import { SOS_MUTE_KEY } from "@/lib/sos"
 import { SOS_NOW, anSos } from "../test-support/sos"
@@ -60,12 +60,15 @@ test("the page of the drawing: first what to do when an SOS comes, then every pa
   assert.deepEqual(headings, [
     "h1 Help",
     "h2 When an SOS comes",
+    "h2 When something happens with the e-jeep",
     "h2 What each page is for",
     "h3 Every day",
     "h3 The service",
     "h3 Numbers",
     "h3 More",
   ])
+  assert.match(text, /\|When something happens with the e-jeep\|All of this is on the page \|E-jeep\|\.\|One trip can't run\|Press "Cancel" /)
+  for (const { when, answer } of ejeepAnswers(["/loops"])) assert.ok(text.includes(`|${when}|${answer}|`), when)
   assert.deepEqual(
     steps.map((step) => step.slice(0, 7)),
     ["|1|Pres", "|2|Pres", "|3|Call", "|4|No a", "|5|When"],
@@ -106,7 +109,7 @@ test("a town: only pages that it may open, in its own words, and the provincial 
     steps[4],
     "|5|When the driver is safe or help has come, tell the provincial office. Only that office can close the SOS.|",
   )
-  assert.doesNotMatch(text, /Close the SOS|how it ended/)
+  assert.doesNotMatch(text, /Close the SOS|how it ended|e-jeep/, "nor a word about a page that a town does not have")
 })
 
 test("every button that Help names is where Help says it is, with exactly this word", async (t) => {
@@ -177,7 +180,8 @@ test("every button that Help names is where Help says it is, with exactly this w
     assert.ok(word && buttons.includes(word), `"${word}" is not ${place}: ${buttons.join(", ")}`)
     checked.add(word)
   }
-  const named = [...text.matchAll(/"([^"]+)"/g)].map(([, word]) => word!)
+  // The words about the e-jeep: lib/help.test.ts looks for them.
+  const named = [...text.replace(/\|When something happens with the e-jeep\|.*(?=\|What each page is for\|)/, "").matchAll(/"([^"]+)"/g)].map(([, word]) => word!)
   assert.deepEqual(
     [...new Set(named)].sort(),
     [...checked].sort(),

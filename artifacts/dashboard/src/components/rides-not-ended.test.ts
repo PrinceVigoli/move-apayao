@@ -50,7 +50,10 @@ const OPEN = "These rides have been open for more than 3 hours, and nobody has e
 const WHAT_TO_DO =
   "Press the driver's name to see the phone number. Ask the driver to end the ride in the app. If that does not work, or if there is no driver yet, ask the technical team to close it."
 const NOBODY = "No ride has been open for more than 3 hours"
-const GONE = "The driver can't see this trip in the app any more. The technical team can close it."
+const GONE = "The driver can't see this trip in the app any more."
+/** The office can end an e-jeep trip itself, but only cancel one that nobody has started. */
+const END_IT = "You can end it on the page E-jeep."
+const CANCEL_IT = "You can cancel it on the page E-jeep."
 
 /** The card in front of a server that sends this; null: no answer comes. `computer` is the clock of the office computer. */
 async function open(t: TestContext, answer: Partial<StuckWorkResponse> | null, computer = NOW) {
@@ -125,13 +128,14 @@ test("all rides that have not ended stand in one list, the oldest on top, with t
     OPEN,
     "Show all rides",
     ...["A ride from the road", "In progress since yesterday, 4:20 PM", "Wilma Accad"],
-    ...["E-jeep trip #12", "It should have left at 7:00 AM", "Romy Ventura"],
+    ...["E-jeep trip #12", "It should have left at 7:00 AM", CANCEL_IT, "Romy Ventura"],
     ...["Trip #409", "In progress since 10:45 AM", "Danilo Agbayani"],
     ...["Trip #415", "Looking for a driver since 1:05 PM", "No driver yet"],
     WHAT_TO_DO,
   ])
   assert.deepEqual(card.links(), [
     ["Wilma Accad: A ride from the road", "/drivers/d2"],
+    ["You can cancel it on the page E-jeep: E-jeep trip #12", "/loops"],
     ["Romy Ventura: E-jeep trip #12", "/drivers/d3"],
     ["Danilo Agbayani: Trip #409", "/drivers/d1"],
   ])
@@ -146,6 +150,7 @@ test("a driver whose name is not saved, or not sent by an older server, can be r
   })
   assert.deepEqual(card.links(), [
     ["The driver: A ride from the road", "/drivers/d2"],
+    ["You can end it on the page E-jeep: E-jeep trip #12", "/loops"],
     ["The driver: E-jeep trip #12", "/drivers/d3"],
     ["The driver: Trip #409", "/drivers/d1"],
   ])
@@ -160,16 +165,29 @@ test("nobody calls the driver of an e-jeep trip that the app no longer shows, al
   const lines = () => card.text().split("|").slice(4, -2)
   assert.deepEqual(lines(), [
     ...["Trip #409", "In progress since 26 December", "Danilo Agbayani"],
-    ...["E-jeep trip #12", "On the road since 26 December", GONE, "Romy Ventura"],
-    ...["E-jeep trip #13", "On the road since yesterday, 12:05 AM", "Romy Ventura"],
+    ...["E-jeep trip #12", "On the road since 26 December", GONE, END_IT, "Romy Ventura"],
+    ...["E-jeep trip #13", "On the road since yesterday, 12:05 AM", END_IT, "Romy Ventura"],
   ])
   await card.seconds(6 * 3600)
-  assert.deepEqual(lines().slice(-4), ["E-jeep trip #13", "On the road since 27 December", GONE, "Romy Ventura"])
+  assert.deepEqual(lines().slice(-5), ["E-jeep trip #13", "On the road since 27 December", GONE, END_IT, "Romy Ventura"])
+})
+
+test("nobody asks the technical team for an e-jeep trip: the words below the list are about the other rides", async (t) => {
+  const card = await open(t, { ejeepRuns: [ejeep()] })
+  assert.deepEqual(card.text().split("|").slice(1, -1), [
+    "Rides that have not ended",
+    OPEN,
+    "Show all rides",
+    ...["E-jeep trip #12", "On the road since 7:00 AM", END_IT, "Romy Ventura"],
+  ])
+  card.server.answer = { ejeepRuns: [ejeep()], walkUps: [fromTheRoad()] }
+  await card.seconds(30)
+  assert.ok(card.text().endsWith(`|${WHAT_TO_DO}|`), card.text())
 })
 
 test("the clock of the office computer is wrong: the times are right", async (t) => {
   const card = await open(t, { trips: [trip()], ejeepRuns: [ejeep()] }, NOW + 40 * HOUR_MS)
-  assert.match(card.text(), /\|On the road since 7:00 AM\|Romy Ventura\|Trip #409\|In progress since 10:45 AM\|/)
+  assert.match(card.text(), /\|On the road since 7:00 AM\|You can end it on the page E-jeep\.\|Romy Ventura\|Trip #409\|In progress since 10:45 AM\|/)
 })
 
 test("every ride has ended: that is said, and nothing else", async (t) => {

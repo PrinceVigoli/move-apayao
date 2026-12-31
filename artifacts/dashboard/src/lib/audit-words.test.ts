@@ -47,6 +47,7 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   ["loop.driver_unassigned", { targetType: "loop_route", targetId: "3" }, "Driver removed from a loop", null],
   ["etrike.driver_assigned", { routeId: 3, vehicleId: 5 }, "Driver assigned to an e-trike route", null],
   ["etrike.driver_unassigned", { routeId: 3, vehicleId: 5 }, "Driver removed from an e-trike route", null],
+  ["fixed_loop.driver_changed", { vehicleId: 3, driverId: UUID, previousDriverId: UUID }, "New driver of the e-jeep", null],
   ["iot.vehicle.assigned", { assignmentId: UUID, vehicleId: UUID }, "Vehicle assigned to a driver", null],
   ["wellness.consented", { consentVersion: "2026-12-17" }, "Driver agreed to wellness monitoring", null],
   ["wellness.withdrawn", { deletedSummaries: 12 }, "Driver ended wellness monitoring", "12 summaries deleted"],
@@ -70,6 +71,11 @@ const EXAMPLES: [action: string, metadata: Record<string, unknown> | null, title
   ["fixed_loop.stop_confirmed", { runId: 12, stopIndex: 2 }, "E-jeep arrived at a stop", "E-jeep trip #12, stop 3"],
   ["fixed_loop.completed", { runId: 12, stopIndex: 7, fromStopIndex: 6 }, "E-jeep trip ended", "E-jeep trip #12"],
   ["fixed_loop.run_cancelled", { runId: 12 }, "E-jeep trip cancelled", "E-jeep trip #12"],
+  ["fixed_loop.runs_cancelled", { runIds: [12], date: "2026-12-31", reason: "broken", people: 6 }, "E-jeep trips cancelled by the office", "E-jeep trip #12 of 31 Dec 2026. Reason: broken. 6 people had booked"],
+  ["fixed_loop.runs_restored", { runIds: [12, 13], date: "2026-12-31", people: 6, keptPlaces: 4 }, "E-jeep trips brought back", "2 e-jeep trips of 31 Dec 2026: #12, #13. 4 people got their places back. 2 people must book again"],
+  ["fixed_loop.run_ended", { runId: 12, how: "cannot_go_on", reason: "road_closed", people: 3 }, "E-jeep trip ended", "E-jeep trip #12: Could not go on. Reason: road closed. 3 people lost the ride"],
+  ["fixed_loop.switched_off", { reason: "no_driver", runIds: [12, 13, 14], people: 9 }, "E-jeep switched off", "Reason: no driver. 3 trips cancelled. 9 people had booked"],
+  ["fixed_loop.switched_on", { runIds: [12, 13, 14], people: 9, keptPlaces: 0 }, "E-jeep switched on", "3 trips brought back. 9 people must book again"],
   ["receipt.generated", { kind: "trip", id: 410, number: "MA-T-000410" }, "Receipt made", "Receipt MA-T-000410"],
   ["receipt.emailed", { kind: "reservation", id: 31, number: "MA-E-000031" }, "Receipt sent by email", "Receipt MA-E-000031"],
 
@@ -199,6 +205,48 @@ test("what is known of an SOS is told exactly", () => {
   // Closed by a page that did not ask how it ended, and because the driver's account was deleted.
   assert.equal(detail("sos.resolved", { incidentId: 7, closingResult: null, hasNote: false }), "SOS #7")
   assert.equal(detail("sos.resolved", { incidentId: 8, reason: "account_deleted" }), "SOS #8. The driver's account was deleted")
+})
+
+test("e-jeep trips that the office cancelled: which ones, why, and how many people had booked", () => {
+  const cancelled = (change: object) => detail("fixed_loop.runs_cancelled", { runIds: [12], date: "2026-12-31", reason: "broken", people: 6, ...change })
+  assert.equal(cancelled({ people: 1 }), "E-jeep trip #12 of 31 Dec 2026. Reason: broken. 1 person had booked")
+  assert.equal(cancelled({ people: 0 }), "E-jeep trip #12 of 31 Dec 2026. Reason: broken. Nobody had booked")
+  // Trips of two days.
+  assert.equal(cancelled({ runIds: [27, 28], date: null }), "2 e-jeep trips: #27, #28. Reason: broken. 6 people had booked")
+  // A whole day: who looks for one of them finds this line by its number, and nothing is cut off.
+  const day = Array.from({ length: 16 }, (_, i) => 90_212 + i)
+  const words = cancelled({ runIds: day, date: "2027-01-01", reason: "holiday", people: 23 })!
+  assert.match(words, /^16 e-jeep trips of 1 Jan 2027: #90212, .*, #90227\. Reason: holiday\. 23 people had booked$/)
+  for (const id of day) assert.match(words, new RegExp(`#${id}\\b`))
+  assert.deepEqual(
+    ["broken", "weather", "road_closed", "no_driver", "holiday", "other"].map((reason) => cancelled({ reason })!.split(". ")[1]),
+    ["Reason: broken", "Reason: weather", "Reason: road closed", "Reason: no driver", "Reason: holiday", "Reason: other"],
+  )
+})
+
+test("an e-jeep trip that ended: it arrived, or it could not go on and who still waited lost the ride", () => {
+  const ended = (change: object) => detail("fixed_loop.run_ended", { runId: 12, how: "cannot_go_on", reason: "broken", people: 1, ...change })
+  assert.equal(ended({}), "E-jeep trip #12: Could not go on. Reason: broken. 1 person lost the ride")
+  // In the driver's app nobody is asked why.
+  assert.equal(ended({ reason: null, people: 0 }), "E-jeep trip #12: Could not go on")
+  assert.equal(ended({ how: "arrived", reason: null, people: 0 }), "E-jeep trip #12: Arrived")
+})
+
+test("e-jeep trips that run again: who has the old place, and who must book again", () => {
+  const back = (people: number, keptPlaces: number) => detail("fixed_loop.runs_restored", { runIds: [12], date: "2026-12-31", people, keptPlaces })
+  assert.equal(back(4, 4), "E-jeep trip #12 of 31 Dec 2026. 4 people got their places back")
+  assert.equal(back(2, 1), "E-jeep trip #12 of 31 Dec 2026. 1 person got the place back. 1 person must book again")
+  assert.equal(back(0, 0), "E-jeep trip #12 of 31 Dec 2026")
+  assert.equal(detail("fixed_loop.switched_on", { runIds: [12], people: 3 }), "1 trip brought back", "how many places came back is not known")
+  assert.equal(detail("fixed_loop.switched_off", { reason: "holiday", runIds: [12], people: 0 }), "Reason: holiday. 1 trip cancelled. Nobody had booked")
+  assert.equal(detail("fixed_loop.switched_off", { reason: "broken", runIds: [], people: 0 }), "Reason: broken. Nobody had booked")
+  assert.equal(detail("fixed_loop.switched_on", { runIds: [], people: 0, keptPlaces: 0 }), null, "there is nothing to tell")
+})
+
+test("who looks through the rides finds what happened to the e-jeep trips, also when the e-jeep was switched off", () => {
+  const names = ["runs_cancelled", "runs_restored", "run_ended", "switched_off", "switched_on"]
+  assert.deepEqual(names.filter((name) => auditGroup(`fixed_loop.${name}`) !== "rides"), [])
+  assert.equal(auditGroup("fixed_loop.driver_changed"), "drivers")
 })
 
 test("a number that is taken away or saved for the first time is told in words", () => {

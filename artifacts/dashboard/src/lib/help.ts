@@ -1,7 +1,8 @@
 /**
- * The words of the page Help: what to do when an SOS comes, and what each page
- * is for. Pure, so it is tested without React. Which pages an account has,
- * their names and their order come from the menu (nav.ts), never from here.
+ * The words of the page Help: what to do when an SOS comes or something happens
+ * with the e-jeep, and what each page is for. Pure, so it is tested without
+ * React. Which pages an account has, their names and their order come from the
+ * menu (nav.ts), never from here.
  */
 import { menuFor, type NavItemDef } from "./nav"
 import { listed } from "./what-waits"
@@ -22,6 +23,13 @@ export interface HelpGroup {
   pages: HelpPage[]
 }
 
+export interface HelpAnswer {
+  /** What happened. */
+  when: string
+  /** What to do then. */
+  answer: string
+}
+
 /**
  * The five steps. Every word in quotation marks stands on a button or in the
  * menu, exactly like this: who changes one there changes it here too
@@ -39,6 +47,44 @@ export function sosSteps(mayClose: boolean): string[] {
   ]
 }
 
+/** All on the page E-jeep. Also here the words in quotation marks are those of the buttons (help.test.ts). */
+const EJEEP_ANSWERS: readonly HelpAnswer[] = [
+  {
+    when: "One trip can't run",
+    answer:
+      'Press "Cancel" beside the trip and choose why. Everybody who booked gets a message. The page shows who has no phone for messages: please call them.',
+  },
+  {
+    when: "The e-jeep does not run for a whole day, for example on a holiday",
+    answer:
+      'Press "Cancel several trips", then "All trips of another day", and choose the day. You can do it from six days before. Everybody who booked gets a message. Who has not booked gets no message and sees only "Cancelled" in the timetable of the app, so tell people in another way too.',
+  },
+  {
+    when: "The e-jeep breaks down on the road",
+    answer:
+      'Press "End this trip", then "The e-jeep can\'t go on", and choose why. Who still waits at a stop gets a message. Then cancel the next trips too.',
+  },
+  {
+    when: "The driver is ill, or another driver takes over",
+    answer:
+      'Press "Change driver" and choose who drives. The new driver then presses "Start duty" in the app. Every driver needs their own account in the app MOVE LGU Driver, and your yes on the page "People".',
+  },
+  {
+    when: "A cancelled trip can run after all",
+    answer:
+      'Press "Bring back" beside the trip. Within 15 minutes after the cancel people get the same places back. Later they must book again. They get a message in both cases.',
+  },
+  {
+    when: "The e-jeep does not run for a longer time",
+    answer:
+      'Press "Switch off" and choose why. All coming trips are cancelled, everybody who booked gets a message, and nobody can book until you press "Switch on".',
+  },
+]
+
+/** Nothing for an account without the page of the e-jeep. `allowed` as in `menuFor`. */
+export const ejeepAnswers = (allowed: Iterable<string>): readonly HelpAnswer[] =>
+  [...allowed].includes("/loops") ? EJEEP_ANSWERS : []
+
 const SENTENCES: Readonly<Record<string, string>> = {
   "/": "Everything that waits for the office, the most urgent on top.",
   "/sos": "Every SOS that is not closed yet. Take it here and call the driver.",
@@ -46,7 +92,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   "/trips": "The rides that passengers order, and why some were cancelled.",
   "/incidents": "Accidents, floods, vehicle problems, safety reports and messages from a chat, sent by drivers and passengers.",
   "/drivers": "The drivers, new drivers who wait for your yes, and everybody else who has an account.",
-  "/loops": "The trips of the e-jeep for each day, and its stops.",
+  "/loops": "The trips of the e-jeep for each day, its driver and its stops. Cancel a trip here, or switch the e-jeep off.",
   "/etrike-routes": "The routes of the e-trikes with their stops, drivers and waiting passengers.",
   "/terminals": "Where c-trike drivers wait in line.",
   "/places": "The places that passengers can search for when they book a c-trike.",
