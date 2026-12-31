@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { useEffect, useRef, useState } from "react"
 
 /** So long nobody has pressed anything: a second click may follow the first. */
 const PAUSE_MS = 2_000
@@ -11,13 +11,12 @@ const PRESS = ["pointerdown", "pointerup", "pointercancel", "click", "keydown"] 
  * The line that stands above the page now, and whether it only waits to go; null when there is none. When a line comes
  * or goes, everything below it moves, and a click that is just going on hits something else. So `wanted` comes while no
  * button is down, or takes the place of the line that is there. A line goes with the next page, where everything is new
- * anyway, or when nobody has pressed anything for a moment and the keyboard is not in `box`. `now` has to tick.
+ * anyway, or when nobody has pressed anything for a moment. `now` has to tick.
  */
 export function useLineBetweenPresses(
   wanted: string | null,
   page: string,
   now: number,
-  box: RefObject<HTMLElement | null>,
 ): { line: string; leaving: boolean } | null {
   const press = useRef({ at: -Infinity, down: false })
   useEffect(() => {
@@ -41,10 +40,9 @@ export function useLineBetweenPresses(
     if (wanted !== null) {
       if (last ? last.line !== wanted || last.page !== page : !down) setLast({ line: wanted, page })
     } else if (last) {
-      const calm = !down && since >= PAUSE_MS && !box.current?.querySelector(":focus-visible")
-      if (last.page !== page || calm) setLast(null)
+      if (last.page !== page || (!down && since >= PAUSE_MS)) setLast(null)
     }
-  }, [wanted, page, now, last, box])
+  }, [wanted, page, now, last])
 
   if (!last) return null
   if (wanted !== null) return { line: wanted, leaving: false }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useListActiveSos } from "@workspace/api-client-react"
 import { Wifi, WifiOff } from "lucide-react"
-import { SteadyText } from "@/components/sos-sound-line"
+import { SteadyText } from "@/components/steady-text"
 import { feedHealth, sosPollDue } from "@/lib/sos"
 import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 import { useSosNow } from "@/lib/sos-ticker"

@@ -67,10 +67,14 @@ export default function Help() {
             <div>
               <p>
                 {
-                  'Before an SOS comes: keep MOVE Apayao open in the browser and the computer awake, so that it can ring. A phone rings only while MOVE Apayao is open on its screen. A yellow line on top of the page warns you when the sound is off. It can\'t know if the loudspeaker is on. To hear the alarm, open SOS in the menu and press "Test the alarm".'
+                  'Before an SOS comes: keep MOVE Apayao open in the browser and the computer awake, so that it can ring. Click on the page once after you open it: before that, the browser allows no sound. A phone rings only while MOVE Apayao is open on its screen. To hear the alarm, open SOS in the menu and press "Test the alarm".'
                 }
               </p>
-              <p>{'No sound while the red line is there? Click on the page, or press "Turn the sound on".'}</p>
+              <p>
+                {
+                  'No sound while the red line is there? Click on the page, or press "Turn the sound on". "Mute sound" is only for the SOS that is there now: the next one rings again.'
+                }
+              </p>
             </div>
           </div>
         }

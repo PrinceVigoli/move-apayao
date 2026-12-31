@@ -17,7 +17,8 @@ import { callName, moment, placeLine } from "./sos-words"
 export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"
 export const LOCATION_UNKNOWN = "Location unknown"
-export const SOS_MUTE_KEY = "move-apayao:sos-sound-muted"
+/** Which SOS somebody made silent on this computer: their numbers, with commas between them. */
+export const SOS_SILENT_KEY = "move-apayao:sos-silent"
 /** The feed counts as not updating once its data is older than this. */
 export const SOS_FEED_STALE_MS = 30_000
 export const SOS_MAP_ZOOM = 16

@@ -30,7 +30,7 @@ test("the card says when a computer rings, and that a phone promises less", asyn
     computer
       .text()
       .includes(
-        "When a driver presses SOS, this computer rings. Keep MOVE Apayao open in the browser, on any page, and keep the computer awake. A yellow line on top of the page warns you when the sound is off. It can't know if the loudspeaker is on, so test the alarm in the morning.",
+        "When a driver presses SOS, this computer rings. Keep MOVE Apayao open in the browser, on any page, and keep the computer awake. Click on the page once after you open it: before that, the browser allows no sound. Test the alarm in the morning: only you can hear if the loudspeaker is on.",
       ),
     computer.text(),
   )
@@ -40,7 +40,7 @@ test("the card says when a computer rings, and that a phone promises less", asyn
     phone
       .text()
       .includes(
-        "When a driver presses SOS, this phone rings, but only while MOVE Apayao is open on the screen. A yellow line on top of the page warns you when the sound is off. It can't know if the phone is in silent mode, so test the alarm in the morning.",
+        "When a driver presses SOS, this phone rings, but only while MOVE Apayao is open on the screen. Tap the page once after you open it: before that, the browser allows no sound. Test the alarm in the morning: only you can notice if the phone is in silent mode.",
       ),
     phone.text(),
   )
@@ -66,6 +66,11 @@ test("a press rings, and then the card says what to do when nothing was heard", 
   answer = null
   await card.press()
   assert.equal(card.result(), "", "a real SOS rings now")
+
+  const phone = await openCard(t, { phone: true })
+  answer = true
+  await phone.press()
+  assert.equal(phone.result(), "You should hear it now. No sound? Check the volume and the silent mode.")
 })
 
 test("a page that stays open does not say for hours that the alarm is to be heard now, or that it was refused", async (t) => {
