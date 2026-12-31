@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/button"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
 import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
 import { SosSoundLine, SteadyText, WARNING_LINE } from "@/components/sos-sound-line"
+import { useLineBetweenPresses } from "@/hooks/use-line-between-presses"
+import { offerAlarm } from "@/lib/alarm-test"
 import { keepTabAwake } from "@/lib/awake-tab"
-import { alarmLine } from "@/lib/sos-alarm"
+import { deviceHas, isTouchDevice } from "@/lib/device"
+import { TESTED_SHOWN_MS, alarmLine } from "@/lib/sos-alarm"
 import { createSosSound } from "@/lib/sos-sound"
 import {
   SOS_LIST_PATH,
@@ -30,8 +33,10 @@ import { cn } from "@/lib/utils"
 const MAX_ROWS = 5
 /** "The SOS from … has ended" stands this long: somebody may come from the next room. */
 const ENDED_SHOWN_MS = 10 * 60_000
-/** "No sound? Turn up the volume" stands this long after a test. */
-const TESTED_SHOWN_MS = 15_000
+/** After its test a phone says this long that it rings only with the page on its screen. Later nothing says it. */
+const PHONE_LIMIT_SHOWN_MS = 10_000
+/** The line about the sound, in the place that it shares with the strip about the list. */
+const SOUND = "sound"
 
 /** A finger on a touch screen counts only when it is up again, and that is the click. */
 const GESTURES = ["pointerdown", "keydown", "click"] as const
@@ -52,14 +57,6 @@ function saveMuted(muted: boolean): void {
   }
 }
 
-function deviceHas(query: string): boolean {
-  try {
-    return window.matchMedia(query).matches
-  } catch {
-    return false
-  }
-}
-
 /**
  * The global SOS banner (Part 17): shown on every page to a role that can see
  * SOS. It drives the 10 s poll of `GET /admin/sos/active` from the shared SOS
@@ -68,9 +65,9 @@ function deviceHas(query: string): boolean {
  * closed. A new SOS plays a tone, which then repeats every `SOS_REPEAT_MS`
  * until somebody takes the SOS (or the sound is switched off); it also flashes
  * the tab title and is announced once to screen readers. One that ends before
- * anybody took it leaves a line behind. While no SOS waits, another line says
- * whether this computer can ring at all. A failed or old feed shows a warning
- * strip, so it never reads as "no SOS".
+ * anybody took it leaves a line behind. While no SOS waits, a yellow line says
+ * when this computer can't ring; while it can, there is no line. A failed or old
+ * feed shows a warning strip, so it never reads as "no SOS".
  */
 export function SosBanner() {
   const [path] = useLocation()
@@ -174,22 +171,23 @@ export function SosBanner() {
   // --- switching the sound on and off --------------------------------------------
   // The last press on a button brought no sound.
   const [refused, setRefused] = useState(false)
-  // When the last press started the alarm.
-  const [testedAt, setTestedAt] = useState<number | null>(null)
+  // When the last press on the line started the alarm.
+  const [lastTest, setLastTest] = useState<{ at: number; path: string } | null>(null)
 
-  const switchSound = (on: boolean) => {
+  const switchSound = useCallback((on: boolean) => {
     saveMuted(!on)
     setMuted(!on)
-  }
+  }, [])
 
   /** "Turn the sound on" and "Test": in both cases the person must hear the alarm. */
-  const ring = async () => {
+  const ring = useCallback(async () => {
     setRefused(false)
     switchSound(true)
     const started = await sound.ring()
     if (started === false) setRefused(true)
-    if (started) setTestedAt(Date.now())
-  }
+    return started
+  }, [sound, switchSound])
+  useEffect(() => offerAlarm(ring), [ring])
 
   useEffect(() => {
     if (muted) sound.stop()
@@ -270,8 +268,7 @@ export function SosBanner() {
   const closeAction = useCallback(() => setAction(null), [])
   const take = (sos: SosBannerItem) => setAction({ id: sos.id, action: "acknowledge", label: sos.line })
 
-  // A finger as the main pointer: a phone or a tablet.
-  const phone = deviceHas("(pointer: coarse)")
+  const phone = isTouchDevice()
   const soundLine = alarmLine({
     loaded: data !== undefined && (muted || audioRunning || soundKnown),
     feedOk: health.ok,
@@ -280,6 +277,15 @@ export function SosBanner() {
     phone,
     discarded: (document as { wasDiscarded?: boolean }).wasDiscarded === true,
   })
+  const sinceTest = audioRunning && lastTest?.path === path ? Math.abs(now - lastTest.at) : Infinity
+  const tested = sinceTest < TESTED_SHOWN_MS
+  const saysLimit = phone && sinceTest < TESTED_SHOWN_MS + PHONE_LIMIT_SHOWN_MS
+  const quiet = openCount === 0 && health.ok
+  const soundBox = useRef<HTMLDivElement>(null)
+  const aboutSound = quiet && (soundLine?.tone === "warning" || tested || saysLimit)
+  // The first click on a page starts the sound, so the warning is over in the middle of that click. And an answer from
+  // the server, with which the list is up to date again, comes in the middle of any.
+  const above = useLineBetweenPresses(health.message ?? (aboutSound ? SOUND : null), path, now, soundBox)
   const howToStart = phone ? "Tap the screen to turn the sound on" : "Click anywhere or press any key to turn the sound on"
 
   const only = openCount === 1 ? banner.open[0] : undefined
@@ -288,12 +294,12 @@ export function SosBanner() {
 
   return (
     <>
-      {/* The four places that are read out are always there, also empty: an open window
+      {/* The five places that are read out are always there, also empty: an open window
           hides from a screen reader what comes behind it later. */}
       <div role="alert" aria-live="assertive" className="sr-only">
         {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
       </div>
-      <SosFeedWarning message={health.message} />
+      <SosFeedWarning message={above && above.line !== SOUND ? above.line : null} over={above?.leaving === true} />
 
       {openCount > 0 && (
         <section aria-label="SOS waiting" className="border-b border-black/20 bg-destructive-strong px-4 py-3 text-white md:px-8 dark:bg-destructive">
@@ -370,15 +376,18 @@ export function SosBanner() {
           <SosLine Icon={History} text={ended.text} path={ended.path} className="bg-surface-sunken" />
         )}
       </div>
-      {openCount === 0 && health.ok && (
-        <SosSoundLine
-          line={soundLine}
-          refused={refused}
-          tested={audioRunning && testedAt !== null && Math.abs(now - testedAt) < TESTED_SHOWN_MS}
-          phone={phone}
-          onPress={() => void ring()}
-        />
-      )}
+      <div ref={soundBox} role="status" aria-live="polite">
+        {quiet && soundLine && above?.line === SOUND && (
+          <SosSoundLine
+            line={soundLine}
+            refused={refused}
+            tested={tested}
+            phone={phone}
+            leaving={above.leaving}
+            onPress={() => void ring().then((started) => started && setLastTest({ at: Date.now(), path }))}
+          />
+        )}
+      </div>
 
       <SosActionDialog request={action} onClose={closeAction} />
     </>

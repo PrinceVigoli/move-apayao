@@ -162,8 +162,9 @@ After the update with `0036_sos_upgrade` do five things, so that an SOS is heard
 - Open SOS in the dashboard and press "Send me a test". The email must arrive.
 - Open Office phone. In the card "Police, rescue team and hospital" type the
   numbers of each town. Call each number first.
-- Ask every office to load the page once again (F5) and to press "Test": the
-  computer must ring. A page that was open before the update still has the old alarm.
+- Ask every office to load the page once again (F5), to open SOS and to press
+  "Test the alarm": the computer must ring. A page that was open before the update
+  still has the old alarm.
 - On each computer that must ring, keep the page and the computer awake. Chrome:
   Settings, Performance, "Always keep these sites active", add the address of the
   dashboard (Edge: "Never put these sites to sleep"). Windows: Settings, System,

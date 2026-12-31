@@ -1,22 +1,24 @@
 import { elementsIn, textOf } from "../test-support/render"
 import { page, run, tab } from "../test-support/mount"
 import assert from "node:assert/strict"
+import { getEventListeners } from "node:events"
 import { afterEach, beforeEach, mock, test } from "node:test"
 import { act, createElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { getListActiveSosQueryKey, type AdminSos } from "@workspace/api-client-react"
 import { Router } from "wouter"
+import { testAlarm } from "@/lib/alarm-test"
 import { SOS_MUTE_KEY } from "@/lib/sos"
 import { fakeAudio } from "../test-support/audio"
 import { SOS_NOW, anSos, fromOlderServer, takenSos } from "../test-support/sos"
 
 const PLACE = "About 1.8 km southwest of Tumog, Luna"
-const RINGS = "This computer rings when an SOS comes. Keep this page open and the computer awake."
+const RINGS = "The sound is on."
 const NOT_YET = "This computer can't ring for an SOS yet."
 const OFF = "The SOS sound is switched off on this computer."
 const REFUSED = "The browser did not allow the sound. Click the button once more."
-const HEARD = "You should hear the alarm now. No sound? Turn up the volume of this computer."
+const HEARD = "You should hear the alarm now. No sound? Turn up the volume, then test it again on the page SOS."
 const HINT = /Click anywhere or press any key to turn the sound on<\/span><\/span>/
 const TITLE = "MOVE Apayao"
 
@@ -103,7 +105,9 @@ const markup = (node: ReactNode, client = new QueryClient()) =>
   renderToStaticMarkup(
     createElement(QueryClientProvider, { client }, createElement(Router, { ssrPath: path }, node)),
   ).replaceAll("&#x27;", "'")
-const soundLineIn = (html: string) => /aria-label="SOS sound".*?role="status"[^>]*>([^<]*)</s.exec(html)?.[1] ?? null
+/** What the line about the sound says, where a screen reader hears it; null when there is none. */
+const soundLineIn = (html: string) =>
+  /<div role="status"[^>]*><section aria-label="SOS sound".*?<span class="\[grid-area:1\/1\]">([^<]*)</s.exec(html)?.[1] ?? null
 
 // --- the first paint -------------------------------------------------------------
 
@@ -117,6 +121,7 @@ function firstPaint(answer: AdminSos[] | null, { secondsOld = 0 } = {}) {
 }
 
 test("an SOS that waits: who, which vehicle, since when, where, and the two buttons", () => {
+  saved.set(SOS_MUTE_KEY, "1")
   const { html, soundLine } = firstPaint([anSos()])
   assert.match(html, />SOS: Wilma Accad · CT-122 · 2 min ago</)
   assert.ok(html.includes(`>${PLACE}<`))
@@ -167,27 +172,29 @@ test("several SOS: each has its place and its own buttons, also for somebody who
 })
 
 test("while somebody takes care of an SOS and none waits, one line says who, and leads there", () => {
+  saved.set(SOS_MUTE_KEY, "1")
   const one = firstPaint([takenSos()])
   assert.match(one.html, />Rosa Tamayo takes care of the SOS from Wilma Accad\.</)
   assert.match(one.html, /<a[^>]*href="\/sos\/7"[^>]*>Open</)
-  assert.notEqual(one.soundLine, null, "the next SOS must still be heard")
+  assert.equal(one.soundLine, OFF, "the next SOS must still be heard")
 
   const two = firstPaint([takenSos(), from(8, null, { status: "reviewing" })])
   assert.match(two.html, />2 SOS are being taken care of\.</)
   assert.match(two.html, /<a[^>]*href="\/sos"[^>]*>Open</)
 })
 
-test("the first paint promises nothing that is not known yet", () => {
-  assert.equal(firstPaint(null).soundLine, "", "no answer from the server")
-  assert.equal(firstPaint([]).soundLine, "", "the browser has not said yet whether it plays a sound")
+test("the first paint warns only of what is known, and leaves no empty line", () => {
+  assert.equal(firstPaint(null).soundLine, null, "no answer from the server")
+  assert.equal(firstPaint([]).soundLine, null, "the browser has not said yet whether it plays a sound")
   saved.set(SOS_MUTE_KEY, "1")
-  assert.equal(firstPaint(null).soundLine, "")
+  assert.equal(firstPaint(null).soundLine, null)
   assert.equal(firstPaint([]).soundLine, OFF)
   touch = true
   assert.equal(firstPaint([]).soundLine, "The SOS sound is switched off on this phone.")
 })
 
 test("while the page can't ask for SOS, its warning stands there and no word about the sound", () => {
+  saved.set(SOS_MUTE_KEY, "1")
   const { html, soundLine } = firstPaint([], { secondsOld: 60 })
   assert.equal(soundLine, null)
   assert.match(html, /role="alert"[^>]*><div[^>]*><svg[^>]*lucide-wifi-off/)
@@ -199,7 +206,7 @@ test("everything that is read out has its place from the start, so that an open 
   // Radix hides the page behind a window from screen readers, except what has `aria-live` when the window opens.
   const regions = (html: string) => [...html.matchAll(/<div role="(?:alert|status)"[^>]*>/g)].map(([tag]) => tag)
   const quiet = regions(firstPaint([]).html)
-  assert.equal(quiet.length, 4, quiet.join())
+  assert.equal(quiet.length, 5, quiet.join())
   for (const tag of quiet) assert.match(tag, /aria-live="(assertive|polite)"/)
   assert.deepEqual(regions(firstPaint([anSos(), takenSos({ id: 2 })], { secondsOld: 60 }).html), quiet)
 })
@@ -248,30 +255,36 @@ function parts(node: ReactNode = bar!.tree()): ReturnType<typeof elementsIn> {
 }
 const html = () => markup(bar!.tree())
 const soundLine = () => soundLineIn(html())
+/** What the strip about the list says; null when there is none. */
+const strip = () => /role="alert"[^>]*><div [^>]*>.*?<span class="\[grid-area:1\/1\]">([^<]*)</s.exec(html())?.[1] ?? null
+/** Whether the line shows its button. */
+const lineButton = () => !/(^| )invisible( |$)/.test(String(buttons().find((part) => /the SOS sound$|Turn the sound on$/.test(textOf(part)))!.props.className))
 /** When it rang, in seconds after the page was opened. */
 const rings = () => audio.rings().map((at) => (at - SOS_NOW) / 1000)
 
 const pointerDown = () => happens(() => void page.dispatchEvent(new Event("pointerdown")))
 const buttons = () => parts().filter((part) => part.props.onClick)
+/** The button of the mouse goes up again. */
+const pointerUp = (then: () => void = () => {}) =>
+  happens(() => {
+    for (const type of ["pointerup", "click"]) page.dispatchEvent(new Event(type))
+    then()
+  })
 async function clickElsewhere() {
   await pointerDown()
-  await happens(() => void page.dispatchEvent(new Event("click")))
+  await pointerUp()
 }
 async function click(words: string, { nth = 0, detail = 1 } = {}) {
   const place = [...buttons().keys()].filter((i) => textOf(buttons()[i]).endsWith(words))[nth]
   assert.ok(place !== undefined, `no button "${words}"`)
   // The mouse goes down first. That starts the sound, and the button can have other words before it is clicked.
   await pointerDown()
-  await happens(() => {
-    page.dispatchEvent(new Event("click"))
-    ;(buttons()[place]!.props.onClick as (event: unknown) => void)({ detail })
-  })
+  await pointerUp(() => (buttons()[place]!.props.onClick as (event: unknown) => void)({ detail }))
 }
 
 test("an SOS rings at once and every 20 seconds, until somebody takes it", async () => {
   audio.allowed = true
   await openBar()
-  assert.equal(soundLine(), RINGS)
   items = [anSos()]
   await seconds(71)
   assert.deepEqual(rings(), [10, 30, 50, 70], "first with the next question to the server")
@@ -284,7 +297,6 @@ test("an SOS rings at once and every 20 seconds, until somebody takes it", async
   await seconds(60)
   assert.equal(rings().length, 4)
   assert.match(html(), /Rosa Tamayo takes care of the SOS from Wilma Accad\./)
-  assert.equal(soundLine(), RINGS)
 })
 
 test("an SOS that is open again, because the account of the one who took it was switched off, rings and is said like a new one", async () => {
@@ -315,10 +327,10 @@ test("while nobody looks at the page, a lost answer silences no SOS and keeps no
   // Two lost answers, one after the other: the next question comes 10 seconds later.
   lost = 2
   await seconds(10)
-  assert.match(html(), /The SOS list is from 6:07 PM/)
+  assert.match(strip()!, /^The SOS list is from 6:07 PM\. An SOS may be missing here\./)
   items = [takenSos()]
   await seconds(10)
-  assert.doesNotMatch(html(), /The SOS list is from/)
+  assert.equal(strip(), null)
   const before = rings().length
   await seconds(60)
   assert.equal(rings().length, before, "a colleague has taken it")
@@ -373,7 +385,6 @@ test("an SOS that ends before anybody took it does not vanish without a word", a
   await seconds(10)
   assert.match(html(), />The SOS from Wilma Accad, CT-122, has ended\.<.*<a[^>]*href="\/sos\/7"[^>]*>Open</)
   assert.doesNotMatch(html(), /New SOS from/, "nobody is told that it is new")
-  assert.equal(soundLine(), RINGS)
 
   // On its own page the end stands in full, and a next SOS matters more.
   path = "/sos/7"
@@ -412,22 +423,280 @@ test("a browser that thinks it has no internet asks all the same: some are wrong
   assert.deepEqual(rings(), [10, 30])
 })
 
+test("while the alarm works, no page has a line about it", async () => {
+  audio.allowed = true
+  for (path of ["/", "/drivers", "/sos", "/sos/7"]) {
+    await openBar()
+    assert.equal(soundLine(), null, path)
+    await clickElsewhere()
+    await seconds(30)
+    assert.equal(soundLine(), null, path)
+    await bar!.end()
+    bar = null
+  }
+})
+
+test("the first click on a page starts the alarm: the line keeps its place until that click is over, else it would miss", async () => {
+  await openBar()
+  await seconds(1)
+  assert.equal(soundLine(), NOT_YET)
+  audio.allowed = true
+  await pointerDown()
+  assert.equal(soundLine(), RINGS)
+  await seconds(8)
+  assert.equal(soundLine(), RINGS, "somebody is dragging a pin on a map")
+  // The end of a drag brings no click.
+  await happens(() => void page.dispatchEvent(new Event("pointerup")))
+  await seconds(1)
+  assert.equal(soundLine(), RINGS, "a second click may follow")
+  assert.equal(lineButton(), false, "nobody can reach it in this moment")
+  await seconds(2)
+  assert.equal(soundLine(), null)
+  assert.deepEqual(rings(), [], "no tone on a quiet day")
+})
+
+test("with the next page the line is gone at once: everything is new there anyway", async () => {
+  await openBar()
+  await seconds(1)
+  audio.allowed = true
+  // The button stays down, so only the new page can be the reason.
+  await pointerDown()
+  path = "/drivers"
+  await seconds(1)
+  assert.equal(soundLine(), null)
+
+  // A warning goes along.
+  audio.allowed = false
+  await happens(() => audio.turn("suspended"))
+  await pointerUp()
+  await seconds(1)
+  path = "/places"
+  await seconds(1)
+  assert.equal(soundLine(), NOT_YET)
+})
+
+test("the line after a test does not go along to the next page", async () => {
+  await openBar()
+  await seconds(1)
+  audio.allowed = true
+  await click("Turn the sound on")
+  assert.equal(soundLine(), HEARD)
+  await seconds(3)
+  path = "/drivers"
+  await seconds(1)
+  assert.equal(soundLine(), null)
+})
+
+test("a page that the browser had thrown away says that it did not ring in that time", async () => {
+  Object.assign(page, { wasDiscarded: true })
+  try {
+    await openBar()
+    await seconds(1)
+    assert.equal(soundLine(), "The browser had closed this page to save memory. It did not ring in that time.")
+  } finally {
+    Object.assign(page, { wasDiscarded: false })
+  }
+})
+
+test("the click that leads to the next page starts the sound a moment later, and that page has no line then", async () => {
+  await openBar()
+  await seconds(1)
+  await clickElsewhere()
+  path = "/drivers"
+  await seconds(1)
+  assert.equal(soundLine(), NOT_YET, "that is still so")
+  await happens(() => audio.allow())
+  assert.equal(soundLine(), null)
+})
+
+test("the warning does not come under a finger that is down either", async () => {
+  touch = true
+  await openBar()
+  await pointerDown()
+  await seconds(5)
+  assert.equal(soundLine(), null)
+  // The finger scrolls. That is no click.
+  await happens(() => void page.dispatchEvent(new Event("pointercancel")))
+  await seconds(1)
+  assert.equal(soundLine(), "This phone can't ring for an SOS yet.")
+})
+
+test("a press whose end the page never hears holds nothing up for long", async () => {
+  // On a Mac the browser opens its menu while the button is down, and keeps the rest of that press to itself.
+  await openBar()
+  await pointerDown()
+  await seconds(5)
+  assert.equal(soundLine(), null)
+  await seconds(6)
+  assert.equal(soundLine(), NOT_YET)
+
+  audio.allowed = true
+  await pointerDown()
+  await seconds(5)
+  assert.equal(soundLine(), RINGS)
+  await seconds(6)
+  assert.equal(soundLine(), null)
+})
+
+test("the strip about the list comes and goes between two presses as well: it moves the page just as much", async () => {
+  audio.allowed = true
+  await openBar()
+  await seconds(8)
+  await pointerDown()
+  // The question at 10 seconds gets no answer, twice.
+  lost = 2
+  await seconds(4)
+  assert.equal(strip(), null)
+  await pointerUp()
+  await seconds(1)
+  assert.match(strip()!, /^The SOS list is from /)
+  const room = () => /<span aria-hidden="true" class="invisible[^"]*">(The SOS list is from [^<]*)</.exec(html())?.[1]
+  const sentence = strip()
+
+  await seconds(5)
+  await pointerDown()
+  // The next one, at 20 seconds, gets an answer.
+  await seconds(4)
+  assert.equal(strip(), "The SOS list is up to date again.")
+  assert.equal(room(), sentence, "it keeps its size too")
+  await pointerUp()
+  await seconds(1)
+  assert.equal(strip(), "The SOS list is up to date again.")
+  await seconds(2)
+  assert.equal(strip(), null)
+})
+
+test("the strip and the line about the sound take each other's place, so the page hardly moves", async () => {
+  await openBar()
+  await seconds(1)
+  assert.equal(soundLine(), NOT_YET)
+  await seconds(7)
+  await pointerDown()
+  lost = 2
+  await seconds(4)
+  assert.match(strip()!, /^The SOS list is from /)
+  assert.equal(soundLine(), null)
+  await pointerUp()
+  await seconds(6)
+  await pointerDown()
+  await seconds(4)
+  assert.equal(strip(), null)
+  assert.equal(soundLine(), NOT_YET)
+})
+
+test("a bar that is gone listens no more", async () => {
+  await openBar()
+  const types = ["pointerdown", "pointerup", "pointercancel", "click", "keydown"]
+  const listening = () => types.map((type) => getEventListeners(page as unknown as EventTarget, type).length)
+  assert.ok(listening().every((count) => count > 0), "the test sees them")
+  await bar!.end()
+  bar = null
+  assert.deepEqual(listening(), [0, 0, 0, 0, 0])
+})
+
+test("who uses the keyboard keeps the line until they move on: nothing vanishes under the focus", async () => {
+  await openBar()
+  await seconds(1)
+  audio.allowed = true
+  let focus: object | null = {}
+  const box = parts().find((part) => part.props.ref)!.props.ref as { current: unknown }
+  box.current = { querySelector: (what: string) => (what === ":focus-visible" ? focus : null) }
+  await click("Turn the sound on")
+  await seconds(60)
+  assert.equal(soundLine(), RINGS)
+  focus = null
+  await happens(() => void page.dispatchEvent(new Event("keydown")))
+  await seconds(1)
+  assert.equal(soundLine(), RINGS)
+  await seconds(2)
+  assert.equal(soundLine(), null)
+})
+
+test("a clock that is set back an hour does not keep the line for an hour", async () => {
+  await openBar()
+  await seconds(1)
+  audio.allowed = true
+  await clickElsewhere()
+  assert.equal(soundLine(), RINGS)
+  // Only the time of day: what waits for a number of seconds goes on.
+  const right = Date.now
+  Date.now = () => right() - 3_600_000
+  await seconds(2)
+  Date.now = right
+  assert.equal(soundLine(), null)
+})
+
+test("the card on the SOS page rings with this alarm, and the page does not move under its button", async () => {
+  let rang: boolean | null | undefined
+  const pressCard = async () => {
+    rang = undefined
+    await pointerDown()
+    await pointerUp(() => void testAlarm().then((answer) => void (rang = answer)))
+  }
+  audio.allowed = true
+  await openBar()
+  await pressCard()
+  assert.equal(rang, true)
+  assert.equal(rings().length, 1)
+  assert.equal(soundLine(), null)
+
+  // Somebody had switched the sound off: a test that is heard must mean that an SOS is heard.
+  saved.set(SOS_MUTE_KEY, "1")
+  await happens(() => void tab.dispatchEvent(Object.assign(new Event("storage"), { key: SOS_MUTE_KEY })))
+  assert.equal(soundLine(), OFF)
+  await pressCard()
+  assert.equal(rang, true)
+  assert.equal(switchedOff(), false)
+  assert.equal(soundLine(), RINGS)
+  await seconds(3)
+  assert.equal(soundLine(), null)
+
+  audio.allowed = false
+  await happens(() => audio.turn("suspended"))
+  await pressCard()
+  await seconds(1)
+  assert.equal(rang, false)
+  assert.equal(soundLine(), REFUSED)
+
+  await bar!.end()
+  bar = null
+  assert.equal(await testAlarm(), false, "nobody is signed in")
+})
+
 test("on a quiet day: the button starts the sound, so that it is heard once, and Test plays it again", async () => {
   await openBar()
-  assert.equal(soundLine(), "", "the browser still thinks")
+  assert.equal(soundLine(), null, "the browser still thinks")
   await seconds(1)
   assert.equal(soundLine(), NOT_YET)
   audio.allowed = true
   await click("Turn the sound on")
   assert.equal(soundLine(), HEARD)
+  assert.equal(lineButton(), true)
   assert.equal(rings().length, 1)
-  await seconds(60)
-  assert.equal(soundLine(), RINGS)
-  await click("Test the SOS sound")
+  await seconds(10)
   assert.equal(soundLine(), HEARD, "a computer without a loudspeaker plays it too, and only the person can tell")
-  await seconds(60)
-  assert.equal(soundLine(), RINGS)
+  await click("Test the SOS sound")
   assert.equal(rings().length, 2)
+  await seconds(14)
+  assert.equal(soundLine(), HEARD)
+  await seconds(2)
+  assert.equal(soundLine(), null)
+})
+
+test("a phone says after the test that it rings only with this page on the screen: from then on nothing says it any more", async () => {
+  touch = true
+  await openBar()
+  await seconds(1)
+  audio.allowed = true
+  await click("Turn the sound on")
+  assert.equal(soundLine(), "You should hear it now. No sound? Check the volume and the silent mode.")
+  await seconds(16)
+  assert.equal(soundLine(), "This phone rings only while this page is open on the screen.")
+  assert.equal(lineButton(), true, "there is time to test again")
+  await seconds(8)
+  assert.equal(soundLine(), "This phone rings only while this page is open on the screen.")
+  await seconds(2)
+  assert.equal(soundLine(), null)
 })
 
 test("a click elsewhere starts the sound too, without a tone on a quiet day", async () => {
@@ -436,6 +705,8 @@ test("a click elsewhere starts the sound too, without a tone on a quiet day", as
   audio.allowed = true
   await clickElsewhere()
   assert.equal(soundLine(), RINGS)
+  await seconds(3)
+  assert.equal(soundLine(), null)
   assert.deepEqual(rings(), [])
 })
 
@@ -541,7 +812,7 @@ test("the switch is for the whole computer: the other tabs follow", async () => 
   await inAnotherTab("1")
   assert.equal(soundLine(), OFF)
   await inAnotherTab("0")
-  assert.equal(soundLine(), RINGS)
+  assert.equal(soundLine(), null)
   assert.deepEqual(rings(), [])
 })
 

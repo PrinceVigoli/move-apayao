@@ -64,7 +64,7 @@ export default function Help() {
             <div>
               <p>
                 {
-                  'Before an SOS comes: the line on top of every page says if this computer can ring. Press "Test" to hear the alarm.'
+                  'Before an SOS comes: keep MOVE Apayao open in the browser and the computer awake, so that it can ring. A phone rings only while MOVE Apayao is open on its screen. A yellow line on top of the page warns you when the sound is off. It can\'t know if the loudspeaker is on. To hear the alarm, open SOS in the menu and press "Test the alarm".'
                 }
               </p>
               <p>{'No sound while the red line is there? Click on the page, or press "Turn the sound on".'}</p>

@@ -81,10 +81,12 @@ test("nobody needs help: the page says so only when the server has said it", asy
   assert.equal(never.html.split('role="alert"').length - 1, 1, "it is read out once")
 })
 
-test("below the list every admin can try whether the email arrives", async (t) => {
+test("below the list every admin can try whether the alarm is heard and the email arrives", async (t) => {
   for (const user of [{ role: "admin" }, { role: "municipal_admin", municipality: "Luna" }]) {
     const { text } = await alertsPage(t, read(anSos()), user)
-    assert.ok(text.indexOf("|Send me a test|") > text.indexOf("|Wilma Accad|"))
+    for (const words of ["|Test the alarm|", "|Send me a test|"]) {
+      assert.ok(text.indexOf(words) > text.indexOf("|Wilma Accad|"), words)
+    }
     assert.ok(text.includes("|SOS history|"), "how an SOS ended is for the towns too")
   }
 })

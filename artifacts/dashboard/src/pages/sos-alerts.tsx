@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 import { SectionCard } from "@/components/section-card"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
+import { SosAlarmTest } from "@/components/sos-alarm-test"
 import { SosEmailTest } from "@/components/sos-email-test"
 import { useSosFeed } from "@/components/sos-feed"
 import { SosStatusBadge } from "@/components/sos-status-badge"
@@ -129,7 +130,10 @@ export default function SosAlerts() {
         )}
       </SectionCard>
 
-      <SosEmailTest />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <SosAlarmTest />
+        <SosEmailTest />
+      </div>
       <SosActionDialog request={action} onClose={() => setAction(null)} />
     </div>
   )
