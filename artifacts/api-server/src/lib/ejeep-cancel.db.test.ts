@@ -207,6 +207,30 @@ test("while the office cancels, somebody books: nobody keeps a place on a cancel
   });
 });
 
+test("two people cancel in the same second and the driver presses Start: it left or it is cancelled, and everybody reads it once", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { cancel, book, phones }) => {
+    const colleague = await t.createUser("superadmin");
+    for (let round = 0; round < 4; round += 1) {
+      const user = await t.passenger();
+      await phones.phoneOf(user.id);
+      const run = await t.trip({ status: "boarding", departsInMin: 30 + round });
+      await book(run, user, 2);
+      const [start, ...answers] = await Promise.all([
+        t.call("POST", `/fixed-loop/runs/${run}/control`, t.driver, { action: "start" }), cancel([run], "broken"), cancel([run], "weather", colleague),
+      ]);
+      const { status, cancel_reason_code } = await t.run(run);
+      const read = answers.map((answer) => { const { cancelled, skipped, told } = ok(answer); return [cancelled, skipped, told.people, told.told]; });
+      if (status === "on_route") {
+        assert.deepEqual([start.status, read], [200, Array(2).fill([[], [{ id: run, why: "left" }], 0, 0])]);
+      } else {
+        assert.deepEqual([start.status, read], [409, Array(2).fill([[run], [], 2, 2])], "both read the same numbers");
+        assert.ok(["broken", "weather"].includes(cancel_reason_code));
+      }
+      assert.equal((await phones.next(status === "on_route" ? 0 : 1)).length, status === "on_route" ? 0 : 1);
+    }
+  });
+});
+
 test("only the province may cancel, and only with trips and a reason", { skip }, async (ctx) => {
   await withOffice(ctx, async (t, { cancel, restore }) => {
     const run = await t.trip();
