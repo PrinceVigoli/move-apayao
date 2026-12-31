@@ -4,7 +4,7 @@ import type { EjeepDayResponse, EjeepProblem } from "@workspace/api-client-react
 import type { EjeepRequest } from "@/components/ejeep-window"
 import { OsmCredit } from "@/components/osm-credit"
 import { Button } from "@/components/ui/button"
-import { driverNowWords, ejeepPlace, isGivenUp, tripOnTheRoad, type Call, type Done } from "@/lib/ejeep-day"
+import { driverNowWords, ejeepPlace, tripOnTheRoad, type Call, type Done } from "@/lib/ejeep-day"
 import { problemWords, tripName } from "@/lib/ejeep-problem"
 import { callName, phoneWords } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
@@ -70,19 +70,20 @@ export function EjeepProblemBox({
   const nobodyMayDrive = kind === "nobody_may_drive"
   const other = kind === "not_left" ? tripOnTheRoad(today) : null
   const where = isAboutATrip ? ejeepPlace(place, now) : null
+  // Missing when somebody else has ended it since.
+  const run = isAboutATrip ? [...today.runs, ...today.open].find(({ id }) => id === problem.runId) : undefined
   // The page knows more than the list on the first page, which has the same words up to here.
   const more = [
     // So it is called on the page Rides, which sends people here.
     kind === "trip_open" && `This is E-jeep trip #${problem.runId}.`,
-    kind === "not_left" && isGivenUp(problem, now) && "The driver finds it in the app under Details, Trips.",
+    // The first page of the driver's app shows the next trip from then on. One that people are getting on stays there.
+    run?.state === "not_left" && "The driver finds it in the app under Details, Trips.",
     other && `The e-jeep is still on ${tripName(other, now)}.`,
     where,
     nobodyMayDrive && driverNowWords(driver),
     !nobodyMayDrive && !driver.phone && "No phone number is saved for this driver.",
   ]
 
-  // Missing when somebody else has ended it since.
-  const run = isAboutATrip ? [...today.runs, ...today.open].find(({ id }) => id === problem.runId) : undefined
   const ask = (words: string, request: EjeepRequest): ReactNode => (
     <Button variant="outline" className={BUTTON} onClick={() => onAsk(request)}>
       {words}

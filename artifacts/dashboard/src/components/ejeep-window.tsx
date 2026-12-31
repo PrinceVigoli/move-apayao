@@ -36,6 +36,7 @@ import {
 } from "@/components/ejeep-window-views"
 import { AlertDialog, AlertDialogContent } from "@/components/ui/alert-dialog"
 import { useDoubleClickGuard } from "@/hooks/use-double-click-guard"
+import { useLastError } from "@/hooks/use-last-error"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { readAgain } from "@/lib/change-loaded"
 import { sinceWords, timeWords } from "@/lib/dates"
@@ -248,9 +249,9 @@ function tripsOn({ today, day }: EjeepDays, date: string): EjeepDayRun[] {
   return read ? read.runs : today.open.filter(({ serviceDate }) => serviceDate === date)
 }
 
-/** The same trip as the server saw it last. */
-const newest = (days: EjeepDays, run: EjeepDayRun): EjeepDayRun =>
-  [...tripsOn(days, run.serviceDate), ...days.today.open].find(({ id }) => id === run.id) ?? run
+/** The same trip as the server saw it last. One of an earlier day is not there any more when it has ended. */
+const newest = (days: EjeepDays, run: EjeepDayRun): EjeepDayRun | undefined =>
+  [...tripsOn(days, run.serviceDate), ...days.today.open].find(({ id }) => id === run.id)
 
 function CancelWindow({
   request: { date, run, only = false },
@@ -281,6 +282,7 @@ function CancelWindow({
       refetchInterval: EJEEP_POLL_MS,
     },
   })
+  const anotherError = useLastError(another.error)
   const cancel = useCancelEjeepRuns({
     mutation: { mutationFn: givesUp(({ data }, options) => cancelEjeepRuns(data, options)) },
   })
@@ -322,7 +324,7 @@ function CancelWindow({
       otherDays={dayTabs(today)
         .filter((one) => one.date !== date)
         .map((one) => ({ date: one.date, label: one.date === today.today ? "Today" : dayName(one.date, now) }))}
-      another={days.other ? { ...another, data: days.other, isError: false } : another}
+      another={{ ...another, error: anotherError, ...(days.other && { data: days.other, isError: false }) }}
       anotherWords={countWords(tripsOf("day", otherTrips, null))}
       anotherOld={other && oldWords(other.now, now)}
       draft={draft}
@@ -338,7 +340,8 @@ function CancelWindow({
       }
       back={isOne ? "Keep the trip" : "Keep the trips"}
       go={`Cancel ${theTrips(chosen, now)}`}
-      ready={chosen.length > 0 && !isCancelled(chosen) && reason !== null}
+      ready={choice !== null && reason !== null}
+      isOver={chosen.length === 0 || isCancelled(chosen)}
       onGo={() =>
         void send(
           async () =>
@@ -362,7 +365,7 @@ function RestoreWindow({ request, days, now, isAgain, send, state }: Inside & As
   const restore = useRestoreEjeepRuns({
     mutation: { mutationFn: givesUp(({ data }, options) => restoreEjeepRuns(data, options)) },
   })
-  const asked = request.runs.map((run) => newest(days, run))
+  const asked = request.runs.map((run) => newest(days, run) ?? run)
   const able = asked.filter(({ comeBack }) => comeBack !== null)
   // When it is too late for all of them, the server says so.
   const trips = able.length > 0 ? able : asked
@@ -374,7 +377,7 @@ function RestoreWindow({ request, days, now, isAgain, send, state }: Inside & As
       text={runsWords(trips, now)}
       isOne={isOne}
       go={isOne ? "Bring it back" : `Bring back ${theTrips(trips, now)}`}
-      ready={!runAlready(trips)}
+      isOver={runAlready(trips)}
       lines={restoreMessage(trips, now)}
       onGo={() =>
         void send(
@@ -401,9 +404,11 @@ function EndWindow({ request, days, now, send, state }: Inside & Asks<"end">) {
   })
   const [draft, setDraft] = useState<EndDraft>({ how: null, reason: null })
   const { how, reason } = draft
-  const run = newest(days, request.run)
+  const found = newest(days, request.run)
+  const run = found ?? request.run
+  const isOver = !found?.canEnd
   const lines = () => {
-    if (!run.canEnd) return [{ text: "This trip has ended already." }]
+    if (isOver) return [{ text: "This trip has ended already." }]
     if (how === "arrived") return arrivedMessage(run, now)
     return how === "cannot_go_on" ? endMessage(run, reason, now) : []
   }
@@ -415,7 +420,7 @@ function EndWindow({ request, days, now, send, state }: Inside & Asks<"end">) {
       isFromTheMap={Boolean(days.today.place?.near)}
       arrived={arrivedWords(run)}
       cannotGoOn={cannotGoOnWords(run, now)}
-      isOver={!run.canEnd}
+      isOver={isOver}
       draft={draft}
       onDraft={setDraft}
       lines={lines()}
@@ -445,6 +450,7 @@ function DriverWindow({ days: { today }, now, isAgain, onNewChoice, send, onRequ
   // Each window has its own list: the window before is still there while it fades out, and after a change its list names the wrong drivers.
   const queryKey = [...getListEjeepDriversQueryKey(), useId()]
   const drivers = useListEjeepDrivers({ query: { queryKey, enabled: road === null, gcTime: 0 } })
+  const driversError = useLastError(drivers.error)
   const change = useChangeEjeepDriver({
     mutation: { mutationFn: givesUp(({ data }, options) => changeEjeepDriver(data, options)) },
   })
@@ -466,7 +472,7 @@ function DriverWindow({ days: { today }, now, isAgain, onNewChoice, send, onRequ
   return (
     <DriverView
       now={driverNowWords(driver)}
-      drivers={drivers}
+      drivers={{ ...drivers, error: driversError }}
       items={items}
       chosen={chosen}
       onChoose={(one) => {
@@ -476,11 +482,13 @@ function DriverWindow({ days: { today }, now, isAgain, onNewChoice, send, onRequ
       next={next}
       last={nameAmong(driver, items)}
       left={next ? leftTodayWords(today.runs, next) : ""}
+      isOn={today.enabled}
       onGo={() =>
         void send(
           async () =>
             driverDone(
               await change.mutateAsync({ data: { driverId: chosen!.id, expectedDriverId: driver.id } }),
+              today.enabled,
               isAgain ? driver : null,
             ),
           { no: "The driver was not changed", done: "the driver was changed" },

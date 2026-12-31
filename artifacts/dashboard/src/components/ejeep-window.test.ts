@@ -55,6 +55,10 @@ const says =
   () =>
     Response.json(body, { status })
 const noAnswer: Answer = () => Promise.reject(new TypeError("Failed to fetch"))
+const hangs: Answer = () => new Promise(() => {})
+/** The server is there, but something is wrong with it. */
+const broken = says({ error: "Internal server error" }, 500)
+const BROKEN = "The server has a problem. Try again in a moment."
 
 let ask: (request: EjeepRequest) => Promise<void>
 /** The newest answers of the page, as they come every 15 seconds. */
@@ -139,6 +143,13 @@ const words = () =>
   )
 const button = (name: string) => buttonIn(view, name)
 const press = (name: string) => doing(() => pressIn(view, name))
+/** What has to be done is done already: a press does nothing, and the keyboard keeps its place on the button. */
+async function isOver(name: string) {
+  const before = asked.length
+  const { disabled, "aria-disabled": off, onClick } = button(name)!.props
+  await doing(onClick as () => void)
+  return Boolean(off) && !disabled && asked.length === before
+}
 const radios = () =>
   partsOf(view).filter((el) => el.type === "label" && partsOf(el).some(({ props }) => props.type === "radio"))
 const radio = (label: string) => {
@@ -325,6 +336,24 @@ test("another day that can't be loaded: the window says so and offers to try aga
   assert.equal(isOff(button("Cancel 16 trips on Fri, Jan 1")), false)
 })
 
+test("the server has a problem: the window says that also while it asks again", async () => {
+  await ask(fromHeader())
+  await choose("All trips of another day")
+  answers["GET /day?date=2027-01-01"] = broken
+  await pick("ejeep-other-day", "2027-01-01")
+  assert.ok(words().includes(BROKEN))
+  answers["GET /day?date=2027-01-01"] = hangs
+  await press("Try again")
+  assert.deepEqual([words().includes("Retrying…"), words().includes(BROKEN)], [true, true])
+
+  answers["GET /drivers"] = broken
+  await ask({ kind: "driver" })
+  assert.ok(words().includes(BROKEN))
+  answers["GET /drivers"] = hangs
+  await press("Try again")
+  assert.deepEqual([words().includes("Retrying…"), words().includes(BROKEN)], [true, true])
+})
+
 test("the trips of another day are asked again every 15 seconds, and the window says when they are old", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] })
   const quarter = () => doing(() => t.mock.timers.tick(15_000))
@@ -380,7 +409,7 @@ test("a trip that people were getting on yesterday can only be cancelled by itse
   assert.deepEqual(radios().map(textOf), ["Only the 6:30 PM trip to Luna of Wed, Dec 30"])
   await pick("ejeep-why", "other")
   assert.ok(
-    words().includes("2 people booked. The trip should have left more than an hour ago, so no message goes out."),
+    words().includes("2 people booked. The trip should have left more than an hour ago, so they get no message."),
   )
   answers["POST /cancel"] = says(cancelled(90))
   await press("Cancel the trip of Wed, Dec 30")
@@ -453,7 +482,16 @@ test("somebody else cancels the trip while its window is open: nothing is left t
   await pick("ejeep-why", "broken")
   await refresh({ today: anEjeepDay({ runs: asCancelled(todaysTrips()) }) })
   assert.deepEqual(words().slice(-3), ["This trip is cancelled already.", "Keep the trip", "Cancel the trip"])
-  assert.equal(isOff(button("Cancel the trip")), true)
+  assert.equal(await isOver("Cancel the trip"), true)
+
+  await refresh({ today: anEjeepDay() })
+  await ask(fromHeader())
+  await choose("All trips that are left today")
+  await pick("ejeep-why", "broken")
+  assert.equal(isOff(button("Cancel 9 trips")), false)
+  await refresh({ today: anEjeepDay({ runs: asCancelled(todaysTrips()) }) })
+  assert.ok(words().includes("There is no trip to cancel."))
+  assert.equal(await isOver("Cancel the trips"), true)
 })
 
 // --- sending ------------------------------------------------------------------------------
@@ -863,7 +901,7 @@ test("somebody else brings the trip back while its window is open: nothing is le
   assert.equal(isOff(button("Bring it back")), false)
   await refresh({ today: anEjeepDay() })
   assert.deepEqual(words().slice(-3), ["This trip runs already.", "Keep it cancelled", "Bring it back"])
-  assert.equal(isOff(button("Bring it back")), true)
+  assert.equal(await isOver("Bring it back"), true)
 
   // Too late for it: the server says so, in its own words.
   await refresh({ today: anEjeepDay({ runs: [cancelledTrip("11:30", 6)] }) })
@@ -975,6 +1013,7 @@ test("the driver ends the trip while its window is open: the window says so, and
   await ask({ kind: "end", run: roadTrip() })
   await ended()
   assert.deepEqual(words().slice(-3), ["This trip has ended already.", "Go back", "End the trip"])
+  assert.equal(isOff(button("End the trip")), true, "nothing was chosen")
 
   await refresh({ today: anEjeepDay({ runs: [roadTrip()] }) })
   await choose("The e-jeep can't go on")
@@ -987,7 +1026,19 @@ test("the driver ends the trip while its window is open: the window says so, and
   await ended()
   assert.deepEqual(words().slice(-3), ["This trip is over already.", "Go back", "End the trip"])
   assert.ok(words().includes("This trip has ended already."))
-  assert.equal(isOff(button("End the trip")), true)
+  assert.equal(await isOver("End the trip"), true)
+})
+
+test("a trip of yesterday that nobody had ended: when it has ended, the page has it no more", async () => {
+  const run = roadTrip({ id: 90, serviceDate: "2026-12-30" })
+  await refresh({ today: anEjeepDay({ open: [run] }) })
+  await ask({ kind: "end", run })
+  await choose("The e-jeep has arrived")
+  assert.equal(isOff(button("End the trip")), false)
+  await refresh({ today: anEjeepDay() })
+  assert.equal(words()[0], "End the 11:00 AM trip to Pudtol of Wed, Dec 30?")
+  assert.deepEqual(words().slice(-3), ["This trip has ended already.", "Go back", "End the trip"])
+  assert.equal(await isOver("End the trip"), true)
 })
 
 test("the answer about the end gets lost: the next press asks for the same again, although the page shows the end", async () => {
@@ -1023,7 +1074,7 @@ test("another driver takes over: what changes for both, and who had it before is
   assert.deepEqual([chosen(), isOff(button("Change driver")), startsAt()], [[], true, ["Keep Benjie"]])
 
   await choose("Romy Ventura")
-  assert.ok(words().includes("Please call both."), "he is on duty already")
+  assert.ok(words().includes("Please call both."), "this driver is on duty already")
   await choose("Nestor Pagulayan")
   assert.deepEqual(words().slice(words().indexOf("From now on ")), [
     ...["From now on ", "Nestor", " starts the trips and sees who booked. ", "Benjie", " can't start a trip any more."],
@@ -1040,6 +1091,29 @@ test("another driver takes over: what changes for both, and who had it before is
   await press("Give it to Nestor")
   assert.deepEqual(asked.slice(1), [["PUT /driver", { driverId: NESTOR.id, expectedDriverId: BENJIE.id }]])
   assert.equal(done?.title, "Nestor Pagulayan drives the e-jeep now")
+})
+
+test("another driver while the e-jeep is switched off: the window says what comes next, as the driver's phone does", async () => {
+  await refresh({ today: anEjeepDay({ enabled: false, runs: asCancelled(todaysTrips(), "switch") }) })
+  answers["GET /drivers"] = says({ items: [NESTOR, ROMY] })
+  await ask({ kind: "driver" })
+  await choose("Nestor Pagulayan")
+  assert.deepEqual(words().slice(words().indexOf("From now on ")), [
+    ...["From now on ", "Nestor", " starts the trips and sees who booked. ", "Benjie", " can't start a trip any more."],
+    "Please call both. The e-jeep is still switched off. Switch it on when Nestor can start.",
+    "Keep Benjie",
+    "Give it to Nestor",
+  ])
+  answers["PUT /driver"] = says({
+    changed: true,
+    driver: { ...NESTOR, told: true },
+    before: { ...BENJIE, onDuty: false, told: true },
+  })
+  await press("Give it to Nestor")
+  assert.equal(
+    done?.text,
+    "Both get a message on their phone. The e-jeep is still switched off. Switch it on when Nestor can start.",
+  )
 })
 
 test("somebody else changed the driver meanwhile: this window still sends whom it showed", async () => {

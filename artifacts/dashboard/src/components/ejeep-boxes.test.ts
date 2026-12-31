@@ -13,9 +13,10 @@ import {
   toldSix,
 } from "../test-support/ejeep"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import type { ReactElement } from "react"
-import type { EjeepDayResponse, EjeepProblem } from "@workspace/api-client-react"
+import type { EjeepDayResponse, EjeepDayRun, EjeepProblem } from "@workspace/api-client-react"
 import { cancelDone, driverDone, endDone } from "../lib/ejeep-day"
 import type { EjeepRequest } from "./ejeep-window"
 
@@ -72,15 +73,27 @@ test("the e-jeep is still on another trip: that explains why this one has not le
   )
 })
 
-test("from 20 minutes on the first page of the driver's app shows the next trip: where this one stands now", () => {
-  const says = (time: string, over: Partial<EjeepProblem> = {}) =>
-    yellow(over, {}, new Date(`2026-12-31T${time}+08:00`)).words[1]!
-  assert.doesNotMatch(says("11:50:00"), /in the app/)
+test("a trip that the first page of the driver's app has given up: where it stands now", () => {
+  const says = (state: EjeepDayRun["state"], over: Partial<EjeepProblem> = {}) => {
+    const runs = todaysTrips().map((run) => (run.id === 108 ? { ...run, state } : run))
+    return yellow(over, { runs }, new Date("2026-12-31T11:51:00+08:00")).words[1]!
+  }
   assert.match(
-    says("11:51:00"),
+    says("not_left"),
     /^21 minutes late\. 6 people booked it\. The driver finds it in the app under Details, Trips\. The e-jeep was /,
   )
-  assert.doesNotMatch(says("11:51:00", { kind: "nobody_may_drive" }), /in the app/)
+  // While people get on, the first page keeps it, with the big button "Start trip".
+  assert.doesNotMatch(says("boarding"), /in the app/)
+  assert.doesNotMatch(says("planned"), /in the app/)
+  assert.doesNotMatch(says("not_left", { kind: "nobody_may_drive" }), /in the app/)
+})
+
+test("the server and the driver's app give a trip up in the same minute, and the app calls the place like that", () => {
+  const code = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8")
+  assert.match(code("driver/components/home/DriverMapHome.tsx"), />Details<\/Text>/)
+  assert.match(code("driver/components/ejeep/EjeepSheet.tsx"), /<SectionTitle>Trips<\/SectionTitle>/)
+  assert.match(code("driver/lib/ejeep-home.ts"), /LATE_KEPT_MS = 20 \* MINUTE/)
+  assert.match(code("api-server/src/lib/fixed-loop.ts"), /LATE_DEPARTURE_MS = 20 \* 60_000/)
 })
 
 test("without a number there is no button to call, and nobody looks for one", () => {
@@ -227,11 +240,14 @@ test("the e-jeep could not go on: the next trips can be cancelled right here, as
 })
 
 test("a new driver: both to call, also one without a number", () => {
-  const done = driverDone({
-    changed: true,
-    driver: { ...NESTOR, phone: null, told: false },
-    before: { ...BENJIE, onDuty: true, told: true },
-  })
+  const done = driverDone(
+    {
+      changed: true,
+      driver: { ...NESTOR, phone: null, told: false },
+      before: { ...BENJIE, onDuty: true, told: true },
+    },
+    true,
+  )
   assert.deepEqual(green({ done }).words, [
     "Nestor Pagulayan drives the e-jeep now",
     "Benjie gets a message on the phone, Nestor does not. Nestor must press “Start duty” in the app.",

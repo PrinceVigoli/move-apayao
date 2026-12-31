@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import type { Line, TripChoice } from "@/lib/ejeep-day"
+import { switchOnWhen, type Line, type TripChoice } from "@/lib/ejeep-day"
 import { REASON_WORDS } from "@/lib/ejeep-words"
 import { loadState, type LoadLike } from "@/lib/load-state"
 import { requestErrorText } from "@/lib/request-error"
@@ -92,6 +92,7 @@ function Question({
 function Go({
   words,
   ready = true,
+  isOver = false,
   isRed = false,
   sending = false,
   onPress,
@@ -99,21 +100,24 @@ function Go({
   words: string
   /** Everything is chosen. */
   ready?: boolean
+  /** Somebody else was faster: nothing is left to do. */
+  isOver?: boolean
   isRed?: boolean
   sending?: boolean
   onPress: () => void
 }) {
+  const isOff = isOver || sending
   return (
     <Button
       className={cn(
         "h-11 aria-disabled:opacity-50 sm:h-10",
         isRed && "bg-destructive-strong text-white hover:bg-destructive-strong/90 dark:bg-destructive",
       )}
-      // Only without a choice: a button that is switched off while it sends loses the keyboard's place.
+      // Only without a choice: a button that is switched off under the finger loses the keyboard's place.
       disabled={!ready}
-      aria-disabled={sending}
+      aria-disabled={isOff}
       onClick={() => {
-        if (!sending) onPress()
+        if (!isOff) onPress()
       }}
     >
       {sending ? "Sending…" : words}
@@ -253,6 +257,7 @@ export function CancelView({
   back,
   go,
   ready,
+  isOver,
   onGo,
   state,
 }: {
@@ -269,6 +274,8 @@ export function CancelView({
   back: string
   go: string
   ready: boolean
+  /** The choice has no trip that can be cancelled. */
+  isOver: boolean
   onGo: () => void
   state: WindowState
 }) {
@@ -280,7 +287,7 @@ export function CancelView({
       isTextHidden
       state={state}
       back={back}
-      action={<Go words={go} ready={ready} isRed sending={sending} onPress={onGo} />}
+      action={<Go words={go} ready={ready} isOver={isOver} isRed sending={sending} onPress={onGo} />}
     >
       <Choices legend="Which trips?" sending={sending}>
         {options.map(({ choice, label, detail }) => (
@@ -357,7 +364,7 @@ export function RestoreView({
   text,
   isOne,
   go,
-  ready,
+  isOver,
   lines,
   onGo,
   state,
@@ -366,8 +373,8 @@ export function RestoreView({
   text: string
   isOne: boolean
   go: string
-  /** One of them is still cancelled. */
-  ready: boolean
+  /** None of them is cancelled any more. */
+  isOver: boolean
   lines: Line[]
   onGo: () => void
   state: WindowState
@@ -378,7 +385,7 @@ export function RestoreView({
       text={text}
       state={state}
       back={isOne ? "Keep it cancelled" : "Keep them cancelled"}
-      action={<Go words={go} ready={ready} sending={state.sending} onPress={onGo} />}
+      action={<Go words={go} isOver={isOver} sending={state.sending} onPress={onGo} />}
     >
       <MessageBox lines={lines} />
     </Question>
@@ -434,7 +441,8 @@ export function EndView({
       action={
         <Go
           words="End the trip"
-          ready={!isOver && (how === "arrived" || (how === "cannot_go_on" && reason !== null))}
+          ready={how === "arrived" || (how === "cannot_go_on" && reason !== null)}
+          isOver={isOver}
           isRed
           sending={sending}
           onPress={onGo}
@@ -518,6 +526,7 @@ export function DriverView({
   next,
   last,
   left,
+  isOn,
   onGo,
   state,
 }: {
@@ -532,6 +541,8 @@ export function DriverView({
   last: string
   /** What the next driver takes over today. */
   left: string
+  /** The switch. While it is off no driver has anything to start. */
+  isOn: boolean
   onGo: () => void
   state: WindowState
 }) {
@@ -611,9 +622,13 @@ export function DriverView({
                 more.
               </p>
               <p className="text-[13px] text-muted-foreground">
-                {chosen.onDuty ? "Please call both." : `Please call both: ${next} must press “Start duty” in the app.`}
+                {!isOn
+                  ? `Please call both. ${switchOnWhen(next)}`
+                  : chosen.onDuty
+                    ? "Please call both."
+                    : `Please call both: ${next} must press “Start duty” in the app.`}
               </p>
-              <p className="text-[13px] text-muted-foreground">{left}</p>
+              {isOn && <p className="text-[13px] text-muted-foreground">{left}</p>}
             </>
           ) : (
             <p className="text-[13px] text-muted-foreground">Choose a driver, then you see here what changes.</p>

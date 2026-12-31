@@ -22,7 +22,9 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { getGetEjeepDayQueryKey, type EjeepDayResponse } from "@workspace/api-client-react"
+import { readAgain } from "../lib/change-loaded"
 import { cancelDone, endDone } from "../lib/ejeep-day"
+import { newQueryClient } from "../lib/query-client"
 
 const { default: Loops } = await import("./loops")
 const { EjeepProblemBox, EjeepDoneBox } = await import("../components/ejeep-boxes")
@@ -42,13 +44,23 @@ const aDay = (date: string, over: Partial<EjeepDayResponse> = {}) => anEjeepDay(
 
 /**
  * The page as the browser keeps it. `answers`: what the server says, by "?date=...", and "" for today. `fast`: the clock
- * of this computer is wrong. `before`: the days that somebody looked at `ago`, then they went to another page.
+ * of this computer is wrong. `before`: the days that somebody looked at `ago`, then they went to another page;
+ * `failed`: the last try there did not work. `client`: with `newQueryClient()` a question is tried again, as in the browser.
  */
 async function open(
   t: TestContext,
   answers: Record<string, Answer>,
   search = "",
-  { clock = false, fast = 0, before = {} as Record<string, EjeepDayResponse>, ago = 180_000 } = {},
+  {
+    clock = false,
+    fast = 0,
+    before = {} as Record<string, EjeepDayResponse>,
+    ago = 180_000,
+    failed = false,
+    client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: "always" } },
+    }),
+  } = {},
 ) {
   if (clock) t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: EJEEP_NOW + 7_000 + fast })
   const asked: string[] = []
@@ -60,13 +72,12 @@ async function open(
     if (answer === "broken") return Response.json({ error: "Internal server error" }, { status: 500 })
     return Response.json(await answer)
   })
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: "always" } },
-  })
   for (const [query, day] of Object.entries(before)) {
     const date = new URLSearchParams(query).get("date")
     client.setQueryData(getGetEjeepDayQueryKey(date ? { date } : undefined), day, { updatedAt: Date.now() - ago })
   }
+  for (const query of failed ? client.getQueryCache().getAll() : [])
+    query.setState({ status: "error", error: new TypeError("Failed to fetch"), errorUpdateCount: 1 })
   const at = memoryLocation({ path: "/loops", searchPath: search, record: true })
   const view = await run(Loops, (node) =>
     createElement(
@@ -294,6 +305,34 @@ test("what was done yesterday is gone with the day: nobody tells callers that th
   assert.equal(page.all(EjeepDoneBox).length, 0)
 })
 
+test("done just after midnight: the box with its phone numbers stays when the page goes on to the new day", async (t) => {
+  const answers: Record<string, Answer> = { "": anEjeepDay({ now: "2026-12-31T15:59:50.000Z" }) }
+  const page = await open(t, answers, "", { clock: true })
+  await page.wait(12_000)
+  await act(async () =>
+    (page.one(EjeepWindow).props.onDone as (done: object) => void)(
+      cancelDone({ cancelled: [108], skipped: [], told: toldSix() }, todaysTrips(), new Date(EJEEP_NOW)),
+    ),
+  )
+  answers[""] = aDay("2027-01-01", { today: "2027-01-01", lastDay: "2027-01-07", now: "2026-12-31T16:00:05.000Z" })
+  const shown = () => [(page.one(EjeepDayButtons).props.days as EjeepDayResponse).today, page.all(EjeepDoneBox).length]
+  assert.deepEqual(shown(), [TODAY, 1])
+  await page.wait(3_000)
+  assert.deepEqual(shown(), ["2027-01-01", 1])
+})
+
+test("trips of another day were cancelled: the box comes up there", async (t) => {
+  const page = await open(t, { "": anEjeepDay(), [`?date=${SATURDAY}`]: aDay(SATURDAY) }, `day=${SATURDAY}`)
+  const [first] = tripsOn(SATURDAY)
+  await act(async () =>
+    (page.one(EjeepWindow).props.onDone as (done: object) => void)(
+      cancelDone({ cancelled: [first!.id], skipped: [], told: toldSix() }, [first!], new Date(EJEEP_NOW)),
+    ),
+  )
+  assert.equal(wordsOf(page.one(EjeepDoneBox))[0], "The 6:00 AM trip to Pudtol on Sat, Jan 2 is cancelled")
+  assert.equal(page.one(EjeepDayButtons).props.day, SATURDAY)
+})
+
 test("the buttons open their windows, and the refresh of the page leaves an open window alone", async (t) => {
   const page = await open(t, { "": anEjeepDay({ problems: [lateProblem()] }) })
   assert.equal(page.request(), null)
@@ -443,6 +482,57 @@ test("back after some minutes without internet: the old list with its phone numb
   assert.deepEqual(seen(page), [1, 0, 1, 1])
 })
 
+test("back while the server starts again: the old list and the alarm after the first try, not some tries later", async (t) => {
+  const before = { "": anEjeepDay() }
+  const page = await open(t, { "": "broken" }, "", { clock: true, before, client: newQueryClient() })
+  assert.deepEqual([page.asked.length, seen(page)], [1, [1, 0, 1, 1]])
+})
+
+test("back after a failure, and now the server answers: grey lines, no alarm and no failure", async (t) => {
+  let answer!: (day: EjeepDayResponse) => void
+  const slow = new Promise<EjeepDayResponse>((resolve) => (answer = resolve))
+  const before = { "": anEjeepDay() }
+  const page = await open(t, { "": slow }, "", { before, failed: true, client: newQueryClient() })
+  assert.deepEqual([seen(page), page.all(ErrorState).length], [[0, 1, 0, 0], 0])
+  answer(anEjeepDay())
+  await page.settle()
+  assert.deepEqual(seen(page), [0, 0, 1, 1])
+})
+
+test("an old list that is shown stays when the page asks once more, and an open window with what it says", async (t) => {
+  const hangs = new Promise<never>(() => {})
+  const answers: Record<string, Answer> = { "": "away" }
+  const days = [SATURDAY, "2027-01-03"]
+  const before = {
+    "": anEjeepDay({ enabled: false }),
+    ...Object.fromEntries(days.map((day) => [`?date=${day}`, aDay(day)])),
+  }
+  const page = await open(t, answers, "", { clock: true, before, client: newQueryClient() })
+  await page.press(EjeepSwitchPart, "Switch on")
+  assert.deepEqual([seen(page), page.request()], [[1, 0, 1, 1], { kind: "switch" }])
+  // The press got no answer. The window says so, and everything is asked from the beginning.
+  answers[""] = hangs
+  const again = async () => {
+    await act(async () => readAgain(page.client, { queryKey: getGetEjeepDayQueryKey() }))
+    await page.settle()
+  }
+  await again()
+  assert.deepEqual([seen(page), page.all(EjeepWindow).length], [[1, 0, 1, 1], 1])
+
+  // Each day that somebody opens now waits for its own first try, then it stays too.
+  for (const day of days) {
+    answers[`?date=${day}`] = hangs
+    await page.choose(day)
+    assert.deepEqual(seen(page), [1, 1, 0, 1], day)
+    answers[`?date=${day}`] = "away"
+    await again()
+    assert.deepEqual(seen(page), [1, 0, 1, 1], day)
+    answers[`?date=${day}`] = hangs
+    await again()
+    assert.deepEqual(seen(page), [1, 0, 1, 1], day)
+  }
+})
+
 test("the server goes away: everything stays, the page says from when it is, and nothing is counted on", async (t) => {
   const answers: Record<string, Answer> = { "": anEjeepDay({ problems: [lateProblem()] }) }
   const page = await open(t, answers, "", { clock: true })
@@ -550,8 +640,15 @@ test("only the other day could not be loaded: today's driver and problems stay",
 })
 
 test("the server is there, but something is wrong with it: nobody has to look at the internet", async (t) => {
-  const page = await open(t, { "": "broken" })
-  assert.equal(page.one(ErrorState).props.message, "The server has a problem. Try again in a moment.")
+  const answers: Record<string, Answer> = { "": "broken" }
+  const page = await open(t, answers)
+  const box = () => [page.one(ErrorState).props.retrying, page.one(ErrorState).props.message]
+  assert.deepEqual(box(), [false, "The server has a problem. Try again in a moment."])
+  // It is still true while the page tries again.
+  answers[""] = new Promise<never>(() => {})
+  await act(async () => void (page.one(ErrorState).props.onRetry as () => void)())
+  await page.settle()
+  assert.deepEqual(box(), [true, "The server has a problem. Try again in a moment."])
 })
 
 test("until the first answer there are grey lines, and no zero", async (t) => {

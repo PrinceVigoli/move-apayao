@@ -4,15 +4,15 @@
 
 **Architecture:** Seven new addresses under `/api/admin/fixed-loop` (contract: `lib/api-spec/openapi.yaml`, "Ejeep"). All writes go through one library on the server, which the driver's own buttons use too, so a trip is cancelled in one way only. The admin page reads one answer for a day and asks again every 15 seconds. The apps that are installed (1.1.0) stay as they are: no answer that they read changes its shape.
 
-**Database step 0037:** four empty columns, so an older server can run on: `fixed_loop_runs.cancel_reason_code`, `fixed_loop_runs.cancelled_by`, `fixed_loop_reservations.run_cancelled_at`, `loop_vehicles.driver_since`.
+**Database step 0037:** five empty columns, so an older server can run on: `fixed_loop_runs.cancel_reason_code`, `fixed_loop_runs.cancelled_by`, `fixed_loop_runs.restored_at`, `fixed_loop_reservations.run_cancelled_at`, `loop_vehicles.driver_since`.
 
 ## Rules that hold everywhere
 
 - **Locks:** (the lock of the new driver, only for a change of driver) → the service row `FOR UPDATE` → the trips by id `FOR UPDATE` → the bookings, read in a new statement → places → trips → vehicle → activity log. One `now`, taken after the locks. `ensureRuns`, messages and live signals never run inside.
 - **Cancel** takes a list of trips. Trips of today or later that are planned, and every trip that people are getting on, are cancelled. What left, is over, or was cancelled by the driver is skipped and named. A trip that the office has cancelled already counts as cancelled and tells nobody again.
 - **A booking that lost its ride** has the status `cancelled` and `run_cancelled_at`. The reason stands at the trip, never at the booking: there it would read as if the passenger had cancelled.
-- **Who is told:** the newest booking of each passenger on the trip. Nobody is told when it does not help any more: an hour after the time of the trip or after the booking, whichever came later; two hours when the trip had left. The answer to the office names the people without a phone for messages.
-- **Bring back:** only a trip that never started. When it was cancelled less than 15 minutes ago, the same places come back. Later people must book again.
+- **Who is told:** the newest booking of each passenger on the trip. Nobody is told when it does not help any more: an hour after the time of the trip, after the booking, or after the message that it runs after all, whichever came last; two hours when the trip had left. The answer to the office names the people without a phone for messages.
+- **Bring back:** only a trip that never started. When it was cancelled less than 15 minutes ago, the same places come back. Later people must book again, and nobody is told so when the trip can't be booked any more.
 - **End a trip on the road:** `arrived` counts as done; `cannot_go_on` completes who is on board, cancels who still waits, and marks the trip as ended early (completed, with `cancelled_by`). A trip that was forgotten for more than two hours ends at its last sign, not now.
 - **Change of driver:** only the `driver_id` of the same vehicle row changes. Refused while a trip is on the road. The former driver sees the list of a finished trip only when they drove it.
 - **Switch off** cancels all coming trips; **switch on** brings back what the switch cancelled. While it is off, no trips are made for new days.
@@ -43,6 +43,14 @@
 - The office ends a trip late as "arrived": who booked it after it should have arrived is told to book another one.
 - After a breakdown the installed app shows "This trip was cancelled." to those who still waited, and an SOS within two hours still says how many people are there.
 - The page: grey lines instead of an alarm for a list that is asked again just now; a window that says so when somebody else was faster; a card that says "Passengers can't book" also when only the driver is missing.
+
+## Changed after the second look at these corrections
+
+- Who read that a late trip runs after all is told when it is cancelled once more, and so is the driver (`restored_at`).
+- A ticket from before a trip came back does not say that the trip was cancelled when it ran.
+- What the page shows stays while it asks again, and an open window with what it says. The reason of a failure stays too.
+- When somebody else was faster, the button in the window does nothing more, but the keyboard keeps its place on it.
+- No line about the SOS sound stands above the pages any more.
 
 ## What to look at when reviewing
 

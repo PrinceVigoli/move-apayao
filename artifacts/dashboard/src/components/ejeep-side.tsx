@@ -18,7 +18,8 @@ function Part({ children, action }: { children: ReactNode; action: ReactNode }) 
   )
 }
 
-const TITLE = "text-sm font-bold text-foreground"
+/** Balanced: a full first line would end in "e-", with "jeep" alone in the next one. */
+const TITLE = "text-balance text-sm font-bold text-foreground"
 
 export function EjeepDriverPart({
   driver,

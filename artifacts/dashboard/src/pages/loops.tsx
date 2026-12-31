@@ -10,9 +10,11 @@ import { PageHeader } from "@/components/page-header"
 import { ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { SectionCard } from "@/components/section-card"
 import { Button } from "@/components/ui/button"
+import { useLastError } from "@/hooks/use-last-error"
 import { dayName, kilometres, oldWords, openDay, type Done } from "@/lib/ejeep-day"
 import { loadState, type LoadLike } from "@/lib/load-state"
 import { requestErrorText } from "@/lib/request-error"
+import { manilaToday } from "@/lib/shift-checks"
 import { useSosNow } from "@/lib/sos-ticker"
 import { serverNow } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
@@ -38,11 +40,16 @@ const isOld = ({ data, isError, dataUpdatedAt }: Question, at: number) =>
  * asked again just now. That is no alarm, and nobody must press a button of a
  * list that changes in a moment: the page waits for the answer. When a try
  * fails, the old list is shown: its phone numbers are needed most without
- * internet. `since`: when they came. A list that is there already stays, and
- * with it an open window.
+ * internet. `since`: when they came. A list that is shown already stays, and
+ * with it an open window: each new question counts its tries from 0 again.
  */
-function withoutOld(query: Question & { isFetchedAfterMount: boolean; failureCount: number }, since: number): Question {
-  const isComing = isOld(query, since) && !query.isFetchedAfterMount && query.failureCount === 0
+function useWithoutOld(
+  query: Question & { isFetchedAfterMount: boolean; failureCount: number },
+  since: number,
+): Question {
+  const [shownSince, setShownSince] = useState<number | null>(null)
+  const isComing = shownSince !== since && isOld(query, since) && !query.isFetchedAfterMount && query.failureCount === 0
+  if (query.data && !isComing && shownSince !== since) setShownSince(since)
   return isComing ? { ...query, data: undefined, isError: false, errorUpdateCount: 0 } : query
 }
 /** The server's clock, counted on from this answer: the clock of an office computer can be minutes off. */
@@ -66,7 +73,7 @@ export default function Loops() {
   if (look.asked !== asked) setLook({ asked, since: Date.now() })
 
   // Without a date it is always the server's today: at midnight the page goes on by itself.
-  const today = withoutOld(
+  const today = useWithoutOld(
     useGetEjeepDay(undefined, { query: { queryKey: getGetEjeepDayQueryKey(), ...ASK_AGAIN } }),
     opened,
   )
@@ -74,7 +81,7 @@ export default function Loops() {
   const date = answer ? openDay(asked, answer) : ""
   const isToday = date === (answer?.today ?? "")
   const params = { date }
-  const other = withoutOld(
+  const other = useWithoutOld(
     useGetEjeepDay(params, {
       query: { queryKey: getGetEjeepDayQueryKey(params), enabled: !isToday, ...ASK_AGAIN },
     }),
@@ -82,6 +89,7 @@ export default function Loops() {
   )
   const shown = isToday ? today : other
   const day = shown.data
+  const failure = useLastError(shown.error)
 
   // Of an old answer nothing is counted on: nobody knows whether the trip has left meanwhile.
   const now = answer && isOld(today, at) ? new Date(answer.now) : clockOf(today, at)
@@ -113,7 +121,7 @@ export default function Loops() {
           onAsk={setRequest}
         />
       ))}
-      {answer && done?.on === answer.today && (
+      {answer && done && done.on >= answer.today && (
         <EjeepDoneBox
           done={done.what}
           boxRef={doneRef}
@@ -188,7 +196,7 @@ export default function Loops() {
               <ErrorState
                 compact
                 title="The trips could not be loaded"
-                message={requestErrorText(shown.error)}
+                message={requestErrorText(failure)}
                 onRetry={() => shown.refetch()}
                 retrying={shown.isFetching}
               />
@@ -216,7 +224,8 @@ export default function Loops() {
           onRequest={setRequest}
           onDone={(what) => {
             setRequest(null)
-            setDone({ what, on: answer.today })
+            // At midnight the page can still show the day before.
+            setDone({ what, on: manilaToday(clockOf(today, Date.now())) })
           }}
           days={{ today: answer, day: day ?? answer }}
           now={now}

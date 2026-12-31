@@ -117,11 +117,6 @@ export function tripLine(run: EjeepDayRun, now: Date): string {
   }
 }
 
-/** So long the first page of the driver's app shows a trip that has not left (LATE_KEPT_MS there). Then it goes on to the next one. */
-const KEPT_IN_THE_APP_MS = 20 * MINUTE_MS
-export const isGivenUp = (trip: { departureAt: string }, now: Date): boolean =>
-  now.getTime() - leavesAt(trip) > KEPT_IN_THE_APP_MS
-
 /** The trip that the e-jeep drives now, also one that nobody ended on an earlier day. */
 export function tripOnTheRoad({ runs, open }: Pick<EjeepDayResponse, "runs" | "open">): EjeepDayRun | null {
   return [...open, ...runs].find(({ state }) => state === "on_route") ?? null
@@ -254,12 +249,13 @@ export function theTrips(chosen: Trips, now: Date): string {
 export function nextTripWords(runs: Trips, runId: number, now: Date): string {
   const trip = runs.find(({ id }) => id === runId)
   if (!trip) return ""
-  // One that "did not leave" is not coming any more, although it still can.
-  const next = runs.find(
-    (run) => run.left && run.state !== "not_left" && run.direction === trip.direction && leavesAt(run) > leavesAt(trip),
-  )
+  const later = runs.filter((run) => run.direction === trip.direction && leavesAt(run) > leavesAt(trip))
   const town = directionTown(trip.direction)
+  // One that "did not leave" is not coming any more, although it still can.
+  const next = later.find((run) => run.left && run.state !== "not_left")
   if (next) return `The next e-jeep to ${town} leaves at ${clock(next.departureAt)}.`
+  const onTheWay = later.find(({ state }) => state === "on_route")
+  if (onTheWay) return `The ${clock(onTheWay.departureAt)} e-jeep to ${town} is on the road.`
   return `No later e-jeep to ${town} comes ${trip.serviceDate === manilaToday(now) ? "today" : "on that day"}.`
 }
 
@@ -283,11 +279,15 @@ export interface Line {
 
 const message = ({ body }: { body: string }): Line => ({ text: body, message: true })
 const CHOOSE_FIRST = "Choose a reason, then you see the message here."
-const TOO_LATE = "should have left more than an hour ago"
 const intro = (one: boolean) => (one ? "this message:" : "a message like this:")
-/** The server counts those whom a message would not help any more (`tooLate`). */
-const noMessage = (n: number, booked: string): Line[] =>
-  n === 0 ? [] : [{ text: `${people(n)} booked ${booked}. ${n === 1 ? "This person gets" : "They get"} no message.` }]
+const noneFor = (n: number) => `${n === 1 ? "this person gets" : "they get"} no message.`
+/** The server counts those whom a message would not help any more (`tooLate`). On the same trip others can have booked later: they get one. */
+const noMessage = (n: number): Line[] => (n === 0 ? [] : [{ text: `For ${people(n)} it is too late: ${noneFor(n)}` }])
+const allTooLate = (n: number, one: boolean): Line[] => [
+  {
+    text: `${people(n)} booked. ${one ? "The trip" : "Their trips"} should have left more than an hour ago, so ${noneFor(n)}`,
+  },
+]
 
 /** Somebody else was faster. Only a trip that was chosen for itself stays in the window then. */
 export const isCancelled = (chosen: Trips): boolean => chosen.length === 1 && chosen[0]!.state === "cancelled"
@@ -301,14 +301,16 @@ export function cancelMessage(chosen: Trips, runs: Trips, reason: EjeepCancelRea
   const said = `${people(all)} booked.`
   const one = chosen.length === 1
   const first = chosen.find((run) => run.booked > run.tooLate)
-  if (!first) return [{ text: `${said} ${one ? "The trip" : "Their trips"} ${TOO_LATE}, so no message goes out.` }]
+  if (!first) return allTooLate(all, one)
   if (!reason) return [{ text: `${said} ${CHOOSE_FIRST}` }]
 
   // One that is on the road still comes to the stops.
   const others = runs.some((run) => !chosen.includes(run) && (run.left || run.state === "on_route"))
   const read = (onBoard: boolean) =>
     message(rideDoesNotCome(first, reason, now, { onBoard, ...(!others && { none: "day" }) }))
-  if (one && late === 0 && first.waiting > 0 && first.waiting < first.booked) {
+  // The two read different words, and nobody knows on which side those are for whom it is too late.
+  const both = first.waiting > 0 && first.waiting < first.booked
+  if (one && both && late === 0) {
     return [
       { text: `${said} People who wait at a stop get this message:` },
       read(false),
@@ -317,12 +319,7 @@ export function cancelMessage(chosen: Trips, runs: Trips, reason: EjeepCancelRea
     ]
   }
   const who = late === 0 ? "Everybody who booked gets" : `${all - late} of them ${all - late === 1 ? "gets" : "get"}`
-  return [
-    { text: `${said} ${who} ${intro(one)}` },
-    read(first.waiting === 0),
-    // Of the same trip the others booked it later.
-    ...noMessage(late, one ? "more than an hour ago" : `a trip that ${TOO_LATE}`),
-  ]
+  return [{ text: `${said} ${who} ${intro(one && !both)}` }, read(first.waiting === 0), ...noMessage(late)]
 }
 
 /** Somebody else was faster: none of them is cancelled any more. */
@@ -429,15 +426,15 @@ export function switchOffMessage(
   reason: EjeepCancelReason | null,
   now: Date,
 ): Line[] {
-  const late = noMessage(tooLate, `a trip that ${TOO_LATE}`)
-  if (booked === 0 || !first) return late.length > 0 ? late : [{ text: "Nobody has booked." }]
+  if (booked === 0 || !first)
+    return tooLate === 0 ? [{ text: "Nobody has booked." }] : allTooLate(tooLate, tooLate === 1)
   const said = `${people(booked)} booked a trip that is still to come.`
   if (!reason) return [{ text: `${said} ${CHOOSE_FIRST}` }]
   const who = tooLate === 0 ? "Everybody who booked gets" : booked === 1 ? "This person gets" : "They get"
   return [
     { text: `${said} ${who} ${intro(false)}` },
     message(rideDoesNotCome(first, reason, now, { none: "off" })),
-    ...late,
+    ...noMessage(tooLate),
   ]
 }
 
@@ -689,8 +686,16 @@ export function nameAmong(driver: Named, others: readonly Named[]): string {
   return apart(driver)
 }
 
+/** What the office reads next while the e-jeep is off. The driver's phone says that nothing runs until then. */
+export const switchOnWhen = (name: string): string =>
+  `The e-jeep is still switched off. Switch it on when ${name} can start.`
+
 /** `again`: the press before got no answer. It is the driver who had the e-jeep then. */
-export function driverDone({ changed, driver, before }: ChangeEjeepDriverResponse, again: Named | null = null): Done {
+export function driverDone(
+  { changed, driver, before }: ChangeEjeepDriverResponse,
+  enabled: boolean,
+  again: Named | null = null,
+): Done {
   const title = `${capital(driverName(driver))} drives the e-jeep`
   const last = changed ? before : again
   if (!last) return { ok: false, title: `${title} already`, text: "Nothing was changed.", toCall: [], driver: null }
@@ -707,10 +712,16 @@ export function driverDone({ changed, driver, before }: ChangeEjeepDriverRespons
           : driver.told || before.told
             ? `${capital(reached)} gets a message on the phone, ${missed} does not.`
             : "No message reaches their phones.",
-      `${capital(next)} ${driver.onDuty ? "is on duty already." : "must press “Start duty” in the app."}`,
+      enabled
+        ? `${capital(next)} ${driver.onDuty ? "is on duty already." : "must press “Start duty” in the app."}`
+        : switchOnWhen(next),
     ),
     toCall: [
-      { who: capital(driverName(driver)), phone: driver.phone, about: "starts the trips now" },
+      {
+        who: capital(driverName(driver)),
+        phone: driver.phone,
+        about: enabled ? "starts the trips now" : "has the e-jeep now",
+      },
       { who: capital(driverName(last)), phone: last.phone, about: "can't start a trip any more" },
     ],
     driver: null,
