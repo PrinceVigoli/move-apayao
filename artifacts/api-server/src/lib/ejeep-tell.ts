@@ -31,7 +31,7 @@ export interface Rider {
   until: Date;
 }
 
-export interface PersonToCall { runId: number; name: string | null; phone: string | null; people: number; stop: string }
+export interface PersonToCall { runId: number; direction: FixedRun["direction"]; departureAt: string; name: string | null; phone: string | null; people: number; stop: string }
 export interface DriverToCall { name: string | null; phone: string | null; onDuty: boolean; told: boolean }
 export interface Told { people: number; told: number; tooLate: number; toCall: PersonToCall[]; driver: DriverToCall | null }
 export const NOBODY_TOLD: Told = { people: 0, told: 0, tooLate: 0, toCall: [], driver: null };
@@ -54,7 +54,10 @@ export async function peopleToCall(
     .where(inArray(usersTable.id, unreached.map(({ booking }) => booking.passengerId)));
   return unreached.map(({ run, booking, people }) => {
     const account = accounts.find(({ id }) => id === booking.passengerId);
-    return { runId: run.id, name: account?.name ?? null, phone: account?.phone ?? null, people, stop: placeLabel(run.stops, booking, "pickup") };
+    return {
+      runId: run.id, direction: run.direction, departureAt: run.departureAt.toISOString(),
+      name: account?.name ?? null, phone: account?.phone ?? null, people, stop: placeLabel(run.stops, booking, "pickup"),
+    };
   });
 }
 

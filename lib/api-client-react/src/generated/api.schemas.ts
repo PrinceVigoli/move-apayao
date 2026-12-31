@@ -3170,12 +3170,23 @@ export const EjeepCancelReason = {
   other: 'other',
 } as const;
 
+export type EjeepPersonToCallDirection = typeof EjeepPersonToCallDirection[keyof typeof EjeepPersonToCallDirection];
+
+
+export const EjeepPersonToCallDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
 /**
  * Somebody who lost the ride and has no phone that gets our messages.
  */
 export interface EjeepPersonToCall {
   /** The trip they had booked. */
   runId: number;
+  direction: EjeepPersonToCallDirection;
+  /** When that trip leaves. */
+  departureAt: string;
   name: string | null;
   phone: string | null;
   /** For how many people they booked. */
@@ -3346,7 +3357,7 @@ export interface AdminSosNear {
 }
 
 /**
- * Where the phone or the tracker of the driver was last; null when they are not on duty.
+ * Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.
  */
 export type EjeepDayResponsePlace = {
   at: string;
@@ -3385,10 +3396,12 @@ export interface EjeepDayResponse {
   /** Passengers can book the e-jeep. */
   enabled: boolean;
   driver: EjeepDriver;
-  /** Where the phone or the tracker of the driver was last; null when they are not on duty. */
+  /** Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet. */
   place: EjeepDayResponsePlace;
   /** The booked trips of today and later that have not left. */
   coming: EjeepDayResponseComing;
+  /** How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on. */
+  runAgain: number;
   problems: EjeepProblem[];
   runs: EjeepDayRun[];
   /** Trips of other days that were never ended. */

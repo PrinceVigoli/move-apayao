@@ -78,7 +78,7 @@ test("the office cancels a trip: everybody who booked loses the ride and reads w
       cancelled: [run], skipped: [],
       told: {
         people: 6, told: 4, tooLate: 0,
-        toCall: [{ runId: run, name: "Cora Ventura", phone: "09170001203", people: 2, stop: t.stops.outboundStops[2]!.name }],
+        toCall: [{ runId: run, direction: "to_asc", departureAt: new Date((await t.run(run)).departure_at).toISOString(), name: "Cora Ventura", phone: "09170001203", people: 2, stop: t.stops.outboundStops[2]!.name }],
         driver: { name: "Nestor Pagulayan", phone: "09170001108", onDuty: false, told: true },
       },
     });

@@ -87,7 +87,7 @@ test("each trip of the day: how many people, what it is, and what the office can
     assert.ok(Math.abs(Date.parse(endedAt) - Date.now()) < 60_000);
     assert.deepEqual({ ...ended, startedAt: null, endedAt: null, distanceSource: null }, {
       ...NOTHING, state: "ended_early", carried: 4, lost: 2, free: null, cancelReason: "broken", cancelledBy: "office", left: false, canCancel: false,
-      toCall: [{ runId: getting, name: "Ana Tumbali", phone: "09170001203", people: 2, stop: t.stops.outboundStops[0]!.name }],
+      toCall: [{ runId: getting, direction: "to_asc", departureAt: new Date((await t.run(getting)).departure_at).toISOString(), name: "Ana Tumbali", phone: "09170001203", people: 2, stop: t.stops.outboundStops[0]!.name }],
     });
 
     await set(planned, t.sql`departure_at = now() + interval '40 minutes'`);

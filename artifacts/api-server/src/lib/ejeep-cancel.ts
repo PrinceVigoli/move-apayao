@@ -63,6 +63,10 @@ export function comeBack(run: FixedRun, now: Date): "same_places" | "book_again"
   return run.departureAt > now ? "book_again" : null;
 }
 
+/** The trips of today and later that the switch cancelled. Switching on brings back those that `comeBack` lets. */
+export const takenBySwitch = (serviceId: number, now: Date) =>
+  and(eq(runs.serviceId, serviceId), eq(runs.status, "cancelled"), eq(runs.cancelledBy, "switch"), gte(runs.serviceDate, manilaDate(now)));
+
 function whyNotRestore(run: FixedRun, now: Date): WhyNot | null {
   if (run.status === "on_route") return "left";
   if (run.status === "completed") return "done";

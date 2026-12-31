@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, or } from "drizzle-orm";
 import { auditLogsTable, db, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, type FixedLoopCancelReason } from "@workspace/db";
-import { assertMayDrive, bringBack, comeBack, ridersWhoLost, takeAway } from "./ejeep-cancel";
+import { assertMayDrive, bringBack, comeBack, ridersWhoLost, takeAway, takenBySwitch } from "./ejeep-cancel";
 import { driverOf, NOBODY_TOLD, tellDriver, tellRiders, type Told } from "./ejeep-tell";
 import { switchedOff, switchedOn } from "./ejeep-words";
 import { departuresOf, FixedLoopError } from "./fixed-loop";
@@ -42,9 +42,7 @@ export async function switchEjeep(actorId: string, { enabled, reason }: { enable
 
     await assertMayDrive(tx, service);
     await tx.update(services).set({ enabled }).where(eq(services.id, service.id));
-    const taken = await tx.select().from(runs)
-      .where(and(ofService, eq(runs.status, "cancelled"), eq(runs.cancelledBy, "switch"), gte(runs.serviceDate, today)))
-      .orderBy(asc(runs.id)).for("update");
+    const taken = await tx.select().from(runs).where(takenBySwitch(service.id, now)).orderBy(asc(runs.id)).for("update");
     const { saved, riders, keptPlaces } = await bringBack(tx, service, taken.filter((run) => comeBack(run, now) !== null), now);
     // Today's earlier departures did not run. Made later as planned ones, they would look as if the driver had not come.
     const over = departuresOf(service, today).filter(({ departureAt }) => departureAt < now);

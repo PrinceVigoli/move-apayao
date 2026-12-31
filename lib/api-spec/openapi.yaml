@@ -11986,11 +11986,13 @@ components:
       description: Somebody who lost the ride and has no phone that gets our messages.
       properties:
         runId: { type: integer, description: "The trip they had booked." }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        departureAt: { type: string, format: date-time, description: "When that trip leaves." }
         name: { type: string, nullable: true }
         phone: { type: string, nullable: true }
         people: { type: integer, description: "For how many people they booked." }
         stop: { type: string, description: "Where they wanted to get on." }
-      required: [runId, name, phone, people, stop]
+      required: [runId, direction, departureAt, name, phone, people, stop]
 
     EjeepDriverToCall:
       type: object
@@ -12112,7 +12114,7 @@ components:
         place:
           type: object
           nullable: true
-          description: Where the phone or the tracker of the driver was last; null when they are not on duty.
+          description: Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.
           properties:
             at: { type: string, format: date-time }
             near:
@@ -12135,6 +12137,7 @@ components:
                 departureAt: { type: string, format: date-time }
               required: [serviceDate, direction, departureAt]
           required: [trips, people, first]
+        runAgain: { type: integer, description: "How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on." }
         problems:
           type: array
           items:
@@ -12148,7 +12151,7 @@ components:
           description: Trips of other days that were never ended.
           items:
             $ref: "#/components/schemas/EjeepDayRun"
-      required: [date, today, lastDay, now, enabled, driver, place, coming, problems, runs, open]
+      required: [date, today, lastDay, now, enabled, driver, place, coming, runAgain, problems, runs, open]
 
     EjeepDriversResponse:
       type: object

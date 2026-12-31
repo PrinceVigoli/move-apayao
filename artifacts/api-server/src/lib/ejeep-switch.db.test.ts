@@ -43,8 +43,9 @@ const seen = (pushes: Push[]) => pushes.map(({ to, title, body, data }) => ({ to
 
 test("switched off: every coming trip is cancelled, and people read that it does not run for some time", { skip }, async (ctx) => {
   await withOffice(ctx, async (t, { phones, turn, enabled, book, clockOf, states, audits }) => {
-    const [ana, ben] = await t.passengers(2) as [Account, Account];
+    const [ana, ben, cora] = await t.passengers(3) as [Account, Account, Account];
     const phone = { ana: await phones.phoneOf(ana.id), ben: await phones.phoneOf(ben.id), driver: await phones.phoneOf(t.driver.id) };
+    await t.db.execute(t.sql`update users set full_name = 'Cora Ventura', phone = '09170001203' where id = ${cora.id}`);
     const done = await t.trip({ status: "completed", departsInMin: -90 });
     const past = await t.trip({ departsInMin: -24 * 60, serviceDate: day(-1) });
     const byDriver = await t.trip({ departsInMin: 20 });
@@ -53,12 +54,18 @@ test("switched off: every coming trip is cancelled, and people read that it does
     const planned = await t.trip({ departsInMin: 60 });
     const next = await t.trip({ departsInMin: 48 * 60, serviceDate: day(2), direction: "to_pudtol" });
     const tickets = [await book(planned, ana, 2), await book(next, ben)];
+    await book(next, cora, 3);
     const live = t.published.length;
 
     const answer = ok(await turn(false, "no_driver"));
     assert.deepEqual(answer, {
       enabled: false, changed: true, trips: 3, keptPlaces: 0,
-      told: { people: 3, told: 3, tooLate: 0, toCall: [], driver: { name: "Rider 0", phone: null, onDuty: false, told: true } },
+      told: {
+        people: 6, told: 3, tooLate: 0,
+        // Trips of several days: the office must be able to say which one does not come.
+        toCall: [{ runId: next, direction: "to_pudtol", departureAt: new Date((await t.run(next)).departure_at).toISOString(), name: "Cora Ventura", phone: "09170001203", people: 3, stop: t.stops.returnStops[0]!.name }],
+        driver: { name: "Rider 0", phone: null, onDuty: false, told: true },
+      },
     });
     const off = "There is no driver. The e-jeep does not run for some time.";
     const push = (to: string, run: number, reservationId: number, body: string) => ({ to, title: "E-jeep trip cancelled", body, data: { type: "fixed_loop_cancelled", runId: run, reservationId } });
@@ -71,7 +78,7 @@ test("switched off: every coming trip is cancelled, and people read that it does
     assert.equal(await enabled(), false);
     assert.deepEqual(await states([getting, planned, next, done, past, byDriver]),
       [["cancelled", "switch"], ["cancelled", "switch"], ["cancelled", "switch"], ["completed", null], ["scheduled", null], ["cancelled", "driver"]]);
-    assert.deepEqual(await audits("fixed_loop.switched_off"), [{ reason: "no_driver", runIds: [getting, planned, next], people: 3 }]);
+    assert.deepEqual(await audits("fixed_loop.switched_off"), [{ reason: "no_driver", runIds: [getting, planned, next], people: 6 }]);
     assert.deepEqual(t.published.slice(live), [`fixedloop:updates:${t.serviceId} {"runId":0}`]);
 
     // Passengers find no e-jeep, and nobody can book or start.
@@ -122,6 +129,28 @@ test("switched on again: what the switch cancelled comes back, what somebody can
     assert.deepEqual([back.trips, back.keptPlaces, back.told.people], [1, 0, 1]);
     assert.deepEqual((await phones.next(2)).map(({ to, title }) => [to, title]), [[phone.ben, "E-jeep trip runs again"], [phone.driver, "The e-jeep is switched on"]].sort(([a], [b]) => a!.localeCompare(b!)));
     assert.deepEqual(await states([planned, next]), [["cancelled", "switch"], ["scheduled", null]]);
+  });
+});
+
+test("the page knows before the press how many trips run again", { skip }, async (ctx) => {
+  await withOffice(ctx, async (t, { admin, turn, later }) => {
+    const runAgain = async () => ok(await t.call("GET", "/admin/fixed-loop/day", admin)).runAgain as number;
+    // One is late and can still leave, one comes today, one tomorrow, and one is cancelled by the office.
+    await t.trip({ departsInMin: -12 });
+    await t.trip({ departsInMin: 60 });
+    await t.trip({ departsInMin: 24 * 60, serviceDate: day(1) });
+    ok(await t.call("POST", "/admin/fixed-loop/cancel", admin, { runIds: [await t.trip({ departsInMin: 30 })], reason: "weather" }));
+    ok(await turn(false, "broken"));
+    assert.equal(await runAgain(), 3);
+    assert.equal(ok(await turn(true)).trips, 3);
+    assert.equal(await runAgain(), 0, "nothing is left to bring back while it is on");
+
+    // Days later the late one is over. The page has made today's other trips in the meantime.
+    ok(await turn(false, "broken"));
+    await later(3 * 24 * 60);
+    const shown = await runAgain();
+    assert.ok(shown >= 2, String(shown));
+    assert.equal(ok(await turn(true)).trips, shown);
   });
 });
 

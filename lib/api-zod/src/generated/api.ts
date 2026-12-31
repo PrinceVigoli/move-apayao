@@ -6381,7 +6381,7 @@ export const GetEjeepDayResponse = zod.object({
   "distanceM": zod.number().min(getEjeepDayResponsePlaceNearOneDistanceMMin),
   "direction": zod.enum(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'])
 }).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable()
-}).nullable().describe('Where the phone or the tracker of the driver was last; null when they are not on duty.'),
+}).nullable().describe('Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.'),
   "coming": zod.object({
   "trips": zod.number(),
   "people": zod.number(),
@@ -6391,6 +6391,7 @@ export const GetEjeepDayResponse = zod.object({
   "departureAt": zod.coerce.date()
 }).nullable()
 }).describe('The booked trips of today and later that have not left.'),
+  "runAgain": zod.number().describe('How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on.'),
   "problems": zod.array(zod.object({
   "kind": zod.enum(['trip_open', 'nobody_may_drive', 'not_left', 'not_on_duty']),
   "runId": zod.number().describe('The trip it is about; of several, the first by time.'),
@@ -6425,6 +6426,8 @@ export const GetEjeepDayResponse = zod.object({
   "comeBack": zod.enum(['same_places', 'book_again']).nullable().describe('What bringing the trip back would do now; null when it can\'t come back.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
@@ -6456,6 +6459,8 @@ export const GetEjeepDayResponse = zod.object({
   "comeBack": zod.enum(['same_places', 'book_again']).nullable().describe('What bringing the trip back would do now; null when it can\'t come back.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
@@ -6533,6 +6538,8 @@ export const CancelEjeepRunsResponse = zod.object({
   "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
@@ -6574,6 +6581,8 @@ export const RestoreEjeepRunsResponse = zod.object({
   "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
@@ -6614,6 +6623,8 @@ export const EndEjeepRunResponse = zod.object({
   "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),
@@ -6649,6 +6660,8 @@ export const SwitchEjeepResponse = zod.object({
   "tooLate": zod.number().describe('People of trips that should have left more than an hour ago. No message goes out.'),
   "toCall": zod.array(zod.object({
   "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
   "name": zod.string().nullable(),
   "phone": zod.string().nullable(),
   "people": zod.number().describe('For how many people they booked.'),

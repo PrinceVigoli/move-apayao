@@ -75,7 +75,7 @@ test("the e-jeep broke down: who is on board has ridden, who still waits loses t
     assert.deepEqual([answer.endedEarly, answer.carried], [true, 3]);
     assert.deepEqual(answer.told, {
       people: 4, told: 3, tooLate: 0,
-      toCall: [{ runId: run, name: "Cora Ventura", phone: "09170001203", people: 1, stop: t.stops.outboundStops[3]!.name }],
+      toCall: [{ runId: run, direction: "to_asc", departureAt: new Date((await t.run(run)).departure_at).toISOString(), name: "Cora Ventura", phone: "09170001203", people: 1, stop: t.stops.outboundStops[3]!.name }],
       driver: { name: "Rider 0", phone: null, onDuty: false, told: true },
     });
     const name = await nameOf(run);

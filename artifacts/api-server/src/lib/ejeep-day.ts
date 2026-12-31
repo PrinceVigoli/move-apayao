@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, fixedLoopPlacesTable as places, fixedLoopRunsTable as runs, fixedLoopServicesTable as services } from "@workspace/db";
-import { canStillRun, comeBack, ridersWhoLost, whyNotCancel } from "./ejeep-cancel";
+import { canStillRun, comeBack, ridersWhoLost, takenBySwitch, whyNotCancel } from "./ejeep-cancel";
 import { countPeople, partiesOf } from "./ejeep-people";
 import { ejeepProblems } from "./ejeep-problems";
 import { peopleToCall, type PersonToCall } from "./ejeep-tell";
@@ -93,6 +93,7 @@ export async function ejeepDay(requested: string | undefined) {
       };
     };
 
+    const taken = service.enabled ? [] : await tx.select().from(runs).where(takenBySwitch(service.id, now));
     const coming = trips.filter(({ run, people }) => people.booked > 0 && canStillRun(run, now));
     const first = coming[0]?.run;
     return {
@@ -106,6 +107,7 @@ export async function ejeepDay(requested: string | undefined) {
         trips: coming.length, people: coming.reduce((sum, { people }) => sum + people.booked, 0),
         first: first ? { serviceDate: first.serviceDate, direction: first.direction, departureAt: first.departureAt.toISOString() } : null,
       },
+      runAgain: taken.filter((run) => comeBack(run, now) !== null).length,
       problems,
       runs: trips.filter(({ run }) => run.serviceDate === date).map(view),
       open: trips.filter(({ run }) => run.serviceDate !== date && run.serviceDate < today && (run.status === "boarding" || run.status === "on_route")).map(view),
