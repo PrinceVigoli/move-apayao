@@ -63,6 +63,13 @@ test("a trip that comes back: with the old place, or book again", () => {
   });
 });
 
+test("who must book again can't always: a trip that is long late is closed until people get on", () => {
+  assert.deepEqual(rideRunsAgain(toLuna, new Date("2026-12-31T12:00:00+08:00"), false), {
+    title: "E-jeep trip runs again",
+    body: "The 11:30 AM e-jeep to Luna runs again, but late. Your old ticket does not count. You can get on without a booking when there is space.",
+  });
+});
+
 test("a trip that comes back after its time runs late", () => {
   const at = (time: string) => new Date(`2026-12-31T${time}:00+08:00`);
   assert.equal(rideRunsAfterAll(toLuna, at("11:29")).body, "The 11:30 AM e-jeep to Luna runs after all. Your place is still yours.");

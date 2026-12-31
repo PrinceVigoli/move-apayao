@@ -57,8 +57,12 @@ const isLate = (trip: TripTime, now: Date) => trip.departureAt <= now;
 export const rideRunsAfterAll = (trip: TripTime, now: Date): Message =>
   ({ title: "E-jeep trip runs after all", body: `${ride(trip, now)} runs after all${isLate(trip, now) ? ", but late" : ""}. Your place is still yours.` });
 
-export const rideRunsAgain = (trip: TripTime, now: Date): Message =>
-  ({ title: "E-jeep trip runs again", body: `${ride(trip, now)} runs again. Your old ticket does not count. Book again in the app.` });
+/** `canBook`: a trip that is long late can't be booked until people get on. */
+export const rideRunsAgain = (trip: TripTime, now: Date, canBook = true): Message => ({
+  title: "E-jeep trip runs again",
+  body: `${ride(trip, now)} runs again${canBook ? "" : ", but late"}. Your old ticket does not count. ${
+    canBook ? "Book again in the app." : "You can get on without a booking when there is space."}`,
+});
 
 /** They booked a trip that had arrived long ago, because nobody had ended it. */
 export const rideAlreadyOver = (trip: TripTime, now: Date): Message =>

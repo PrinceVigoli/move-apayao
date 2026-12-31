@@ -217,15 +217,15 @@ export async function bringBack(tx: Transaction, service: Service, trips: readon
   const rows = await tx.update(runs).set({ status: "scheduled", endedAt: null, cancelReasonCode: null, cancelledBy: null, restoredAt: now }).where(inArray(runs.id, idsOf(trips))).returning();
   const saved = trips.map(({ id }) => rows.find((run) => run.id === id)!);
 
-  const riders = newestBookings(parties).filter(({ runCancelledAt }) => runCancelledAt !== null).flatMap((booking): Rider[] => {
+  const riders = newestBookings(parties).filter(({ runCancelledAt }) => runCancelledAt !== null).map((booking): Rider => {
     const run = saved.find(({ id }) => id === booking.runId)!;
+    // Who lost it at an earlier cancel can be told about a trip that is long late.
     const same = kept.some(({ id }) => id === booking.id);
-    // They lost it at an earlier cancel, and now it is too late to book: "does not come" stays the last word.
-    if (!same && !pickupOpen(run, now.getTime())) return [];
-    return [{
+    return {
       run, booking, people: lostAtTheEnd(booking, tripOf(booking)) ? booking.lost : 0,
-      message: same ? rideRunsAfterAll(run, now) : rideRunsAgain(run, now), opens: same ? "ticket" : "home", until: helpsUntil(run, booking),
-    }];
+      message: same ? rideRunsAfterAll(run, now) : rideRunsAgain(run, now, pickupOpen(run, now.getTime())),
+      opens: same ? "ticket" : "home", until: helpsUntil(run, booking),
+    };
   });
   return { saved, riders, keptPlaces: kept.reduce((sum, { lost }) => sum + lost, 0), wereAboard };
 }
