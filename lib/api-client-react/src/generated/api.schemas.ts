@@ -734,6 +734,48 @@ export interface WaitingEmergencyPhones {
   missing: WaitingEmergencyPhonesMissingItem[];
 }
 
+export type EjeepProblemKind = typeof EjeepProblemKind[keyof typeof EjeepProblemKind];
+
+
+export const EjeepProblemKind = {
+  trip_open: 'trip_open',
+  nobody_may_drive: 'nobody_may_drive',
+  not_left: 'not_left',
+  not_on_duty: 'not_on_duty',
+} as const;
+
+export type EjeepProblemDirection = typeof EjeepProblemDirection[keyof typeof EjeepProblemDirection];
+
+
+export const EjeepProblemDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+/**
+ * Something that the office should look at. `trip_open`: nobody ended a trip for more than 3 hours or since an earlier day. `nobody_may_drive`: people booked, but the driver's account or approval is gone. `not_left`: a booked trip is 10 minutes late or more. `not_on_duty`: a booked trip leaves within 30 minutes and the driver is not on duty.
+ */
+export interface EjeepProblem {
+  kind: EjeepProblemKind;
+  /** The trip it is about; of several, the first by time. */
+  runId: number;
+  serviceDate: string;
+  direction: EjeepProblemDirection;
+  departureAt: string;
+  startedAt: string | null;
+  /** Who booked this trip and still has the booking. */
+  people: number;
+  /** Further booked trips with the same problem. */
+  more: number;
+  /** The driver's phone is at the first stop now. So the trip has not left; otherwise only nobody started it in the app. */
+  atFirstStop: boolean;
+}
+
+export interface WaitingEjeep {
+  /** As on the page of the e-jeep, without `trip_open`, which stands in `rides`. */
+  problems: EjeepProblem[];
+}
+
 /**
  * A part that is null could not be checked. A part that is missing is not for this account.
  */
@@ -754,6 +796,8 @@ export interface WaitsResponse {
   trackers?: WaitingCount | null;
   officePhone: WaitingOfficePhone | null;
   emergencyPhones: WaitingEmergencyPhones | null;
+  /** What is wrong with the e-jeep now. */
+  ejeep?: WaitingEjeep | null;
 }
 
 /**
@@ -3114,6 +3158,355 @@ export interface FixedLoopStopsConflictResponse {
   code: FixedLoopStopsConflictResponseCode;
 }
 
+export type EjeepCancelReason = typeof EjeepCancelReason[keyof typeof EjeepCancelReason];
+
+
+export const EjeepCancelReason = {
+  broken: 'broken',
+  weather: 'weather',
+  road_closed: 'road_closed',
+  no_driver: 'no_driver',
+  holiday: 'holiday',
+  other: 'other',
+} as const;
+
+/**
+ * Somebody who lost the ride and has no phone that gets our messages.
+ */
+export interface EjeepPersonToCall {
+  name: string | null;
+  phone: string | null;
+  /** For how many people they booked. */
+  people: number;
+  /** Where they wanted to get on. */
+  stop: string;
+}
+
+export interface EjeepDriverToCall {
+  name: string | null;
+  phone: string | null;
+  onDuty: boolean;
+  /** A message goes to this driver's phone. */
+  told: boolean;
+}
+
+/**
+ * Who learns about a change. `people` is `told` + `tooLate` + the people of `toCall`.
+ */
+export interface EjeepTold {
+  /** Everybody whose booking is concerned, also those they booked for. */
+  people: number;
+  /** People whose phone, or whose friend's phone, gets the message. */
+  told: number;
+  /** People of trips that should have left more than an hour ago. No message goes out. */
+  tooLate: number;
+  toCall: EjeepPersonToCall[];
+  /** The driver of the e-jeep; null when there is nothing to tell them. */
+  driver: EjeepDriverToCall | null;
+}
+
+export type EjeepDayRunDirection = typeof EjeepDayRunDirection[keyof typeof EjeepDayRunDirection];
+
+
+export const EjeepDayRunDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+/**
+ * `not_left` is planned, but more than 20 minutes over its time: it can't be booked any more and the driver's app does not show it. `ended_early` could not go on.
+ */
+export type EjeepDayRunState = typeof EjeepDayRunState[keyof typeof EjeepDayRunState];
+
+
+export const EjeepDayRunState = {
+  planned: 'planned',
+  not_left: 'not_left',
+  boarding: 'boarding',
+  on_route: 'on_route',
+  completed: 'completed',
+  ended_early: 'ended_early',
+  cancelled: 'cancelled',
+} as const;
+
+export type EjeepDayRunCancelledBy = typeof EjeepDayRunCancelledBy[keyof typeof EjeepDayRunCancelledBy] | null;
+
+
+export const EjeepDayRunCancelledBy = {
+  driver: 'driver',
+  office: 'office',
+  switch: 'switch',
+} as const;
+
+/**
+ * What bringing the trip back would do now; null when it can't come back.
+ */
+export type EjeepDayRunComeBack = typeof EjeepDayRunComeBack[keyof typeof EjeepDayRunComeBack] | null;
+
+
+export const EjeepDayRunComeBack = {
+  same_places: 'same_places',
+  book_again: 'book_again',
+} as const;
+
+export type EjeepDayRunDistanceSource = typeof EjeepDayRunDistanceSource[keyof typeof EjeepDayRunDistanceSource] | null;
+
+
+export const EjeepDayRunDistanceSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+  osrm_match: 'osrm_match',
+  osrm_partial: 'osrm_partial',
+} as const;
+
+export interface EjeepDayRun {
+  id: number;
+  serviceDate: string;
+  direction: EjeepDayRunDirection;
+  departureAt: string;
+  arrivalAt: string;
+  /** `not_left` is planned, but more than 20 minutes over its time: it can't be booked any more and the driver's app does not show it. `ended_early` could not go on. */
+  state: EjeepDayRunState;
+  startedAt: string | null;
+  endedAt: string | null;
+  /** People with a booking that is open, on board or not. */
+  booked: number;
+  /** People on board now, with and without a booking. */
+  onBoard: number;
+  /** People with an open booking who are not on board. */
+  waiting: number;
+  /** People who are or were on board. */
+  carried: number;
+  /** People who lost their ride because the trip was cancelled or could not go on. */
+  lost: number;
+  /** Places free on the whole way; null when the trip is over. */
+  free: number | null;
+  cancelReason: EjeepCancelReason | null;
+  cancelledBy: EjeepDayRunCancelledBy;
+  canCancel: boolean;
+  canEnd: boolean;
+  /** What bringing the trip back would do now; null when it can't come back. */
+  comeBack: EjeepDayRunComeBack;
+  /** For a cancelled trip, until an hour after its time. */
+  toCall: EjeepPersonToCall[];
+  distanceKm: number | null;
+  distanceSource: EjeepDayRunDistanceSource;
+}
+
+/**
+ * Why this driver may not drive the e-jeep; null when they may.
+ */
+export type EjeepDriverProblem = typeof EjeepDriverProblem[keyof typeof EjeepDriverProblem] | null;
+
+
+export const EjeepDriverProblem = {
+  account_off: 'account_off',
+  not_approved: 'not_approved',
+  other_vehicle: 'other_vehicle',
+} as const;
+
+export interface EjeepDriver {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  /** Null when not on duty. */
+  onDutySince: string | null;
+  /** Why this driver may not drive the e-jeep; null when they may. */
+  problem: EjeepDriverProblem;
+}
+
+export type AdminSosNearDirection = typeof AdminSosNearDirection[keyof typeof AdminSosNearDirection];
+
+
+export const AdminSosNearDirection = {
+  north: 'north',
+  northeast: 'northeast',
+  east: 'east',
+  southeast: 'southeast',
+  south: 'south',
+  southwest: 'southwest',
+  west: 'west',
+  northwest: 'northwest',
+} as const;
+
+/**
+ * The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: "south" means the driver is south of it.
+ */
+export interface AdminSosNear {
+  name: string;
+  municipality: Municipality;
+  /** @minimum 0 */
+  distanceM: number;
+  direction: AdminSosNearDirection;
+}
+
+/**
+ * Where the phone or the tracker of the driver was last; null when they are not on duty.
+ */
+export type EjeepDayResponsePlace = {
+  at: string;
+  near: AdminSosNear | null;
+} | null;
+
+export type EjeepDayResponseComingFirstDirection = typeof EjeepDayResponseComingFirstDirection[keyof typeof EjeepDayResponseComingFirstDirection];
+
+
+export const EjeepDayResponseComingFirstDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+export type EjeepDayResponseComingFirst = {
+  serviceDate: string;
+  direction: EjeepDayResponseComingFirstDirection;
+  departureAt: string;
+} | null;
+
+/**
+ * The booked trips of today and later that have not left.
+ */
+export type EjeepDayResponseComing = {
+  trips: number;
+  people: number;
+  first: EjeepDayResponseComingFirst;
+};
+
+export interface EjeepDayResponse {
+  date: string;
+  today: string;
+  /** The last day that can be booked. */
+  lastDay: string;
+  now: string;
+  /** Passengers can book the e-jeep. */
+  enabled: boolean;
+  driver: EjeepDriver;
+  /** Where the phone or the tracker of the driver was last; null when they are not on duty. */
+  place: EjeepDayResponsePlace;
+  /** The booked trips of today and later that have not left. */
+  coming: EjeepDayResponseComing;
+  problems: EjeepProblem[];
+  runs: EjeepDayRun[];
+  /** Trips of other days that were never ended. */
+  open: EjeepDayRun[];
+}
+
+export type EjeepDriversResponseItemsItem = {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  onDuty: boolean;
+};
+
+export interface EjeepDriversResponse {
+  items: EjeepDriversResponseItemsItem[];
+}
+
+export interface ChangeEjeepDriverBody {
+  driverId: string;
+  /** Who drives it on the page that sends this. */
+  expectedDriverId: string;
+}
+
+export interface ChangeEjeepDriverResponse {
+  changed: boolean;
+  driver: EjeepDriverToCall;
+  /** Who had it before; null when nothing changed. */
+  before: EjeepDriverToCall | null;
+}
+
+export interface CancelEjeepRunsBody {
+  /**
+     * @minItems 1
+     * @maxItems 112
+     * @items.minimum 1
+     */
+  runIds: number[];
+  reason: EjeepCancelReason;
+}
+
+/**
+ * `cancelled`: by the driver, or it can't come back. `past`: its time is over.
+ */
+export type EjeepSkippedRunWhy = typeof EjeepSkippedRunWhy[keyof typeof EjeepSkippedRunWhy];
+
+
+export const EjeepSkippedRunWhy = {
+  left: 'left',
+  done: 'done',
+  cancelled: 'cancelled',
+  past: 'past',
+  unknown: 'unknown',
+} as const;
+
+export interface EjeepSkippedRun {
+  id: number;
+  /** `cancelled`: by the driver, or it can't come back. `past`: its time is over. */
+  why: EjeepSkippedRunWhy;
+}
+
+export interface CancelEjeepRunsResponse {
+  /** Also those that the office had cancelled before. */
+  cancelled: number[];
+  skipped: EjeepSkippedRun[];
+  told: EjeepTold;
+}
+
+export interface RestoreEjeepRunsBody {
+  /**
+     * @minItems 1
+     * @maxItems 112
+     * @items.minimum 1
+     */
+  runIds: number[];
+}
+
+export interface RestoreEjeepRunsResponse {
+  /** Also those that ran already. */
+  restored: number[];
+  skipped: EjeepSkippedRun[];
+  /** People who have their places back. The others of `told.people` must book again. */
+  keptPlaces: number;
+  told: EjeepTold;
+}
+
+export type EndEjeepRunBodyHow = typeof EndEjeepRunBodyHow[keyof typeof EndEjeepRunBodyHow];
+
+
+export const EndEjeepRunBodyHow = {
+  arrived: 'arrived',
+  cannot_go_on: 'cannot_go_on',
+} as const;
+
+export interface EndEjeepRunBody {
+  how: EndEjeepRunBodyHow;
+  /** Needed for `cannot_go_on`. */
+  reason?: EjeepCancelReason | null;
+}
+
+export interface EndEjeepRunResponse {
+  endedEarly: boolean;
+  /** People who rode. */
+  carried: number;
+  told: EjeepTold;
+}
+
+export interface SwitchEjeepBody {
+  enabled: boolean;
+  /** Needed for switching it off. */
+  reason?: EjeepCancelReason | null;
+}
+
+export interface SwitchEjeepResponse {
+  enabled: boolean;
+  changed: boolean;
+  /** Trips that were cancelled, or that run again. */
+  trips: number;
+  /** People who have their places back. */
+  keptPlaces: number;
+  told: EjeepTold;
+}
+
 export interface FixedLoopRunsResponse {
   runs: FixedLoopRun[];
 }
@@ -3948,31 +4341,6 @@ export interface SosClosedResponse {
 export interface SosTestEmailResponse {
   /** The caller's own address, where the test went. */
   to: string;
-}
-
-export type AdminSosNearDirection = typeof AdminSosNearDirection[keyof typeof AdminSosNearDirection];
-
-
-export const AdminSosNearDirection = {
-  north: 'north',
-  northeast: 'northeast',
-  east: 'east',
-  southeast: 'southeast',
-  south: 'south',
-  southwest: 'southwest',
-  west: 'west',
-  northwest: 'northwest',
-} as const;
-
-/**
- * The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: "south" means the driver is south of it.
- */
-export interface AdminSosNear {
-  name: string;
-  municipality: Municipality;
-  /** @minimum 0 */
-  distanceM: number;
-  direction: AdminSosNearDirection;
 }
 
 export type AdminSosPeopleState = typeof AdminSosPeopleState[keyof typeof AdminSosPeopleState];
@@ -6269,6 +6637,10 @@ export const GetFixedLoopReservationReceiptFormat = {
 
 export type ListAdminFixedLoopRunsParams = {
 date: string;
+};
+
+export type GetEjeepDayParams = {
+date?: string;
 };
 
 export type ListFixedLoopOperatorRunsParams = {

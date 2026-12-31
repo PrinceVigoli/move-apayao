@@ -45,12 +45,16 @@ import type {
   AssignLoopDriverBody,
   AvailabilityBody,
   BadRequestResponse,
+  CancelEjeepRunsBody,
+  CancelEjeepRunsResponse,
   CancelFixedLoopReservationBody,
   CancelSosBody,
   CancelTripBody,
   CancelTripError,
   CancelTripResponse,
   CancellationStatsResponse,
+  ChangeEjeepDriverBody,
+  ChangeEjeepDriverResponse,
   ChangePasswordBody,
   ChargingStation,
   ChargingStationInput,
@@ -101,9 +105,13 @@ import type {
   DriverWorkSummaryResponse,
   DrivingRouteResponse,
   EarningsResponse,
+  EjeepDayResponse,
+  EjeepDriversResponse,
   EmergencyPhone,
   EmergencyPhoneKind,
   EmergencyPhonesResponse,
+  EndEjeepRunBody,
+  EndEjeepRunResponse,
   EnvironmentalFactorSetList,
   EnvironmentalFactorSetResponse,
   EnvironmentalImpactSummary,
@@ -141,6 +149,7 @@ import type {
   GetCancellationStatsParams,
   GetDailyAnalyticsParams,
   GetEarningsParams,
+  GetEjeepDayParams,
   GetEnvironmentalImpactSummaryParams,
   GetFixedLoopAvailabilityParams,
   GetFixedLoopPickupAvatar200,
@@ -250,6 +259,8 @@ import type {
   ReservationReceipt,
   ResetPasswordBody,
   ResetPasswordResponse,
+  RestoreEjeepRunsBody,
+  RestoreEjeepRunsResponse,
   ReviewAccountDeletionBody,
   ReviewGisCandidate200,
   ReviewGisCandidateBody,
@@ -276,6 +287,8 @@ import type {
   StopFixedLoopPickupSharingBody,
   StuckWorkResponse,
   SubscriptionResponse,
+  SwitchEjeepBody,
+  SwitchEjeepResponse,
   TapBody,
   TapResponse,
   TerminalInput,
@@ -12473,6 +12486,525 @@ export function useListAdminFixedLoopRuns<TData = Awaited<ReturnType<typeof list
 
 
 
+
+export const getGetEjeepDayUrl = (params?: GetEjeepDayParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/fixed-loop/day?${stringifiedParams}` : `/api/admin/fixed-loop/day`
+}
+
+/**
+ * Without `date` it is today, by the server's clock. The 16 departures of today and the six days after it are made first, while the e-jeep is switched on. A past day is only read. `driver`, `place`, `coming`, `problems` and `open` are always about now. Sent with Cache-Control no-store: it holds the driver's phone number, and for a cancelled trip the names and numbers of the people whom no message reaches.
+ * @summary One day of the e-jeep for the office, and what is wrong with it now (admin only)
+ */
+export const getEjeepDay = async (params?: GetEjeepDayParams, options?: RequestInit): Promise<EjeepDayResponse> => {
+
+  return customFetch<EjeepDayResponse>(getGetEjeepDayUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEjeepDayQueryKey = (params?: GetEjeepDayParams,) => {
+    return [
+    `/api/admin/fixed-loop/day`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetEjeepDayQueryOptions = <TData = Awaited<ReturnType<typeof getEjeepDay>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>>(params?: GetEjeepDayParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEjeepDay>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEjeepDayQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEjeepDay>>> = ({ signal }) => getEjeepDay(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEjeepDay>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetEjeepDayQueryResult = NonNullable<Awaited<ReturnType<typeof getEjeepDay>>>
+export type GetEjeepDayQueryError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary One day of the e-jeep for the office, and what is wrong with it now (admin only)
+ */
+
+export function useGetEjeepDay<TData = Awaited<ReturnType<typeof getEjeepDay>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>>(
+ params?: GetEjeepDayParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEjeepDay>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetEjeepDayQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListEjeepDriversUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/drivers`
+}
+
+/**
+ * Active, approved drivers of the class e-jeep, by name, without the one who drives it now. Sent with Cache-Control no-store.
+ * @summary Who else could drive the e-jeep (admin only)
+ */
+export const listEjeepDrivers = async ( options?: RequestInit): Promise<EjeepDriversResponse> => {
+
+  return customFetch<EjeepDriversResponse>(getListEjeepDriversUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEjeepDriversQueryKey = () => {
+    return [
+    `/api/admin/fixed-loop/drivers`
+    ] as const;
+    }
+
+
+export const getListEjeepDriversQueryOptions = <TData = Awaited<ReturnType<typeof listEjeepDrivers>>, TError = ErrorType<UnauthorizedResponse | void | ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEjeepDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEjeepDriversQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEjeepDrivers>>> = ({ signal }) => listEjeepDrivers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEjeepDrivers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEjeepDriversQueryResult = NonNullable<Awaited<ReturnType<typeof listEjeepDrivers>>>
+export type ListEjeepDriversQueryError = ErrorType<UnauthorizedResponse | void | ErrorResponse>
+
+
+/**
+ * @summary Who else could drive the e-jeep (admin only)
+ */
+
+export function useListEjeepDrivers<TData = Awaited<ReturnType<typeof listEjeepDrivers>>, TError = ErrorType<UnauthorizedResponse | void | ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEjeepDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEjeepDriversQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getChangeEjeepDriverUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/driver`
+}
+
+/**
+ * From now on this driver starts the trips and sees who booked. Both drivers get a message. The same driver again changes nothing. Audited `fixed_loop.driver_changed`.
+ * @summary Give the e-jeep to another driver (admin only)
+ */
+export const changeEjeepDriver = async (changeEjeepDriverBody: ChangeEjeepDriverBody, options?: RequestInit): Promise<ChangeEjeepDriverResponse> => {
+
+  return customFetch<ChangeEjeepDriverResponse>(getChangeEjeepDriverUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(changeEjeepDriverBody)
+  }
+);}
+
+
+
+
+export const getChangeEjeepDriverMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeEjeepDriver>>, TError,{data: BodyType<ChangeEjeepDriverBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changeEjeepDriver>>, TError,{data: BodyType<ChangeEjeepDriverBody>}, TContext> => {
+
+const mutationKey = ['changeEjeepDriver'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeEjeepDriver>>, {data: BodyType<ChangeEjeepDriverBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeEjeepDriver(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeEjeepDriverMutationResult = NonNullable<Awaited<ReturnType<typeof changeEjeepDriver>>>
+    export type ChangeEjeepDriverMutationBody = BodyType<ChangeEjeepDriverBody>
+    export type ChangeEjeepDriverMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Give the e-jeep to another driver (admin only)
+ */
+export const useChangeEjeepDriver = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeEjeepDriver>>, TError,{data: BodyType<ChangeEjeepDriverBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof changeEjeepDriver>>,
+        TError,
+        {data: BodyType<ChangeEjeepDriverBody>},
+        TContext
+      > => {
+      return useMutation(getChangeEjeepDriverMutationOptions(options));
+    }
+
+export const getCancelEjeepRunsUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/cancel`
+}
+
+/**
+ * Exactly the trips in `runIds`: planned ones of today or later, and any trip that people are getting on. What left, ended or was cancelled by the driver meanwhile is skipped and named. Everybody who booked loses the ride and gets a message with the reason, unless the trip should have left more than an hour ago. A second request for a trip that the office cancelled changes nothing and tells nobody again. Audited once, `fixed_loop.runs_cancelled`.
+ * @summary Cancel e-jeep trips (admin only)
+ */
+export const cancelEjeepRuns = async (cancelEjeepRunsBody: CancelEjeepRunsBody, options?: RequestInit): Promise<CancelEjeepRunsResponse> => {
+
+  return customFetch<CancelEjeepRunsResponse>(getCancelEjeepRunsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cancelEjeepRunsBody)
+  }
+);}
+
+
+
+
+export const getCancelEjeepRunsMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelEjeepRuns>>, TError,{data: BodyType<CancelEjeepRunsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelEjeepRuns>>, TError,{data: BodyType<CancelEjeepRunsBody>}, TContext> => {
+
+const mutationKey = ['cancelEjeepRuns'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelEjeepRuns>>, {data: BodyType<CancelEjeepRunsBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  cancelEjeepRuns(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelEjeepRunsMutationResult = NonNullable<Awaited<ReturnType<typeof cancelEjeepRuns>>>
+    export type CancelEjeepRunsMutationBody = BodyType<CancelEjeepRunsBody>
+    export type CancelEjeepRunsMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Cancel e-jeep trips (admin only)
+ */
+export const useCancelEjeepRuns = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelEjeepRuns>>, TError,{data: BodyType<CancelEjeepRunsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelEjeepRuns>>,
+        TError,
+        {data: BodyType<CancelEjeepRunsBody>},
+        TContext
+      > => {
+      return useMutation(getCancelEjeepRunsMutationOptions(options));
+    }
+
+export const getRestoreEjeepRunsUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/restore`
+}
+
+/**
+ * For trips that never started and whose time is still to come, or that were cancelled less than 15 minutes ago. Within these 15 minutes the passengers get their places back; later they must book again. Both get a message. Audited once, `fixed_loop.runs_restored`.
+ * @summary Bring cancelled e-jeep trips back (admin only)
+ */
+export const restoreEjeepRuns = async (restoreEjeepRunsBody: RestoreEjeepRunsBody, options?: RequestInit): Promise<RestoreEjeepRunsResponse> => {
+
+  return customFetch<RestoreEjeepRunsResponse>(getRestoreEjeepRunsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(restoreEjeepRunsBody)
+  }
+);}
+
+
+
+
+export const getRestoreEjeepRunsMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreEjeepRuns>>, TError,{data: BodyType<RestoreEjeepRunsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreEjeepRuns>>, TError,{data: BodyType<RestoreEjeepRunsBody>}, TContext> => {
+
+const mutationKey = ['restoreEjeepRuns'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreEjeepRuns>>, {data: BodyType<RestoreEjeepRunsBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  restoreEjeepRuns(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestoreEjeepRunsMutationResult = NonNullable<Awaited<ReturnType<typeof restoreEjeepRuns>>>
+    export type RestoreEjeepRunsMutationBody = BodyType<RestoreEjeepRunsBody>
+    export type RestoreEjeepRunsMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Bring cancelled e-jeep trips back (admin only)
+ */
+export const useRestoreEjeepRuns = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreEjeepRuns>>, TError,{data: BodyType<RestoreEjeepRunsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof restoreEjeepRuns>>,
+        TError,
+        {data: BodyType<RestoreEjeepRunsBody>},
+        TContext
+      > => {
+      return useMutation(getRestoreEjeepRunsMutationOptions(options));
+    }
+
+export const getEndEjeepRunUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/fixed-loop/runs/${id}/end`
+}
+
+/**
+ * `arrived`: the driver forgot to end it; it counts as done. `cannot_go_on`: it broke down on the way; who is on board has ridden, and who still waits at a stop loses the ride and gets a message with the reason. Audited `fixed_loop.run_ended`.
+ * @summary End an e-jeep trip that is on the road (admin only)
+ */
+export const endEjeepRun = async (id: number,
+    endEjeepRunBody: EndEjeepRunBody, options?: RequestInit): Promise<EndEjeepRunResponse> => {
+
+  return customFetch<EndEjeepRunResponse>(getEndEjeepRunUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(endEjeepRunBody)
+  }
+);}
+
+
+
+
+export const getEndEjeepRunMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endEjeepRun>>, TError,{id: number;data: BodyType<EndEjeepRunBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof endEjeepRun>>, TError,{id: number;data: BodyType<EndEjeepRunBody>}, TContext> => {
+
+const mutationKey = ['endEjeepRun'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof endEjeepRun>>, {id: number;data: BodyType<EndEjeepRunBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  endEjeepRun(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EndEjeepRunMutationResult = NonNullable<Awaited<ReturnType<typeof endEjeepRun>>>
+    export type EndEjeepRunMutationBody = BodyType<EndEjeepRunBody>
+    export type EndEjeepRunMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary End an e-jeep trip that is on the road (admin only)
+ */
+export const useEndEjeepRun = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endEjeepRun>>, TError,{id: number;data: BodyType<EndEjeepRunBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof endEjeepRun>>,
+        TError,
+        {id: number;data: BodyType<EndEjeepRunBody>},
+        TContext
+      > => {
+      return useMutation(getEndEjeepRunMutationOptions(options));
+    }
+
+export const getSwitchEjeepUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/enabled`
+}
+
+/**
+ * Off: nobody can book, the driver can't start a trip, and every trip of today and later is cancelled with a message to everybody who booked. On: the trips that the switch cancelled and that are still to come run again. Audited `fixed_loop.switched_off` or `fixed_loop.switched_on`.
+ * @summary Switch the e-jeep off or on for passengers (admin only)
+ */
+export const switchEjeep = async (switchEjeepBody: SwitchEjeepBody, options?: RequestInit): Promise<SwitchEjeepResponse> => {
+
+  return customFetch<SwitchEjeepResponse>(getSwitchEjeepUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(switchEjeepBody)
+  }
+);}
+
+
+
+
+export const getSwitchEjeepMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof switchEjeep>>, TError,{data: BodyType<SwitchEjeepBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof switchEjeep>>, TError,{data: BodyType<SwitchEjeepBody>}, TContext> => {
+
+const mutationKey = ['switchEjeep'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof switchEjeep>>, {data: BodyType<SwitchEjeepBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  switchEjeep(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SwitchEjeepMutationResult = NonNullable<Awaited<ReturnType<typeof switchEjeep>>>
+    export type SwitchEjeepMutationBody = BodyType<SwitchEjeepBody>
+    export type SwitchEjeepMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Switch the e-jeep off or on for passengers (admin only)
+ */
+export const useSwitchEjeep = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof switchEjeep>>, TError,{data: BodyType<SwitchEjeepBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof switchEjeep>>,
+        TError,
+        {data: BodyType<SwitchEjeepBody>},
+        TContext
+      > => {
+      return useMutation(getSwitchEjeepMutationOptions(options));
+    }
 
 export const getGetAdminFixedLoopServiceUrl = () => {
 
