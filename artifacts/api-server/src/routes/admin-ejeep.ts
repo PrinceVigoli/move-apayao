@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FIXED_LOOP_CANCEL_REASONS } from "@workspace/db/schema";
 import { cancelRuns, endRun, restoreRuns } from "../lib/ejeep-cancel";
 import { changeEjeepDriver, otherEjeepDrivers } from "../lib/ejeep-driver";
+import { switchEjeep } from "../lib/ejeep-switch";
 import { FixedLoopError } from "../lib/fixed-loop";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { noStore } from "./etrike";
@@ -57,6 +58,13 @@ router.post("/admin/fixed-loop/runs/:id/end", ...admin, safe(async (req, res) =>
   if (!id.success) throw new FixedLoopError(400, "Invalid ID.");
   const { how, reason } = bodyOf(EndBody, req.body);
   res.json(await endRun(req.user, id.data, { how, reason: how === "arrived" ? null : reason! }));
+}));
+
+const SwitchBody = z.object({ enabled: z.boolean(says("Choose on or off.")), reason: Reason.nullish() })
+  .refine(({ enabled, reason }) => enabled || reason != null, "Choose one of the listed reasons.");
+router.put("/admin/fixed-loop/enabled", ...admin, safe(async (req, res) => {
+  const { enabled, reason } = bodyOf(SwitchBody, req.body);
+  res.json(await switchEjeep(req.user.id, { enabled, reason: enabled ? null : reason! }));
 }));
 
 export default router;
