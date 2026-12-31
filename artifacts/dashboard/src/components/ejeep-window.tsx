@@ -512,7 +512,7 @@ function SwitchWindow({ days, now, isAgain, send, onRequest, state }: Inside) {
   const [nobodyMayDrive, setNobodyMayDrive] = useState(nobody)
   if (nobody && !nobodyMayDrive) setNobodyMayDrive(nobody)
 
-  const again = isAgain ? { ...today.driver, ...(!isOn && { toCall: callAfterSwitch(days, now) }) } : null
+  const again = isAgain ? { ...today.driver, ...(!isOn && { toCall: callAfterSwitch(days) }) } : null
   const doneWith = (answer: SwitchEjeepResponse) => switchDone(answer, now, again)
   if (!isOn) {
     return (

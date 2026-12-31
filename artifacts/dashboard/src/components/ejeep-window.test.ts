@@ -641,7 +641,7 @@ test("switching on, and the answer gets lost: whom to call about the trips that 
   ]
   const by = { cancelledBy: "switch" } as const
   const runs = [
-    // Its time is over: it stays cancelled.
+    // Its time is over, and the e-jeep was off for long: it stays cancelled.
     cancelledTrip("11:30", 1, { ...by, toCall: toCall("Rosa Tamayo", "2026-12-31T03:30:00.000Z") }),
     cancelledTrip("12:00", 1, { ...by, toCall: toCall("Ador Bayan", "2026-12-31T04:00:00.000Z", "to_pudtol") }),
     // The office had cancelled this one before.

@@ -21,6 +21,7 @@ import {
 import {
   arrivedMessage,
   arrivedWords,
+  callAfterSwitch,
   callsOf,
   cancelDone,
   cancelMessage,
@@ -348,6 +349,25 @@ test("'this trip and the next ones until 12:30 PM' only when it means something 
   assert.equal(hasPartOfDay(trips, null), false)
 })
 
+test("whom to call after switching on: of the trips that the server brings back", () => {
+  const minutesAgo = (minutes: number) => new Date(EJEEP_NOW - minutes * 60_000).toISOString()
+  const off = (time: string, name: string, minutes: number) =>
+    cancelledTrip(time, 1, { cancelledBy: "switch", endedAt: minutesAgo(minutes), toCall: [{ ...MARIA, name }] })
+  // It is 11:42 AM.
+  const names = (...runs: EjeepDayRun[]) => {
+    const today = anEjeepDay({ enabled: false, runs })
+    return callAfterSwitch({ today, day: today }).map(({ name }) => name)
+  }
+  assert.deepEqual(names(off("11:30", "Rosa", 14), off("12:00", "Ador", 14)), ["Rosa", "Ador"], "a late one too")
+  assert.deepEqual(
+    names(off("11:30", "Rosa", 15), off("12:00", "Ador", 15)),
+    ["Ador"],
+    "after 15 minutes it stays cancelled",
+  )
+  assert.deepEqual(names(off("08:30", "Rosa", 5)), [], "more than an hour late it stays cancelled")
+  assert.deepEqual(names({ ...off("12:00", "Ador", 5), cancelledBy: "office" }), [], "the office had cancelled it")
+})
+
 test("the next e-jeep the same way", () => {
   const trips = todaysTrips()
   assert.equal(nextTripWords(trips, 108, NOW), "The next e-jeep to Luna leaves at 12:30 PM.")
@@ -370,6 +390,11 @@ test("the e-jeep has left for a later trip: it still comes to those who wait for
   const last = aTrip("18:30", { state: "on_route", left: false })
   const at1835 = (...trips: EjeepDayRun[]) => nextTripWords([forgotten, ...trips], forgotten.id, at("18:35:00"))
   assert.equal(at1835(last), "The 6:30 PM e-jeep to Luna is on the road.")
+  const at1235 = [bookedTrip("11:30", 6), aTrip("12:30", { state: "on_route", left: false }), aTrip("16:30")]
+  assert.equal(
+    nextTripWords(at1235, 108, at("12:35:00")),
+    "The 12:30 PM e-jeep to Luna is on the road. The next one leaves at 4:30 PM.",
+  )
   assert.equal(at1835({ ...last, state: "completed" }), "No later e-jeep to Luna comes today.")
   assert.equal(at1835({ ...last, direction: "to_pudtol" }), "No later e-jeep to Luna comes today.")
 })

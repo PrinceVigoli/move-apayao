@@ -120,6 +120,11 @@ async function open(
       await act(async () => void client.refetchQueries({ type: "active" }))
       await settle()
     },
+    /** As after a press: what is on its way is stopped, and everything is asked from the beginning. */
+    again: async () => {
+      await act(async () => readAgain(client, { queryKey: getGetEjeepDayQueryKey() }))
+      await settle()
+    },
     /** Lets time go by. */
     wait: async (ms: number) => {
       await act(async () => t.mock.timers.tick(ms))
@@ -501,36 +506,40 @@ test("back after a failure, and now the server answers: grey lines, no alarm and
 
 test("an old list that is shown stays when the page asks once more, and an open window with what it says", async (t) => {
   const hangs = new Promise<never>(() => {})
-  const answers: Record<string, Answer> = { "": "away" }
-  const days = [SATURDAY, "2027-01-03"]
-  const before = {
-    "": anEjeepDay({ enabled: false }),
-    ...Object.fromEntries(days.map((day) => [`?date=${day}`, aDay(day)])),
-  }
+  const answers: Record<string, Answer> = { "": "away", [`?date=${SATURDAY}`]: hangs }
+  const before = { "": anEjeepDay({ enabled: false }), [`?date=${SATURDAY}`]: aDay(SATURDAY) }
   const page = await open(t, answers, "", { clock: true, before, client: newQueryClient() })
   await page.press(EjeepSwitchPart, "Switch on")
   assert.deepEqual([seen(page), page.request()], [[1, 0, 1, 1], { kind: "switch" }])
   // The press got no answer. The window says so, and everything is asked from the beginning.
   answers[""] = hangs
-  const again = async () => {
-    await act(async () => readAgain(page.client, { queryKey: getGetEjeepDayQueryKey() }))
-    await page.settle()
-  }
-  await again()
+  await page.again()
   assert.deepEqual([seen(page), page.all(EjeepWindow).length], [[1, 0, 1, 1], 1])
+})
 
-  // Each day that somebody opens now waits for its own first try, then it stays too.
+test("another day waits for its own first try, and what is shown of it stays", async (t) => {
+  const days = [SATURDAY, "2027-01-03"]
+  const answers: Record<string, Answer> = { "": anEjeepDay() }
+  const before = Object.fromEntries(days.map((day) => [`?date=${day}`, aDay(day)]))
+  const page = await open(t, answers, "", { clock: true, before, client: newQueryClient() })
   for (const day of days) {
-    answers[`?date=${day}`] = hangs
+    answers[`?date=${day}`] = new Promise<never>(() => {})
     await page.choose(day)
-    assert.deepEqual(seen(page), [1, 1, 0, 1], day)
+    assert.deepEqual(seen(page), [0, 1, 0, 1], day)
     answers[`?date=${day}`] = "away"
-    await again()
+    await page.again()
     assert.deepEqual(seen(page), [1, 0, 1, 1], day)
-    answers[`?date=${day}`] = hangs
-    await again()
+    answers[`?date=${day}`] = new Promise<never>(() => {})
+    await page.again()
     assert.deepEqual(seen(page), [1, 0, 1, 1], day)
   }
+})
+
+test("without internet nobody waits twice: when today could not be asked, the old list of the open day comes too", async (t) => {
+  const answers: Record<string, Answer> = { "": "away", [`?date=${SATURDAY}`]: new Promise<never>(() => {}) }
+  const before = { "": anEjeepDay(), [`?date=${SATURDAY}`]: aDay(SATURDAY) }
+  const page = await open(t, answers, `day=${SATURDAY}`, { clock: true, before, client: newQueryClient() })
+  assert.deepEqual([seen(page), page.ids()[0]], [[1, 0, 1, 1], 201])
 })
 
 test("the server goes away: everything stays, the page says from when it is, and nothing is counted on", async (t) => {

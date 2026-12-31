@@ -253,9 +253,15 @@ export function nextTripWords(runs: Trips, runId: number, now: Date): string {
   const town = directionTown(trip.direction)
   // One that "did not leave" is not coming any more, although it still can.
   const next = later.find((run) => run.left && run.state !== "not_left")
+  // It has left the first stop only: the others can still take it.
+  const onTheRoad = later.find(({ state }) => state === "on_route")
+  if (onTheRoad) {
+    return sentences(
+      `The ${clock(onTheRoad.departureAt)} e-jeep to ${town} is on the road.`,
+      next !== undefined && `The next one leaves at ${clock(next.departureAt)}.`,
+    )
+  }
   if (next) return `The next e-jeep to ${town} leaves at ${clock(next.departureAt)}.`
-  const onTheWay = later.find(({ state }) => state === "on_route")
-  if (onTheWay) return `The ${clock(onTheWay.departureAt)} e-jeep to ${town} is on the road.`
   return `No later e-jeep to ${town} comes ${trip.serviceDate === manilaToday(now) ? "today" : "on that day"}.`
 }
 
@@ -453,13 +459,19 @@ export function runAgainWords(count: number): string | null {
  * Whom to call about the trips that the switch brings back, because no message
  * reaches them: of today and of the open day, more days the page does not have.
  */
-export function callAfterSwitch(
-  { today, day }: { today: EjeepDayResponse; day: EjeepDayResponse },
-  now: Date,
-): EjeepPersonToCall[] {
+export function callAfterSwitch({
+  today,
+  day,
+}: {
+  today: EjeepDayResponse
+  day: EjeepDayResponse
+}): EjeepPersonToCall[] {
+  const now = Date.parse(today.now)
+  // As on the server: within 15 minutes after the cancel a trip comes back up to an hour after its time.
+  const wasJustNow = ({ endedAt }: EjeepDayRun) => endedAt !== null && now - Date.parse(endedAt) < 15 * MINUTE_MS
   const runs = day.date === today.date ? today.runs : [...today.runs, ...day.runs]
   return runs
-    .filter((run) => run.cancelledBy === "switch" && leavesAt(run) > now.getTime())
+    .filter((run) => run.cancelledBy === "switch" && leavesAt(run) + (wasJustNow(run) ? HOUR_MS : 0) > now)
     .flatMap(({ toCall }) => toCall)
 }
 

@@ -42,13 +42,17 @@ const isOld = ({ data, isError, dataUpdatedAt }: Question, at: number) =>
  * fails, the old list is shown: its phone numbers are needed most without
  * internet. `since`: when they came. A list that is shown already stays, and
  * with it an open window: each new question counts its tries from 0 again.
+ * `isLineBad`: the other question of the page did not work just now, so nobody
+ * has to wait for this one too.
  */
 function useWithoutOld(
   query: Question & { isFetchedAfterMount: boolean; failureCount: number },
   since: number,
+  isLineBad = false,
 ): Question {
   const [shownSince, setShownSince] = useState<number | null>(null)
-  const isComing = shownSince !== since && isOld(query, since) && !query.isFetchedAfterMount && query.failureCount === 0
+  const isComing =
+    shownSince !== since && isOld(query, since) && !query.isFetchedAfterMount && query.failureCount === 0 && !isLineBad
   if (query.data && !isComing && shownSince !== since) setShownSince(since)
   return isComing ? { ...query, data: undefined, isError: false, errorUpdateCount: 0 } : query
 }
@@ -73,10 +77,8 @@ export default function Loops() {
   if (look.asked !== asked) setLook({ asked, since: Date.now() })
 
   // Without a date it is always the server's today: at midnight the page goes on by itself.
-  const today = useWithoutOld(
-    useGetEjeepDay(undefined, { query: { queryKey: getGetEjeepDayQueryKey(), ...ASK_AGAIN } }),
-    opened,
-  )
+  const askedToday = useGetEjeepDay(undefined, { query: { queryKey: getGetEjeepDayQueryKey(), ...ASK_AGAIN } })
+  const today = useWithoutOld(askedToday, opened)
   const answer = today.data
   const date = answer ? openDay(asked, answer) : ""
   const isToday = date === (answer?.today ?? "")
@@ -86,6 +88,7 @@ export default function Loops() {
       query: { queryKey: getGetEjeepDayQueryKey(params), enabled: !isToday, ...ASK_AGAIN },
     }),
     look.since,
+    askedToday.isError || askedToday.failureCount > 0,
   )
   const shown = isToday ? today : other
   const day = shown.data
