@@ -1,4 +1,4 @@
-import { MANILA_TIME_ZONE } from "./manila-time";
+import { manilaWords } from "./manila-time";
 
 /**
  * The emails to the office about an SOS. They go through another company, so
@@ -10,22 +10,6 @@ export interface OfficeEmail {
   subject: string;
   text: string;
   html: string;
-}
-
-const PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: MANILA_TIME_ZONE,
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
-/** Put together from its parts: some versions of Node write a narrow blank before PM, which not every mail program can show. */
-function manilaWords(at: Date): { clock: string; dayAndMonth: string; day: string } {
-  const part = Object.fromEntries(PARTS.formatToParts(at).map(({ type, value }) => [type, value]));
-  const dayAndMonth = `${part.day} ${part.month}`;
-  return { clock: `${part.hour}:${part.minute} ${part.dayPeriod}`, dayAndMonth, day: `${dayAndMonth} ${part.year}` };
 }
 
 /** The same words as plain text and as HTML, in the style of the email for a new password (lib/mailer.ts). */

@@ -32,6 +32,36 @@ export function manilaDate(now: Date = new Date()): string {
   return new Date(now.getTime() + MANILA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+const PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: MANILA_TIME_ZONE,
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/**
+ * A moment in the words of an email or a phone message. Put together from its
+ * parts: some versions of Node write a narrow blank before PM, which not every
+ * mail program and phone can show.
+ */
+export function manilaWords(at: Date): { clock: string; dayAndMonth: string; day: string; weekday: string } {
+  const part = Object.fromEntries(PARTS.formatToParts(at).map(({ type, value }) => [type, value]));
+  const dayAndMonth = `${part.day} ${part.month}`;
+  return {
+    /** "4:00 PM" */
+    clock: `${part.hour}:${part.minute} ${part.dayPeriod}`,
+    /** "31 Dec" */
+    dayAndMonth,
+    /** "31 Dec 2026" */
+    day: `${dayAndMonth} ${part.year}`,
+    /** "Thu, Dec 31", as the passenger app writes it. */
+    weekday: `${part.weekday}, ${part.month} ${part.day}`,
+  };
+}
+
 function assertDate(date: string): void {
   if (!isIsoDate(date)) throw new Error(`Invalid date: ${date}`);
 }
