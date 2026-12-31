@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { FIXED_LOOP_CANCEL_REASONS } from "@workspace/db/schema";
 import { cancelRuns, endRun, restoreRuns } from "../lib/ejeep-cancel";
+import { changeEjeepDriver, otherEjeepDrivers } from "../lib/ejeep-driver";
 import { FixedLoopError } from "../lib/fixed-loop";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { noStore } from "./etrike";
@@ -28,6 +29,16 @@ function bodyOf<T extends z.ZodTypeAny>(schema: T, body: unknown): z.output<T> {
   if (!parsed.success) throw new FixedLoopError(400, parsed.error.issues[0]?.message ?? "Invalid request.");
   return parsed.data;
 }
+
+router.get("/admin/fixed-loop/drivers", ...admin, safe(async (_req, res) => {
+  res.json({ items: await otherEjeepDrivers() });
+}));
+
+const DriverId = z.string(says("Choose a driver.")).uuid("Choose a driver.");
+const DriverBody = z.object({ driverId: DriverId, expectedDriverId: DriverId });
+router.put("/admin/fixed-loop/driver", ...admin, safe(async (req, res) => {
+  res.json(await changeEjeepDriver(req.user.id, bodyOf(DriverBody, req.body)));
+}));
 
 const CancelBody = z.object({ runIds: RunIds, reason: Reason });
 router.post("/admin/fixed-loop/cancel", ...admin, safe(async (req, res) => {

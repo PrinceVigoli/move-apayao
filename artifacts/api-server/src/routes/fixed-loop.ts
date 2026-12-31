@@ -8,7 +8,7 @@ import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { z } from "zod";
 import { cancelInApp, completeInApp, finishInApp } from "../lib/ejeep-cancel";
-import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, tooOldFor, type RoadLines } from "../lib/fixed-loop";
+import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, namesClosed, operatorOf, published, releaseReservation, requireNamesOpen, requireOperator, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
 import { arriveAtNextStop, checkIn } from "../lib/fixed-loop-boarding";
 import { HopBody, recordHop, runLoad } from "../lib/fixed-loop-hops";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
@@ -110,8 +110,7 @@ router.get("/fixed-loop/reservations/:id", requireAuth, safe(async (req, res) =>
   if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
   const run = await getRun(reservation.runId);
   if (reservation.passengerId !== req.user.id) {
-    await requireOperator(req.user, run);
-    requireRecentRun(req.user, run);
+    requireNamesOpen(req.user, run, await requireOperator(req.user, run));
   }
   const allocations = await db.select().from(places).where(eq(places.reservationId, reservation.id));
   res.json({ reservation: ticketResponse(reservation, run, await roadLinesOf(run.serviceId), allocations) });
@@ -182,7 +181,10 @@ router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admi
   // yesterday's runs to see one still on the road after Manila midnight.
   if (date >= manilaDate()) await ensureRuns(row.service, date);
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
-  res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: departures.map(run => runResponse(run, row.service)) });
+  // A trip that another driver had is not in the list: its names stay closed.
+  const { driverSince } = await operatorOf(db, row.service.vehicleId);
+  const mine = departures.filter(run => namesClosed(req.user, run, driverSince) !== "NOT_YOUR_TRIP");
+  res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: mine.map(run => runResponse(run, row.service)) });
 }));
 
 // Read-only history for the admin dashboard: any Manila service date, no run creation.
@@ -241,8 +243,7 @@ router.post("/admin/fixed-loop/service/road-line/confirm", requireAuth, requireR
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const found = await getRun(idParam(req.params.id));
   const { id, serviceId } = found;
-  await requireOperator(req.user, found);
-  requireRecentRun(req.user, found);
+  requireNamesOpen(req.user, found, await requireOperator(req.user, found));
   res.setHeader("Cache-Control", "no-store");
   const roads = await roadLinesOf(serviceId);
   const driverView = req.query.view === "driver";
@@ -283,7 +284,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   const [original] = await db.select().from(reservations).where(eq(reservations.id, idParam(req.params.id)));
   if (!original) throw new FixedLoopError(404, "Reservation not found.");
   const run = await getRun(original.runId);
-  await requireOperator(req.user, run);
+  const driverSince = await requireOperator(req.user, run);
   const roads = await roadLinesOf(run.serviceId);
   const result = await db.transaction(async tx => {
     const current = await lockRun(tx, run.id);
@@ -296,7 +297,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   const { ticket } = result;
   // A late tap for an old trip still gets its yes, without the points on the map.
   const noPoint = { lat: null, lon: null };
-  const old = tooOldFor(req.user, run) && { pickup: { ...ticket.pickup, ...noPoint }, dropoff: { ...ticket.dropoff, ...noPoint } };
+  const old = namesClosed(req.user, run, driverSince) !== null && { pickup: { ...ticket.pickup, ...noPoint }, dropoff: { ...ticket.dropoff, ...noPoint } };
   res.json({ reservation: { ...ticket, ...old } });
 }));
 

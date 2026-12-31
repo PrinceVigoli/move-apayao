@@ -232,21 +232,35 @@ export async function getRun(id: number, reader: Reader = db) {
   return run;
 }
 
-export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">, reader: Reader = db) {
-  if (user.role === "admin" || user.role === "superadmin") return;
-  const [assignment] = await reader.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
+/** Answers since when this driver has the e-jeep; null: from the start, or an admin asks. */
+export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">, reader: Reader = db): Promise<Date | null> {
+  if (user.role === "admin" || user.role === "superadmin") return null;
+  const [assignment] = await reader.select({ driverId: loopVehiclesTable.driverId, driverSince: loopVehiclesTable.driverSince, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
   if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This trip is assigned to another operator.");
+  return assignment.driverSince;
 }
 
-/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that is still under way stays readable, so it can still be ended. */
-export const tooOldFor = (user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) =>
-  user.role === "driver" && !isRunActive(run) && run.serviceDate < addDays(manilaDate(), -1);
+/**
+ * Names and pickup points are for whoever drives the trip, not for whoever
+ * drives the e-jeep now: on the day of the trip and the day after. A trip that
+ * nobody drove is for its driver at that time. One that is still under way
+ * stays readable, so it can still be ended. Null: readable.
+ */
+export function namesClosed(user: { id: string; role: string }, run: Pick<FixedRun, "status" | "serviceDate" | "driverId" | "endedAt">, driverSince: Date | null): "NOT_YOUR_TRIP" | "RUN_TOO_OLD" | null {
+  if (user.role !== "driver" || isRunActive(run)) return null;
+  const today = manilaDate();
+  // Not started: people are still coming, or it is over without having been driven.
+  if (run.status === "scheduled") return run.serviceDate >= today ? null : "RUN_TOO_OLD";
+  const mine = run.driverId ? run.driverId === user.id : driverSince === null || (run.endedAt !== null && run.endedAt >= driverSince);
+  if (!mine) return "NOT_YOUR_TRIP";
+  return run.serviceDate < addDays(today, -1) ? "RUN_TOO_OLD" : null;
+}
 
-export function requireRecentRun(user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) {
-  if (tooOldFor(user, run)) {
-    throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", "RUN_TOO_OLD");
-  }
+export function requireNamesOpen(user: { id: string; role: string }, run: Pick<FixedRun, "status" | "serviceDate" | "driverId" | "endedAt">, driverSince: Date | null) {
+  const closed = namesClosed(user, run, driverSince);
+  if (closed === "NOT_YOUR_TRIP") throw new FixedLoopError(403, "Another driver had this trip. Only they can see its passengers.", closed);
+  if (closed) throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", closed);
 }
 
 /** The run's service, and why it takes no new riders (null when it does). */
