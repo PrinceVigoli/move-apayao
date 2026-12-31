@@ -11985,11 +11985,12 @@ components:
       type: object
       description: Somebody who lost the ride and has no phone that gets our messages.
       properties:
+        runId: { type: integer, description: "The trip they had booked." }
         name: { type: string, nullable: true }
         phone: { type: string, nullable: true }
         people: { type: integer, description: "For how many people they booked." }
         stop: { type: string, description: "Where they wanted to get on." }
-      required: [name, phone, people, stop]
+      required: [runId, name, phone, people, stop]
 
     EjeepDriverToCall:
       type: object
@@ -12041,7 +12042,7 @@ components:
         waiting: { type: integer, description: "People with an open booking who are not on board." }
         carried: { type: integer, description: "People who are or were on board." }
         lost: { type: integer, description: "People who lost their ride because the trip was cancelled or could not go on." }
-        free: { type: integer, nullable: true, description: "Places free on the whole way; null when the trip is over." }
+        free: { type: integer, nullable: true, description: "Places free on the whole way; null when the trip has left or is over." }
         cancelReason:
           allOf:
             - $ref: "#/components/schemas/EjeepCancelReason"

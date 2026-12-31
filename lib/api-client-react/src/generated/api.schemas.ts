@@ -3174,6 +3174,8 @@ export const EjeepCancelReason = {
  * Somebody who lost the ride and has no phone that gets our messages.
  */
 export interface EjeepPersonToCall {
+  /** The trip they had booked. */
+  runId: number;
   name: string | null;
   phone: string | null;
   /** For how many people they booked. */
@@ -3280,7 +3282,7 @@ export interface EjeepDayRun {
   carried: number;
   /** People who lost their ride because the trip was cancelled or could not go on. */
   lost: number;
-  /** Places free on the whole way; null when the trip is over. */
+  /** Places free on the whole way; null when the trip has left or is over. */
   free: number | null;
   cancelReason: EjeepCancelReason | null;
   cancelledBy: EjeepDayRunCancelledBy;
