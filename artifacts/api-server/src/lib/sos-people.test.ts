@@ -35,11 +35,13 @@ test("a ride from the road", () => {
   assert.deepEqual(sosPeople(walkUp("cancelled")), { count: 2, state: "ended" });
 });
 
-test("the e-jeep: as many as the driver has marked, also nobody; after the trip the count says nothing", () => {
+test("the e-jeep: as many as the driver has marked, also nobody, and the count stays when the trip is over", () => {
   const run = (status: string, boarded: number): Ride => ({ ...NOTHING, run: { status, boarded } });
   assert.deepEqual(sosPeople(run("on_route", 7)), { count: 7, state: "on_board" });
   assert.deepEqual(sosPeople(run("boarding", 0)), { count: 0, state: "on_board" });
-  for (const status of ["completed", "cancelled", "scheduled"]) assert.equal(sosPeople(run(status, 7)), null, status);
+  for (const status of ["completed", "cancelled"]) assert.deepEqual(sosPeople(run(status, 7)), { count: 7, state: "ended" }, status);
+  // Cancelled while people were getting on, and brought back: they get on again.
+  assert.equal(sosPeople(run("scheduled", 7)), null);
 });
 
 test("the ride from the app counts first, then the one from the road, then the e-jeep; without any it is not known", () => {
