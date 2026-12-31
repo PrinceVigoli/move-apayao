@@ -12047,6 +12047,7 @@ components:
             - $ref: "#/components/schemas/EjeepCancelReason"
           nullable: true
         cancelledBy: { type: string, nullable: true, enum: [driver, office, switch] }
+        left: { type: boolean, description: "It can still run: people are getting on, or it is planned and at most an hour over its time." }
         canCancel: { type: boolean }
         canEnd: { type: boolean }
         comeBack:
@@ -12061,7 +12062,7 @@ components:
             $ref: "#/components/schemas/EjeepPersonToCall"
         distanceKm: { type: number, nullable: true }
         distanceSource: { type: string, nullable: true, enum: [gps, gps_partial, no_gps, osrm_match, osrm_partial] }
-      required: [id, serviceDate, direction, departureAt, arrivalAt, state, startedAt, endedAt, booked, onBoard, waiting, carried, lost, free, cancelReason, cancelledBy, canCancel, canEnd, comeBack, toCall, distanceKm, distanceSource]
+      required: [id, serviceDate, direction, departureAt, arrivalAt, state, startedAt, endedAt, booked, onBoard, waiting, carried, lost, free, cancelReason, cancelledBy, left, canCancel, canEnd, comeBack, toCall, distanceKm, distanceSource]
 
     EjeepProblem:
       type: object

@@ -3284,6 +3284,8 @@ export interface EjeepDayRun {
   free: number | null;
   cancelReason: EjeepCancelReason | null;
   cancelledBy: EjeepDayRunCancelledBy;
+  /** It can still run: people are getting on, or it is planned and at most an hour over its time. */
+  left: boolean;
   canCancel: boolean;
   canEnd: boolean;
   /** What bringing the trip back would do now; null when it can't come back. */
