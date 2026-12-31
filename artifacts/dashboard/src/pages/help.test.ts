@@ -8,17 +8,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { getGetWellnessSettingQueryKey, getListActiveSosQueryKey } from "@workspace/api-client-react"
 import { Router } from "wouter"
 import { canOpenPath, navPathsFor } from "@/lib/admin-access"
-import { helpGroups } from "@/lib/help"
+import { ejeepAnswers, helpGroups } from "@/lib/help"
 import { menuWordFor } from "@/lib/nav"
-import { SOS_MUTE_KEY } from "@/lib/sos"
+import { SOS_SILENT_KEY } from "@/lib/sos"
 import { SOS_NOW, anSos } from "../test-support/sos"
 
 const OFFICE = { id: "a1", email: "office@example.ph", role: "admin", municipality: null, canViewWellness: false }
 const TOWN = { ...OFFICE, id: "m1", role: "municipal_admin", municipality: "Luna" }
 
-/** Something as this account sees it, on a computer where the SOS sound is switched off. */
-async function markup(t: TestContext, user: typeof OFFICE | typeof TOWN, node: ReactNode, client = new QueryClient()) {
-  const localStorage = { getItem: (key: string) => (key === SOS_MUTE_KEY ? "1" : JSON.stringify(user)) }
+/** Something as this account sees it, on a computer where somebody made the SOS with these numbers silent. */
+async function markup(t: TestContext, user: typeof OFFICE | typeof TOWN, node: ReactNode, client = new QueryClient(), silent = "") {
+  const localStorage = { getItem: (key: string) => (key === SOS_SILENT_KEY ? silent : JSON.stringify(user)) }
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
   t.after(() => original && Object.defineProperty(globalThis, "localStorage", original))
   Object.defineProperty(globalThis, "localStorage", { value: localStorage, configurable: true })
@@ -60,12 +60,15 @@ test("the page of the drawing: first what to do when an SOS comes, then every pa
   assert.deepEqual(headings, [
     "h1 Help",
     "h2 When an SOS comes",
+    "h2 When something happens with the e-jeep",
     "h2 What each page is for",
     "h3 Every day",
     "h3 The service",
     "h3 Numbers",
     "h3 More",
   ])
+  assert.match(text, /\|When something happens with the e-jeep\|All of this is on the page \|E-jeep\|\.\|One trip can't run\|Press "Cancel" /)
+  for (const { when, answer } of ejeepAnswers(["/loops"])) assert.ok(text.includes(`|${when}|${answer}|`), when)
   assert.deepEqual(
     steps.map((step) => step.slice(0, 7)),
     ["|1|Pres", "|2|Pres", "|3|Call", "|4|No a", "|5|When"],
@@ -106,7 +109,7 @@ test("a town: only pages that it may open, in its own words, and the provincial 
     steps[4],
     "|5|When the driver is safe or help has come, tell the provincial office. Only that office can close the SOS.|",
   )
-  assert.doesNotMatch(text, /Close the SOS|how it ended/)
+  assert.doesNotMatch(text, /Close the SOS|how it ended|e-jeep/, "nor a word about a page that a town does not have")
 })
 
 test("every button that Help names is where Help says it is, with exactly this word", async (t) => {
@@ -116,17 +119,20 @@ test("every button that Help names is where Help says it is, with exactly this w
   const { SosAlarmTest } = await import("../components/sos-alarm-test")
   const { AlertDialog } = await import("../components/ui/alert-dialog")
   /** What stands on the buttons and links, for the eye. */
-  const buttonsOf = async (node: ReactNode, client?: QueryClient) => {
-    const seen = (await markup(t, OFFICE, node, client)).replace(
+  const buttonsOf = async (node: ReactNode, client?: QueryClient, silent?: string) => {
+    const seen = (await markup(t, OFFICE, node, client, silent)).replace(
       /<(span|svg)\b[^>]*(?:aria-hidden="true"|class="sr-only")[^>]*>.*?<\/\1>/g,
       "",
     )
     return [...seen.matchAll(/<(a|button)\b[^>]*>(.*?)<\/\1>/g)].map(([, , inside]) => inside!.replace(/<[^>]*>/g, ""))
   }
   const nothing = () => {}
-  const waiting = new QueryClient()
-  waiting.setQueryData(getListActiveSosQueryKey(), { items: [anSos()], serverTime: new Date().toISOString() })
-  const redLine = await buttonsOf(createElement(SosBanner), waiting)
+  const redLineWhen = (silent: string) => {
+    const waiting = new QueryClient()
+    waiting.setQueryData(getListActiveSosQueryKey(), { items: [anSos()], serverTime: new Date().toISOString() })
+    return buttonsOf(createElement(SosBanner), waiting, silent)
+  }
+  const redLine = [...(await redLineWhen("")), ...(await redLineWhen(String(anSos().id)))]
   const sosPage = await buttonsOf(
     createElement(SosSteps, {
       sos: anSos(),
@@ -172,12 +178,14 @@ test("every button that Help names is where Help says it is, with exactly this w
     [/press "([^"]+)" and choose how it ended/, "on the page of the SOS", sosPage],
     [/To hear the alarm, open SOS in the menu and press "([^"]+)"/, "on the SOS page", alarmCard],
     [/Click on the page, or press "([^"]+)"/, "in the red line", redLine],
+    [/"([^"]+)" is only for the SOS that is there now: the next one rings again\./, "in the red line", redLine],
   ] as const) {
     const word = sentence.exec(text)?.[1]
     assert.ok(word && buttons.includes(word), `"${word}" is not ${place}: ${buttons.join(", ")}`)
     checked.add(word)
   }
-  const named = [...text.matchAll(/"([^"]+)"/g)].map(([, word]) => word!)
+  // The words about the e-jeep: lib/help.test.ts looks for them.
+  const named = [...text.replace(/\|When something happens with the e-jeep\|.*(?=\|What each page is for\|)/, "").matchAll(/"([^"]+)"/g)].map(([, word]) => word!)
   assert.deepEqual(
     [...new Set(named)].sort(),
     [...checked].sort(),

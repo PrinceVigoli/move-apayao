@@ -61,7 +61,7 @@ test("a window that waits for an answer covers the red SOS bar: no change that i
       }
     }
   }
-  assert.equal(found.length, 17, found.join())
+  assert.equal(found.length, 22, found.join())
 })
 
 test("a list is from before the lost answer until it was read again, whatever the clock of the computer does meanwhile", () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { ejeepTestSkip, withEjeep } from "./ejeep-test-kit";
+import { ejeepTestSkip, withEjeep, type Ejeep } from "./ejeep-test-kit";
 import { ALL_STOPS } from "./fixtures/saved-loop";
 
 /**
@@ -143,4 +143,88 @@ test("e-jeep receipt and rating question: where the passenger really got on and 
       ]);
     });
   }
+});
+
+/** The buttons of the driver and of the office. */
+async function buttons(t: Ejeep) {
+  const admin = await t.createUser("admin");
+  const press = async (user: typeof admin, path: string, body: object) => {
+    const { status, json } = await t.call("POST", path, user, body);
+    assert.ok([200, 201].includes(status), JSON.stringify(json));
+  };
+  return {
+    /** A passenger who has booked to Luna NHS and gets on at the first stop. */
+    getOn: async (run: number) => {
+      const user = await t.passenger();
+      const booked = await t.book(user, run, { dropoff: { kind: "stop", index: 2 } });
+      assert.equal(booked.status, 201, JSON.stringify(booked.json));
+      const { id } = booked.json.reservation;
+      await press(t.driver, `/fixed-loop/reservations/${id}/check-in`, { action: "board" });
+      return { user, id };
+    },
+    getOff: (run: number, reservationId: number) => press(t.driver, `/fixed-loop/runs/${run}/hops`, { tapId: randomUUID(), kind: "off", reservationId }),
+    start: (run: number) => press(t.driver, `/fixed-loop/runs/${run}/control`, { action: "start" }),
+    finish: (run: number) => press(t.driver, `/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true }),
+    cannotGoOn: (run: number) => press(admin, `/admin/fixed-loop/runs/${run}/end`, { how: "cannot_go_on", reason: "broken" }),
+    cancel: (run: number) => press(admin, "/admin/fixed-loop/cancel", { runIds: [run], reason: "weather" }),
+  };
+}
+
+test("no rating question when an e-jeep trip ends on the way: never about that trip, and for two hours about no other ride", { skip: ejeepTestSkip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { getOn, start, cannotGoOn } = await buttons(t);
+    const run = await t.trip({ status: "boarding", departsInMin: -1 });
+    const { user } = await getOn(run);
+    const asked = async () => (await t.call("GET", "/passenger/pending-rating", user)).json.item;
+    const endedAgo = (minutes: number) => t.db.execute(t.sql`update fixed_loop_runs set ended_at = ${new Date(Date.now() - minutes * 60_000).toISOString()} where id = ${run}`);
+    // The trike that brought this passenger to the stop is not rated yet.
+    const [trike] = await t.rows<{ id: number }>(t.sql`
+      insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, passenger_count, status, vehicle_class, completed_at)
+      values (${user.id}, ${(await t.newDriver("ctrike")).id}, 18.3012, 121.3712, 18.2456, 121.4123, 1, 'completed', 'ctrike', now()) returning id`);
+    try {
+      await start(run);
+      await cannotGoOn(run);
+      assert.equal(await asked(), null, "at once");
+      await endedAgo(119);
+      assert.equal(await asked(), null, "119 minutes later");
+      await endedAgo(121);
+      const { kind, id } = await asked();
+      assert.deepEqual([kind, id], ["trip", trike!.id]);
+    } finally {
+      await t.db.execute(t.sql`delete from trips where id = ${trike!.id}`);
+    }
+    assert.equal(await asked(), null, "the e-jeep trip itself");
+  });
+});
+
+test("the receipt of an e-jeep trip that ended on the way says so only to who was still on board", { skip: ejeepTestSkip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { loadReservationReceipt } = await import("./receipt-db");
+    const { getOn, getOff, start, finish, cannotGoOn, cancel } = await buttons(t);
+    const stops = async ({ user, id }: Awaited<ReturnType<typeof getOn>>) => {
+      const receipt = await loadReservationReceipt(id, user.id);
+      assert.ok(receipt.ok);
+      return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop];
+    };
+    const run = await t.trip({ status: "boarding", departsInMin: -1 });
+    const [anna, ben] = [await getOn(run), await getOn(run)];
+    await start(run);
+    await getOff(run, anna.id);
+    await cannotGoOn(run);
+    assert.deepEqual(await stops(anna), ["Pudtol Public Market", "Luna NHS"]);
+    assert.deepEqual(await stops(ben), ["Pudtol Public Market", "Trip ended on the way"]);
+
+    // This one never left, and Clara had got off again before the office cancelled it.
+    const next = await t.trip({ status: "boarding", departsInMin: 5 });
+    const clara = await getOn(next);
+    await getOff(next, clara.id);
+    await cancel(next);
+    assert.deepEqual(await stops(clara), ["Pudtol Public Market", "Luna NHS"]);
+
+    const arrived = await t.trip({ status: "boarding", departsInMin: -1 });
+    const dan = await getOn(arrived);
+    await start(arrived);
+    await finish(arrived);
+    assert.deepEqual(await stops(dan), ["Pudtol Public Market", "Luna NHS"]);
+  });
 });

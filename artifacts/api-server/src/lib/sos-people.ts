@@ -8,7 +8,7 @@ export function sosPeople({ trip, walkUp, run }: {
   /** `sameDriver`: a driver can give a ride back, and then its people are with somebody else. */
   trip: { status: string; passengerCount: number; startedAt: Date | null; sameDriver: boolean } | null;
   walkUp: { status: string; passengerCount: number } | null;
-  /** `boarded`: as many as the driver has marked. */
+  /** `boarded`: as many as the driver has marked; of a trip that is over, everybody who was on board while the SOS was open. */
   run: { status: string; boarded: number } | null;
 }): { count: number; state: "not_picked_up" | "on_board" | "ended" } | null {
   if (trip) {
@@ -20,6 +20,7 @@ export function sosPeople({ trip, walkUp, run }: {
     return null;
   }
   if (walkUp) return { count: walkUp.passengerCount, state: walkUp.status === "in_progress" ? "on_board" : "ended" };
-  if (run && (RUN_ACTIVE as readonly string[]).includes(run.status)) return { count: run.boarded, state: "on_board" };
-  return null;
+  // "scheduled": cancelled while people were getting on, and brought back.
+  if (!run || run.status === "scheduled") return null;
+  return { count: run.boarded, state: (RUN_ACTIVE as readonly string[]).includes(run.status) ? "on_board" : "ended" };
 }

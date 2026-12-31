@@ -255,6 +255,7 @@ const DRIVER_LIST = {
 }
 const FEEDBACK_KIND = { bug: "App bug", suggestion: "Suggestion", other: "Other feedback" }
 const PASSWORD_VIA = { link: "With the link of an email", signed_in: "While signed in" }
+const RUN_ENDED = { arrived: "Arrived", cannot_go_on: "Could not go on" }
 
 type Action = [group: AuditGroup, title: string, detail?: (f: Facts) => Words]
 
@@ -318,6 +319,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   "loop.driver_unassigned": ["drivers", "Driver removed from a loop"],
   "etrike.driver_assigned": ["drivers", "Driver assigned to an e-trike route"],
   "etrike.driver_unassigned": ["drivers", "Driver removed from an e-trike route"],
+  "fixed_loop.driver_changed": ["drivers", "New driver of the e-jeep"],
   "iot.vehicle.assigned": ["drivers", "Vehicle assigned to a driver"],
   "wellness.consented": ["drivers", "Driver agreed to wellness monitoring"],
   "wellness.withdrawn": ["drivers", "Driver ended wellness monitoring", (f) => {
@@ -358,6 +360,21 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   }],
   "fixed_loop.completed": ["rides", "E-jeep trip ended", run],
   "fixed_loop.run_cancelled": ["rides", "E-jeep trip cancelled", run],
+  "fixed_loop.runs_cancelled": ["rides", "E-jeep trips cancelled by the office", (f) =>
+    sentences(runs(f), reason(f.reason), hadBooked(f))],
+  "fixed_loop.runs_restored": ["rides", "E-jeep trips brought back", (f) => sentences(runs(f), placesBack(f))],
+  // Also when the driver ends a trip on the way, in the app.
+  "fixed_loop.run_ended": ["rides", "E-jeep trip ended", (f) =>
+    sentences(
+      about(run(f), spelled(f.how, RUN_ENDED)),
+      reason(f.reason),
+      !!number(f.people) && `${persons(f.people)} lost the ride`,
+    )],
+  // Here and not under the settings: no other line tells that these trips were cancelled.
+  "fixed_loop.switched_off": ["rides", "E-jeep switched off", (f) =>
+    sentences(reason(f.reason), trips(f) && `${trips(f)} cancelled`, hadBooked(f))],
+  "fixed_loop.switched_on": ["rides", "E-jeep switched on", (f) =>
+    sentences(trips(f) && `${trips(f)} brought back`, placesBack(f))],
   "receipt.generated": ["rides", "Receipt made", (f) => join([text(f.number) && "Receipt", text(f.number)], " ")],
   "receipt.emailed": ["rides", "Receipt sent by email", (f) => join([text(f.number) && "Receipt", text(f.number)], " ")],
 
@@ -456,6 +473,31 @@ const ACTIONS: Readonly<Record<string, Action>> = {
 
 function people(f: Facts): Words {
   return join([!!number(f.seated) && `${f.seated} seated`, !!number(f.standing) && `${f.standing} standing`], ", ")
+}
+
+const persons = (value: unknown) => counted(value, "person", "people")
+const trips = (f: Facts) => counted(list(f.runIds).length || null, "trip")
+
+/** Each one with its number: who looks for a trip in this list finds the line. */
+function runs(f: Facts): Words {
+  const ids = list(f.runIds).flatMap((id) => number(id) ?? [])
+  if (ids.length === 0) return null
+  const [what, numbers] = ids.length === 1
+    ? [`E-jeep trip #${ids[0]}`, null]
+    : [`${ids.length} e-jeep trips`, ids.map((id) => `#${id}`).join(", ")]
+  return about(join([what, dayOf(f.date)], " of "), numbers)
+}
+
+const hadBooked = (f: Facts): Words =>
+  number(f.people) === 0 ? "Nobody had booked" : persons(f.people) && `${persons(f.people)} had booked`
+
+function placesBack(f: Facts): Words {
+  const [all, kept] = [number(f.people), number(f.keptPlaces)]
+  if (all === null || kept === null) return null
+  return sentences(
+    kept > 0 && `${persons(kept)} got ${kept === 1 ? "the place" : "their places"} back`,
+    all > kept && `${persons(all - kept)} must book again`,
+  )
 }
 
 function account(f: Facts): Words {

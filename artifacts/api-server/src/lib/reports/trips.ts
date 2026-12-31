@@ -167,14 +167,18 @@ export interface ReservationSource {
   runStatus: string;
   rating: number | null;
   cancelReasonCode: string | null;
+  /** When the run took the ride away: cancelled, or ended on the way. Kept when the run was brought back. */
+  runCancelledAt: Date | null;
+  runCancelledBy: string | null;
 }
 
 export const WALK_IN_REF = "Walk-in";
 
 export function reservationRow(r: ReservationSource): TripReportRow {
   const cancelled = r.status === "cancelled";
-  // A run cancellation releases every reservation on it with no reason code.
-  const byOperator = cancelled && r.cancelReasonCode == null && r.runStatus === "cancelled";
+  // An older server cancelled a run without saying who, and released every reservation on it with no reason code and no time.
+  const byOlderServer = r.cancelReasonCode == null && r.runStatus === "cancelled" && r.runCancelledBy == null;
+  const byOperator = cancelled && (r.runCancelledAt != null || byOlderServer);
   return {
     id: r.id,
     at: r.departureAt,
@@ -635,6 +639,8 @@ function reservationQuery(trx: Transaction, range: ManilaRange, scope: AdminScop
       runStatus: run.status,
       rating: fixedLoopReservationRatingsTable.rating,
       cancelReasonCode: R.cancelReasonCode,
+      runCancelledAt: R.runCancelledAt,
+      runCancelledBy: run.cancelledBy,
     })
     .from(R)
     .innerJoin(run, eq(run.id, R.runId))

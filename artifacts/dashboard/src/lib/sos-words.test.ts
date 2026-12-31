@@ -165,6 +165,14 @@ test("the other rides, and never an empty vehicle when the system only does not 
   assert.equal(rideWords(anSos(none)), "No ride in the system. Somebody can still be on board.")
 })
 
+test("an e-jeep trip that is over still says how many people were in it", () => {
+  const run = { id: 12, unitLabel: null, status: "completed" }
+  const ended = (count: number) => rideWords(anSos({ trip: null, orderedBy: null, service: "ejeep", run, people: { count, state: "ended" } }))
+  assert.equal(ended(14), "E-jeep trip #12 with 14 people. The trip has ended.")
+  assert.equal(ended(1), "E-jeep trip #12 with 1 person. The trip has ended.")
+  assert.equal(ended(0), "E-jeep trip #12. The driver had marked nobody as on board. The trip has ended.")
+})
+
 test("a ride whose people the system does not know says so", () => {
   // The trip has another driver by now, or an older server does not count them.
   assert.equal(rideWords(anSos({ people: null })), "Trip #410. The system does not know who is on board.")

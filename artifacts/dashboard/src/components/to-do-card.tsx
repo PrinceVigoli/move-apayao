@@ -14,6 +14,7 @@ import {
   TriangleAlert,
   UserCheck,
   UserX,
+  Waypoints,
 } from "lucide-react"
 import { longDay, timeWords } from "@/lib/dates"
 import { loadState } from "@/lib/load-state"
@@ -58,6 +59,7 @@ const SIGNS: Readonly<Record<WaitKind, ElementType>> = {
   reports: TriangleAlert,
   sosTaken: Siren,
   rides: Clock,
+  ejeep: Waypoints,
   applications: UserCheck,
   emergencyPhones: PhoneMissed,
   trackers: Radio,

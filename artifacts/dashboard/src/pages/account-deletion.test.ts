@@ -8,6 +8,7 @@ import { memoryLocation } from "wouter/memory-location"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { EmptyState, ErrorState, LoadingState } from "../components/query-state"
 import { useToast } from "../hooks/use-toast"
+import { menuWordFor } from "../lib/nav"
 import { WAITS_POLL_MS, WAITS_QUERY } from "../lib/waits-query"
 
 const NO_ANSWER = "The server did not answer. Check your connection and try again."
@@ -97,6 +98,7 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     /** The legal reason that is typed at the moment. */
     reason: () => all().find((el) => String(el.props.id).endsWith("-reason"))!.props.value,
     text: () => textOf(page.tree()),
+    links: () => all().filter((el) => el.props.href !== undefined).map((el) => [textOf(el), el.props.href]),
     /** The line below the list. */
     below: () => textOf(all().find((el) => el.props.footer !== undefined)!.props.footer as ReactNode),
     /** A press at this place of the list. Was it held back as the second half of a double click? */
@@ -153,6 +155,15 @@ test("a legal reason that is too short is said on the page, before anything is s
   assert.equal(page.message(), "Personal data deleted: The request of Rosa Cruz stands under “Completed” now, without the name.")
   await page.look("completed")
   assert.deepEqual(page.names(), ["Deleted account"])
+})
+
+test("the driver of the e-jeep: the page leads to where it gets another driver, or is switched off", async (t) => {
+  const page = await openPage(t)
+  await page.press("Review permanent deletion", "Joel Malana")
+  const words =
+    'If the person drives the e-jeep, open the page E-jeep and press "Change driver", or "Switch off" when nobody else can drive it. The account can\'t be deleted before that.'
+  assert.ok(page.text().includes(`wallet. ${words}`), page.text())
+  assert.deepEqual(page.links(), [[menuWordFor("/loops", "admin"), "/loops"]])
 })
 
 test("a problem with one request never stands in the request of somebody else", async (t) => {

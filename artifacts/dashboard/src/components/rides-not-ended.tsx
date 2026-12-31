@@ -38,10 +38,16 @@ function isGoneFromTheApp({ kind, since }: Ride, now: Date): boolean {
   return kind === "ejeep" && day(since) !== day(now) && day(since) !== day(now.getTime() - DAY_MS)
 }
 
+/** A link in a line. On a phone it is big enough for a finger. */
+const LINK =
+  "inline-flex min-h-11 items-center self-start rounded-sm font-semibold text-primary-strong underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 sm:self-auto"
+
 function RideLine({ ride, now }: { ride: Ride; now: Date }) {
   const name = rideName(ride.kind, ride.id)
   const state = rideState(ride, now)
   const driver = ride.driverName?.trim() || "The driver"
+  // An e-jeep trip that nobody has started can't be ended, only cancelled.
+  const onThePage = `You can ${ride.status === "boarding" ? "cancel" : "end"} it on the page E-jeep`
   return (
     <li className="flex gap-3 px-5 py-3 sm:items-center md:px-6">
       <span
@@ -55,9 +61,12 @@ function RideLine({ ride, now }: { ride: Ride; now: Date }) {
           <p className="text-sm font-bold">{name}</p>
           <p className="text-[13px] text-muted-foreground">{state.charAt(0).toUpperCase() + state.slice(1)}</p>
           {isGoneFromTheApp(ride, now) && (
-            <p className="text-[13px] text-muted-foreground">
-              The driver can't see this trip in the app any more. The technical team can close it.
-            </p>
+            <p className="text-[13px] text-muted-foreground">The driver can't see this trip in the app any more.</p>
+          )}
+          {ride.kind === "ejeep" && (
+            <Link href="/loops" aria-label={`${onThePage}: ${name}`} className={cn(LINK, "text-[13px]")}>
+              {`${onThePage}.`}
+            </Link>
           )}
         </div>
         {ride.driverId === null ? (
@@ -66,7 +75,7 @@ function RideLine({ ride, now }: { ride: Ride; now: Date }) {
           <Link
             href={`/drivers/${ride.driverId}`}
             aria-label={`${driver}: ${name}`}
-            className="inline-flex min-h-11 items-center self-start rounded-sm text-sm font-semibold text-primary-strong underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 sm:self-auto"
+            className={cn(LINK, "text-sm")}
           >
             {driver}
           </Link>
@@ -111,7 +120,8 @@ export function RidesNotEnded({ onShowAll }: { onShowAll: () => void }) {
       }
       flush
       footer={
-        rides.length > 0 && (
+        // Not for an e-jeep trip: its line leads to the page where the office can end or cancel it.
+        rides.some(({ kind }) => kind !== "ejeep") && (
           <p className="text-[13px]">
             Press the driver's name to see the phone number. Ask the driver to end the ride in the app. If that does not
             work, or if there is no driver yet, ask the technical team to close it.

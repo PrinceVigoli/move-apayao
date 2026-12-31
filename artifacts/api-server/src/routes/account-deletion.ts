@@ -121,7 +121,7 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
        (select count(*) from etrike_duty_sessions where driver_id=${uid})+
        (select count(*) from fixed_loop_taps where actor_id=${uid}))::int as history`);
     if (checks!.active || checks!.balance) throw new DeletionError(409,"First finish the open rides, bookings and top-ups, and empty the wallet. The request stays open.");
-    if (checks!.assigned) throw new DeletionError(409,"First give this driver's e-jeep service to another driver, or switch it off.");
+    if (checks!.assigned) throw new DeletionError(409,"This person drives the e-jeep. First choose another driver or switch the e-jeep off, on the page E-jeep.");
     const retaining = Number(checks!.history)>0 || !!body.data.retentionReason || !!body.data.retentionUntil;
     const until = body.data.retentionUntil ? new Date(body.data.retentionUntil) : null;
     if (retaining && (!body.data.retentionReason || !until || until.getTime()<=Date.now())) throw new DeletionError(400,"This person has rides or other records. First write the legal reason to keep them and the day until when they are kept; that day must be in the future.");

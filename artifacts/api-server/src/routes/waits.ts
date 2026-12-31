@@ -1,6 +1,8 @@
 import { Router, type IRouter, type RequestHandler } from "express";
 import { APAYAO_MUNICIPALITIES, type EmergencyPhoneKind } from "@workspace/db";
 import { requireAdminScope, type AdminScope, type ScopedRequest } from "../lib/admin-scope";
+import { ejeepWaits } from "../lib/ejeep-day";
+import type { EjeepProblem } from "../lib/ejeep-problems";
 import { STUCK_ACTIVE_WORK_MS } from "../lib/freshness";
 import { countRidesNotEnded } from "../lib/rides-not-ended-db";
 import { gather, missingEmergencyNumbers, townsWithoutOffice } from "../lib/waits";
@@ -23,6 +25,7 @@ export interface WaitsDeps {
   officePhones(): Promise<{ area: string; phone: string }[]>;
   reports(): Promise<FromPeople>;
   rides(): Promise<Waiting & { oldest: { kind: "trip" | "walk_up" | "ejeep"; id: number; status: string } | null }>;
+  ejeep(): Promise<{ problems: EjeepProblem[] }>;
   applications(scope: AdminScope): Promise<Waiting>;
   emergencyPhones(): Promise<{ area: string; kind: EmergencyPhoneKind; phone: string }[]>;
   trackers(): Promise<Waiting>;
@@ -34,6 +37,7 @@ const appDeps: WaitsDeps = {
   officePhones: savedOfficePhones,
   reports: countOpenReports,
   rides: () => countRidesNotEnded(new Date(Date.now() - STUCK_ACTIVE_WORK_MS)),
+  ejeep: ejeepWaits,
   applications: countApplications,
   emergencyPhones: savedEmergencyPhones,
   trackers: countTrackerAlerts,
@@ -53,12 +57,12 @@ export function waitsHandler(deps: WaitsDeps = appDeps): RequestHandler {
     const officePhone = async () => ({ townsWithout: townsWithoutOffice(await deps.officePhones(), towns) });
     const applications = () => deps.applications(scope);
     const emergencyPhones = async () => ({ missing: missingEmergencyNumbers(await deps.emergencyPhones(), towns) });
-    const { reports, rides, trackers, deletions, feedback } = deps;
+    const { reports, rides, ejeep, trackers, deletions, feedback } = deps;
 
     // In the order of the page: when the time runs out, the last ones are missing.
     const answers = await gather(
       scope.kind === "province"
-        ? { officePhone, reports, rides, applications, emergencyPhones, trackers, deletions, feedback }
+        ? { officePhone, reports, rides, ejeep, applications, emergencyPhones, trackers, deletions, feedback }
         : { officePhone, applications, emergencyPhones },
       {
         budgetMs: BUDGET_MS,

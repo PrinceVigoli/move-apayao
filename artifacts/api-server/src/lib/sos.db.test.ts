@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { callerAddress } from "./ejeep-test-kit";
+import { callerAddress, ejeepTestSkip, withEjeep, type Ejeep } from "./ejeep-test-kit";
 
 /**
  * Part 17 driver SOS against a real Postgres with PostGIS and the migrated
@@ -102,8 +102,8 @@ async function setup() {
   /** One booking on an e-jeep run, with a seat number for each of its people. Every seat is held for two stretches. */
   const createBooking = async (runId: number, driverId: string, status: string, seats: number[]) => {
     const { rows: [booking] } = await db.execute<{ id: number }>(sql`
-      insert into fixed_loop_reservations (run_id, booked_by_id, request_id, pickup_index, dropoff_index, source, status)
-      values (${runId}, ${driverId}, ${randomUUID()}, 0, 2, 'walk_in', ${status}) returning id`);
+      insert into fixed_loop_reservations (run_id, booked_by_id, request_id, pickup_index, dropoff_index, source, status, boarded_at)
+      values (${runId}, ${driverId}, ${randomUUID()}, 0, 2, 'walk_in', ${status}, ${status === "boarded" ? sql`now()` : null}) returning id`);
     for (const seat of seats) {
       for (const segment of [0, 1]) {
         await db.execute(sql`
@@ -623,14 +623,14 @@ test("an SOS while a trip is only offered belongs to no trip", { skip }, async (
   }
 });
 
-/** The SOS as this admin reads it: the same in the list, where it stands once, and on its own page. */
+/** The SOS as this admin reads it: the same in the list, where it stands once until it is closed, and on its own page. */
 async function readSos(call: Call, admin: { token: string }, id: number) {
   const { items } = (await call("GET", "/admin/sos/active", admin.token)).json;
   const listed = items.filter((sos: { id: number }) => sos.id === id);
-  assert.equal(listed.length, 1, "once in the list");
   const { sos } = (await call("GET", `/admin/sos/${id}`, admin.token)).json;
+  assert.equal(listed.length, sos.status === "resolved" ? 0 : 1, "once in the list");
   // The age of the position runs on between the two.
-  assert.deepEqual({ ...listed[0], latestLocation: null }, { ...sos, latestLocation: null });
+  for (const item of listed) assert.deepEqual({ ...item, latestLocation: null }, { ...sos, latestLocation: null });
   return sos;
 }
 
@@ -687,12 +687,175 @@ test("the office reads as many people on an e-jeep as the driver's phone shows",
       await t.db.execute(t.sql`update fixed_loop_places set released_at = now() where reservation_id = ${family} and place_number = 2`);
       assert.deepEqual([await people(), await onPhone()], [{ count: 3, state: "on_board" }, 3]);
 
-      await t.db.execute(t.sql`update fixed_loop_runs set status = 'completed', ended_at = now() where id = ${runId}`);
-      assert.equal(await people(), null, "after the trip nobody knows");
+      // The trip is over: the rescue team must still know how many were in it.
+      for (const status of ["completed", "cancelled"]) {
+        await t.db.execute(t.sql`update fixed_loop_runs set status = ${status}, ended_at = now() where id = ${runId}`);
+        assert.deepEqual(await people(), { count: 4, state: "ended" }, `${status}: all who were on board when the SOS came`);
+      }
     });
   } finally {
     await t.cleanup();
   }
+});
+
+type Button = (path: string, body: object) => Promise<any>;
+/** A real e-jeep. `button` is one of its driver's, `office` one of the admin page; `sos` sends an SOS and gives back what the office reads about the people of the trip. */
+async function withRealEjeep(ctx: Parameters<typeof withEjeep>[0], fn: (t: Ejeep, button: Button, sos: () => Promise<() => Promise<unknown>>, office: Button) => Promise<void>) {
+  // An SOS sends emails: never from this file.
+  delete process.env.SMTP_HOST;
+  await withEjeep(ctx, {}, async (t) => {
+    const admin = await t.createUser("admin");
+    const buttonOf = (user: typeof admin): Button => async (path, body) => {
+      const { status, json } = await t.call("POST", path, user, body);
+      assert.ok([200, 201].includes(status), JSON.stringify(json));
+      return json;
+    };
+    const button = buttonOf(t.driver);
+    try {
+      await fn(t, button, async () => {
+        const { id } = (await button("/drivers/me/sos", { sosRequestId: randomUUID() })).sos;
+        // The database says when the SOS came, the server when somebody got on or off: here two computers.
+        await t.db.execute(t.sql`update incident_reports set created_at = ${new Date().toISOString()} where id = ${id}`);
+        return async () => (await readSos((method, path, token, body) => t.call(method, path, { id: "", token }, body), admin, id)).people;
+      }, buttonOf(admin));
+    } finally {
+      const sos = t.sql`(select id from incident_reports where reporter_id = ${t.driver.id})`;
+      await t.db.execute(t.sql`delete from incident_location_updates where incident_id in ${sos}`);
+      await t.db.execute(t.sql`delete from incident_reports where reporter_id = ${t.driver.id}`);
+    }
+  });
+}
+const hop = (button: Button, run: number, kind: "on" | "off") => button(`/fixed-loop/runs/${run}/hops`, { tapId: randomUUID(), kind });
+async function onTheRoad(t: Ejeep, button: Button) {
+  const run = await t.trip({ status: "boarding", departsInMin: -1 });
+  await button(`/fixed-loop/runs/${run}/control`, { action: "start" });
+  return run;
+}
+
+test("a real e-jeep trip that is ended after the SOS: the office reads everybody who was on board while it was open", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const [family, waiting] = await t.passengers(2);
+    const run = await t.trip({ status: "boarding", departsInMin: -1 });
+    const booked = [await t.book(family!, run, { people: 3 }), await t.book(waiting!, run, { pickup: { kind: "stop", index: 2 } })];
+    assert.deepEqual(booked.map(({ status }) => status), [201, 201]);
+    await button(`/fixed-loop/reservations/${booked[0]!.json.reservation.id}/check-in`, { action: "board" });
+    await button(`/fixed-loop/runs/${run}/control`, { action: "start" });
+    for (const kind of ["on", "on", "off"] as const) await hop(button, run, kind);
+    const people = await sos();
+    assert.deepEqual(await people(), { count: 4, state: "on_board" });
+
+    // While the trip goes on, the number is the one of now, as on the driver's phone.
+    for (const kind of ["on", "on", "off"] as const) await hop(button, run, kind);
+    assert.deepEqual(await people(), { count: 5, state: "on_board" });
+
+    // 4 when the SOS came and 2 more: nobody can say whether those got on later or their taps had waited for the signal.
+    await button(`/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true });
+    assert.deepEqual(await people(), { count: 6, state: "ended" });
+  });
+});
+
+test("the SOS comes before the taps that waited for the signal: the office reads those people when the trip is over too", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos, office) => {
+    const run = await onTheRoad(t, button);
+    const people = await sos();
+    assert.deepEqual(await people(), { count: 0, state: "on_board" });
+    for (let person = 1; person <= 5; person++) await hop(button, run, "on");
+    await office(`/admin/fixed-loop/runs/${run}/end`, { how: "cannot_go_on", reason: "broken" });
+    assert.deepEqual(await people(), { count: 5, state: "ended" });
+  });
+});
+
+test("an SOS after the trip was ended on the way: the office still reads how many people are at the e-jeep", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos, office) => {
+    const run = await onTheRoad(t, button);
+    for (const kind of ["on", "on", "on", "off"] as const) await hop(button, run, kind);
+    await office(`/admin/fixed-loop/runs/${run}/end`, { how: "cannot_go_on", reason: "broken" });
+    assert.deepEqual(await (await sos())(), { count: 2, state: "ended" });
+    const closed = () => t.db.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where reporter_id = ${t.driver.id}`);
+
+    // The next trip arrived: everybody has got off.
+    await closed();
+    const next = await onTheRoad(t, button);
+    await hop(button, next, "on");
+    await button(`/fixed-loop/runs/${next}/control`, { action: "finish", confirmAlighted: true });
+    assert.equal(await (await sos())(), null);
+
+    // Two hours after a breakdown the people are at home, and the driver is somewhere else.
+    await closed();
+    await t.db.execute(t.sql`update fixed_loop_runs set ended_at = now() - interval '121 minutes' where id = ${run}`);
+    await t.db.execute(t.sql`update fixed_loop_runs set ended_at = now() - interval '5 hours' where id = ${next}`);
+    assert.equal(await (await sos())(), null);
+  });
+});
+
+test("an SOS after the trip was ended on the way belongs to the driver who drove it", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const run = await onTheRoad(t, button);
+    await hop(button, run, "on");
+    // "Cancel trip" in the app, after somebody rode it.
+    await button(`/fixed-loop/runs/${run}/control`, { action: "cancel", confirmAlighted: true });
+    const other = await t.newDriver();
+    await t.db.execute(t.sql`update fixed_loop_runs set driver_id = ${other.id} where id = ${run}`);
+    assert.equal(await (await sos())(), null, "somebody else drove it");
+    await t.db.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where reporter_id = ${t.driver.id}`);
+    await t.db.execute(t.sql`update fixed_loop_runs set driver_id = ${t.driver.id} where id = ${run}`);
+    assert.deepEqual(await (await sos())(), { count: 1, state: "ended" });
+  });
+});
+
+test("an SOS that was closed does not count who gets on after it", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const run = await onTheRoad(t, button);
+    for (const kind of ["on", "on"] as const) await hop(button, run, kind);
+    const people = await sos();
+    // Pressed by mistake: "I'm safe", with the time of this computer (see `sos`), and the trip goes on.
+    await t.db.execute(t.sql`update incident_reports set status = 'resolved', cancelled_by_reporter = true, resolved_at = ${new Date().toISOString()} where reporter_id = ${t.driver.id}`);
+    for (const kind of ["on", "on", "on", "off"] as const) await hop(button, run, kind);
+    await button(`/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true });
+    assert.deepEqual(await people(), { count: 2, state: "ended" });
+  });
+});
+
+test("an e-jeep trip that was cancelled and brought back after the SOS: its people are marked again and still read", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos, office) => {
+    const run = await t.trip({ status: "boarding", departsInMin: -1 });
+    const { reservation: { id } } = (await t.book(await t.passenger(), run, { people: 3 })).json;
+    const getOn = () => button(`/fixed-loop/reservations/${id}/check-in`, { action: "board" });
+    await getOn();
+    const people = await sos();
+    await office("/admin/fixed-loop/cancel", { runIds: [run], reason: "broken" });
+    assert.deepEqual(await people(), { count: 3, state: "ended" });
+    await office("/admin/fixed-loop/restore", { runIds: [run] });
+    assert.equal(await people(), null);
+    await button(`/fixed-loop/runs/${run}/control`, { action: "boarding" });
+    await getOn();
+    await button(`/fixed-loop/runs/${run}/control`, { action: "start" });
+    await button(`/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true });
+    assert.deepEqual(await people(), { count: 3, state: "ended" });
+  });
+});
+
+test("an e-jeep trip from before the time of getting on was saved: its people are still read", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const run = await onTheRoad(t, button);
+    const { reservation: { id } } = (await t.book(await t.passenger(), run, { people: 4, pickup: { kind: "stop", index: 1 } })).json;
+    await t.db.execute(t.sql`update fixed_loop_reservations set status = 'boarded' where id = ${id}`);
+    const people = await sos();
+    await button(`/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true });
+    assert.deepEqual(await people(), { count: 4, state: "ended" });
+  });
+});
+
+test("an e-jeep trip that is ended only hours later is over before its SOS: its people are read all the same", { skip: ejeepTestSkip }, async (ctx) => {
+  await withRealEjeep(ctx, async (t, button, sos) => {
+    const run = await t.trip({ status: "on_route", departsInMin: -180 });
+    await t.db.execute(t.sql`update fixed_loop_runs set started_at = departure_at where id = ${run}`);
+    for (const kind of ["on", "on", "on", "off"] as const) await hop(button, run, kind);
+    const people = await sos();
+    // It gets the end that it should have had, or its last tap (closeRun in fixed-loop-boarding.ts), and so do the places of who is on board.
+    await button(`/fixed-loop/runs/${run}/control`, { action: "finish", confirmAlighted: true });
+    assert.deepEqual(await people(), { count: 2, state: "ended" });
+  });
 });
 
 test("who ordered the trip is for the province, and only as long as this driver has the trip", { skip }, async () => {

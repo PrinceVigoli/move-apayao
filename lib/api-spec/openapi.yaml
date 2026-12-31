@@ -5236,7 +5236,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
+          description: Access denied, or for a driver a trip that is over and was before yesterday (RUN_TOO_OLD) or that another driver had (NOT_YOUR_TRIP)
         '409':
           description: Availability or run state changed
   /fixed-loop/reservations/{id}/receipt:
@@ -5389,6 +5389,311 @@ paths:
           description: Sign-in required
         '403':
           description: Access denied
+  /admin/fixed-loop/day:
+    get:
+      operationId: getEjeepDay
+      tags: [fixed-loop]
+      summary: One day of the e-jeep for the office, and what is wrong with it now (admin only)
+      description: >-
+        Without `date` it is today, by the server's clock. The 16 departures of
+        today and the six days after it are made first, while the e-jeep is
+        switched on. A past day is only read. `driver`, `place`, `coming`,
+        `problems` and `open` are always about now. Sent with Cache-Control
+        no-store: it holds the driver's phone number, and for a cancelled trip
+        the names and numbers of the people whom no message reaches.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: The day
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EjeepDayResponse"
+        "400":
+          description: Not a date, or more than six days ahead
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/drivers:
+    get:
+      operationId: listEjeepDrivers
+      tags: [fixed-loop]
+      summary: Who else could drive the e-jeep (admin only)
+      description: >-
+        Active, approved drivers of the class e-jeep, by name, without the one
+        who drives it now. Sent with Cache-Control no-store.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The drivers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EjeepDriversResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/driver:
+    put:
+      operationId: changeEjeepDriver
+      tags: [fixed-loop]
+      summary: Give the e-jeep to another driver (admin only)
+      description: >-
+        From now on this driver starts the trips and sees who booked. Both
+        drivers get a message. The same driver again changes nothing. Audited
+        `fixed_loop.driver_changed`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeEjeepDriverBody"
+      responses:
+        "200":
+          description: Who drives the e-jeep now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeEjeepDriverResponse"
+        "400":
+          description: Not an active, approved e-jeep driver (NOT_EJEEP_DRIVER)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A trip is on the road (TRIP_ON_THE_ROAD), somebody else changed the driver meanwhile (DRIVER_CHANGED), or this driver has another vehicle (DRIVER_HAS_VEHICLE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/cancel:
+    post:
+      operationId: cancelEjeepRuns
+      tags: [fixed-loop]
+      summary: Cancel e-jeep trips (admin only)
+      description: >-
+        Exactly the trips in `runIds`: planned ones of today or later, and any
+        trip that people are getting on. What left, ended or was cancelled by
+        the driver meanwhile is skipped and named. Everybody who booked loses
+        the ride and gets a message with the reason, unless the trip should
+        have left more than an hour ago. A second request for a trip that the
+        office cancelled changes nothing and tells nobody again. Audited once,
+        `fixed_loop.runs_cancelled`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelEjeepRunsBody"
+      responses:
+        "200":
+          description: What was cancelled and who learns about it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelEjeepRunsResponse"
+        "400":
+          description: No trips, or no reason
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/restore:
+    post:
+      operationId: restoreEjeepRuns
+      tags: [fixed-loop]
+      summary: Bring cancelled e-jeep trips back (admin only)
+      description: >-
+        For trips that never started and whose time is still to come, or that
+        were cancelled less than 15 minutes ago. Within these 15 minutes the
+        passengers get their places back; later they must book again. Both get
+        a message. Audited once, `fixed_loop.runs_restored`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreEjeepRunsBody"
+      responses:
+        "200":
+          description: What runs again and who learns about it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestoreEjeepRunsResponse"
+        "400":
+          description: No trips
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The e-jeep is switched off (EJEEP_OFF), or nobody may drive it (NOBODY_MAY_DRIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/runs/{id}/end:
+    post:
+      operationId: endEjeepRun
+      tags: [fixed-loop]
+      summary: End an e-jeep trip that is on the road (admin only)
+      description: >-
+        `arrived`: the driver forgot to end it; it counts as done.
+        `cannot_go_on`: it broke down on the way; who is on board has ridden,
+        and who still waits at a stop loses the ride and gets a message with the
+        reason. Audited `fixed_loop.run_ended`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EndEjeepRunBody"
+      responses:
+        "200":
+          description: The trip is over
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndEjeepRunResponse"
+        "400":
+          description: No reason although it can't go on
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: No such trip (RUN_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The trip has not left (NOT_LEFT) or is over already (TRIP_OVER)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/fixed-loop/enabled:
+    put:
+      operationId: switchEjeep
+      tags: [fixed-loop]
+      summary: Switch the e-jeep off or on for passengers (admin only)
+      description: >-
+        Off: nobody can book, the driver can't start a trip, and every trip of
+        today and later is cancelled with a message to everybody who booked.
+        On: the trips that the switch cancelled and that are still to come run
+        again. Audited `fixed_loop.switched_off` or `fixed_loop.switched_on`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SwitchEjeepBody"
+      responses:
+        "200":
+          description: The switch as it is now, and who learns about it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SwitchEjeepResponse"
+        "400":
+          description: No reason for switching it off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Off while a trip is on the road (TRIP_ON_THE_ROAD), or on while nobody may drive (NOBODY_MAY_DRIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /admin/fixed-loop/service:
     get:
       security:
@@ -5641,7 +5946,7 @@ paths:
         '401':
           description: Sign-in required
         '403':
-          description: Access denied, or for a driver a completed or cancelled trip of before yesterday (RUN_TOO_OLD)
+          description: Access denied, or for a driver a trip that is over and was before yesterday (RUN_TOO_OLD) or that another driver had (NOT_YOUR_TRIP)
         '409':
           description: Availability or run state changed
   /fixed-loop/runs/{id}/walk-ins:
@@ -8555,6 +8860,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/WaitingEmergencyPhones"
           nullable: true
+        ejeep:
+          allOf:
+            - $ref: "#/components/schemas/WaitingEjeep"
+          nullable: true
+          description: What is wrong with the e-jeep now.
       required: [checkedAt, municipality, applications, officePhone, emergencyPhones]
 
     OfficePhoneArea:
@@ -11667,6 +11977,334 @@ components:
       required:
         - error
         - code
+    EjeepCancelReason:
+      type: string
+      enum: [broken, weather, road_closed, no_driver, holiday, other]
+
+    EjeepPersonToCall:
+      type: object
+      description: Somebody who lost the ride and has no phone that gets our messages.
+      properties:
+        runId: { type: integer, description: "The trip they had booked." }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        departureAt: { type: string, format: date-time, description: "When that trip leaves." }
+        name: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        people: { type: integer, description: "For how many people they booked." }
+        stop: { type: string, description: "Where they wanted to get on." }
+      required: [runId, direction, departureAt, name, phone, people, stop]
+
+    EjeepDriverToCall:
+      type: object
+      properties:
+        name: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        onDuty: { type: boolean }
+        told: { type: boolean, description: "A message goes to this driver's phone." }
+      required: [name, phone, onDuty, told]
+
+    EjeepTold:
+      type: object
+      description: >-
+        Who learns about a change. `people` is `told` + `tooLate` + the people
+        of `toCall`.
+      properties:
+        people: { type: integer, description: "Everybody whose booking is concerned, also those they booked for." }
+        told: { type: integer, description: "People whose phone, or whose friend's phone, gets the message." }
+        tooLate: { type: integer, description: "People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left." }
+        toCall:
+          type: array
+          items:
+            $ref: "#/components/schemas/EjeepPersonToCall"
+        driver:
+          allOf:
+            - $ref: "#/components/schemas/EjeepDriverToCall"
+          nullable: true
+          description: The driver of the e-jeep; null when there is nothing to tell them.
+      required: [people, told, tooLate, toCall, driver]
+
+    EjeepDayRun:
+      type: object
+      properties:
+        id: { type: integer }
+        serviceDate: { type: string, format: date }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        state:
+          type: string
+          enum: [planned, not_left, boarding, on_route, completed, ended_early, cancelled]
+          description: >-
+            `not_left` is planned, but more than 20 minutes over its time: it can't be
+            booked any more and the driver's app does not show it. `ended_early` could not go on.
+        startedAt: { type: string, format: date-time, nullable: true }
+        endedAt: { type: string, format: date-time, nullable: true }
+        booked: { type: integer, description: "People with a booking that is open, on board or not." }
+        tooLate: { type: integer, description: "How many of `booked` a message about a cancel would reach too late; 0 when the trip can't be cancelled." }
+        onBoard: { type: integer, description: "People on board now, with and without a booking." }
+        waiting: { type: integer, description: "People with an open booking who are not on board." }
+        carried: { type: integer, description: "People who are on board or rode." }
+        lost: { type: integer, description: "People who lost their ride because the trip was cancelled or could not go on." }
+        free: { type: integer, nullable: true, description: "Places free on the whole way; null when the trip has left or is over." }
+        cancelReason:
+          allOf:
+            - $ref: "#/components/schemas/EjeepCancelReason"
+          nullable: true
+        cancelledBy: { type: string, nullable: true, enum: [driver, office, switch] }
+        left: { type: boolean, description: "It can still run: people are getting on, or it is planned and at most an hour over its time." }
+        canCancel: { type: boolean }
+        canEnd: { type: boolean }
+        comeBack:
+          type: string
+          nullable: true
+          enum: [same_places, book_again]
+          description: What bringing the trip back would do now; null when it can't come back.
+        toCall:
+          type: array
+          description: Who lost the ride and gets no message, as long as they may still wait for it.
+          items:
+            $ref: "#/components/schemas/EjeepPersonToCall"
+        distanceKm: { type: number, nullable: true }
+        distanceSource: { type: string, nullable: true, enum: [gps, gps_partial, no_gps, osrm_match, osrm_partial] }
+      required: [id, serviceDate, direction, departureAt, arrivalAt, state, startedAt, endedAt, booked, onBoard, waiting, carried, lost, free, cancelReason, cancelledBy, left, canCancel, canEnd, comeBack, toCall, distanceKm, distanceSource, tooLate]
+
+    EjeepProblem:
+      type: object
+      description: >-
+        Something that the office should look at. `trip_open`: nobody ended a trip
+        for more than 3 hours or since an earlier day. `nobody_may_drive`: people
+        booked, but the driver's account or approval is gone. `not_left`: a booked
+        trip is 10 minutes late or more. `not_on_duty`: a booked trip leaves within
+        30 minutes and the driver is not on duty.
+      properties:
+        kind: { type: string, enum: [trip_open, nobody_may_drive, not_left, not_on_duty] }
+        runId: { type: integer, description: "The trip it is about; of several, the first by time." }
+        serviceDate: { type: string, format: date }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        departureAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        people: { type: integer, description: "Who booked this trip and still has the booking." }
+        more: { type: integer, description: "Further booked trips with the same problem." }
+        atFirstStop: { type: boolean, description: "The driver's phone is at the first stop now. So the trip has not left; otherwise only nobody started it in the app." }
+      required: [kind, runId, serviceDate, direction, departureAt, startedAt, people, more, atFirstStop]
+
+    EjeepDriver:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        onDutySince: { type: string, format: date-time, nullable: true, description: "Null when not on duty." }
+        problem:
+          type: string
+          nullable: true
+          enum: [account_off, not_approved, other_vehicle]
+          description: Why this driver may not drive the e-jeep; null when they may.
+      required: [id, name, phone, onDutySince, problem]
+
+    EjeepDayResponse:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        today: { type: string, format: date }
+        lastDay: { type: string, format: date, description: "The last day that can be booked." }
+        now: { type: string, format: date-time }
+        enabled: { type: boolean, description: "Passengers can book the e-jeep." }
+        driver:
+          $ref: "#/components/schemas/EjeepDriver"
+        place:
+          type: object
+          nullable: true
+          description: Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.
+          properties:
+            at: { type: string, format: date-time }
+            near:
+              allOf:
+                - $ref: "#/components/schemas/AdminSosNear"
+              nullable: true
+          required: [at, near]
+        coming:
+          type: object
+          description: Who has booked the trips that would be cancelled when the e-jeep is switched off now.
+          properties:
+            people: { type: integer, description: "People whom a message would still help." }
+            tooLate: { type: integer, description: "People whom it would reach too late." }
+            first:
+              type: object
+              nullable: true
+              description: The first trip of `people`.
+              properties:
+                serviceDate: { type: string, format: date }
+                direction: { type: string, enum: [to_asc, to_pudtol] }
+                departureAt: { type: string, format: date-time }
+              required: [serviceDate, direction, departureAt]
+          required: [people, tooLate, first]
+        runAgain: { type: integer, description: "How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on." }
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/EjeepProblem"
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/EjeepDayRun"
+        open:
+          type: array
+          description: Trips of other days that were never ended.
+          items:
+            $ref: "#/components/schemas/EjeepDayRun"
+      required: [date, today, lastDay, now, enabled, driver, place, coming, runAgain, problems, runs, open]
+
+    EjeepDriversResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string, nullable: true }
+              phone: { type: string, nullable: true }
+              onDuty: { type: boolean }
+            required: [id, name, phone, onDuty]
+      required: [items]
+
+    ChangeEjeepDriverBody:
+      type: object
+      properties:
+        driverId: { type: string, format: uuid }
+        expectedDriverId: { type: string, format: uuid, description: "Who drives it on the page that sends this." }
+      required: [driverId, expectedDriverId]
+
+    ChangeEjeepDriverResponse:
+      type: object
+      properties:
+        changed: { type: boolean }
+        driver:
+          $ref: "#/components/schemas/EjeepDriverToCall"
+        before:
+          allOf:
+            - $ref: "#/components/schemas/EjeepDriverToCall"
+          nullable: true
+          description: Who had it before; null when nothing changed.
+      required: [changed, driver, before]
+
+    CancelEjeepRunsBody:
+      type: object
+      properties:
+        runIds:
+          type: array
+          minItems: 1
+          maxItems: 112
+          items: { type: integer, minimum: 1 }
+        reason:
+          $ref: "#/components/schemas/EjeepCancelReason"
+      required: [runIds, reason]
+
+    EjeepSkippedRun:
+      type: object
+      properties:
+        id: { type: integer }
+        why:
+          type: string
+          enum: [left, done, cancelled, past, unknown]
+          description: "`cancelled`: by the driver, or it can't come back. `past`: its time is over."
+      required: [id, why]
+
+    CancelEjeepRunsResponse:
+      type: object
+      properties:
+        cancelled:
+          type: array
+          description: Also those that the office had cancelled before.
+          items: { type: integer }
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/EjeepSkippedRun"
+        told:
+          $ref: "#/components/schemas/EjeepTold"
+      required: [cancelled, skipped, told]
+
+    RestoreEjeepRunsBody:
+      type: object
+      properties:
+        runIds:
+          type: array
+          minItems: 1
+          maxItems: 112
+          items: { type: integer, minimum: 1 }
+      required: [runIds]
+
+    RestoreEjeepRunsResponse:
+      type: object
+      properties:
+        restored:
+          type: array
+          description: Also those that ran already.
+          items: { type: integer }
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/EjeepSkippedRun"
+        keptPlaces: { type: integer, description: "People who have their places back. The others of `told.people` must book again." }
+        told:
+          $ref: "#/components/schemas/EjeepTold"
+      required: [restored, skipped, keptPlaces, told]
+
+    EndEjeepRunBody:
+      type: object
+      properties:
+        how: { type: string, enum: [arrived, cannot_go_on] }
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/EjeepCancelReason"
+          nullable: true
+          description: Needed for `cannot_go_on`.
+      required: [how]
+
+    EndEjeepRunResponse:
+      type: object
+      properties:
+        endedEarly: { type: boolean }
+        carried: { type: integer, description: "People who rode." }
+        told:
+          $ref: "#/components/schemas/EjeepTold"
+      required: [endedEarly, carried, told]
+
+    SwitchEjeepBody:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/EjeepCancelReason"
+          nullable: true
+          description: Needed for switching it off.
+      required: [enabled]
+
+    SwitchEjeepResponse:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        changed: { type: boolean }
+        trips: { type: integer, description: "Trips that were cancelled, or that run again." }
+        keptPlaces: { type: integer, description: "People who have their places back." }
+        told:
+          $ref: "#/components/schemas/EjeepTold"
+      required: [enabled, changed, trips, keptPlaces, told]
+
+    WaitingEjeep:
+      type: object
+      properties:
+        problems:
+          type: array
+          description: As on the page of the e-jeep, without `trip_open`, which stands in `rides`.
+          items:
+            $ref: "#/components/schemas/EjeepProblem"
+      required: [problems]
+
     FixedLoopRunsResponse:
       type: object
       properties:

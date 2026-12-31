@@ -6,7 +6,7 @@ import { SectionCard } from "@/components/section-card"
 import { TONE_SOFT } from "@/components/tone"
 import { useMenuPaths } from "@/hooks/use-menu-paths"
 import { useAuth } from "@/lib/auth-context"
-import { helpGroups, sosSteps, type HelpPage } from "@/lib/help"
+import { ejeepAnswers, helpGroups, sosSteps, type HelpPage } from "@/lib/help"
 import { canResolveSos } from "@/lib/sos"
 import { cn } from "@/lib/utils"
 
@@ -39,13 +39,16 @@ function PageLine({ page: { href, word, sentence, before } }: { page: HelpPage }
 }
 
 /**
- * What to do when an SOS comes, and what each page of this account is for. The
- * words stand in lib/help.ts, the pages come from the menu. It asks the server
- * for nothing that the menu does not ask, so it opens also on a broken line.
+ * What to do when an SOS comes or something happens with the e-jeep, and what
+ * each page of this account is for. The words stand in lib/help.ts, the pages
+ * come from the menu. It asks the server for nothing that the menu does not ask,
+ * so it opens also on a broken line.
  */
 export default function Help() {
   const { user } = useAuth()
-  const groups = helpGroups(user?.role, useMenuPaths(user))
+  const paths = useMenuPaths(user)
+  const groups = helpGroups(user?.role, paths)
+  const answers = ejeepAnswers(paths)
 
   return (
     <div className="space-y-6">
@@ -64,10 +67,14 @@ export default function Help() {
             <div>
               <p>
                 {
-                  'Before an SOS comes: keep MOVE Apayao open in the browser and the computer awake, so that it can ring. A phone rings only while MOVE Apayao is open on its screen. A yellow line on top of the page warns you when the sound is off. It can\'t know if the loudspeaker is on. To hear the alarm, open SOS in the menu and press "Test the alarm".'
+                  'Before an SOS comes: keep MOVE Apayao open in the browser and the computer awake, so that it can ring. Click on the page once after you open it: before that, the browser allows no sound. A phone rings only while MOVE Apayao is open on its screen. To hear the alarm, open SOS in the menu and press "Test the alarm".'
                 }
               </p>
-              <p>{'No sound while the red line is there? Click on the page, or press "Turn the sound on".'}</p>
+              <p>
+                {
+                  'No sound while the red line is there? Click on the page, or press "Turn the sound on". "Mute sound" is only for the SOS that is there now: the next one rings again.'
+                }
+              </p>
             </div>
           </div>
         }
@@ -88,6 +95,31 @@ export default function Help() {
           ))}
         </ol>
       </SectionCard>
+
+      {answers.length > 0 && (
+        <SectionCard
+          flush
+          title="When something happens with the e-jeep"
+          description={
+            <>
+              {"All of this is on the page "}
+              <Link href="/loops" className="font-medium text-primary-strong underline underline-offset-4">
+                E-jeep
+              </Link>
+              .
+            </>
+          }
+        >
+          <dl className="divide-y">
+            {answers.map(({ when, answer }) => (
+              <div key={when} className="space-y-0.5 px-5 py-3 md:px-6">
+                <dt className="text-sm font-bold">{when}</dt>
+                <dd className="text-sm text-muted-foreground">{answer}</dd>
+              </div>
+            ))}
+          </dl>
+        </SectionCard>
+      )}
 
       <SectionCard flush title="What each page is for" contentClassName="divide-y">
         {groups.map(({ heading, pages }) => (

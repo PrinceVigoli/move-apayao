@@ -882,7 +882,20 @@ export const GetAdminWaitsResponse = zod.object({
   "kind": zod.enum(['police', 'rescue', 'hospital']),
   "towns": zod.array(zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'))
 })).describe('The kinds of number that are neither saved for the province nor for all municipalities.')
-}).nullable()
+}).nullable(),
+  "ejeep": zod.object({
+  "problems": zod.array(zod.object({
+  "kind": zod.enum(['trip_open', 'nobody_may_drive', 'not_left', 'not_on_duty']),
+  "runId": zod.number().describe('The trip it is about; of several, the first by time.'),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date(),
+  "startedAt": zod.coerce.date().nullable(),
+  "people": zod.number().describe('Who booked this trip and still has the booking.'),
+  "more": zod.number().describe('Further booked trips with the same problem.'),
+  "atFirstStop": zod.boolean().describe('The driver\'s phone is at the first stop now. So the trip has not left; otherwise only nobody started it in the app.')
+}).describe('Something that the office should look at. `trip_open`: nobody ended a trip for more than 3 hours or since an earlier day. `nobody_may_drive`: people booked, but the driver\'s account or approval is gone. `not_left`: a booked trip is 10 minutes late or more. `not_on_duty`: a booked trip leaves within 30 minutes and the driver is not on duty.')).describe('As on the page of the e-jeep, without `trip_open`, which stands in `rides`.')
+}).nullish().describe('What is wrong with the e-jeep now.')
 }).describe('A part that is null could not be checked. A part that is missing is not for this account.')
 
 
@@ -6332,6 +6345,337 @@ export const ListAdminFixedLoopRunsResponse = zod.object({
   "distanceKm": zod.number().nullish(),
   "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
+})
+
+
+/**
+ * Without `date` it is today, by the server's clock. The 16 departures of today and the six days after it are made first, while the e-jeep is switched on. A past day is only read. `driver`, `place`, `coming`, `problems` and `open` are always about now. Sent with Cache-Control no-store: it holds the driver's phone number, and for a cancelled trip the names and numbers of the people whom no message reaches.
+ * @summary One day of the e-jeep for the office, and what is wrong with it now (admin only)
+ */
+export const GetEjeepDayQueryParams = zod.object({
+  "date": zod.date().optional()
+})
+
+export const getEjeepDayResponsePlaceNearOneDistanceMMin = 0;
+
+
+
+export const GetEjeepDayResponse = zod.object({
+  "date": zod.coerce.date(),
+  "today": zod.coerce.date(),
+  "lastDay": zod.coerce.date().describe('The last day that can be booked.'),
+  "now": zod.coerce.date(),
+  "enabled": zod.boolean().describe('Passengers can book the e-jeep.'),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDutySince": zod.coerce.date().nullable().describe('Null when not on duty.'),
+  "problem": zod.enum(['account_off', 'not_approved', 'other_vehicle']).nullable().describe('Why this driver may not drive the e-jeep; null when they may.')
+}),
+  "place": zod.object({
+  "at": zod.coerce.date(),
+  "near": zod.object({
+  "name": zod.string(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.'),
+  "distanceM": zod.number().min(getEjeepDayResponsePlaceNearOneDistanceMMin),
+  "direction": zod.enum(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'])
+}).describe('The nearest place of our own list, at most 5 km from the phone, in a straight line. `direction` goes from the place to the phone: \"south\" means the driver is south of it.').nullable()
+}).nullable().describe('Where the phone or the tracker of the driver was last; null when they are not on duty, or when no place has come yet.'),
+  "coming": zod.object({
+  "people": zod.number().describe('People whom a message would still help.'),
+  "tooLate": zod.number().describe('People whom it would reach too late.'),
+  "first": zod.object({
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date()
+}).nullable().describe('The first trip of `people`.')
+}).describe('Who has booked the trips that would be cancelled when the e-jeep is switched off now.'),
+  "runAgain": zod.number().describe('How many cancelled trips come back when the e-jeep is switched on now; 0 while it is on.'),
+  "problems": zod.array(zod.object({
+  "kind": zod.enum(['trip_open', 'nobody_may_drive', 'not_left', 'not_on_duty']),
+  "runId": zod.number().describe('The trip it is about; of several, the first by time.'),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date(),
+  "startedAt": zod.coerce.date().nullable(),
+  "people": zod.number().describe('Who booked this trip and still has the booking.'),
+  "more": zod.number().describe('Further booked trips with the same problem.'),
+  "atFirstStop": zod.boolean().describe('The driver\'s phone is at the first stop now. So the trip has not left; otherwise only nobody started it in the app.')
+}).describe('Something that the office should look at. `trip_open`: nobody ended a trip for more than 3 hours or since an earlier day. `nobody_may_drive`: people booked, but the driver\'s account or approval is gone. `not_left`: a booked trip is 10 minutes late or more. `not_on_duty`: a booked trip leaves within 30 minutes and the driver is not on duty.')),
+  "runs": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "state": zod.enum(['planned', 'not_left', 'boarding', 'on_route', 'completed', 'ended_early', 'cancelled']).describe('`not_left` is planned, but more than 20 minutes over its time: it can\'t be booked any more and the driver\'s app does not show it. `ended_early` could not go on.'),
+  "startedAt": zod.coerce.date().nullable(),
+  "endedAt": zod.coerce.date().nullable(),
+  "booked": zod.number().describe('People with a booking that is open, on board or not.'),
+  "tooLate": zod.number().describe('How many of `booked` a message about a cancel would reach too late; 0 when the trip can\'t be cancelled.'),
+  "onBoard": zod.number().describe('People on board now, with and without a booking.'),
+  "waiting": zod.number().describe('People with an open booking who are not on board.'),
+  "carried": zod.number().describe('People who are on board or rode.'),
+  "lost": zod.number().describe('People who lost their ride because the trip was cancelled or could not go on.'),
+  "free": zod.number().nullable().describe('Places free on the whole way; null when the trip has left or is over.'),
+  "cancelReason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullable(),
+  "cancelledBy": zod.enum(['driver', 'office', 'switch']).nullable(),
+  "left": zod.boolean().describe('It can still run: people are getting on, or it is planned and at most an hour over its time.'),
+  "canCancel": zod.boolean(),
+  "canEnd": zod.boolean(),
+  "comeBack": zod.enum(['same_places', 'book_again']).nullable().describe('What bringing the trip back would do now; null when it can\'t come back.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('Who lost the ride and gets no message, as long as they may still wait for it.'),
+  "distanceKm": zod.number().nullable(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullable()
+})),
+  "open": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "state": zod.enum(['planned', 'not_left', 'boarding', 'on_route', 'completed', 'ended_early', 'cancelled']).describe('`not_left` is planned, but more than 20 minutes over its time: it can\'t be booked any more and the driver\'s app does not show it. `ended_early` could not go on.'),
+  "startedAt": zod.coerce.date().nullable(),
+  "endedAt": zod.coerce.date().nullable(),
+  "booked": zod.number().describe('People with a booking that is open, on board or not.'),
+  "tooLate": zod.number().describe('How many of `booked` a message about a cancel would reach too late; 0 when the trip can\'t be cancelled.'),
+  "onBoard": zod.number().describe('People on board now, with and without a booking.'),
+  "waiting": zod.number().describe('People with an open booking who are not on board.'),
+  "carried": zod.number().describe('People who are on board or rode.'),
+  "lost": zod.number().describe('People who lost their ride because the trip was cancelled or could not go on.'),
+  "free": zod.number().nullable().describe('Places free on the whole way; null when the trip has left or is over.'),
+  "cancelReason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullable(),
+  "cancelledBy": zod.enum(['driver', 'office', 'switch']).nullable(),
+  "left": zod.boolean().describe('It can still run: people are getting on, or it is planned and at most an hour over its time.'),
+  "canCancel": zod.boolean(),
+  "canEnd": zod.boolean(),
+  "comeBack": zod.enum(['same_places', 'book_again']).nullable().describe('What bringing the trip back would do now; null when it can\'t come back.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')).describe('Who lost the ride and gets no message, as long as they may still wait for it.'),
+  "distanceKm": zod.number().nullable(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullable()
+})).describe('Trips of other days that were never ended.')
+})
+
+
+/**
+ * Active, approved drivers of the class e-jeep, by name, without the one who drives it now. Sent with Cache-Control no-store.
+ * @summary Who else could drive the e-jeep (admin only)
+ */
+export const ListEjeepDriversResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean()
+}))
+})
+
+
+/**
+ * From now on this driver starts the trips and sees who booked. Both drivers get a message. The same driver again changes nothing. Audited `fixed_loop.driver_changed`.
+ * @summary Give the e-jeep to another driver (admin only)
+ */
+export const ChangeEjeepDriverBody = zod.object({
+  "driverId": zod.string().uuid(),
+  "expectedDriverId": zod.string().uuid().describe('Who drives it on the page that sends this.')
+})
+
+export const ChangeEjeepDriverResponse = zod.object({
+  "changed": zod.boolean(),
+  "driver": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}),
+  "before": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}).nullable().describe('Who had it before; null when nothing changed.')
+})
+
+
+/**
+ * Exactly the trips in `runIds`: planned ones of today or later, and any trip that people are getting on. What left, ended or was cancelled by the driver meanwhile is skipped and named. Everybody who booked loses the ride and gets a message with the reason, unless the trip should have left more than an hour ago. A second request for a trip that the office cancelled changes nothing and tells nobody again. Audited once, `fixed_loop.runs_cancelled`.
+ * @summary Cancel e-jeep trips (admin only)
+ */
+
+export const cancelEjeepRunsBodyRunIdsMax = 112;
+
+
+
+export const CancelEjeepRunsBody = zod.object({
+  "runIds": zod.array(zod.number().min(1)).min(1).max(cancelEjeepRunsBodyRunIdsMax),
+  "reason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other'])
+})
+
+export const CancelEjeepRunsResponse = zod.object({
+  "cancelled": zod.array(zod.number()).describe('Also those that the office had cancelled before.'),
+  "skipped": zod.array(zod.object({
+  "id": zod.number(),
+  "why": zod.enum(['left', 'done', 'cancelled', 'past', 'unknown']).describe('`cancelled`: by the driver, or it can\'t come back. `past`: its time is over.')
+})),
+  "told": zod.object({
+  "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
+  "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')),
+  "driver": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}).nullable().describe('The driver of the e-jeep; null when there is nothing to tell them.')
+}).describe('Who learns about a change. `people` is `told` + `tooLate` + the people of `toCall`.')
+})
+
+
+/**
+ * For trips that never started and whose time is still to come, or that were cancelled less than 15 minutes ago. Within these 15 minutes the passengers get their places back; later they must book again. Both get a message. Audited once, `fixed_loop.runs_restored`.
+ * @summary Bring cancelled e-jeep trips back (admin only)
+ */
+
+export const restoreEjeepRunsBodyRunIdsMax = 112;
+
+
+
+export const RestoreEjeepRunsBody = zod.object({
+  "runIds": zod.array(zod.number().min(1)).min(1).max(restoreEjeepRunsBodyRunIdsMax)
+})
+
+export const RestoreEjeepRunsResponse = zod.object({
+  "restored": zod.array(zod.number()).describe('Also those that ran already.'),
+  "skipped": zod.array(zod.object({
+  "id": zod.number(),
+  "why": zod.enum(['left', 'done', 'cancelled', 'past', 'unknown']).describe('`cancelled`: by the driver, or it can\'t come back. `past`: its time is over.')
+})),
+  "keptPlaces": zod.number().describe('People who have their places back. The others of `told.people` must book again.'),
+  "told": zod.object({
+  "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
+  "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')),
+  "driver": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}).nullable().describe('The driver of the e-jeep; null when there is nothing to tell them.')
+}).describe('Who learns about a change. `people` is `told` + `tooLate` + the people of `toCall`.')
+})
+
+
+/**
+ * `arrived`: the driver forgot to end it; it counts as done. `cannot_go_on`: it broke down on the way; who is on board has ridden, and who still waits at a stop loses the ride and gets a message with the reason. Audited `fixed_loop.run_ended`.
+ * @summary End an e-jeep trip that is on the road (admin only)
+ */
+
+
+
+export const EndEjeepRunParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const EndEjeepRunBody = zod.object({
+  "how": zod.enum(['arrived', 'cannot_go_on']),
+  "reason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullish().describe('Needed for `cannot_go_on`.')
+})
+
+export const EndEjeepRunResponse = zod.object({
+  "endedEarly": zod.boolean(),
+  "carried": zod.number().describe('People who rode.'),
+  "told": zod.object({
+  "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
+  "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')),
+  "driver": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}).nullable().describe('The driver of the e-jeep; null when there is nothing to tell them.')
+}).describe('Who learns about a change. `people` is `told` + `tooLate` + the people of `toCall`.')
+})
+
+
+/**
+ * Off: nobody can book, the driver can't start a trip, and every trip of today and later is cancelled with a message to everybody who booked. On: the trips that the switch cancelled and that are still to come run again. Audited `fixed_loop.switched_off` or `fixed_loop.switched_on`.
+ * @summary Switch the e-jeep off or on for passengers (admin only)
+ */
+export const SwitchEjeepBody = zod.object({
+  "enabled": zod.boolean(),
+  "reason": zod.enum(['broken', 'weather', 'road_closed', 'no_driver', 'holiday', 'other']).nullish().describe('Needed for switching it off.')
+})
+
+export const SwitchEjeepResponse = zod.object({
+  "enabled": zod.boolean(),
+  "changed": zod.boolean(),
+  "trips": zod.number().describe('Trips that were cancelled, or that run again.'),
+  "keptPlaces": zod.number().describe('People who have their places back.'),
+  "told": zod.object({
+  "people": zod.number().describe('Everybody whose booking is concerned, also those they booked for.'),
+  "told": zod.number().describe('People whose phone, or whose friend\'s phone, gets the message.'),
+  "tooLate": zod.number().describe('People for whom a message comes too late: the time of the trip and their booking are more than an hour ago, or more than 2 hours when it had left.'),
+  "toCall": zod.array(zod.object({
+  "runId": zod.number().describe('The trip they had booked.'),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "departureAt": zod.coerce.date().describe('When that trip leaves.'),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "people": zod.number().describe('For how many people they booked.'),
+  "stop": zod.string().describe('Where they wanted to get on.')
+}).describe('Somebody who lost the ride and has no phone that gets our messages.')),
+  "driver": zod.object({
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "onDuty": zod.boolean(),
+  "told": zod.boolean().describe('A message goes to this driver\'s phone.')
+}).nullable().describe('The driver of the e-jeep; null when there is nothing to tell them.')
+}).describe('Who learns about a change. `people` is `told` + `tooLate` + the people of `toCall`.')
 })
 
 

@@ -78,11 +78,13 @@ test("a sentence that sends somebody to another page calls it like the menu, and
   }
 })
 
-test("the Loops page is the E-jeep page: runs and stops editor, no legacy route designs", () => {
-  const page = read("../pages/loops.tsx")
-  assert.match(page, /title="E-jeep"/)
-  assert.match(page, /<EjeepStopsEditor \/>/)
-  for (const gone of [/Route designs/, /New loop route/, /useListLoopRoutes/, /useCreateLoopRoute/, /useGetLoopRoute/,
+test("the e-jeep has a page for its trips and one for its stops, and no legacy route designs", () => {
+  const trips = read("../pages/loops.tsx")
+  assert.match(trips, /<PageHeader title="E-jeep" icon=\{navIcon\("\/loops"\)\} \/>/, "no text under the title")
+  assert.doesNotMatch(trips, /EjeepStopsEditor/)
+  const stops = read("../pages/loops-stops.tsx")
+  assert.match(stops, /<EjeepStopsEditor \/>/)
+  for (const page of [trips, stops]) for (const gone of [/Route designs/, /New loop route/, /useListLoopRoutes/, /useCreateLoopRoute/, /useGetLoopRoute/,
     /useAssignLoopDriver/, /useUnassignLoopDriver/, /useListLoopDriverAssignments/, /RouteMapPicker/]) assert.doesNotMatch(page, gone)
 })
 

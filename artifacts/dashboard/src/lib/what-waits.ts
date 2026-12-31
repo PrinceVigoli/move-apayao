@@ -10,6 +10,7 @@ import {
   type AdminSos,
   type EmergencyPhoneKind,
   type WaitingCount,
+  type WaitingEjeep,
   type WaitingEmergencyPhones,
   type WaitingFromPeople,
   type WaitingOfficePhone,
@@ -18,6 +19,7 @@ import {
   type WaitsResponse,
 } from "@workspace/api-client-react"
 import { atWords, dayWords, fromWords, sinceDay, sinceWords } from "./dates"
+import { problemWords } from "./ejeep-problem"
 import type { LoadState } from "./load-state"
 import { agoWords, moment, sosFrom, takenWords } from "./sos-words"
 
@@ -27,6 +29,7 @@ export type WaitKind =
   | "reports"
   | "sosTaken"
   | "rides"
+  | "ejeep"
   | "applications"
   | "emergencyPhones"
   | "trackers"
@@ -217,6 +220,9 @@ function ridesDetail({ count, oldest, oldestAt }: WaitingRides, now: Date): stri
   return `${count === 1 ? name : `The oldest: ${small(name)}`}, ${rideState({ ...oldest, since: oldestAt }, now)}.`
 }
 
+const ejeepTitle = ({ problems: { length: count } }: WaitingEjeep) =>
+  `${count} ${count === 1 ? "problem" : "problems"} with the e-jeep`
+
 // --- phone numbers ---------------------------------------------------------------------
 
 function officePhoneLine(
@@ -307,6 +313,11 @@ export function toDoList(input: WhatWaits): ToDo {
   const { waits, waitsState, sos, sosState, now } = input
   const { red, yellow } = sosLines(input)
   const town = waits?.municipality ?? null
+  /**
+   * An old answer says how late the e-jeep was then. It can have left since, so these minutes
+   * don't go on. The time until a trip leaves does: it stands in the timetable.
+   */
+  const lateAt = waits && waitsState === "old" ? new Date(waits.checkedAt) : now
   const lines: WaitLine[] = []
   const nothing: string[] = []
   const notChecked: string[] = []
@@ -316,11 +327,11 @@ export function toDoList(input: WhatWaits): ToDo {
     value: T | null | undefined,
     name: string,
     waiting: (value: NoInfer<T>) => boolean,
-    line: (value: NoInfer<T>) => WaitLine,
+    line: (value: NoInfer<T>) => WaitLine | WaitLine[],
   ) {
     if (value === undefined) return
     if (value === null) notChecked.push(name)
-    else if (waiting(value)) lines.push(line(value))
+    else if (waiting(value)) lines.push(...[line(value)].flat())
     else nothing.push(name)
   }
   const some = ({ count }: { count: number }) => count > 0
@@ -364,6 +375,21 @@ export function toDoList(input: WhatWaits): ToDo {
     action: "Look",
     href: "/trips?show=not-ended",
   }))
+  part(
+    waits?.ejeep,
+    "e-jeep",
+    ({ problems }) => problems.length > 0,
+    ({ problems }) =>
+      problems.map((problem) => ({
+        // Not the number of the trip: the line stays the same one when the next trip is late too.
+        key: `ejeep-${problem.kind}`,
+        kind: "ejeep",
+        tone: "warning",
+        ...problemWords(problem, problem.kind === "not_left" ? lateAt : now, "e-jeep"),
+        action: "Look",
+        href: "/loops",
+      })),
+  )
   part(waits?.applications, "new drivers", some, (drivers) => ({
     key: "applications",
     kind: "applications",
@@ -480,9 +506,10 @@ export function menuNumbers(waits: WaitsResponse | undefined, sos: { open: numbe
   if (sos.open > 0) add("/sos", sos.open, "danger", `${sos.open} SOS not taken yet`)
   else add("/sos", sos.handling, "warning", `${sos.handling} SOS ${sos.handling === 1 ? "is" : "are"} not closed yet`)
 
-  const { reports, rides, applications, trackers, deletions, feedback } = waits ?? {}
+  const { reports, rides, ejeep, applications, trackers, deletions, feedback } = waits ?? {}
   if (reports) add("/incidents", reports.count, "danger", reportsTitle(reports))
   if (rides) add("/trips", rides.count, "warning", ridesTitle(rides))
+  if (ejeep) add("/loops", ejeep.problems.length, "warning", ejeepTitle(ejeep))
   if (applications) add("/drivers", applications.count, "warning", applicationsTitle(applications))
   if (trackers) add("/trackers", trackers.count, "warning", trackersTitle(trackers))
   if (deletions) {

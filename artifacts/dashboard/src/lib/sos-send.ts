@@ -43,7 +43,7 @@ export function cachedSos(queryClient: QueryClient, id: number): AdminSos | unde
   )
 }
 
-/** Whether the alarm goes on after this SOS is taken. */
+/** Whether another SOS waits that nobody has taken. */
 export function anotherWaits(queryClient: QueryClient, id: number): boolean {
   const list = queryClient.getQueryData<AdminSosListResponse>(getListActiveSosQueryKey())
   return list?.items.some((sos) => sos.status === "open" && sos.id !== id) ?? false

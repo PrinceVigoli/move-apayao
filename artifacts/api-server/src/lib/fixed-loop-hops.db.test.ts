@@ -407,7 +407,7 @@ test("a driver reads the passengers of a finished trip until the day after it; t
       set service_date = ${addDays(manilaDate(), -daysAgo)}, status = ${status} where id = ${run}`);
 
     // Today and yesterday, and an older trip that nobody ended: it can still be ended.
-    for (const [daysAgo, status] of [[0, "completed"], [1, "completed"], [1, "cancelled"], [2, "boarding"], [2, "on_route"]] as const) {
+    for (const [daysAgo, status] of [[0, "scheduled"], [0, "completed"], [1, "completed"], [1, "cancelled"], [2, "boarding"], [2, "on_route"]] as const) {
       await on(daysAgo, status);
       for (const path of [manifest, `${manifest}?view=driver`, one]) {
         assert.equal((await get(path, t.driver)).status, 200, `${status}, ${daysAgo} days ago: ${path}`);

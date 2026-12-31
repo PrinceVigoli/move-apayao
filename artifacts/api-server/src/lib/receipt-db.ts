@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
@@ -136,6 +136,9 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       departureAt: run.departureAt,
       arrivalAt: run.arrivalAt,
       endedAt: run.endedAt,
+      // Still on board when somebody ended the trip on the way: the end gives those places back at its own time (closeRun in lib/fixed-loop-boarding.ts).
+      cutShort: sql<boolean>`${run.cancelledBy} is not null and exists (
+        select 1 from fixed_loop_places p where p.reservation_id = ${reservation.id} and p.released_at = ${run.endedAt})`,
       unitLabel: run.unitLabel,
       runDriverId: run.driverId,
       serviceName: fixedLoopServicesTable.name,
@@ -167,7 +170,8 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       // The run's real end when there is one, else the schedule.
       arrivalAt: row.endedAt ?? row.arrivalAt,
       pickupName: known ? placeLabel(row.stops, row, "pickup") : "—",
-      dropoffName: known ? placeLabel(row.stops, row, "dropoff") : "—",
+      // With the booked stop the receipt would say that the passenger arrived there.
+      dropoffName: row.cutShort ? "Trip ended on the way" : known ? placeLabel(row.stops, row, "dropoff") : "—",
       driverName: pickDriverIdentity({ name: row.driverNameSnapshot }, driver).name,
       unitLabel: row.unitLabel,
     }),

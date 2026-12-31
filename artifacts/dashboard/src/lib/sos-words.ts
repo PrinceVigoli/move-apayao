@@ -183,6 +183,9 @@ export function rideWords(sos: AdminSos): string {
   if (run) {
     const name = `E-jeep trip #${run.id}`
     if (count === null) return `${name}. ${NOT_KNOWN}`
+    if (state === "ended") {
+      return `${name}${count === 0 ? ". The driver had marked nobody as on board" : ` with ${people(count)}`}. The trip has ended.`
+    }
     return count === 0
       ? `${name}. The driver has marked nobody as on board.`
       : `${name} with ${people(count)}, as the driver marked them`

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react"
 import { Volume2 } from "lucide-react"
 import { SectionCard } from "@/components/section-card"
-import { SteadyText } from "@/components/sos-sound-line"
+import { SteadyText } from "@/components/steady-text"
 import { Button } from "@/components/ui/button"
-import { testAlarm } from "@/lib/alarm-test"
+import { SOUND_REFUSED, TESTED_SHOWN_MS, soundTested, testAlarm } from "@/lib/alarm-test"
 import { isTouchDevice } from "@/lib/device"
-import { SOUND_REFUSED, TESTED_SHOWN_MS, soundTested } from "@/lib/sos-alarm"
 import { cn } from "@/lib/utils"
 
 /** Lets a person hear, on a quiet day, how loud this computer rings for an SOS. */
@@ -30,9 +29,11 @@ export function SosAlarmTest() {
         phone
           ? "this phone rings, but only while MOVE Apayao is open on the screen."
           : "this computer rings. Keep MOVE Apayao open in the browser, on any page, and keep the computer awake."
-      } A yellow line on top of the page warns you when the sound is off. It can't know if the ${
-        phone ? "phone is in silent mode" : "loudspeaker is on"
-      }, so test the alarm in the morning.`}
+      } ${
+        phone ? "Tap the page" : "Click on the page"
+      } once after you open it: before that, the browser allows no sound. Test the alarm in the morning: only you can ${
+        phone ? "notice if the phone is in silent mode" : "hear if the loudspeaker is on"
+      }.`}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="button" variant="outline" onClick={() => void press()} className="h-11 min-w-44 gap-2">

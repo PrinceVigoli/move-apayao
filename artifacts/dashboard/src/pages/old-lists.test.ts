@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Route, Router } from "wouter"
 import type { AdminEtrikeRoute } from "@workspace/api-client-react"
 import { timeWords } from "../lib/dates"
+import { anEjeepDay } from "../test-support/ejeep"
 
 const ana = { id: "u1", email: "ana@x.ph", fullName: "Ana Cruz", role: "admin", municipality: null, canViewWellness: false }
 const at = "2026-12-28T02:00:00.000Z"
@@ -24,6 +25,8 @@ type Page = {
   failures: string[]
   /** Each reading is noted on the server, so the page does not ask again by itself. */
   asksOnce?: boolean
+  /** From when the list is, by the server's clock: its answer has the time. Else it is the clock of this computer. */
+  from?: string
 }
 const pages: Record<string, Page> = {
   "one driver": {
@@ -108,13 +111,13 @@ const pages: Record<string, Page> = {
     stays: ["Joel Malana", "1 request on this page"],
     failures: ["Account deletion requests could not be loaded"],
   },
-  "e-jeep runs": {
+  "e-jeep trips": {
     open: async () => (await import("./loops")).default,
-    answers: {
-      "/admin/fixed-loop/runs": { runs: [{ id: 3, serviceDate: "2026-12-28", direction: "outbound", unitLabel: "Unit 1", departureAt: at, arrivalAt: at, stops: [], status: "completed", currentStopIndex: 7, bookingOpen: false, distanceKm: 14.2, distanceSource: "gps" }] },
-    },
-    stays: ["Unit 1", "14.2 km"],
-    failures: ["Runs for this date could not be loaded"],
+    answers: { "/admin/fixed-loop/day": anEjeepDay() },
+    // The rows are parts of their own; the sum of the day stands under them.
+    stays: ["~70.7 km in 6 trips"],
+    failures: ["The trips could not be loaded"],
+    from: "11:42 AM",
   },
   "people who wait for an e-trike": {
     open: async () => {
@@ -145,7 +148,7 @@ before(() =>
 )
 after(() => realStorage && Object.defineProperty(globalThis, "localStorage", realStorage))
 
-for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, failures, asksOnce }] of Object.entries(pages)) {
+for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, failures, asksOnce, from }] of Object.entries(pages)) {
   test(`the internet goes away while a page is open (${name}): the list stays, and the page says that it is old`, async (t) => {
     let away = false
     t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -200,7 +203,7 @@ for (const [name, { open, at: [address, pattern] = ["/", "/"], answers, stays, f
     await act(async () => void client.refetchQueries())
     await settle()
     for (const words of stays) assert.ok(text().includes(words), `without internet: ${words}`)
-    const says = `What you see is from ${timeWords(new Date(tenMinutesAgo), new Date())}.${asksOnce ? "" : " The page keeps trying."}`
+    const says = `What you see is from ${from ?? timeWords(new Date(tenMinutesAgo), new Date())}.${asksOnce ? "" : " The page keeps trying."}`
     assert.deepEqual([troubles(), old()], [[], failures.map(() => says)])
 
     // Opened without internet there is nothing to show, and that is no empty list.

@@ -260,6 +260,13 @@
       "when": 1798456938967,
       "tag": "0036_sos_upgrade",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798700322041,
+      "tag": "0037_ejeep_office",
+      "breakpoints": true
     }
   ]
 }

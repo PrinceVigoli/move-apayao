@@ -62,6 +62,8 @@ function reservation(over: Partial<ReservationSource> = {}): ReservationSource {
     runStatus: "completed",
     rating: 4,
     cancelReasonCode: null,
+    runCancelledAt: null,
+    runCancelledBy: null,
     ...over,
   };
 }
@@ -152,6 +154,27 @@ test("reservationRow: stops as places, walk-ins have no passenger, no km or fare
   const passengerCancelled = reservationRow(reservation({ status: "cancelled", cancelReasonCode: "changed_mind", rating: null }));
   assert.equal(passengerCancelled.cancelledBy, "passenger");
   assert.equal(passengerCancelled.cancelReason, "changed_mind");
+});
+
+test("reservationRow: the operator took the ride away, also when the trip ran after all; a passenger's own cancel stays theirs", () => {
+  const who = (over: Partial<ReservationSource>) => {
+    const row = reservationRow(reservation({ status: "cancelled", rating: null, ...over }));
+    return [row.cancelledBy, row.cancelReason];
+  };
+  const runCancelledAt = new Date("2027-03-01T21:00:00Z");
+  assert.deepEqual(who({ runCancelledAt, runStatus: "cancelled", runCancelledBy: "office" }), ["operator", "run_cancelled"]);
+  // Brought back and driven: the trip itself says nothing any more. Then: ended on the way.
+  assert.deepEqual(who({ runCancelledAt, runStatus: "completed" }), ["operator", "run_cancelled"]);
+  assert.deepEqual(who({ runCancelledAt, runStatus: "completed", runCancelledBy: "driver" }), ["operator", "run_cancelled"]);
+  // They had cancelled, with or without a reason, before the trip was cancelled or ended on the way.
+  assert.deepEqual(who({ runStatus: "cancelled", runCancelledBy: "office" }), ["passenger", null]);
+  assert.deepEqual(who({ runStatus: "cancelled", runCancelledBy: "office", cancelReasonCode: "changed_mind" }), ["passenger", "changed_mind"]);
+  assert.deepEqual(who({ runStatus: "completed", runCancelledBy: "office" }), ["passenger", null]);
+  // An older server wrote neither when nor who: without a reason it was most likely the trip.
+  assert.deepEqual(who({ runStatus: "cancelled" }), ["operator", "run_cancelled"]);
+  assert.deepEqual(who({ runStatus: "cancelled", cancelReasonCode: "other" }), ["passenger", "other"]);
+  // Who rode on a trip that ended on the way cancelled nothing.
+  assert.equal(reservationRow(reservation({ runCancelledBy: "office" })).cancelledBy, null);
 });
 
 test("walkUpRow: its own service, measured km from metres, terminal as pickup", () => {

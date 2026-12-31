@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import { GetAdminWaitsResponse, ListStuckTripsResponse } from "@workspace/api-zod";
 import { db } from "@workspace/db";
 import type { AdminScope } from "../lib/admin-scope";
+import { fitsContract as fits } from "../lib/fixtures/fits-contract";
 import tripsRouter from "./trips";
 import router, { waitsHandler, type WaitsDeps } from "./waits";
 
@@ -22,6 +23,12 @@ function office(asked: string[] = []): WaitsDeps {
     officePhones: part("officePhones", [{ area: "Flora", phone: PHONE }]),
     reports: part("reports", { count: 3, oldestAt: MORNING, fromPassengers: 2, fromDrivers: 1 }),
     rides: part("rides", { count: 1, oldestAt: MORNING, oldest: { kind: "trip" as const, id: 409, status: "in_progress" } }),
+    ejeep: part("ejeep", {
+      problems: [{
+        kind: "not_left" as const, runId: 5210, serviceDate: "2026-12-28", direction: "to_asc", departureAt: MORNING.toISOString(), startedAt: null,
+        people: 6, more: 0, atFirstStop: false,
+      }],
+    }),
     applications: async (scope) => {
       asked.push(`applications of ${scope.kind === "province" ? "every town" : scope.municipality}`);
       return { count: 2, oldestAt: MORNING };
@@ -49,10 +56,7 @@ async function ask(scope: AdminScope, deps?: WaitsDeps) {
   return got;
 }
 
-/** Nothing is missing, nothing is there that the contract does not name, and every date is written as it asks. */
-function fitsContract(body: unknown) {
-  assert.deepEqual(JSON.parse(JSON.stringify(GetAdminWaitsResponse.parse(body))), body);
-}
+const fitsContract = (body: unknown) => fits(GetAdminWaitsResponse, body);
 
 test("the province gets every part of the contract, with the time of the check", async () => {
   const before = Date.now();
@@ -69,6 +73,11 @@ test("the province gets every part of the contract, with the time of the check",
     officePhone: { townsWithout: ["Calanasan", "Conner", "Kabugao", "Luna", "Pudtol", "Santa Marcela"] },
     reports: { count: 3, oldestAt, fromPassengers: 2, fromDrivers: 1 },
     rides: { count: 1, oldestAt, oldest: { kind: "trip", id: 409, status: "in_progress" } },
+    ejeep: {
+      problems: [{
+        kind: "not_left", runId: 5210, serviceDate: "2026-12-28", direction: "to_asc", departureAt: oldestAt, startedAt: null, people: 6, more: 0, atFirstStop: false,
+      }],
+    },
     applications: { count: 2, oldestAt },
     emergencyPhones: {
       missing: [
@@ -182,6 +191,8 @@ test("what the server reads by itself: the right count in every part, and every 
     reports: { count: 3, oldestAt: "2026-12-28T01:07:00.000Z", fromPassengers: 2, fromDrivers: 1 },
     // Of the three kinds of ride the one that waits longest, and nothing about its driver.
     rides: { count: 4, oldestAt: "2026-12-27T23:00:00.500Z", oldest: { kind: "ejeep", id: 12, status: "boarding" } },
+    // This database has no e-jeep.
+    ejeep: { problems: [] },
     applications: { count: 2, oldestAt: "2026-12-22T05:00:00.000Z" },
     emergencyPhones: { missing: [{ kind: "police", towns }, { kind: "rescue", towns }, { kind: "hospital", towns }] },
     trackers: { count: 0, oldestAt: null },

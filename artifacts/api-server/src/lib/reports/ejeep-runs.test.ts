@@ -24,6 +24,8 @@ function run(over: Partial<RunSource> = {}): RunSource {
     plate: "EJ 001",
     distanceKm: 20.5,
     distanceSource: "osrm_match",
+    cancelReasonCode: null,
+    cancelledBy: null,
     ...over,
   };
 }
@@ -75,6 +77,48 @@ test("buildRunRows: km is the run's measured distance only; a cancelled run has 
   assert.equal(cancelled!.startedAt, null);
 });
 
+test("buildRunRows: only a run that started has an actual end; the moment of a cancel is none", () => {
+  const cancelledAt = new Date("2027-02-28T21:30:00Z");
+  const [before, onTheRoad] = buildRunRows(
+    [
+      run({ id: 1, status: "cancelled", startedAt: null, endedAt: cancelledAt }),
+      run({ id: 2, status: "cancelled", endedAt: cancelledAt }),
+    ],
+    [],
+  );
+  assert.equal(before!.endedAt, null);
+  assert.equal(onTheRoad!.endedAt, cancelledAt);
+});
+
+test("buildRunRows: the status in words, and who cancelled or ended the run on the way, and why", () => {
+  const words = (over: Partial<RunSource>) => {
+    const [r] = buildRunRows([run(over)], []);
+    return [r!.statusLabel, r!.cancelledBy, r!.reason];
+  };
+  const notStarted = { startedAt: null, endedAt: null };
+  assert.deepEqual(words({}), ["completed", null, null]);
+  assert.deepEqual(words({ cancelledBy: "office", cancelReasonCode: "broken" }), ["ended on the way", "the office", "e-jeep broken"]);
+  assert.deepEqual(words({ status: "cancelled", ...notStarted, cancelledBy: "office", cancelReasonCode: "road_closed" }), ["cancelled", "the office", "road closed"]);
+  assert.deepEqual(words({ status: "cancelled", ...notStarted, cancelledBy: "switch", cancelReasonCode: "no_driver" }), ["cancelled", "the e-jeep was switched off", "no driver"]);
+  // The driver's app sends no reason; an older server did not even write who it was.
+  assert.deepEqual(words({ status: "cancelled", ...notStarted, cancelledBy: "driver" }), ["cancelled", "the driver", null]);
+  assert.deepEqual(words({ status: "cancelled", ...notStarted }), ["cancelled", null, null]);
+  assert.deepEqual(words({ status: "scheduled", ...notStarted }), ["did not leave", null, null]);
+  assert.deepEqual(words({ status: "boarding", ...notStarted }), ["boarding", null, null]);
+  assert.deepEqual(words({ status: "on_route", endedAt: null }), ["on the road", null, null]);
+});
+
+test("buildRunRows: no boarded per place for a run that did not leave; one that ended on the way has it", () => {
+  const [didNotLeave, onTheWay] = buildRunRows(
+    [run({ id: 1, status: "scheduled", startedAt: null, endedAt: null }), run({ id: 2, cancelledBy: "driver" })],
+    [...places(1, 10, "confirmed", "app", [1]), ...places(2, 11, "completed", "app", [1, 2]), ...places(2, 12, "cancelled", "app", [3])],
+  );
+  assert.equal(didNotLeave!.loadFactor, null);
+  assert.equal(onTheWay!.boarded, 2);
+  assert.equal(onTheWay!.cancelled, 1);
+  assert.equal(onTheWay!.loadFactor, Math.round((2 / RUN_CAPACITY) * 10_000) / 10_000);
+});
+
 function fixture(): RunReportRow[] {
   return buildRunRows(
     [
@@ -116,6 +160,33 @@ test("summarizeRuns: KPIs equal the sums of the run rows (A15)", () => {
   assert.equal(s.unmeasuredRuns, 0);
 });
 
+test("summarizeRuns: a run that ended on the way counts as completed and has its own line; so has one that did not leave", () => {
+  const rows = buildRunRows(
+    [
+      run({ id: 1 }),
+      run({ id: 2, cancelledBy: "office", cancelReasonCode: "broken", distanceKm: null, distanceSource: null }),
+      run({ id: 3, status: "cancelled", startedAt: null, cancelledBy: "office", cancelReasonCode: "weather" }),
+      run({ id: 4, status: "scheduled", startedAt: null, endedAt: null }),
+    ],
+    [...places(1, 1, "completed", "app", [1, 2, 3, 4]), ...places(2, 2, "completed", "app", [1, 2])],
+  );
+  const s = summarizeRuns(rows);
+  assert.deepEqual(
+    [s.runs, s.completedRuns, s.endedOnTheWayRuns, s.cancelledRuns, s.didNotLeaveRuns, s.unmeasuredRuns],
+    [4, 2, 1, 1, 1, 1],
+  );
+  assert.equal(s.averageLoadFactor, Math.round(((4 + 2) / 2 / RUN_CAPACITY) * 10_000) / 10_000);
+  assert.deepEqual(s.fullestRuns.map((r) => r.id), [1, 2]);
+  const lines = ejeepRunsDocument({ period: { from: "2027-03-01", to: "2027-03-01" }, runs: rows, summary: s }).kpiTables[0]!.rows;
+  assert.deepEqual(lines.slice(0, 5).map((line) => [line.label, line.values[0]]), [
+    ["Runs", 4],
+    ["Completed runs", 2],
+    ["Completed runs that ended on the way", 1],
+    ["Cancelled runs", 1],
+    ["Runs that did not leave", 1],
+  ]);
+});
+
 test("summarizeRuns: no completed runs or reservations give blanks, not zero", () => {
   const s = summarizeRuns([]);
   assert.equal(s.runs, 0);
@@ -145,6 +216,30 @@ test("ejeepRunsDocument: a Runs sheet with the Part 9 columns", () => {
   const labels = doc.kpiTables[0]!.rows.map((r) => r.label);
   for (const l of ["Runs", "Average boarded per place", "No-show rate", "Total km"]) assert.ok(labels.includes(l), l);
   assert.ok(doc.notes!.includes("No-shows include booked places the driver had not marked when the trip ended."));
+});
+
+test("ejeepRunsDocument: who cancelled a run and why stand after its status, and every word fits in its column", () => {
+  const rows = buildRunRows(
+    [
+      run({ id: 1, cancelledBy: "office", cancelReasonCode: "broken" }),
+      run({ id: 2, status: "cancelled", startedAt: null, cancelledBy: "switch", cancelReasonCode: "no_driver" }),
+    ],
+    [],
+  );
+  const doc = ejeepRunsDocument({ period: { from: "2027-03-01", to: "2027-03-01" }, runs: rows, summary: summarizeRuns(rows) });
+  const columns = doc.sheets[0]!.columns;
+  const at = columns.findIndex((c) => c.header === "Status");
+  const three = columns.slice(at, at + 3);
+  assert.deepEqual(three.map((c) => c.header), ["Status", "Cancelled by", "Reason"]);
+  assert.deepEqual(doc.sheets[0]!.rows.map((r) => three.map((c) => r[c.key])), [
+    ["ended on the way", "the office", "e-jeep broken"],
+    ["cancelled", "the e-jeep was switched off", "no driver"],
+  ]);
+  for (const c of three) {
+    for (const text of [c.header, ...doc.sheets[0]!.rows.map((r) => String(r[c.key]))]) assert.ok(c.width! > text.length, `"${text}" fits in Excel`);
+  }
+  assert.ok(doc.notes.includes("Cancelled places include people whose trip was cancelled and later ran again."));
+  assert.ok(doc.notes.some((note) => note.includes("Planned runs whose time is not over yet are not in this file.")));
 });
 
 test("ejeepRunsDocument: a busy trip over 100% does not read as an overloaded e-jeep", () => {

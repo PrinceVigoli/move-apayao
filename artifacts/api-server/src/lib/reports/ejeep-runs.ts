@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, ne, or } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
@@ -7,9 +7,12 @@ import {
   fixedLoopRunsTable,
   fixedLoopServicesTable,
   usersTable,
+  type FixedLoopCanceller,
+  type FixedLoopCancelReason,
 } from "@workspace/db";
 import { driverIdScopeCondition, type AdminScope } from "../admin-scope";
 import { measuredKm, passengersForReservations, type PlaceRow } from "../earnings";
+import { LATE_DEPARTURE_MS } from "../fixed-loop";
 import { SEATED_CAPACITY, STANDING_CAPACITY } from "../fixed-loop-schedule";
 import type { ManilaRange } from "../manila-time";
 import {
@@ -29,7 +32,8 @@ import {
  * The `ejeep-runs` report, "E-jeep runs and loops" (Part 9): one row per
  * fixed-loop run whose service date is in the period. Runs are bounded by
  * the timetable (16 a day), so every run is loaded and the KPIs are computed
- * from all of them (A15); only the sheet is capped.
+ * from all of them (A15); only the sheet is capped. A planned run that can
+ * still leave is not in the file: it says what happened.
  *
  * Passenger figures are places, seats and standing, counted once per
  * reservation however many segments it spans (C10, the shared
@@ -43,6 +47,23 @@ export const EJEEP_RUNS_REPORT = { key: "ejeep-runs", title: "E-jeep runs and lo
 export const RUN_CAPACITY = SEATED_CAPACITY + STANDING_CAPACITY;
 
 export const DIRECTION_LABELS: Record<string, string> = { to_asc: "To ASC", to_pudtol: "To Pudtol" };
+
+/** The words of a list. The messages to passengers say the same in whole sentences. */
+export const CANCELLED_BY_LABELS: Record<FixedLoopCanceller, string> = {
+  driver: "the driver",
+  office: "the office",
+  switch: "the e-jeep was switched off",
+};
+export const CANCEL_REASON_LABELS: Record<FixedLoopCancelReason, string> = {
+  broken: "e-jeep broken",
+  weather: "bad weather",
+  road_closed: "road closed",
+  no_driver: "no driver",
+  holiday: "holiday",
+  other: "other reason",
+};
+/** Only those that differ from the code. The loader leaves out planned runs that can still leave, so one still scheduled did not. */
+const STATUS_LABELS: Record<string, string> = { scheduled: "did not leave", on_route: "on the road" };
 
 // ---------------------------------------------------------------------------
 // Rows (pure)
@@ -60,6 +81,9 @@ export interface RunSource {
   plate: string | null;
   distanceKm: number | null;
   distanceSource: string | null;
+  /** Set on a cancelled run, and on a completed one that ended on the way. */
+  cancelReasonCode: FixedLoopCancelReason | null;
+  cancelledBy: FixedLoopCanceller | null;
 }
 
 /** One distinct place of a reservation (segments already collapsed or not: both count once). */
@@ -76,8 +100,13 @@ export interface RunReportRow {
   directionLabel: string;
   departureAt: Date;
   startedAt: Date | null;
+  /** Null for a run that never started: a cancel is not an end. */
   endedAt: Date | null;
   status: string;
+  statusLabel: string;
+  /** In words, also for a run that ended on the way; null when an older server cancelled it. */
+  cancelledBy: string | null;
+  reason: string | null;
   driver: string | null;
   plate: string | null;
   capacity: number;
@@ -91,12 +120,13 @@ export interface RunReportRow {
   cancelled: number;
   /** Measured km; null when not measured. */
   km: number | null;
-  /** boarded / capacity; null for a cancelled run. */
+  /** boarded / capacity; null for a run that was cancelled or did not leave. */
   loadFactor: number | null;
 }
 
 const RESERVED = ["confirmed", "boarded", "completed", "no_show"];
 const ABOARD = ["boarded", "completed"];
+const WITHOUT_LOAD_FACTOR = ["cancelled", "scheduled"];
 
 export function buildRunRows(runs: readonly RunSource[], places: readonly RunPlaceSource[]): RunReportRow[] {
   const byRun = new Map<number, RunPlaceSource[]>();
@@ -116,8 +146,11 @@ export function buildRunRows(runs: readonly RunSource[], places: readonly RunPla
       directionLabel: DIRECTION_LABELS[run.direction] ?? run.direction,
       departureAt: run.departureAt,
       startedAt: run.startedAt,
-      endedAt: run.endedAt,
+      endedAt: run.startedAt && run.endedAt,
       status: run.status,
+      statusLabel: run.status === "completed" && run.cancelledBy ? "ended on the way" : (STATUS_LABELS[run.status] ?? run.status),
+      cancelledBy: run.cancelledBy && CANCELLED_BY_LABELS[run.cancelledBy],
+      reason: run.cancelReasonCode && CANCEL_REASON_LABELS[run.cancelReasonCode],
       driver: run.driverName,
       plate: run.plate,
       capacity: RUN_CAPACITY,
@@ -127,15 +160,18 @@ export function buildRunRows(runs: readonly RunSource[], places: readonly RunPla
       walkIns: count((p) => p.source === "walk_in" && p.status !== "cancelled"),
       cancelled: count((p) => p.status === "cancelled"),
       km: measuredKm(run.distanceKm, run.distanceSource),
-      loadFactor: run.status === "cancelled" ? null : roundRatio(boarded / RUN_CAPACITY),
+      loadFactor: WITHOUT_LOAD_FACTOR.includes(run.status) ? null : roundRatio(boarded / RUN_CAPACITY),
     };
   });
 }
 
 export interface RunsSummary {
   runs: number;
+  /** Also those that ended on the way. */
   completedRuns: number;
+  endedOnTheWayRuns: number;
   cancelledRuns: number;
+  didNotLeaveRuns: number;
   /** Mean of boarded / capacity over completed runs; null without one. */
   averageLoadFactor: number | null;
   /** No-show places over reserved app places; null without reservations. */
@@ -168,7 +204,9 @@ export function summarizeRuns(rows: readonly RunReportRow[]): RunsSummary {
   return {
     runs: rows.length,
     completedRuns: completed.length,
+    endedOnTheWayRuns: completed.filter((r) => r.cancelledBy).length,
     cancelledRuns: rows.filter((r) => r.status === "cancelled").length,
+    didNotLeaveRuns: rows.filter((r) => r.status === "scheduled").length,
     averageLoadFactor: completed.length
       ? roundRatio(completed.reduce((a, r) => a + r.boarded / r.capacity, 0) / completed.length)
       : null,
@@ -208,7 +246,9 @@ const RUN_COLUMNS: ReportColumn[] = [
   { header: "Scheduled departure", key: "departureAt", type: "datetime", width: 17 },
   { header: "Actual start", key: "startedAt", type: "datetime", width: 17 },
   { header: "Actual end", key: "endedAt", type: "datetime", width: 17 },
-  { header: "Status", key: "status", type: "text", width: 11 },
+  { header: "Status", key: "statusLabel", type: "text", width: 17 },
+  { header: "Cancelled by", key: "cancelledBy", type: "text", width: 28 },
+  { header: "Reason", key: "reason", type: "text", width: 14 },
   { header: "Driver", key: "driver", type: "text", width: 24 },
   { header: "Plate", key: "plate", type: "text", width: 12 },
   { header: "Capacity", key: "capacity", type: "int", width: 9 },
@@ -235,6 +275,8 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
       "Boarded per place is the boarded places divided by the capacity; the average is over completed runs. It can be more than 100%, because a place is used again when someone gets off. It does not mean the e-jeep was too full.",
       "The no-show rate is no-show places over reserved app places.",
       "No-shows include booked places the driver had not marked when the trip ended.",
+      "Cancelled places include people whose trip was cancelled and later ran again.",
+      "A run did not leave when nobody started it in the driver's app. Planned runs whose time is not over yet are not in this file.",
       "Km are the measured distance of each run (GPS or road-matched); a run without a measurement adds none.",
     ],
     kpiTables: [
@@ -243,7 +285,9 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
         rows: [
           { label: "Runs", type: "int", values: [s.runs] },
           { label: "Completed runs", type: "int", values: [s.completedRuns] },
+          { label: "Completed runs that ended on the way", type: "int", values: [s.endedOnTheWayRuns] },
           { label: "Cancelled runs", type: "int", values: [s.cancelledRuns] },
+          { label: "Runs that did not leave", type: "int", values: [s.didNotLeaveRuns] },
           { label: "Average boarded per place", type: "percent", values: [s.averageLoadFactor] },
           { label: "No-show rate", type: "percent", values: [s.noShowRate] },
           { label: "Total km", type: "km", values: [s.km] },
@@ -290,17 +334,19 @@ export const EJEEP_RUNS_SCOPE_NOTE =
 /**
  * `scope` filters both queries in SQL (Part 14): a municipal admin's report
  * holds only runs whose driver is registered in their town, and the places
- * on those runs.
+ * on those runs. `now` decides which planned runs can still leave.
  */
 export async function loadEjeepRunsReport(
   range: ManilaRange,
   scope: AdminScope,
   database: ReportDatabase = db,
+  now: Date = new Date(),
 ): Promise<EjeepRunsReportData> {
   const run = fixedLoopRunsTable;
   const inRange = and(
     gte(run.serviceDate, range.startDate),
     lte(run.serviceDate, range.endDate),
+    or(ne(run.status, "scheduled"), lt(run.departureAt, new Date(now.getTime() - LATE_DEPARTURE_MS))),
     driverIdScopeCondition(scope, run.driverId),
   );
   return database.transaction(async (trx) => {
@@ -318,6 +364,8 @@ export async function loadEjeepRunsReport(
         plate: driverProfilesTable.plateNumber,
         distanceKm: run.distanceKm,
         distanceSource: run.distanceSource,
+        cancelReasonCode: run.cancelReasonCode,
+        cancelledBy: run.cancelledBy,
       })
       .from(run)
       .innerJoin(fixedLoopServicesTable, eq(fixedLoopServicesTable.id, run.serviceId))

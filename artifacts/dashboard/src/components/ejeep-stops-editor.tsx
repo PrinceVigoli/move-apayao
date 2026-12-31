@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetAdminFixedLoopServiceQueryKey,
-  getListAdminFixedLoopRunsQueryKey,
   updateAdminFixedLoopStops,
   useGetAdminFixedLoopService,
   useUpdateAdminFixedLoopStops,
@@ -132,7 +131,7 @@ type Notice = { kind: "saved" | "discarded" | "remote"; title: string; text: str
 const restoreFocusId = (direction: StopDirection, key: string) => `restore:${direction}:${key}`
 
 /**
- * The e-jeep stops editor on the Loop routes page: both directions' stops,
+ * The e-jeep stops editor on the page "Stops and road": both directions' stops,
  * edited as a draft and saved together. Rules and the change summary live in
  * lib/ejeep-stops.ts; the server checks everything again and decides which
  * departures switch.
@@ -308,7 +307,7 @@ export function EjeepStopsEditor() {
         ) : (
           <ErrorState
             title="The e-jeep stops could not be loaded"
-            message="Nothing can be edited until they load. The departures and routes on this page still work."
+            message="Nothing can be edited until they load."
             onRetry={() => query.refetch()}
             retrying={query.isFetching}
           />
@@ -365,7 +364,6 @@ export function EjeepStopsEditor() {
           toast({ title: result.changed ? "E-jeep stops saved" : "No changes saved", description: text })
           setAnnouncement(result.changed ? `E-jeep stops saved. ${text}` : text)
           void queryClient.invalidateQueries({ queryKey: getGetAdminFixedLoopServiceQueryKey() })
-          void queryClient.invalidateQueries({ queryKey: [getListAdminFixedLoopRunsQueryKey()[0]] })
         },
         onError: (error) => {
           const status = errorStatus(error)

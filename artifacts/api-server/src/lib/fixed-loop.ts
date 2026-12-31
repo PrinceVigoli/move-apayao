@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable, usersTable } from "@workspace/db";
+import { takenAtTheEnd } from "./ejeep-people";
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
@@ -25,7 +26,7 @@ export const stopsChanged = () => new FixedLoopError(409, "The stops for this de
 export const isRunActive = (run: Pick<FixedRun, "status">) => run.status === "boarding" || run.status === "on_route";
 
 export async function loadService() {
-  const [row] = await db.select({ service: services, driverId: loopVehiclesTable.driverId, active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, onShift: driverProfilesTable.isOnShift })
+  const [row] = await db.select({ service: services, driverId: loopVehiclesTable.driverId, active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, serviceClass: driverProfilesTable.serviceClass, onShift: driverProfilesTable.isOnShift })
     .from(services).innerJoin(loopVehiclesTable, eq(services.vehicleId, loopVehiclesTable.id))
     .innerJoin(usersTable, eq(loopVehiclesTable.driverId, usersTable.id))
     .innerJoin(driverProfilesTable, eq(usersTable.id, driverProfilesTable.userId))
@@ -33,8 +34,27 @@ export async function loadService() {
   return row ?? null;
 }
 
+/** Why this account may not drive the e-jeep; null when it may. One rule for passengers, the office and the switch. */
+export function operatorProblem(driver: { active: boolean; role: string; approval: string | null; serviceClass: string | null }): "account_off" | "not_approved" | "other_vehicle" | null {
+  if (!driver.active) return "account_off";
+  if (driver.role !== "driver" || driver.approval !== "approved") return "not_approved";
+  return driver.serviceClass === "ejeep" ? null : "other_vehicle";
+}
+
+/** Who drives this vehicle now, also when they may not. */
+export async function operatorOf(reader: Reader, vehicleId: number) {
+  const [row] = await reader.select({
+    driverId: loopVehiclesTable.driverId, driverSince: loopVehiclesTable.driverSince, name: usersTable.fullName, phone: usersTable.phone,
+    active: usersTable.isActive, role: usersTable.role, approval: driverProfilesTable.approvalStatus, serviceClass: driverProfilesTable.serviceClass,
+    onShift: driverProfilesTable.isOnShift, shiftStartedAt: driverProfilesTable.shiftStartedAt,
+  }).from(loopVehiclesTable).innerJoin(usersTable, eq(loopVehiclesTable.driverId, usersTable.id))
+    .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, usersTable.id))
+    .where(eq(loopVehiclesTable.id, vehicleId));
+  return { ...row!, problem: operatorProblem(row!) };
+}
+
 export function published(row: Awaited<ReturnType<typeof loadService>>) {
-  return !!row && row.service.enabled && row.active && row.role === "driver" && row.approval === "approved";
+  return !!row && row.service.enabled && operatorProblem(row) === null;
 }
 
 /** Where the e-jeep is, when its driver is on shift and the position is under 3 minutes old, and the trip it is on. */
@@ -59,6 +79,13 @@ export async function serviceResponse() {
   } };
 }
 
+/** The planned trips of a day, with the stops of now. */
+export const departuresOf = (service: Service, date: string) => dailyDepartures(date).map(leg => ({
+  ...leg, serviceId: service.id, vehicleId: service.vehicleId, unitLabel: service.unitLabel, serviceDate: date,
+  stops: leg.direction === "to_asc" ? service.outboundStops : service.returnStops,
+}));
+
+/** Makes the trips of a day that has none yet. None while the e-jeep is switched off. */
 export async function ensureRuns(service: Service, date: string) {
   if (!validBookingDate(date)) throw new FixedLoopError(400, "Choose a date within the next seven days in Philippine time.");
   const existing = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date)));
@@ -69,9 +96,8 @@ export async function ensureRuns(service: Service, date: string) {
   // waits for this insert and then sees and switches these runs.
   await db.transaction(async tx => {
     const [current] = await tx.select().from(services).where(eq(services.id, service.id)).for("share");
-    if (!current) return;
-    await tx.insert(runs).values(dailyDepartures(date).map(leg => ({ ...leg, serviceId: current.id, vehicleId: current.vehicleId, unitLabel: current.unitLabel, serviceDate: date, stops: leg.direction === "to_asc" ? current.outboundStops : current.returnStops })))
-      .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
+    if (!current?.enabled) return;
+    await tx.insert(runs).values(departuresOf(current, date)).onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
   });
 }
 
@@ -185,8 +211,10 @@ export function ticketResponse(reservation: Reservation, run: FixedRun, roads: R
   const dropoff = routePlace(run, reservation, "dropoff");
   // While a group is on board: the places of those who have not got off yet.
   const { seats, standing } = placeNumbers(reservation.status === "boarded" ? allocations.filter(p => p.releasedAt === null) : allocations);
+  // Whoever still waited when a trip could not go on has lost it like any cancelled one, and the installed app only knows that word.
+  const runStatus = run.status === "completed" && takenAtTheEnd(reservation, run) ? "cancelled" : run.status;
   return {
-    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse(run, roads),
+    id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse({ ...run, status: runStatus }, roads),
     pickupIndex: reservation.pickupIndex, dropoffIndex: reservation.dropoffIndex,
     // Installed apps show these two as they are.
     pickupName: pickup.label, dropoffName: dropoff.label, pickup, dropoff, seats, standing,
@@ -213,32 +241,43 @@ export async function getRun(id: number, reader: Reader = db) {
   return run;
 }
 
-export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">) {
-  if (user.role === "admin" || user.role === "superadmin") return;
-  const [assignment] = await db.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
+/** Answers since when this driver has the e-jeep; null: from the start, or an admin asks. */
+export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">, reader: Reader = db): Promise<Date | null> {
+  if (user.role === "admin" || user.role === "superadmin") return null;
+  const [assignment] = await reader.select({ driverId: loopVehiclesTable.driverId, driverSince: loopVehiclesTable.driverSince, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
   if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This trip is assigned to another operator.");
+  return assignment.driverSince;
 }
 
-/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that is still under way stays readable, so it can still be ended. */
-export const tooOldFor = (user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) =>
-  user.role === "driver" && !isRunActive(run) && run.serviceDate < addDays(manilaDate(), -1);
+/**
+ * Names and pickup points are for whoever drives the trip, not for whoever
+ * drives the e-jeep now: on the day of the trip and the day after. A trip that
+ * nobody drove is for its driver at that time. One that is still under way
+ * stays readable, so it can still be ended. Null: readable.
+ */
+export function namesClosed(user: { id: string; role: string }, run: Pick<FixedRun, "status" | "serviceDate" | "driverId" | "endedAt">, driverSince: Date | null): "NOT_YOUR_TRIP" | "RUN_TOO_OLD" | null {
+  if (user.role !== "driver" || isRunActive(run)) return null;
+  const today = manilaDate();
+  // Not started: people are still coming, or it is over without having been driven.
+  if (run.status === "scheduled") return run.serviceDate >= today ? null : "RUN_TOO_OLD";
+  const mine = run.driverId ? run.driverId === user.id : driverSince === null || (run.endedAt !== null && run.endedAt >= driverSince);
+  if (!mine) return "NOT_YOUR_TRIP";
+  return run.serviceDate < addDays(today, -1) ? "RUN_TOO_OLD" : null;
+}
 
-export function requireRecentRun(user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) {
-  if (tooOldFor(user, run)) {
-    throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", "RUN_TOO_OLD");
-  }
+export function requireNamesOpen(user: { id: string; role: string }, run: Pick<FixedRun, "status" | "serviceDate" | "driverId" | "endedAt">, driverSince: Date | null) {
+  const closed = namesClosed(user, run, driverSince);
+  if (closed === "NOT_YOUR_TRIP") throw new FixedLoopError(403, "Another driver had this trip. Only they can see its passengers.", closed);
+  if (closed) throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", closed);
 }
 
 /** The run's service, and why it takes no new riders (null when it does). */
 export async function serviceForRun(tx: Transaction, run: FixedRun): Promise<{ service: Service; problem: string | null }> {
   const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId));
   if (!service!.enabled || service!.key !== FIXED_LOOP_KEY) return { service: service!, problem: "This fixed-loop service is unavailable." };
-  const [operator] = await tx.select({ id: usersTable.id }).from(loopVehiclesTable)
-    .innerJoin(usersTable, eq(loopVehiclesTable.driverId, usersTable.id))
-    .innerJoin(driverProfilesTable, eq(usersTable.id, driverProfilesTable.userId))
-    .where(and(eq(loopVehiclesTable.id, run.vehicleId), eq(usersTable.isActive, true), eq(usersTable.role, "driver"), eq(driverProfilesTable.approvalStatus, "approved")));
-  return { service: service!, problem: operator ? null : "The assigned operator is unavailable." };
+  const { problem } = await operatorOf(tx, run.vehicleId);
+  return { service: service!, problem: problem && "The assigned operator is unavailable." };
 }
 
 export const ALREADY_BOOKED = "ALREADY_BOOKED";
@@ -294,7 +333,7 @@ export async function allocate(tx: Transaction, run: FixedRun, actorId: string, 
   return saveReservation(tx, run, service, { passengerId: source === "app" ? actorId : null, bookedById: actorId, requestId: body.requestId, pickupIndex: body.pickupIndex, dropoffIndex: body.dropoffIndex, source }, body);
 }
 
-export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show", noShowSource: "driver" | "run_end" | null = null) {
+export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show", noShowSource: "driver" | "run_end" | null = null, at = new Date()) {
   // Part 20: a completed ride's receipt keeps the run's driver name as it is now.
   let snapshot: { driverNameSnapshot?: string | null } = {};
   if (status === "completed") {
@@ -305,7 +344,17 @@ export async function releaseReservation(tx: Transaction, id: number, status: "c
     snapshot = { driverNameSnapshot: receiptSnapshotFields(driver?.name, null).driverNameSnapshot };
   }
   await tx.update(reservations).set({ status, noShowSource, ...snapshot }).where(eq(reservations.id, id));
-  await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
+  await tx.update(places).set({ releasedAt: at }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
+}
+
+/**
+ * The TRIP takes these rides away, all at one moment. `runCancelledAt` tells
+ * them from a booking that the passenger gave up: the reason is the trip's.
+ */
+export async function loseRides(tx: Transaction, reservationIds: number[], at: Date) {
+  if (reservationIds.length === 0) return;
+  await tx.update(reservations).set({ status: "cancelled", runCancelledAt: at }).where(inArray(reservations.id, reservationIds));
+  await tx.update(places).set({ releasedAt: at }).where(and(inArray(places.reservationId, reservationIds), isNull(places.releasedAt)));
 }
 
 /** Everyone of a trip. `driverView` leaves out the walk-ins who got off: a day of taps would make the list long, and nobody can do anything with them. */

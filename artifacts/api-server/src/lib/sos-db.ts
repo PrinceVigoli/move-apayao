@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   auditLogsTable,
@@ -168,6 +168,40 @@ export type RaiseResult =
     }
   | { kind: "reused" | "replay"; sos: SosRow; currentOpen: SosRow | null };
 
+/** After a breakdown the people stay with the e-jeep for a while. */
+const AFTER_BREAKDOWN_MS = 2 * 60 * 60_000;
+
+/**
+ * The e-jeep trip that an SOS belongs to: the one under way. Without one it is
+ * the trip that this driver drove last, when it could not go on: somebody may
+ * have ended it before the driver needs help, and the rescue team must still
+ * read how many people are there.
+ */
+async function ejeepTripOf(trx: Transaction, driverId: string, now: Date): Promise<{ id: number; unitLabel: string } | undefined> {
+  const shape = { id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel };
+  const [underWay] = await trx
+    .select(shape)
+    .from(fixedLoopRunsTable)
+    .innerJoin(loopVehiclesTable, eq(loopVehiclesTable.id, fixedLoopRunsTable.vehicleId))
+    .where(and(eq(loopVehiclesTable.driverId, driverId), inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])))
+    .limit(1);
+  if (underWay) return underWay;
+  const [last] = await trx
+    .select({ ...shape, cancelledBy: fixedLoopRunsTable.cancelledBy })
+    .from(fixedLoopRunsTable)
+    .where(
+      and(
+        eq(fixedLoopRunsTable.driverId, driverId),
+        eq(fixedLoopRunsTable.status, "completed"),
+        gt(fixedLoopRunsTable.endedAt, new Date(now.getTime() - AFTER_BREAKDOWN_MS)),
+      ),
+    )
+    .orderBy(desc(fixedLoopRunsTable.endedAt))
+    .limit(1);
+  // One that arrived has nobody on board any more.
+  return last?.cancelledBy ? last : undefined;
+}
+
 /**
  * POST /drivers/me/sos (A8). Under the driver lock (rule 4): a replay of the
  * same sosRequestId returns that SOS; an open SOS (any age) is reused and
@@ -245,12 +279,7 @@ export async function raiseSos(
       .from(tripsTable)
       .where(and(eq(tripsTable.driverId, driver.id), inArray(tripsTable.status, [...SOS_RIDE])))
       .limit(1);
-    const [run] = await trx
-      .select({ id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel })
-      .from(fixedLoopRunsTable)
-      .innerJoin(loopVehiclesTable, eq(loopVehiclesTable.id, fixedLoopRunsTable.vehicleId))
-      .where(and(eq(loopVehiclesTable.driverId, driver.id), inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])))
-      .limit(1);
+    const run = await ejeepTripOf(trx, driver.id, now);
 
     // Part 17: no position sent -> the driver's last known one; none -> null.
     const fromProfile =
@@ -597,12 +626,29 @@ const passenger = alias(usersTable, "sos_passenger");
 /**
  * How many people the driver has marked as on board of the e-jeep, the number
  * on the driver's phone (lib/fixed-loop-hops.ts): one booking can hold several
- * places, and its people can get off one by one.
+ * places, and its people can get off one by one. Once the trip is over nobody is
+ * on board, but the rescue team must still read how many people there are: then
+ * it is everybody who was on board at some time while the SOS was open. Not only
+ * who was marked before it came: the driver's phone sends the SOS before the taps
+ * that wait for the signal, and when a cancelled trip is brought back its people
+ * are marked again. That can be too many, but too few would be worse. Who gets on
+ * after the SOS was closed does not count: after a mistake the trip goes on. Who
+ * stayed on board to the end was there, even when that end is before the SOS: a
+ * trip that is ended only hours later gets the end it should have had (closeRun
+ * in lib/fixed-loop-boarding.ts).
+ *
+ * By the trip of the booking: places that were given back have no index by trip.
  */
 const boardedOnRun = sql<number>`(
   select count(distinct (p.reservation_id, p.place_type, p.place_number))::int
     from fixed_loop_places p join fixed_loop_reservations r on r.id = p.reservation_id
-   where p.run_id = ${incidentReportsTable.fixedLoopRunId} and p.released_at is null and r.status = 'boarded')`;
+   where r.run_id = ${incidentReportsTable.fixedLoopRunId}
+     and case when ${inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])}
+       then r.status = 'boarded' and p.released_at is null
+       else (r.status = 'completed' or r.boarded_at is not null)
+         and coalesce(r.boarded_at < ${incidentReportsTable.resolvedAt}, true)
+         and (p.released_at is null or p.released_at > ${incidentReportsTable.createdAt} or p.released_at = ${fixedLoopRunsTable.endedAt})
+     end)`;
 
 type AdminRow = Awaited<ReturnType<typeof adminQuery>>[number];
 

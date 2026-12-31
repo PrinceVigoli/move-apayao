@@ -6,7 +6,7 @@ import { loadOf, placeForHop, whoGotOff, type HeldPlace } from "./fixed-loop-hop
 const LAST = 4;
 let next = 1;
 const seat = (number: number, segments: number[], more: Partial<HeldPlace> = {}): HeldPlace => ({
-  reservationId: next++, type: "seated", number, segments, status: "boarded", source: "app", dropoffKind: "stop", pickupIndex: 0, dropoffIndex: 4, boardedAt: null, ...more,
+  reservationId: next++, type: "seated", number, segments, status: "boarded", source: "app", dropoffKind: "stop", pickupIndex: 0, dropoffIndex: 4, ...more,
 });
 const standing = (number: number, segments: number[], more: Partial<HeldPlace> = {}) => seat(number, segments, { ...more, type: "standing" });
 const hopOn = { source: "walk_in", dropoffKind: "tell_driver" };
@@ -37,8 +37,8 @@ test("people are counted by booking: one past their own stop, and two in one sea
   assert.deepEqual([loadOf(twice, 2).onBoard, loadOf(twice, 2).placesFree], [2, 27]);
   // A booking that nobody answered at a stop behind holds nothing here.
   assert.equal(loadOf([seat(1, [0, 1], booking)], 2).placesFree, 29);
-  // One person of a cancelled trip was on board.
-  assert.equal(loadOf([seat(1, [], { status: "cancelled", boardedAt: new Date() })], 4).carried, 1);
+  // The trip was cancelled while somebody sat in it. When it comes back, that person has not ridden it.
+  assert.equal(loadOf([seat(1, [], { status: "cancelled" })], 4).carried, 0);
 });
 
 test("full is exactly when nobody more can get on", () => {

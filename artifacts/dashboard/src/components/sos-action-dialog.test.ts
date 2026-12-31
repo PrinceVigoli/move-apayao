@@ -63,10 +63,10 @@ test("before somebody takes an SOS the dialog says what happens and what comes n
     shown,
     /\|The sound stops on all computers, and Wilma's phone shows that the office is responding\. Then call Wilma\.\|/,
   )
-  // Silence would not be true while another driver still waits.
+  // Silence would not be true while another driver still waits, and that one may have been made silent.
   assert.match(
     text(view({ anotherWaits: true })),
-    /\|Wilma's phone shows that the office is responding\. The sound goes on for the other SOS\. Then call Wilma\.\|/,
+    /\|Wilma's phone shows that the office is responding\. Then call Wilma\. Another SOS is still waiting\.\|/,
   )
   // Nobody can call a driver whose number is not saved.
   for (const anotherWaits of [false, true]) assert.doesNotMatch(text(view({ anotherWaits, noPhone: true })), /call/i)

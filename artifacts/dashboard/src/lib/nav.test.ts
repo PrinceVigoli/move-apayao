@@ -153,6 +153,7 @@ test("the word of a page is the one in the menu of this account, also on the pag
     ["/drivers/u-1", "People", "Drivers"],
     ["/reports", "Files for DOST", "Files to download"],
     ["/loops", "E-jeep", "E-jeep"],
+    ["/loops/stops", "E-jeep", "E-jeep"],
     ["/audit-logs", "Audit logs", "Audit logs"],
     [GIS_PATH, "GIS intelligence", "GIS intelligence"],
     ["/help", "Help", "Help"],

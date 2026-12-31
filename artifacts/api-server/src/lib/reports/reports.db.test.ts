@@ -219,6 +219,115 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
   }
 });
 
+type AddRun = (departure: Date, booking: { status: string; lostAt?: Date }, fields?: {
+  status?: string; started?: Date | null; ended?: Date | null; by?: string | null; reason?: string | null;
+}) => Promise<{ id: number; reservation: number }>;
+
+/** A made-up e-jeep; `run` adds a trip of `day` with one booked place. October 2032, so nothing else falls in the period. */
+async function withEjeepRuns(day: string, fn: (run: AddRun) => Promise<void>): Promise<void> {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  const { sql } = await import("drizzle-orm");
+  const { db } = await import("@workspace/db");
+  const mark = randomUUID().slice(0, 8);
+  const insert = async (query: ReturnType<typeof sql>) => (await db.execute<{ id: number }>(query)).rows[0]!.id;
+  const stops = JSON.stringify([{ key: "a", name: "Pudtol Plaza" }, { key: "b", name: "ASC Gate" }]);
+
+  const user = async (role: string) => (await db.execute<{ id: string }>(sql`
+    insert into users (email, role, full_name) values (${`ejeep-file-${mark}-${role}@example.test`}, ${role}, 'Maria Santos') returning id`)).rows[0]!.id;
+  const passenger = await user("passenger");
+  const driver = await user("driver");
+  const route = await insert(sql`insert into loop_routes (name) values (${`Route ${mark}`}) returning id`);
+  const vehicle = await insert(sql`insert into loop_vehicles (route_id, driver_id) values (${route}, ${driver}) returning id`);
+  const service = await insert(sql`
+    insert into fixed_loop_services (key, name, vehicle_id, unit_label, outbound_stops, return_stops)
+    values (${`svc-${mark}`}, ${`Loop ${mark}`}, ${vehicle}, 'EJ-1', ${stops}::jsonb, ${stops}::jsonb) returning id`);
+  const run: AddRun = async (departure, booking, { status = "scheduled", started = null, ended = null, by = null, reason = null } = {}) => {
+    const id = await insert(sql`
+      insert into fixed_loop_runs (service_id, vehicle_id, unit_label, service_date, direction, departure_at, arrival_at, stops,
+                                   status, started_at, ended_at, cancelled_by, cancel_reason_code)
+      values (${service}, ${vehicle}, 'EJ-1', ${day}, 'to_asc', ${departure.toISOString()}, ${new Date(departure.getTime() + 30 * 60_000).toISOString()},
+              ${stops}::jsonb, ${status}, ${started?.toISOString() ?? null}, ${ended?.toISOString() ?? null}, ${by}, ${reason}) returning id`);
+    const reservation = await insert(sql`
+      insert into fixed_loop_reservations (run_id, passenger_id, booked_by_id, request_id, pickup_index, dropoff_index, status, run_cancelled_at)
+      values (${id}, ${passenger}, ${passenger}, ${randomUUID()}, 0, 1, ${booking.status}, ${booking.lostAt?.toISOString() ?? null}) returning id`);
+    await db.execute(sql`
+      insert into fixed_loop_places (reservation_id, run_id, place_type, place_number, segment) values (${reservation}, ${id}, 'seated', 1, 0)`);
+    return { id, reservation };
+  };
+
+  try {
+    await fn(run);
+  } finally {
+    const runs = sql`(select id from fixed_loop_runs where service_id = ${service})`;
+    await db.execute(sql`delete from fixed_loop_places where run_id in ${runs}`);
+    await db.execute(sql`delete from fixed_loop_reservations where run_id in ${runs}`);
+    await db.execute(sql`delete from fixed_loop_runs where service_id = ${service}`);
+    await db.execute(sql`delete from fixed_loop_services where id = ${service}`);
+    await db.execute(sql`delete from loop_vehicles where id = ${vehicle}`);
+    await db.execute(sql`delete from loop_routes where id = ${route}`);
+    await db.execute(sql`delete from users where id in (${passenger}, ${driver})`);
+  }
+}
+
+const manilaClock = (day: string) => (time: string) => new Date(`${day}T${time}:00+08:00`);
+
+test("e-jeep runs: planned runs that can still leave are not in the file; one that did not leave is", { skip }, async () => {
+  const day = "2032-10-05";
+  await withEjeepRuns(day, async (run) => {
+    const { db } = await import("@workspace/db");
+    const { LATE_DEPARTURE_MS } = await import("../fixed-loop");
+    const { manilaDayRange } = await import("../manila-time");
+    const { loadEjeepRunsReport } = await import("./ejeep-runs");
+    const clock = manilaClock(day);
+    const now = clock("10:00");
+    const late = (ms: number) => new Date(now.getTime() - LATE_DEPARTURE_MS - ms);
+    const booked = { status: "confirmed" };
+    const lost = { status: "cancelled" };
+
+    const brokeDown = await run(clock("06:00"), { status: "completed" }, { status: "completed", started: clock("06:02"), ended: clock("06:20"), by: "office", reason: "broken" });
+    const cancelled = await run(clock("06:30"), lost, { status: "cancelled", ended: clock("05:10"), by: "office", reason: "weather" });
+    const didNotLeave = await run(late(1), booked);
+    const canStillLeave = await run(late(0), booked);
+    const planned = await run(clock("16:00"), booked);
+    const cancelledAhead = await run(clock("16:30"), lost, { status: "cancelled", ended: clock("09:00"), by: "switch", reason: "no_driver" });
+
+    const report = await loadEjeepRunsReport(manilaDayRange(day), PROVINCE, db, now);
+    assert.deepEqual(report.runs.map((r) => [r.id, r.statusLabel, r.cancelledBy, r.reason, r.endedAt?.toISOString() ?? null]), [
+      [brokeDown.id, "ended on the way", "the office", "e-jeep broken", clock("06:20").toISOString()],
+      [cancelled.id, "cancelled", "the office", "bad weather", null],
+      [didNotLeave.id, "did not leave", null, null, null],
+      [cancelledAhead.id, "cancelled", "the e-jeep was switched off", "no driver", null],
+    ]);
+    // The next day nobody has started the other two either.
+    const nextDay = await loadEjeepRunsReport(manilaDayRange(day), PROVINCE, db, new Date(now.getTime() + 24 * 60 * 60_000));
+    assert.deepEqual(nextDay.runs.filter((r) => r.statusLabel === "did not leave").map((r) => r.id), [didNotLeave.id, canStillLeave.id, planned.id]);
+  });
+});
+
+test("trips: who took an e-jeep ride away comes from the booking, not from what the trip says now", { skip }, async () => {
+  const day = "2032-10-06";
+  await withEjeepRuns(day, async (run) => {
+    const { manilaDayRange } = await import("../manila-time");
+    const { loadTripsReport } = await import("./trips");
+    const clock = manilaClock(day);
+    const lost = { status: "cancelled", lostAt: clock("05:00") };
+    const own = { status: "cancelled" };
+
+    const broughtBack = await run(clock("06:00"), lost, { status: "completed", started: clock("06:01"), ended: clock("06:30") });
+    const endedOnTheWay = await run(clock("06:30"), lost, { status: "completed", started: clock("06:31"), ended: clock("06:40"), by: "driver" });
+    const cancelledBefore = await run(clock("07:00"), own, { status: "cancelled", ended: clock("05:00"), by: "office", reason: "holiday" });
+    const olderServer = await run(clock("07:30"), own, { status: "cancelled", ended: clock("05:00") });
+
+    const { rows } = await loadTripsReport(manilaDayRange(day), PROVINCE);
+    assert.deepEqual(rows.map((r) => [r.reference, r.cancelledBy, r.cancelReason]), [
+      [`EJ-${broughtBack.reservation}`, "operator", "run_cancelled"],
+      [`EJ-${endedOnTheWay.reservation}`, "operator", "run_cancelled"],
+      [`EJ-${cancelledBefore.reservation}`, "passenger", null],
+      [`EJ-${olderServer.reservation}`, "operator", "run_cancelled"],
+    ]);
+  });
+});
+
 /**
  * Wellness statistics (spec 2026-12-18-wellness-statistics-design), through
  * the real app: a seeded month row of a finished month reaches the Excel

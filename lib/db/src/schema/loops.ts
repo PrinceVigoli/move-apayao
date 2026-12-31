@@ -88,6 +88,8 @@ export const loopVehiclesTable = pgTable(
     currentLon: doublePrecision("current_lon"),
     currentStopId: integer("current_stop_id").references(() => loopStopsTable.id),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Since when this driver has the vehicle. Null: from the start. */
+    driverSince: timestamp("driver_since", { withTimezone: true }),
   },
   (table) => ({
     routeIdx: index("loop_vehicles_route_id_idx").on(table.routeId),

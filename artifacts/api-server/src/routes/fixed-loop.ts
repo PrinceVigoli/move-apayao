@@ -7,13 +7,14 @@ import { hopTapLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "../lib/rating-tags";
 import { z } from "zod";
-import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, tooOldFor, type RoadLines } from "../lib/fixed-loop";
-import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";
+import { cancelInApp, completeInApp, finishInApp } from "../lib/ejeep-cancel";
+import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, namesClosed, operatorOf, published, releaseReservation, requireNamesOpen, requireOperator, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
+import { arriveAtNextStop, checkIn } from "../lib/fixed-loop-boarding";
 import { HopBody, recordHop, runLoad } from "../lib/fixed-loop-hops";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
 import { manilaDate } from "../lib/manila-time";
 import { isIsoDate } from "../lib/iso-date";
-import { sendPushToUser } from "../lib/push";
+import { Outbox } from "../lib/push-queue";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 import { validateReservationCancel } from "../lib/cancel-reasons";
@@ -24,7 +25,7 @@ import { confirmRoadLine, copySavedLoop, rebuildRoadLines, type RoadLineChange }
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
 router.use('/fixed-loop', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
-const safe = (handler: (req: AuthenticatedRequest, res: Response) => Promise<void>) => async (req: Request, res: Response, next: NextFunction) => {
+export const safe = (handler: (req: AuthenticatedRequest, res: Response) => Promise<void>) => async (req: Request, res: Response, next: NextFunction) => {
   try { await handler(req as AuthenticatedRequest, res); }
   catch (error) {
     if (error instanceof FixedLoopError) { res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}), ...error.extra }); return; }
@@ -109,8 +110,7 @@ router.get("/fixed-loop/reservations/:id", requireAuth, safe(async (req, res) =>
   if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
   const run = await getRun(reservation.runId);
   if (reservation.passengerId !== req.user.id) {
-    await requireOperator(req.user, run);
-    requireRecentRun(req.user, run);
+    requireNamesOpen(req.user, run, await requireOperator(req.user, run));
   }
   const allocations = await db.select().from(places).where(eq(places.reservationId, reservation.id));
   res.json({ reservation: ticketResponse(reservation, run, await roadLinesOf(run.serviceId), allocations) });
@@ -181,7 +181,10 @@ router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admi
   // yesterday's runs to see one still on the road after Manila midnight.
   if (date >= manilaDate()) await ensureRuns(row.service, date);
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
-  res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: departures.map(run => runResponse(run, row.service)) });
+  // A trip that another driver had is not in the list: its names stay closed.
+  const { driverSince } = await operatorOf(db, row.service.vehicleId);
+  const mine = departures.filter(run => namesClosed(req.user, run, driverSince) !== "NOT_YOUR_TRIP");
+  res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: mine.map(run => runResponse(run, row.service)) });
 }));
 
 // Read-only history for the admin dashboard: any Manila service date, no run creation.
@@ -240,8 +243,7 @@ router.post("/admin/fixed-loop/service/road-line/confirm", requireAuth, requireR
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const found = await getRun(idParam(req.params.id));
   const { id, serviceId } = found;
-  await requireOperator(req.user, found);
-  requireRecentRun(req.user, found);
+  requireNamesOpen(req.user, found, await requireOperator(req.user, found));
   res.setHeader("Cache-Control", "no-store");
   const roads = await roadLinesOf(serviceId);
   const driverView = req.query.view === "driver";
@@ -282,7 +284,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   const [original] = await db.select().from(reservations).where(eq(reservations.id, idParam(req.params.id)));
   if (!original) throw new FixedLoopError(404, "Reservation not found.");
   const run = await getRun(original.runId);
-  await requireOperator(req.user, run);
+  const driverSince = await requireOperator(req.user, run);
   const roads = await roadLinesOf(run.serviceId);
   const result = await db.transaction(async tx => {
     const current = await lockRun(tx, run.id);
@@ -295,7 +297,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   const { ticket } = result;
   // A late tap for an old trip still gets its yes, without the points on the map.
   const noPoint = { lat: null, lon: null };
-  const old = tooOldFor(req.user, run) && { pickup: { ...ticket.pickup, ...noPoint }, dropoff: { ...ticket.dropoff, ...noPoint } };
+  const old = namesClosed(req.user, run, driverSince) !== null && { pickup: { ...ticket.pickup, ...noPoint }, dropoff: { ...ticket.dropoff, ...noPoint } };
   res.json({ reservation: { ...ticket, ...old } });
 }));
 
@@ -304,30 +306,20 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
   await requireOperator(req.user, run);
   const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel", "finish"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional(), keepBoarded: z.boolean().optional() }).safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, "Invalid trip action.");
-  /** Passenger -> their ticket, for the push after a cancelled trip. */
-  const cancelledTickets = new Map<string, number>();
+  const outbox = new Outbox();
   let ended = false;
   const updated = await db.transaction(async tx => {
     // Serialize lifecycle changes across this one vehicle before locking its run.
     const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId)).for("update");
     const current = await lockRun(tx, run.id);
+    // The office may have given the e-jeep to another driver while this one waited.
+    await requireOperator(req.user, current, tx);
     const action = body.data.action;
-    if (action === "cancel") {
-      if (current.status === "cancelled") return current;
-      if (current.status === "completed") throw new FixedLoopError(409, "A completed trip cannot be cancelled.");
-      const active = await tx.select().from(reservations).where(and(eq(reservations.runId, current.id), inArray(reservations.status, ["confirmed", "boarded"])));
-      if (active.some(r=>r.status === "boarded") && !body.data.confirmAlighted) throw new FixedLoopError(409, "Confirm that all onboard passengers have alighted before cancelling this trip.");
-      for (const { id, passengerId } of active) if (passengerId && !cancelledTickets.has(passengerId)) cancelledTickets.set(passengerId, id);
-      for (const reservation of active) await releaseReservation(tx, reservation.id, "cancelled");
-      const [cancelled] = await tx.update(runs).set({ status: "cancelled", endedAt: new Date() }).where(eq(runs.id, current.id)).returning();
-      if (["boarding", "on_route"].includes(current.status)) await tx.update(loopVehiclesTable).set({ status: "idle", updatedAt: new Date() }).where(eq(loopVehiclesTable.id, current.vehicleId));
-      await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: "fixed_loop.run_cancelled", metadata: { runId: current.id } });
-      return cancelled!;
-    }
-    if (action === "finish") {
-      const finished = await finishRun(tx, current, req.user.id, body.data.confirmAlighted === true);
-      ended = current.status !== "completed";
-      return finished;
+    const confirmed = body.data.confirmAlighted === true;
+    if (action === "cancel" || action === "finish") {
+      const saved = await (action === "cancel" ? cancelInApp : finishInApp)(tx, outbox, current, req.user, confirmed);
+      ended = current.status !== "completed" && saved.status === "completed";
+      return saved;
     }
     // The answer to an earlier "Arrived" got lost: that arrival is saved already.
     if (action === "next_stop" && current.status === "completed" && (body.data.expectedStopIndex ?? Infinity) < current.currentStopIndex) return current;
@@ -348,15 +340,13 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       return saved!;
     }
     if (current.status !== "on_route" || body.data.expectedStopIndex !== current.currentStopIndex) throw new FixedLoopError(409, "The current stop changed. Refresh the manifest before advancing.");
-    const moved = await arriveAtNextStop(tx, current, req.user.id, body.data.keepBoarded === true);
+    const moved = await arriveAtNextStop(tx, current, req.user.id, body.data.keepBoarded === true) ?? await completeInApp(tx, outbox, current, req.user);
     ended = moved.status === "completed";
     return moved;
   });
+  outbox.send();
   void publishFixedLoopChange(run.serviceId, run.id);
   if (ended) void recordRunDistance(updated.id);
-  for (const [userId, reservationId] of cancelledTickets) {
-    void sendPushToUser(userId, { title: "E-jeep departure cancelled", body: `${run.unitLabel}: your scheduled departure was cancelled. Open your reservation for details.`, data: { type: "fixed_loop_cancelled", runId: run.id, reservationId } }).catch(error => req.log.warn({ error }, "Fixed-loop cancellation notification failed"));
-  }
   res.json({ run: runResponse(updated, await roadLinesOf(run.serviceId)) });
 }));
 

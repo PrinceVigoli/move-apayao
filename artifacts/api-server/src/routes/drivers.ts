@@ -52,7 +52,7 @@ import {
 } from "../lib/terminal-queue-db";
 import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
 import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
-import { RUN_ACTIVE } from "../lib/run-status";
+import { hasEjeepTripUnderWay } from "../lib/ejeep-driver";
 import { CAPTURE as TRIP_CAPTURE, DRIVER_ACTIVE } from "../lib/trip-status";
 import {
   REQUESTED_CLASSES,
@@ -1004,18 +1004,9 @@ router.patch(
         }
         // So is an e-jeep run in boarding or on route: a revoked operator
         // could no longer control it (rule 13, as C20 for the class change).
-        const [activeRun] = await trx
-          .select({ id: fixedLoopRunsTable.id })
-          .from(fixedLoopRunsTable)
-          .where(
-            and(
-              eq(fixedLoopRunsTable.driverId, userId),
-              inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
-            ),
-          )
-          .limit(1);
-        if (activeRun) {
-          return { kind: "active_run" as const, runId: activeRun.id };
+        const activeRunId = await hasEjeepTripUnderWay(trx, userId);
+        if (activeRunId !== null) {
+          return { kind: "active_run" as const, runId: activeRunId };
         }
       }
 
@@ -1124,7 +1115,7 @@ router.patch(
     }
     if (result.kind === "active_run") {
       res.status(409).json({
-        error: "Driver access cannot be revoked during an e-jeep run in progress. Wait for the run to end first.",
+        error: "This driver has an e-jeep trip under way. Wait until it ends, or the provincial office ends or cancels it on the page E-jeep.",
         activeRunId: result.runId,
       });
       return;
@@ -1233,17 +1224,7 @@ router.patch(
 
       // Same courtesy check for an e-jeep run in progress, so the wrong-app
       // gate never appears mid-run (review B1).
-      const [activeRun] = await trx
-        .select({ id: fixedLoopRunsTable.id })
-        .from(fixedLoopRunsTable)
-        .where(
-          and(
-            eq(fixedLoopRunsTable.driverId, userId),
-            inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
-          ),
-        )
-        .limit(1);
-      if (activeRun) return { kind: "active_run" as const };
+      if ((await hasEjeepTripUnderWay(trx, userId)) !== null) return { kind: "active_run" as const };
 
       const from = profile.serviceClass as ServiceClass;
       let leftQueue = false;
@@ -1289,7 +1270,7 @@ router.patch(
       return;
     }
     if (result.kind === "active_run") {
-      res.status(409).json({ error: "Driver has an e-jeep run in progress" });
+      res.status(409).json({ error: "This driver has an e-jeep trip under way. Wait until it ends, or the provincial office ends or cancels it on the page E-jeep." });
       return;
     }
     if (result.leftQueue) await clearQueueOutMarks([userId]);
