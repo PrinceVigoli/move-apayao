@@ -140,7 +140,7 @@ test("the lines that are not in the drawing have their own signs too", () => {
     lines.map((line) => line.split(" | ").slice(0, 2)),
     [
       ["yellow siren", "SOS from Wilma Accad, CT-122, is not closed"],
-      ["yellow waypoints", "The 11:30 AM trip to Luna has not left"],
+      ["yellow waypoints", "The 11:30 AM e-jeep to Luna has not left"],
       ["yellow phone-missed", "Emergency numbers are missing"],
       ["yellow radio", "1 tracker alert waits"],
     ],

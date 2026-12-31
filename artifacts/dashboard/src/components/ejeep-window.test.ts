@@ -12,6 +12,7 @@ import {
   anEjeepDay,
   bookedTrip,
   cancelledTrip,
+  doneTrip,
   roadTrip,
   todaysTrips,
   toldSix,
@@ -316,6 +317,7 @@ test("another day that can't be loaded: the window says so and offers to try aga
   await pick("ejeep-other-day", "2027-01-01")
   await pick("ejeep-why", "weather")
   assert.ok(words().includes("The trips of this day could not be loaded"))
+  assert.ok(words().includes("The server did not answer. Check your connection and try again."))
   assert.equal(isOff(button("Cancel the trips")), true)
   answers["GET /day?date=2027-01-01"] = says(anEjeepDay({ date: "2027-01-01", runs: tripsOn("2027-01-01") }))
   await press("Try again")
@@ -366,7 +368,13 @@ test("while another day is open, its trips stand first, and today is one of the 
 })
 
 test("a trip that people were getting on yesterday can only be cancelled by itself", async () => {
-  const open = bookedTrip("18:30", 2, { id: 90, serviceDate: "2026-12-30", state: "boarding", left: false })
+  const open = bookedTrip("18:30", 2, {
+    id: 90,
+    serviceDate: "2026-12-30",
+    state: "boarding",
+    left: false,
+    tooLate: 2,
+  })
   await refresh({ today: anEjeepDay({ open: [open] }) })
   await ask({ kind: "cancel", date: "2026-12-30", run: open, only: true })
   assert.deepEqual(radios().map(textOf), ["Only the 6:30 PM trip to Luna of Wed, Dec 30"])
@@ -589,6 +597,48 @@ test("the answer gets lost, but it was done: the box after the next press says s
   assert.deepEqual([done?.toCall.map(({ who }) => who), done?.driver?.phone], [["Maria Cruz"], BENJIE.phone])
 })
 
+test("switching on, and the answer gets lost: whom to call about the trips that run again", async () => {
+  const toCall = (name: string, departureAt: string, direction = "to_asc") => [
+    { ...MARIA, name, departureAt, direction } as typeof MARIA,
+  ]
+  const by = { cancelledBy: "switch" } as const
+  const runs = [
+    // Its time is over: it stays cancelled.
+    cancelledTrip("11:30", 1, { ...by, toCall: toCall("Rosa Tamayo", "2026-12-31T03:30:00.000Z") }),
+    cancelledTrip("12:00", 1, { ...by, toCall: toCall("Ador Bayan", "2026-12-31T04:00:00.000Z", "to_pudtol") }),
+    // The office had cancelled this one before.
+    cancelledTrip("12:30", 1, { toCall: toCall("Lito Agbayani", "2026-12-31T04:30:00.000Z") }),
+  ]
+  const saturday = [
+    cancelledTrip("16:30", 1, {
+      ...by,
+      serviceDate: "2027-01-02",
+      toCall: toCall("Maria Cruz", "2027-01-02T08:30:00.000Z"),
+    }),
+  ]
+  const ada = ["Ador Bayan", "12:00 PM to Pudtol, 1 person, stop: Capitol"]
+  const maria = ["Maria Cruz", "4:30 PM to Luna on Sat, Jan 2, 1 person, stop: Capitol"]
+  const today = anEjeepDay({ enabled: false, runs })
+  for (const [day, expected] of [
+    [anEjeepDay({ enabled: false, date: "2027-01-02", runs: saturday }), [ada, maria]],
+    // The open day is today: nobody is named twice.
+    [today, [ada]],
+  ] as const) {
+    await refresh({ today, day })
+    answers["PUT /enabled"] = noAnswer
+    await ask({ kind: "switch" })
+    await press("Switch it on")
+    await refresh({ today: anEjeepDay(), day: anEjeepDay({ ...day, enabled: true, runs: tripsOn(day.date) }) })
+    answers["PUT /enabled"] = says({ enabled: true, changed: false, trips: 0, keptPlaces: 0, told: NOBODY_TOLD })
+    await press("Switch it on")
+    assert.equal(done?.text, "It worked the first time.")
+    assert.deepEqual(
+      done?.toCall.map(({ who, about }) => [who, about]),
+      expected,
+    )
+  }
+})
+
 test("what somebody else did meanwhile did not work the first time: without a lost answer, and for another driver", async () => {
   answers["GET /drivers"] = says({ items: [NESTOR, ROMY] })
   const already = says({ changed: false, driver: { ...ROMY, told: true }, before: null })
@@ -725,7 +775,10 @@ test("the page can't reach the server: every window says from when its numbers a
 
 test("the keyboard goes to the box after something was done, and to the page without", async (t) => {
   const went: string[] = []
-  const place = (name: string) => ({ focus: () => void went.push(name) }) as unknown as HTMLElement
+  const place = (name: string) =>
+    ({
+      focus: (how?: FocusOptions) => void went.push(how?.preventScroll ? name : `${name}, scrolled into view`),
+    }) as unknown as HTMLElement
   Object.assign(page, { getElementById: (id: string) => place(id) })
   t.after(() => void Reflect.deleteProperty(page, "getElementById"))
   box.current = place("the box")
@@ -750,7 +803,8 @@ test("the keyboard goes to the box after something was done, and to the page wit
   comesUp()
   await press("Keep the trip")
   isGone()
-  assert.deepEqual(went, ["the harmless button", "the box", "the harmless button", "main-content"])
+  // A high window on a small phone must begin with its title, not with its last button.
+  assert.deepEqual(went, ["the harmless button", "the box, scrolled into view", "the harmless button", "main-content"])
 })
 
 test("one window leads to the next: the keyboard starts on its harmless button, and a double click presses nothing in it", async (t) => {
@@ -758,15 +812,15 @@ test("one window leads to the next: the keyboard starts on its harmless button, 
   t.mock.method(performance, "now", () => time)
   await refresh({ today: anEjeepDay({ runs: [roadTrip()] }) })
   await ask({ kind: "driver" })
-  const went: string[] = []
+  const went: unknown[] = []
   // The browser puts the window there.
   ;(framePart("onOpenAutoFocus").props.ref as { current: object }).current = {
-    querySelector: (what: string) => ({ focus: () => void went.push(what) }),
+    querySelector: (what: string) => ({ focus: (how?: FocusOptions) => void went.push(what, how) }),
   }
   time += 2_000
   assert.equal(pressOn(framePart("onPointerDownCapture"), 900, 400, time), false)
   await press("End this trip")
-  assert.deepEqual(went, ["[data-autofocus]"])
+  assert.deepEqual(went, ["[data-autofocus]", { preventScroll: true }])
   assert.equal(
     pressOn(framePart("onPointerDownCapture"), 901, 399, time + 250),
     true,
@@ -784,9 +838,9 @@ test("bringing back within 15 minutes: people get their places back; later they 
   await ask({ kind: "restore", runs: [cancelledTrip("11:30", 6)] })
   assert.deepEqual(words(), [
     "Bring back the 11:30 AM trip to Luna?",
-    "Its time was 11:30 AM. Please call the driver, so that it leaves now.",
+    "Its time was 11:30 AM. Please call the driver, so that it leaves now. In the app it stands under Details, Trips.",
     "6 people had booked. People get their places back. Everybody gets this message:",
-    "The 11:30 AM e-jeep to Luna runs after all. Your place is still yours.",
+    "The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours.",
     "Keep it cancelled",
     "Bring it back",
   ])
@@ -801,6 +855,19 @@ test("bringing back within 15 minutes: people get their places back; later they 
   await press("Bring it back")
   assert.deepEqual(asked, [["POST /restore", { runIds: [108] }]])
   assert.equal(done?.title, "The 11:30 AM trip to Luna runs again")
+})
+
+test("somebody else brings the trip back while its window is open: nothing is left to press", async () => {
+  await refresh({ today: anEjeepDay({ runs: [cancelledTrip("11:30", 6, { comeBack: "same_places" })] }) })
+  await ask({ kind: "restore", runs: [cancelledTrip("11:30", 6)] })
+  assert.equal(isOff(button("Bring it back")), false)
+  await refresh({ today: anEjeepDay() })
+  assert.deepEqual(words().slice(-3), ["This trip runs already.", "Keep it cancelled", "Bring it back"])
+  assert.equal(isOff(button("Bring it back")), true)
+
+  // Too late for it: the server says so, in its own words.
+  await refresh({ today: anEjeepDay({ runs: [cancelledTrip("11:30", 6)] }) })
+  assert.equal(isOff(button("Bring it back")), false)
 })
 
 test("bringing several trips of another day back: those that still can", async () => {
@@ -853,9 +920,19 @@ test("ending a trip: nothing is chosen first; it has arrived", async () => {
     "End the trip",
   ])
   assert.deepEqual([chosen(), isOff(button("End the trip")), startsAt()], [[], true, ["Go back"]])
+  /** There before the words, or a screen reader does not say them when they come. */
+  const outcome = () => {
+    const [place, ...more] = partsOf(view).filter(({ props }) => props["aria-live"] === "polite")
+    assert.equal(more.length, 0)
+    return [textOf(place), /\bsr-only\b/.test(String(place?.props.className))]
+  }
+  assert.deepEqual(outcome(), ["", true], "nothing for the eye yet")
   await choose("The e-jeep has arrived")
   assert.equal(list("ejeep-why"), undefined, "an arrival needs no reason")
-  assert.ok(words().includes("3 people were not marked as on board. They get no message."))
+  assert.deepEqual(outcome(), [
+    "3 people were not marked as on board. Only people who booked after the e-jeep had arrived get a message.",
+    false,
+  ])
   answers["POST /runs/107/end"] = says({
     endedEarly: false,
     carried: 14,
@@ -890,6 +967,42 @@ test("ending a trip that can't go on: why, and the message to those who still wa
   // One that nobody ended yesterday stands beside the trips of today.
   await ask({ kind: "end", run: roadTrip({ id: 90, serviceDate: "2026-12-30" }) })
   assert.equal(words()[0], "End the 11:00 AM trip to Pudtol of Wed, Dec 30?")
+})
+
+test("the driver ends the trip while its window is open: the window says so, and nothing is left to press", async () => {
+  const ended = () => refresh({ today: anEjeepDay({ runs: [doneTrip("11:00", 14, 14.2, "gps")] }) })
+  await refresh({ today: anEjeepDay({ runs: [roadTrip()] }) })
+  await ask({ kind: "end", run: roadTrip() })
+  await ended()
+  assert.deepEqual(words().slice(-3), ["This trip has ended already.", "Go back", "End the trip"])
+
+  await refresh({ today: anEjeepDay({ runs: [roadTrip()] }) })
+  await choose("The e-jeep can't go on")
+  await pick("ejeep-why", "broken")
+  assert.equal(isOff(button("End the trip")), false)
+  // The seconds before the page knows it.
+  answers["POST /runs/107/end"] = says({ error: "This trip is over already.", code: "TRIP_OVER" }, 409)
+  await press("End the trip")
+  assert.ok(words().join("|").includes("Nothing was changed|This trip is over already."))
+  await ended()
+  assert.deepEqual(words().slice(-3), ["This trip is over already.", "Go back", "End the trip"])
+  assert.ok(words().includes("This trip has ended already."))
+  assert.equal(isOff(button("End the trip")), true)
+})
+
+test("the answer about the end gets lost: the next press asks for the same again, although the page shows the end", async () => {
+  await refresh({ today: anEjeepDay({ runs: [roadTrip()] }) })
+  await ask({ kind: "end", run: roadTrip() })
+  await choose("The e-jeep has arrived")
+  answers["POST /runs/107/end"] = noAnswer
+  await press("End the trip")
+  assert.ok(words().includes("It is not sure that the trip has ended"))
+  await refresh({ today: anEjeepDay({ runs: [doneTrip("11:00", 14, 14.2, "gps")] }) })
+  assert.ok(!words().includes("This trip has ended already."))
+  answers["POST /runs/107/end"] = says({ endedEarly: false, carried: 14, told: NOBODY_TOLD })
+  await press("End the trip")
+  assert.deepEqual(asked[1], asked[0])
+  assert.deepEqual([isOpen(), done?.title], [false, "The 11:00 AM trip to Pudtol is done"])
 })
 
 // --- the driver ---------------------------------------------------------------------------
@@ -1002,6 +1115,7 @@ test("the drivers can't be loaded: the window says so and offers to try again", 
   answers["GET /drivers"] = noAnswer
   await ask({ kind: "driver" })
   assert.ok(words().includes("The drivers could not be loaded"))
+  assert.ok(words().includes("The server did not answer. Check your connection and try again."))
   assert.equal(isOff(button("Change driver")), true)
   answers["GET /drivers"] = says({ items: [NESTOR] })
   await press("Try again")
@@ -1076,7 +1190,7 @@ test("switching on: people can book again, and how many trips come back, of all 
   await ask({ kind: "switch" })
   assert.deepEqual(words(), [
     "Switch the e-jeep on?",
-    "Passengers can book again. 96 trips that the switch cancelled run again. Who had booked gets a message.",
+    "Passengers can book again. 96 trips that the switch cancelled run again. People who had booked get a message. When the e-jeep was off for more than 15 minutes, they must book again.",
     "Keep it off",
     "Switch it on",
   ])
@@ -1103,4 +1217,22 @@ test("switching on needs somebody who may drive: the window leads to the drivers
     "Who drives the e-jeep?",
     "Benjie Siababa has the e-jeep now. This account is switched off, so nobody may drive the e-jeep.",
   ])
+})
+
+test("another driver is chosen while the window leads to the drivers: its button never turns into the one that switches on", async () => {
+  const nobody = anEjeepDay({ enabled: false, driver: { ...BENJIE, onDutySince: null, problem: "account_off" } })
+  const well = anEjeepDay({ enabled: false })
+  const buttons = () => [Boolean(button("Change driver")), Boolean(button("Switch it on"))]
+  await refresh({ today: nobody })
+  await ask({ kind: "switch" })
+  await refresh({ today: well })
+  assert.deepEqual(buttons(), [true, false])
+
+  // Opened again it goes by the newest answer, and a driver who loses the right leads to the drivers.
+  await ask({ kind: "switch" })
+  assert.deepEqual(buttons(), [false, true])
+  await refresh({ today: nobody })
+  assert.deepEqual(buttons(), [true, false])
+  await refresh({ today: well })
+  assert.deepEqual(buttons(), [true, false])
 })

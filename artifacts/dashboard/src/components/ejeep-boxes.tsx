@@ -4,7 +4,7 @@ import type { EjeepDayResponse, EjeepProblem } from "@workspace/api-client-react
 import type { EjeepRequest } from "@/components/ejeep-window"
 import { OsmCredit } from "@/components/osm-credit"
 import { Button } from "@/components/ui/button"
-import { driverName, driverNowWords, ejeepPlace, tripOnTheRoad, type Call, type Done } from "@/lib/ejeep-day"
+import { driverNowWords, ejeepPlace, isGivenUp, tripOnTheRoad, type Call, type Done } from "@/lib/ejeep-day"
 import { problemWords, tripName } from "@/lib/ejeep-problem"
 import { callName, phoneWords } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
@@ -74,6 +74,7 @@ export function EjeepProblemBox({
   const more = [
     // So it is called on the page Rides, which sends people here.
     kind === "trip_open" && `This is E-jeep trip #${problem.runId}.`,
+    kind === "not_left" && isGivenUp(problem, now) && "The driver finds it in the app under Details, Trips.",
     other && `The e-jeep is still on ${tripName(other, now)}.`,
     where,
     nobodyMayDrive && driverNowWords(driver),

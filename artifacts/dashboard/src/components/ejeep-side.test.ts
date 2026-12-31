@@ -57,14 +57,14 @@ test("the stops have a page of their own", () => {
 })
 
 test("the switch says what passengers can do, and what they read while it is off", () => {
-  const on = EjeepSwitchPart({ isOn: true, onAsk })
+  const on = EjeepSwitchPart({ isOn: true, mayDrive: true, onAsk })
   assert.deepEqual(wordsOf(on), [
     "Passengers can book the e-jeep",
     "Switch it off when the e-jeep does not run for a longer time.",
     "Switch off",
   ])
   pressIn(on, "Switch off")
-  const off = EjeepSwitchPart({ isOn: false, onAsk })
+  const off = EjeepSwitchPart({ isOn: false, mayDrive: true, onAsk })
   assert.deepEqual(wordsOf(off), [
     "Passengers can't book the e-jeep",
     "They read: Your daily ride is coming soon.",
@@ -74,10 +74,23 @@ test("the switch says what passengers can do, and what they read while it is off
   assert.deepEqual(lastAsked(), [{ kind: "switch" }, { kind: "switch" }])
 })
 
+test("switched on, but nobody may drive: passengers can't book it, and the card says what helps", () => {
+  assert.deepEqual(wordsOf(EjeepSwitchPart({ isOn: true, mayDrive: false, onAsk })), [
+    "Passengers can't book the e-jeep",
+    "Nobody may drive it now. Choose another driver, then they can book again.",
+    "Switch off",
+  ])
+  // Switched off is the first reason.
+  assert.equal(
+    wordsOf(EjeepSwitchPart({ isOn: false, mayDrive: false, onAsk }))[1],
+    "They read: Your daily ride is coming soon.",
+  )
+})
+
 test("on a phone the buttons are big enough for a finger", () => {
   for (const [part, name] of [
     [driver(), "Change driver"],
-    [EjeepSwitchPart({ isOn: true, onAsk }), "Switch off"],
+    [EjeepSwitchPart({ isOn: true, mayDrive: true, onAsk }), "Switch off"],
   ] as const) {
     assert.match(String(buttonIn(part, name)?.props.className), /\bh-11\b/)
   }

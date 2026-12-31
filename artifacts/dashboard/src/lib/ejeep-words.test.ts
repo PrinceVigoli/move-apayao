@@ -60,6 +60,14 @@ test("a trip that can't go on, that runs after all, or that runs again: also the
     assert.deepEqual(rideRunsAgain(one, NOW), server.rideRunsAgain(there(one), NOW))
   }
   assert.equal(rideCannotGoOn(TRIPS[5]!, "broken", NOW).body, "The 11:30 AM e-jeep to Pudtol can't go on. The e-jeep is broken.")
+  assert.equal(
+    rideRunsAfterAll(TRIPS[0]!, NOW).body,
+    "The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours.",
+  )
+  assert.equal(
+    rideRunsAfterAll(TRIPS[1]!, NOW).body,
+    "The 4:00 PM e-jeep to Luna on Sat, Jan 2 runs after all. Your place is still yours.",
+  )
 })
 
 test("at midnight in Manila today becomes another day, here and there", () => {

@@ -10,8 +10,9 @@ import { PageHeader } from "@/components/page-header"
 import { ErrorState, LoadingState, NotUpToDate } from "@/components/query-state"
 import { SectionCard } from "@/components/section-card"
 import { Button } from "@/components/ui/button"
-import { kilometres, oldWords, openDay, type Done } from "@/lib/ejeep-day"
-import { loadState } from "@/lib/load-state"
+import { dayName, kilometres, oldWords, openDay, type Done } from "@/lib/ejeep-day"
+import { loadState, type LoadLike } from "@/lib/load-state"
+import { requestErrorText } from "@/lib/request-error"
 import { useSosNow } from "@/lib/sos-ticker"
 import { serverNow } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
@@ -22,11 +23,30 @@ const ASK_AGAIN = { refetchInterval: EJEEP_POLL_MS, refetchIntervalInBackground:
 /** After so long nobody can count on an answer any more, also when no try has failed: the computer slept, or a question hangs. */
 const OLD_MS = 2 * 60_000
 
-type Read = { data: EjeepDayResponse | undefined; isError: boolean; dataUpdatedAt: number }
-const isOld = ({ data, isError, dataUpdatedAt }: Read, at: number) =>
+/** What the page needs of a question to the server. */
+type Question = LoadLike & {
+  data: EjeepDayResponse | undefined
+  error: unknown
+  dataUpdatedAt: number
+  isFetching: boolean
+  refetch: () => unknown
+}
+const isOld = ({ data, isError, dataUpdatedAt }: Question, at: number) =>
   data !== undefined && (isError || at - dataUpdatedAt > OLD_MS)
+/**
+ * Somebody comes back after some minutes, and what the browser still has is
+ * asked again just now. That is no alarm, and nobody must press a button of a
+ * list that changes in a moment: the page waits for the answer. When a try
+ * fails, the old list is shown: its phone numbers are needed most without
+ * internet. `since`: when they came. A list that is there already stays, and
+ * with it an open window.
+ */
+function withoutOld(query: Question & { isFetchedAfterMount: boolean; failureCount: number }, since: number): Question {
+  const isComing = isOld(query, since) && !query.isFetchedAfterMount && query.failureCount === 0
+  return isComing ? { ...query, data: undefined, isError: false, errorUpdateCount: 0 } : query
+}
 /** The server's clock, counted on from this answer: the clock of an office computer can be minutes off. */
-const clockOf = ({ data, dataUpdatedAt }: Read, at: number) =>
+const clockOf = ({ data, dataUpdatedAt }: Question, at: number) =>
   new Date(serverNow(data && { serverTime: data.now }, dataUpdatedAt, at))
 
 /**
@@ -40,16 +60,26 @@ export default function Loops() {
   const asked = new URLSearchParams(useSearch()).get("day")
   /** The clock of this computer. */
   const at = useSosNow()
+  /** When somebody came to this page, and when they chose the day in the list. */
+  const [opened] = useState(() => Date.now())
+  const [look, setLook] = useState({ asked, since: opened })
+  if (look.asked !== asked) setLook({ asked, since: Date.now() })
 
   // Without a date it is always the server's today: at midnight the page goes on by itself.
-  const today = useGetEjeepDay(undefined, { query: { queryKey: getGetEjeepDayQueryKey(), ...ASK_AGAIN } })
+  const today = withoutOld(
+    useGetEjeepDay(undefined, { query: { queryKey: getGetEjeepDayQueryKey(), ...ASK_AGAIN } }),
+    opened,
+  )
   const answer = today.data
   const date = answer ? openDay(asked, answer) : ""
   const isToday = date === (answer?.today ?? "")
   const params = { date }
-  const other = useGetEjeepDay(params, {
-    query: { queryKey: getGetEjeepDayQueryKey(params), enabled: !isToday, ...ASK_AGAIN },
-  })
+  const other = withoutOld(
+    useGetEjeepDay(params, {
+      query: { queryKey: getGetEjeepDayQueryKey(params), enabled: !isToday, ...ASK_AGAIN },
+    }),
+    look.since,
+  )
   const shown = isToday ? today : other
   const day = shown.data
 
@@ -59,7 +89,8 @@ export default function Loops() {
   const old = stale?.data ? oldWords(stale.data.now, clockOf(stale, at)) : null
 
   const [request, setRequest] = useState<EjeepRequest | null>(null)
-  const [done, setDone] = useState<Done | null>(null)
+  /** With its day: the next morning "The 11:30 AM trip is cancelled" would be wrong. */
+  const [done, setDone] = useState<{ what: Done; on: string } | null>(null)
   const [showsEarlier, setShowsEarlier] = useState(false)
   const doneRef = useRef<HTMLDivElement>(null)
 
@@ -82,11 +113,15 @@ export default function Loops() {
           onAsk={setRequest}
         />
       ))}
-      {answer && done && (
+      {answer && done?.on === answer.today && (
         <EjeepDoneBox
-          done={done}
+          done={done.what}
           boxRef={doneRef}
-          onClose={() => setDone(null)}
+          onClose={() => {
+            setDone(null)
+            // The pressed button goes with the box, and the keyboard would go with it.
+            document.getElementById("main-content")?.focus({ preventScroll: true })
+          }}
           onCancelNext={next ? () => setRequest({ kind: "cancel", date: answer.today, run: next }) : null}
         />
       )}
@@ -107,8 +142,8 @@ export default function Loops() {
           footer={
             driven && (
               <p className="text-[13px]">
-                <b className="text-foreground">{driven}</b>. ~ means that a part of the way was not measured, a dash
-                that nothing was.
+                <b className="text-foreground">{isOver ? `${dayName(date, now)}: ${driven}` : driven}</b>. ~ means that
+                a part of the way was not measured, a dash that nothing was.
               </p>
             )
           }
@@ -133,6 +168,7 @@ export default function Loops() {
               <EjeepDayButtons
                 day={date}
                 days={answer}
+                now={now}
                 onDay={(next) => navigate(next === answer.today ? path : `${path}?day=${next}`, { replace: true })}
               />
             )}
@@ -152,6 +188,7 @@ export default function Loops() {
               <ErrorState
                 compact
                 title="The trips could not be loaded"
+                message={requestErrorText(shown.error)}
                 onRetry={() => shown.refetch()}
                 retrying={shown.isFetching}
               />
@@ -167,7 +204,9 @@ export default function Loops() {
           contentClassName="divide-y"
         >
           <EjeepStopsPart />
-          {answer && <EjeepSwitchPart isOn={answer.enabled} onAsk={setRequest} />}
+          {answer && (
+            <EjeepSwitchPart isOn={answer.enabled} mayDrive={answer.driver.problem === null} onAsk={setRequest} />
+          )}
         </SectionCard>
       </div>
 
@@ -177,7 +216,7 @@ export default function Loops() {
           onRequest={setRequest}
           onDone={(what) => {
             setRequest(null)
-            setDone(what)
+            setDone({ what, on: answer.today })
           }}
           days={{ today: answer, day: day ?? answer }}
           now={now}

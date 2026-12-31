@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import type { Line, TripChoice } from "@/lib/ejeep-day"
 import { REASON_WORDS } from "@/lib/ejeep-words"
 import { loadState, type LoadLike } from "@/lib/load-state"
+import { requestErrorText } from "@/lib/request-error"
 import { phoneWords } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
 
@@ -29,7 +30,7 @@ export interface WindowState {
 }
 
 /** A question of the server that is still open, failed or answered. */
-type Asked = LoadLike & { dataUpdatedAt: number; isFetching: boolean; refetch: () => unknown }
+type Asked = LoadLike & { error: unknown; dataUpdatedAt: number; isFetching: boolean; refetch: () => unknown }
 
 // --- the parts ------------------------------------------------------------------
 
@@ -205,9 +206,13 @@ function Why({
 }
 
 /** The grey box: what the press will do. A screen reader says it when a choice changes it. */
-function Outcome({ children }: { children: ReactNode }) {
+function Outcome({ isEmpty = false, children }: { isEmpty?: boolean; children: ReactNode }) {
   return (
-    <div aria-live="polite" className="space-y-1 rounded-md bg-surface-sunken px-3 py-2.5 text-sm">
+    <div
+      aria-live="polite"
+      // Empty it is there too: a screen reader does not say what comes together with its box.
+      className={isEmpty ? "sr-only" : "space-y-1 rounded-md bg-surface-sunken px-3 py-2.5 text-sm"}
+    >
       {children}
     </div>
   )
@@ -215,7 +220,7 @@ function Outcome({ children }: { children: ReactNode }) {
 
 function MessageBox({ lines }: { lines: Line[] }) {
   return (
-    <Outcome>
+    <Outcome isEmpty={lines.length === 0}>
       {lines.map(({ text, message }) => (
         <p key={text} className={message ? "font-medium" : "text-[13px] text-muted-foreground"}>
           {text}
@@ -330,6 +335,7 @@ function AnotherDay({ asked, words, old }: { asked: Asked; words: string; old?: 
         <ErrorState
           compact
           title="The trips of this day could not be loaded"
+          message={requestErrorText(asked.error)}
           onRetry={() => asked.refetch()}
           retrying={asked.isFetching}
         />
@@ -351,6 +357,7 @@ export function RestoreView({
   text,
   isOne,
   go,
+  ready,
   lines,
   onGo,
   state,
@@ -359,6 +366,8 @@ export function RestoreView({
   text: string
   isOne: boolean
   go: string
+  /** One of them is still cancelled. */
+  ready: boolean
   lines: Line[]
   onGo: () => void
   state: WindowState
@@ -369,7 +378,7 @@ export function RestoreView({
       text={text}
       state={state}
       back={isOne ? "Keep it cancelled" : "Keep them cancelled"}
-      action={<Go words={go} sending={state.sending} onPress={onGo} />}
+      action={<Go words={go} ready={ready} sending={state.sending} onPress={onGo} />}
     >
       <MessageBox lines={lines} />
     </Question>
@@ -390,6 +399,7 @@ export function EndView({
   isFromTheMap,
   arrived,
   cannotGoOn,
+  isOver,
   draft,
   onDraft,
   lines,
@@ -405,6 +415,8 @@ export function EndView({
   /** Under the two ways to end. */
   arrived: string
   cannotGoOn: string
+  /** Somebody else was faster. */
+  isOver: boolean
   draft: EndDraft
   onDraft: (draft: EndDraft) => void
   lines: Line[]
@@ -422,7 +434,7 @@ export function EndView({
       action={
         <Go
           words="End the trip"
-          ready={how === "arrived" || (how === "cannot_go_on" && reason !== null)}
+          ready={!isOver && (how === "arrived" || (how === "cannot_go_on" && reason !== null))}
           isRed
           sending={sending}
           onPress={onGo}
@@ -457,7 +469,7 @@ export function EndView({
       {how === "cannot_go_on" && (
         <Why reason={reason} sending={sending} onReason={(next) => onDraft({ ...draft, reason: next })} />
       )}
-      {lines.length > 0 && <MessageBox lines={lines} />}
+      <MessageBox lines={lines} />
     </Question>
   )
 }
@@ -570,6 +582,7 @@ export function DriverView({
         <ErrorState
           compact
           title="The drivers could not be loaded"
+          message={requestErrorText(drivers.error)}
           onRetry={() => drivers.refetch()}
           retrying={drivers.isFetching}
         />

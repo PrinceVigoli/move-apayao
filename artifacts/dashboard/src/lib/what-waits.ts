@@ -385,7 +385,7 @@ export function toDoList(input: WhatWaits): ToDo {
         key: `ejeep-${problem.kind}`,
         kind: "ejeep",
         tone: "warning",
-        ...problemWords(problem, problem.kind === "not_left" ? lateAt : now),
+        ...problemWords(problem, problem.kind === "not_left" ? lateAt : now, "e-jeep"),
         action: "Look",
         href: "/loops",
       })),

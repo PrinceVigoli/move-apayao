@@ -286,13 +286,26 @@ test("the e-jeep: one line for each thing that is wrong, directly after the ride
   const toDo = list({ ...DRAWN, ejeep: { problems: [LATE, NOT_ON_DUTY] } })
   assert.deepEqual(read(toDo).slice(2, 6), [
     "yellow | 1 ride has not ended | Trip #409, in progress since 10:45 AM. | Look /trips?show=not-ended",
-    "yellow | The 6:00 PM trip to Pudtol has not left | 12 minutes late. 6 people booked it. | Look /loops",
+    "yellow | The 6:00 PM e-jeep to Pudtol has not left | 12 minutes late. 6 people booked it. | Look /loops",
     "yellow | The e-jeep driver is not on duty | The 6:30 PM trip to Luna leaves in 18 minutes. 1 person booked it. | Look /loops",
     "yellow | 3 new drivers wait for your yes | The oldest has waited since 22 December. | Check /drivers?tab=applications",
   ])
   const keys = toDo.lines.map(({ key }) => key)
   assert.equal(new Set(keys).size, keys.length)
   assert.deepEqual(toDo.nothing, ["SOS", "trackers"])
+})
+
+test("every line about the e-jeep names it: on this page a trip can be any ride", () => {
+  const { people, departureAt } = LATE
+  for (const kind of ["not_left", "not_on_duty", "nobody_may_drive"] as const) {
+    for (const atFirstStop of [true, false]) {
+      assert.match(only({ ejeep: { problems: [{ ...LATE, kind, atFirstStop, people, departureAt }] } })!, /^yellow \| [^|]*e-jeep/)
+    }
+  }
+  assert.match(
+    only({ ejeep: { problems: [{ ...LATE, atFirstStop: false }] } })!,
+    /^yellow \| Nobody has started the 6:00 PM e-jeep to Pudtol \| /,
+  )
 })
 
 test("the e-jeep: all is well, not checked, or not in the answer of an older server", () => {

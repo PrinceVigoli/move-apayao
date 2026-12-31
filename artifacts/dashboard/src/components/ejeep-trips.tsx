@@ -10,7 +10,16 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { clock } from "@/lib/dates"
-import { callsOf, dayTabs, earlierTrips, earlierWords, tripLine, tripState, type OpenDays } from "@/lib/ejeep-day"
+import {
+  callsOf,
+  dayName,
+  dayTabs,
+  earlierTrips,
+  earlierWords,
+  tripLine,
+  tripState,
+  type OpenDays,
+} from "@/lib/ejeep-day"
 import { tripName } from "@/lib/ejeep-problem"
 import { cn } from "@/lib/utils"
 
@@ -181,7 +190,17 @@ const ROUND = cn(
 )
 
 /** Today and the days that can be booked, one press away. An earlier day is chosen in a date field. */
-export function EjeepDayButtons({ day, days, onDay }: { day: string; days: OpenDays; onDay: (day: string) => void }) {
+export function EjeepDayButtons({
+  day,
+  days,
+  now,
+  onDay,
+}: {
+  day: string
+  days: OpenDays
+  now: Date
+  onDay: (day: string) => void
+}) {
   const yesterday = manilaDatePlus(days.today, -1)
   const isPast = day < days.today
   return (
@@ -196,16 +215,30 @@ export function EjeepDayButtons({ day, days, onDay }: { day: string; days: OpenD
         ]}
         className={ROUND}
       />
-      {isPast && <PastDay day={day} last={yesterday} onDay={onDay} />}
+      {isPast && <PastDay day={day} last={yesterday} now={now} onDay={onDay} />}
     </>
   )
 }
 
-/** Keeps what is typed: on the way to a date the field is empty, or holds a year like 0002. */
-export function PastDay({ day, last, onDay }: { day: string; last: string; onDay: (day: string) => void }) {
+/**
+ * Keeps what is typed: on the way to a date the field is empty, or holds a year
+ * like 0002. The list below stays then, so the day that it shows stands in words
+ * beside the field.
+ */
+export function PastDay({
+  day,
+  last,
+  now,
+  onDay,
+}: {
+  day: string
+  last: string
+  now: Date
+  onDay: (day: string) => void
+}) {
   const [typed, setTyped] = useState(day)
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Label htmlFor="ejeep-past-day">Which day?</Label>
       <Input
         id="ejeep-past-day"
@@ -219,6 +252,9 @@ export function PastDay({ day, last, onDay }: { day: string; last: string; onDay
         }}
         className="h-11 w-44 text-base sm:h-9 sm:text-sm"
       />
+      <p role="status" className="text-sm font-semibold">
+        {dayName(day, now)}
+      </p>
     </div>
   )
 }

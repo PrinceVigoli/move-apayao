@@ -167,7 +167,9 @@ test("on a phone the buttons are big enough for a finger, and no text is smaller
 function days(day: string) {
   const asked: string[] = []
   // The date field has a state of its own and is looked at below.
-  const parts = elementsIn(EjeepDayButtons({ day, days: anEjeepDay(), onDay: (next) => void asked.push(next) }))
+  const parts = elementsIn(
+    EjeepDayButtons({ day, days: anEjeepDay(), now: NOW, onDay: (next) => void asked.push(next) }),
+  )
   const chips = parts.find((el) => el.type === FilterChips)!
   return { asked, chips, field: parts.find((el) => el.type === PastDay) }
 }
@@ -198,9 +200,12 @@ test("a past day is chosen in a date field, which passes on whole dates only", a
 
   const asked: string[] = []
   const { tree, end } = await run(() =>
-    PastDay({ day: "2026-12-28", last: "2026-12-30", onDay: (next) => void asked.push(next) }),
+    PastDay({ day: "2026-12-28", last: "2026-12-30", now: NOW, onDay: (next) => void asked.push(next) }),
   )
   t.after(end)
+  /** Beside the field, and read aloud when it changes. */
+  const shown = () => textOf(partsOf(tree()).find((el) => el.props.role === "status"))
+  assert.equal(shown(), "Monday, 28 December")
   const input = () => partsOf(tree()).find((el) => el.props.type === "date")!
   const type = (next: string, valid: boolean) =>
     act(async () =>
@@ -211,6 +216,9 @@ test("a past day is chosen in a date field, which passes on whole dates only", a
   await type("", true)
   assert.equal(input().props.value, "", "the field stays as it was typed")
   await type("0002-12-29", false)
+  // In January somebody types only the day and the month, and the year is the new one: the list below stays, and says which day it is.
+  await type("2027-12-27", false)
+  assert.deepEqual([input().props.value, shown(), asked], ["2027-12-27", "Monday, 28 December", []])
   await type("2026-12-29", true)
   assert.deepEqual(asked, ["2026-12-29"])
   assert.equal(textOf(partsOf(tree()).find((el) => el.props.htmlFor === input().props.id)), "Which day?")

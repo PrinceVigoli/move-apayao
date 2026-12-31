@@ -42,6 +42,7 @@ import { sinceWords, timeWords } from "@/lib/dates"
 import {
   arrivedMessage,
   arrivedWords,
+  callAfterSwitch,
   cancelDone,
   cancelMessage,
   cannotGoOnWords,
@@ -64,6 +65,7 @@ import {
   restoreDone,
   restoreMessage,
   runAgainWords,
+  runAlready,
   runsWords,
   switchDone,
   switchOffMessage,
@@ -162,8 +164,9 @@ export function EjeepWindow({
   }
 
   // One window can lead to the next one, for example from the driver to the trip on the road.
+  // The harmless button is one of the last things in it: on a small phone the title would scroll out of sight.
   useLayoutEffect(() => {
-    windowRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus()
+    windowRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true })
   }, [shown?.n])
 
   const asked = kept ?? days
@@ -214,14 +217,17 @@ export function EjeepWindow({
           event.preventDefault()
           isDone.current = false
           remember()
-          ;(event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-autofocus]")?.focus()
+          const harmless = (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-autofocus]")
+          harmless?.focus({ preventScroll: true })
         }}
         onCloseAutoFocus={(event) => {
           if (!isDone.current) onCloseAutoFocus(event)
           if (event.defaultPrevented) return
           event.preventDefault()
           const next = isDone.current ? focusAfter.current : null
-          ;(next ?? document.getElementById("main-content"))?.focus()
+          // What was done must be seen. Without it the page stays where it is.
+          if (next) next.focus()
+          else document.getElementById("main-content")?.focus({ preventScroll: true })
         }}
       >
         <div className="grid min-w-0 gap-4" {...guard}>
@@ -368,6 +374,7 @@ function RestoreWindow({ request, days, now, isAgain, send, state }: Inside & As
       text={runsWords(trips, now)}
       isOne={isOne}
       go={isOne ? "Bring it back" : `Bring back ${theTrips(trips, now)}`}
+      ready={!runAlready(trips)}
       lines={restoreMessage(trips, now)}
       onGo={() =>
         void send(
@@ -395,6 +402,11 @@ function EndWindow({ request, days, now, send, state }: Inside & Asks<"end">) {
   const [draft, setDraft] = useState<EndDraft>({ how: null, reason: null })
   const { how, reason } = draft
   const run = newest(days, request.run)
+  const lines = () => {
+    if (!run.canEnd) return [{ text: "This trip has ended already." }]
+    if (how === "arrived") return arrivedMessage(run, now)
+    return how === "cannot_go_on" ? endMessage(run, reason, now) : []
+  }
   return (
     <EndView
       title={`End ${tripName(run, now)}?`}
@@ -403,9 +415,10 @@ function EndWindow({ request, days, now, send, state }: Inside & Asks<"end">) {
       isFromTheMap={Boolean(days.today.place?.near)}
       arrived={arrivedWords(run)}
       cannotGoOn={cannotGoOnWords(run, now)}
+      isOver={!run.canEnd}
       draft={draft}
       onDraft={setDraft}
-      lines={how === "arrived" ? arrivedMessage(run, now) : how === "cannot_go_on" ? endMessage(run, reason, now) : []}
+      lines={lines()}
       onGo={() =>
         void send(
           async () =>
@@ -417,7 +430,8 @@ function EndWindow({ request, days, now, send, state }: Inside & Asks<"end">) {
               run,
               now,
             ),
-          { no: "The trip has not ended", done: "the trip has ended" },
+          // The server says no only when somebody else has ended it.
+          { no: "Nothing was changed", done: "the trip has ended" },
         )
       }
       state={state}
@@ -477,18 +491,25 @@ function DriverWindow({ days: { today }, now, isAgain, onNewChoice, send, onRequ
   )
 }
 
-function SwitchWindow({ days: { today }, now, isAgain, send, onRequest, state }: Inside) {
+function SwitchWindow({ days, now, isAgain, send, onRequest, state }: Inside) {
+  const { today } = days
   // Read once: the window must not turn into the opposite question when somebody else has switched meanwhile.
   const [{ isOn, road }] = useState(() => ({ isOn: today.enabled, road: tripOnTheRoad(today) }))
   const [reason, setReason] = useState<EjeepCancelReason | null>(null)
   const turn = useSwitchEjeep({
     mutation: { mutationFn: givesUp(({ data }, options) => switchEjeep(data, options)) },
   })
-  const doneWith = (answer: SwitchEjeepResponse) => switchDone(answer, now, isAgain ? today.driver : null)
+  const nobody = today.driver.problem && driverNowWords(today.driver)
+  // "Change driver" must not turn into "Switch it on" under the finger, so it stays until the window closes.
+  const [nobodyMayDrive, setNobodyMayDrive] = useState(nobody)
+  if (nobody && !nobodyMayDrive) setNobodyMayDrive(nobody)
+
+  const again = isAgain ? { ...today.driver, ...(!isOn && { toCall: callAfterSwitch(days, now) }) } : null
+  const doneWith = (answer: SwitchEjeepResponse) => switchDone(answer, now, again)
   if (!isOn) {
     return (
       <SwitchOnView
-        nobodyMayDrive={today.driver.problem && driverNowWords(today.driver)}
+        nobodyMayDrive={nobodyMayDrive}
         runAgain={runAgainWords(today.runAgain)}
         onGo={() =>
           void send(async () => doneWith(await turn.mutateAsync({ data: { enabled: true } })), {

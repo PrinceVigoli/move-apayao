@@ -68,7 +68,24 @@ export function EjeepStopsPart() {
   )
 }
 
-export function EjeepSwitchPart({ isOn, onAsk }: { isOn: boolean; onAsk: (request: EjeepRequest) => void }) {
+const CAN_NOT_BOOK = "Passengers can't book the e-jeep"
+
+export function EjeepSwitchPart({
+  isOn,
+  mayDrive,
+  onAsk,
+}: {
+  isOn: boolean
+  /** Without a driver who may start a trip the app offers no e-jeep, also while it is switched on. */
+  mayDrive: boolean
+  onAsk: (request: EjeepRequest) => void
+}) {
+  const [title, text] = !isOn
+    ? // The title of the app's own page while the e-jeep is off.
+      [CAN_NOT_BOOK, "They read: Your daily ride is coming soon."]
+    : mayDrive
+      ? ["Passengers can book the e-jeep", "Switch it off when the e-jeep does not run for a longer time."]
+      : [CAN_NOT_BOOK, "Nobody may drive it now. Choose another driver, then they can book again."]
   return (
     <Part
       action={
@@ -77,13 +94,8 @@ export function EjeepSwitchPart({ isOn, onAsk }: { isOn: boolean; onAsk: (reques
         </Button>
       }
     >
-      <h2 className={TITLE}>{isOn ? "Passengers can book the e-jeep" : "Passengers can't book the e-jeep"}</h2>
-      <p>
-        {isOn
-          ? "Switch it off when the e-jeep does not run for a longer time."
-          : // The title of the app's own page while the e-jeep is off.
-            "They read: Your daily ride is coming soon."}
-      </p>
+      <h2 className={TITLE}>{title}</h2>
+      <p>{text}</p>
     </Part>
   )
 }

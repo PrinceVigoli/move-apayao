@@ -34,13 +34,22 @@ const { ErrorState, LoadingState, NotUpToDate } = await import("../components/qu
 const { Button } = await import("../components/ui/button")
 
 type AnyElement = ReactElement<Record<string, unknown>>
-type Answer = EjeepDayResponse | "away"
+/** "away": no internet. "broken": the server is there, but something is wrong with it. */
+type Answer = EjeepDayResponse | Promise<EjeepDayResponse> | "away" | "broken"
 
 const SATURDAY = "2027-01-02"
 const aDay = (date: string, over: Partial<EjeepDayResponse> = {}) => anEjeepDay({ date, runs: tripsOn(date), ...over })
 
-/** The page as the browser keeps it. `answers`: what the server says, by "?date=...", and "" for today. `fast`: the clock of this computer is wrong. */
-async function open(t: TestContext, answers: Record<string, Answer>, search = "", { clock = false, fast = 0 } = {}) {
+/**
+ * The page as the browser keeps it. `answers`: what the server says, by "?date=...", and "" for today. `fast`: the clock
+ * of this computer is wrong. `before`: the days that somebody looked at `ago`, then they went to another page.
+ */
+async function open(
+  t: TestContext,
+  answers: Record<string, Answer>,
+  search = "",
+  { clock = false, fast = 0, before = {} as Record<string, EjeepDayResponse>, ago = 180_000 } = {},
+) {
   if (clock) t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: EJEEP_NOW + 7_000 + fast })
   const asked: string[] = []
   t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -48,11 +57,16 @@ async function open(t: TestContext, answers: Record<string, Answer>, search = ""
     asked.push(query)
     const answer = answers[query]
     if (!answer || answer === "away") throw new TypeError("Failed to fetch")
-    return Response.json(answer)
+    if (answer === "broken") return Response.json({ error: "Internal server error" }, { status: 500 })
+    return Response.json(await answer)
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: "always" } },
   })
+  for (const [query, day] of Object.entries(before)) {
+    const date = new URLSearchParams(query).get("date")
+    client.setQueryData(getGetEjeepDayQueryKey(date ? { date } : undefined), day, { updatedAt: Date.now() - ago })
+  }
   const at = memoryLocation({ path: "/loops", searchPath: search, record: true })
   const view = await run(Loops, (node) =>
     createElement(
@@ -238,7 +252,8 @@ test("a past day has its kilometres and their sum, and nothing to cancel", async
       .all(SectionCard)
       .map((el) => textOf(el.props.footer as ReactElement))
       .join("")
-  assert.match(footer(), /^~28\.0 km in 3 trips/)
+  // With the day: the numbers go into a report, and the date field can show something else.
+  assert.match(footer(), /^Tuesday, 29 December: ~28\.0 km in 3 trips/)
   assert.match(footer(), /~ means that a part of the way was not measured, a dash that nothing was\./)
   assert.equal(page.button("Cancel several trips"), undefined)
   // Before the first trip of a day there is no sum.
@@ -262,6 +277,21 @@ test("at midnight the page goes on to the new day by itself", async (t) => {
   assert.deepEqual([buttons().day, buttons().days.today], ["2027-01-01", "2027-01-01"])
   assert.equal(page.one(EjeepTrips).props.isToday, true)
   assert.equal(page.ids()[0], 101)
+})
+
+test("what was done yesterday is gone with the day: nobody tells callers that the trip of today does not come", async (t) => {
+  const answers: Record<string, Answer> = { "": anEjeepDay({ now: "2026-12-31T15:59:50.000Z" }) }
+  const page = await open(t, answers)
+  await act(async () =>
+    (page.one(EjeepWindow).props.onDone as (done: object) => void)(
+      cancelDone({ cancelled: [108], skipped: [], told: toldSix() }, todaysTrips(), new Date(EJEEP_NOW)),
+    ),
+  )
+  await page.refresh()
+  assert.equal(page.all(EjeepDoneBox).length, 1)
+  answers[""] = aDay("2027-01-01", { today: "2027-01-01", lastDay: "2027-01-07", now: "2026-12-31T16:00:05.000Z" })
+  await page.refresh()
+  assert.equal(page.all(EjeepDoneBox).length, 0)
 })
 
 test("the buttons open their windows, and the refresh of the page leaves an open window alone", async (t) => {
@@ -289,6 +319,11 @@ test("the earlier trips open and close", async (t) => {
 })
 
 test("what was done stays until somebody closes it or does the next thing", async (t) => {
+  const went: unknown[] = []
+  Object.assign(browser, {
+    getElementById: (id: string) => ({ focus: (how?: FocusOptions) => void went.push(id, how) }),
+  })
+  t.after(() => void Reflect.deleteProperty(browser, "getElementById"))
   const page = await open(t, { "": anEjeepDay({ problems: [lateProblem()] }) })
   const doDone = (done: ReturnType<typeof cancelDone>) =>
     act(async () => (page.one(EjeepWindow).props.onDone as (done: object) => void)(done))
@@ -312,6 +347,7 @@ test("what was done stays until somebody closes it or does the next thing", asyn
   assert.deepEqual(page.request(), { kind: "cancel", date: TODAY, run: bookedTrip("11:30", 6) })
   await page.press(EjeepDoneBox, "Close")
   assert.equal(page.all(EjeepDoneBox).length, 0)
+  assert.deepEqual(went, ["main-content", { preventScroll: true }], "the pressed button is gone, the keyboard stays")
 })
 
 test("after the last trip of the day there are no next trips to cancel", async (t) => {
@@ -347,7 +383,65 @@ test("switched off: the page says so, and there is nothing to cancel", async (t)
   assert.deepEqual(wordsOf(page.one(EjeepTrips)), ["No e-jeep trips on this day"])
 })
 
+test("nobody may drive the e-jeep: the card of the switch knows it", async (t) => {
+  const card = async (problem: EjeepDayResponse["driver"]["problem"]) => {
+    const page = await open(t, { "": anEjeepDay({ driver: { ...anEjeepDay().driver, problem } }) })
+    const { isOn, mayDrive } = page.one(EjeepSwitchPart).props
+    return [isOn, mayDrive]
+  }
+  assert.deepEqual(
+    [await card(null), await card("not_approved")],
+    [
+      [true, true],
+      [true, false],
+    ],
+  )
+})
+
 // --- the server is away ---------------------------------------------------------------------
+
+/** What somebody sees who comes back to the page: the alarm, grey lines, the trips, the driver. */
+const seen = (page: Awaited<ReturnType<typeof open>>) =>
+  [NotUpToDate, LoadingState, EjeepTrips, EjeepDriverPart].map((type) => page.all(type).length)
+
+test("back after some minutes: grey lines until the answer is there, no alarm for what is asked just now", async (t) => {
+  let answer!: (day: EjeepDayResponse) => void
+  const slow = () => new Promise<EjeepDayResponse>((resolve) => (answer = resolve))
+  const page = await open(t, { "": slow() }, "", { before: { "": anEjeepDay() } })
+  assert.deepEqual(seen(page), [0, 1, 0, 0])
+  answer(anEjeepDay())
+  await page.settle()
+  assert.deepEqual(seen(page), [0, 0, 1, 1])
+
+  // Another day that was looked at before: only its list waits.
+  const other = await open(t, { "": anEjeepDay(), [`?date=${SATURDAY}`]: slow() }, "", {
+    before: { [`?date=${SATURDAY}`]: aDay(SATURDAY) },
+  })
+  await other.choose(SATURDAY)
+  assert.deepEqual(seen(other), [0, 1, 0, 1])
+  assert.equal(other.button("Cancel several trips"), undefined, "nobody knows which")
+  answer(aDay(SATURDAY))
+  await other.settle()
+  assert.deepEqual([seen(other), other.ids()[0]], [[0, 0, 1, 1], 201])
+})
+
+test("back a little earlier, and the line hangs: the list that is there stays, and an open window with it", async (t) => {
+  const before = { "": anEjeepDay(), [`?date=${SATURDAY}`]: aDay(SATURDAY) }
+  const hangs = new Promise<never>(() => {})
+  const page = await open(t, { "": hangs, [`?date=${SATURDAY}`]: hangs }, "", { clock: true, before, ago: 100_000 })
+  await page.press(EjeepSwitchPart, "Switch off")
+  assert.deepEqual([seen(page), page.one(EjeepWindow).props.request], [[0, 0, 1, 1], { kind: "switch" }])
+  await page.wait(30_000)
+  assert.deepEqual([seen(page), page.one(EjeepWindow).props.request], [[1, 0, 1, 1], { kind: "switch" }])
+  // Two minutes after its answer another day is too old to begin with.
+  await page.choose(SATURDAY)
+  assert.deepEqual(seen(page), [1, 1, 0, 1])
+})
+
+test("back after some minutes without internet: the old list with its phone numbers, and the alarm", async (t) => {
+  const page = await open(t, { "": "away" }, "", { before: { "": anEjeepDay() } })
+  assert.deepEqual(seen(page), [1, 0, 1, 1])
+})
 
 test("the server goes away: everything stays, the page says from when it is, and nothing is counted on", async (t) => {
   const answers: Record<string, Answer> = { "": anEjeepDay({ problems: [lateProblem()] }) }
@@ -421,7 +515,11 @@ test("an answer older than 2 minutes is old, also when no try has failed yet", a
 test("nothing could be loaded: the page says so and offers to try again; the way to the stops stays", async (t) => {
   const answers: Record<string, Answer> = { "": "away" }
   const page = await open(t, answers)
-  assert.equal(page.one(ErrorState).props.title, "The trips could not be loaded")
+  const { title, message } = page.one(ErrorState).props
+  assert.deepEqual(
+    [title, message],
+    ["The trips could not be loaded", "The server did not answer. Check your connection and try again."],
+  )
   assert.deepEqual(
     [EjeepTrips, EjeepDayButtons, EjeepDriverPart, EjeepSwitchPart, EjeepWindow].map((type) => page.all(type).length),
     [0, 0, 0, 0, 0],
@@ -449,6 +547,11 @@ test("only the other day could not be loaded: today's driver and problems stay",
   assert.equal(page.button("Cancel several trips"), undefined, "nobody knows which")
   await page.choose(TODAY)
   assert.equal(page.all(ErrorState).length, 0)
+})
+
+test("the server is there, but something is wrong with it: nobody has to look at the internet", async (t) => {
+  const page = await open(t, { "": "broken" })
+  assert.equal(page.one(ErrorState).props.message, "The server has a problem. Try again in a moment.")
 })
 
 test("until the first answer there are grey lines, and no zero", async (t) => {

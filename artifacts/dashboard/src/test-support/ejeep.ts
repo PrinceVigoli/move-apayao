@@ -37,6 +37,7 @@ export function aTrip(hour: string, over: Partial<EjeepDayRun> = {}): EjeepDayRu
     waiting: 0,
     carried: 0,
     lost: 0,
+    tooLate: 0,
     free: 29,
     cancelReason: null,
     cancelledBy: null,
@@ -142,8 +143,8 @@ export const anEjeepDay = (over: Partial<EjeepDayResponse> = {}): EjeepDayRespon
     near: { name: "Pudtol terminal", municipality: "Pudtol", distanceM: 40, direction: "north" },
   },
   coming: {
-    trips: 6,
     people: 27,
+    tooLate: 0,
     first: { serviceDate: TODAY, direction: "to_asc", departureAt: "2026-12-31T03:30:00.000Z" },
   },
   runAgain: 0,

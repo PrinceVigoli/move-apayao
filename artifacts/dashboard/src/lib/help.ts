@@ -57,12 +57,12 @@ const EJEEP_ANSWERS: readonly HelpAnswer[] = [
   {
     when: "The e-jeep does not run for a whole day, for example on a holiday",
     answer:
-      'Press "Cancel several trips", then "All trips of another day", and choose the day. You can do it from six days before. Everybody who booked gets a message. Who has not booked gets no message and sees only "Cancelled" in the timetable of the app, so tell people in another way too.',
+      'Press "Cancel several trips", then "All trips of another day", and choose the day. You can do it from six days before. Everybody who booked gets a message. People who have not booked get no message and see only "Cancelled" in the timetable of the app, so tell them in another way too.',
   },
   {
     when: "The e-jeep breaks down on the road",
     answer:
-      'Press "End this trip", then "The e-jeep can\'t go on", and choose why. Who still waits at a stop gets a message. Then cancel the next trips too.',
+      'Press "End this trip", then "The e-jeep can\'t go on", and choose why. People who still wait at a stop get a message. Then cancel the next trips too.',
   },
   {
     when: "The driver is ill, or another driver takes over",
@@ -77,7 +77,7 @@ const EJEEP_ANSWERS: readonly HelpAnswer[] = [
   {
     when: "The e-jeep does not run for a longer time",
     answer:
-      'Press "Switch off" and choose why. All coming trips are cancelled, everybody who booked gets a message, and nobody can book until you press "Switch on".',
+      'Press "Switch off" and choose why. All coming trips are cancelled, everybody who booked gets a message, and nobody can book until you press "Switch on". Then the coming trips run again. When the e-jeep was off for more than 15 minutes, people must book again.',
   },
 ]
 

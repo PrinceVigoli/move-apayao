@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import type { EjeepCancelReason, EjeepDayRun } from "@workspace/api-client-react"
 import {
@@ -38,6 +39,7 @@ import {
   endDone,
   endMessage,
   hasPartOfDay,
+  isGivenUp,
   kilometres,
   leftTodayWords,
   nameAmong,
@@ -358,6 +360,11 @@ test("the next e-jeep the same way", () => {
     "The next e-jeep to Luna leaves at 4:30 PM.",
   )
   assert.equal(nextTripWords(tripsOn("2027-01-02"), 216, NOW), "No later e-jeep to Luna comes on that day.")
+  // From 20 minutes on it is not coming any more: nobody can book it, and the driver's app has gone on to the next one.
+  const at1230 = (state: EjeepDayRun["state"]) =>
+    nextTripWords([bookedTrip("11:30", 6), aTrip("12:30", { state }), aTrip("16:30")], 108, at("12:51:00"))
+  assert.equal(at1230("planned"), "The next e-jeep to Luna leaves at 12:30 PM.")
+  assert.equal(at1230("not_left"), "The next e-jeep to Luna leaves at 4:30 PM.")
 })
 
 // --- the message, before it goes out -------------------------------------------------------
@@ -391,9 +398,9 @@ test("one trip while people get on: who sits in it reads something else than who
   const trip = aTrip("11:30", { state: "boarding", booked: 6, waiting: 2, onBoard: 4 })
   const day = [trip, aTrip("12:00")]
   assert.deepEqual(text(cancelMessage([trip], day, "broken", NOW)), [
-    "6 people booked. Who waits at a stop gets this message:",
+    "6 people booked. People who wait at a stop get this message:",
     '"The 11:30 AM e-jeep to Luna does not come. The e-jeep is broken."',
-    "Who is on board already gets this one:",
+    "People who are on board already get this one:",
     '"The 11:30 AM e-jeep to Luna does not leave. The e-jeep is broken."',
   ])
   const all = { ...trip, waiting: 0, onBoard: 6 }
@@ -427,15 +434,37 @@ test("the last sentence comes only when no e-jeep of that day is left, and one o
   assert.equal(message([aTrip("06:00", { state: "not_left", left: false }), last]), withIt)
 })
 
-test("an hour after its time nobody gets a message", () => {
-  const trip = bookedTrip("11:30", 6)
-  const shown = (time: string) => text(cancelMessage([trip], [trip, aTrip("16:00")], "broken", at(time)))
-  assert.equal(shown("12:29:59").length, 2)
-  assert.deepEqual(shown("12:30:00"), [
-    "6 people booked. The trip should have left more than an hour ago, so no message goes out.",
-  ])
+test("one trip, and a message would come too late: for everybody, or only for those who booked long ago", () => {
+  const shown = (trip: EjeepDayRun, reason: EjeepCancelReason | null = "broken") =>
+    text(cancelMessage([trip], [trip, aTrip("16:00")], reason, at("12:55:00")))
+  const nobody = ["6 people booked. The trip should have left more than an hour ago, so no message goes out."]
+  assert.deepEqual(shown(bookedTrip("11:30", 6, { tooLate: 6 })), nobody)
+  assert.deepEqual(shown(bookedTrip("11:30", 6, { tooLate: 6 }), null), nobody)
 
-  const day = [bookedTrip("06:00", 2, { state: "not_left", left: false }), bookedTrip("11:30", 6)]
+  // The others booked it a moment ago: they still wait.
+  assert.deepEqual(shown(bookedTrip("11:30", 4, { tooLate: 3 })), [
+    "4 people booked. 1 of them gets this message:",
+    '"The 11:30 AM e-jeep to Luna does not come. The e-jeep is broken."',
+    "3 people booked more than an hour ago. They get no message.",
+  ])
+  const most = shown(bookedTrip("11:30", 4, { tooLate: 1 }))
+  assert.deepEqual(
+    [most[0], most[2]],
+    [
+      "4 people booked. 3 of them get this message:",
+      "1 person booked more than an hour ago. This person gets no message.",
+    ],
+  )
+  // Nobody knows whether those in time sit in it already.
+  assert.deepEqual(shown(aTrip("11:30", { state: "boarding", booked: 6, waiting: 2, onBoard: 4, tooLate: 5 })), [
+    "6 people booked. 1 of them gets this message:",
+    '"The 11:30 AM e-jeep to Luna does not come. The e-jeep is broken."',
+    "5 people booked more than an hour ago. They get no message.",
+  ])
+})
+
+test("several trips, and for some of them a message would come too late", () => {
+  const day = [bookedTrip("06:00", 2, { state: "not_left", left: false, tooLate: 2 }), bookedTrip("11:30", 6)]
   assert.deepEqual(text(cancelMessage(day, day, "broken", NOW)), [
     "8 people booked. 6 of them get a message like this:",
     '"The 11:30 AM e-jeep to Luna does not come. The e-jeep is broken. No more e-jeep trips today."',
@@ -446,8 +475,16 @@ test("an hour after its time nobody gets a message", () => {
     text(cancelMessage(single, single, "broken", NOW))[0],
     "3 people booked. 1 of them gets a message like this:",
   )
-  assert.deepEqual(text(cancelMessage(day.slice(0, 1), day, null, NOW)), [
-    "2 people booked. The trip should have left more than an hour ago, so no message goes out.",
+  const early = [day[0]!, bookedTrip("06:30", 1, { state: "not_left", left: false, tooLate: 1 })]
+  assert.deepEqual(text(cancelMessage(early, early, "broken", NOW)), [
+    "3 people booked. Their trips should have left more than an hour ago, so no message goes out.",
+  ])
+  // Somebody booked the first one a moment ago: then it is the example.
+  const both = [bookedTrip("11:00", 3, { tooLate: 2 }), bookedTrip("11:30", 6)]
+  assert.deepEqual(text(cancelMessage(both, [...both, aTrip("16:00")], "broken", at("12:05:00"))), [
+    "9 people booked. 7 of them get a message like this:",
+    '"The 11:00 AM e-jeep to Pudtol does not come. The e-jeep is broken."',
+    "2 people booked a trip that should have left more than an hour ago. They get no message.",
   ])
 })
 
@@ -456,34 +493,51 @@ test("what a trip does that comes back: at its time, or not by itself when its t
   assert.equal(runsWords([late], at("11:29:59")), "It then runs at its time, and people can book it.")
   assert.equal(
     runsWords([late], at("11:30:00")),
-    "Its time was 11:30 AM. Please call the driver, so that it leaves now.",
+    "Its time was 11:30 AM. Please call the driver, so that it leaves now. In the app it stands under Details, Trips.",
   )
   assert.equal(runsWords([late, next], at("11:29:59")), "They then run at their times, and people can book them.")
   assert.equal(
     runsWords([late, next], NOW),
-    "The 11:30 AM trip is late: please call the driver. The other one runs at its time, and people can book it.",
+    "The 11:30 AM trip is late: please call the driver. In the app it stands under Details, Trips. The other one runs at its time, and people can book it.",
   )
   assert.equal(
     runsWords([late, next, last], NOW),
-    "The 11:30 AM trip is late: please call the driver. The others run at their times, and people can book them.",
+    "The 11:30 AM trip is late: please call the driver. In the app it stands under Details, Trips. The others run at their times, and people can book them.",
   )
   assert.equal(
     runsWords([cancelledTrip("11:00", 1), late], at("11:50:00")),
-    "The 11:00 AM and 11:30 AM trips are late: please call the driver.",
+    "The 11:00 AM and 11:30 AM trips are late: please call the driver. In the app they stand under Details, Trips.",
   )
+})
+
+test("where the driver finds a trip that the first page of the app has given up: in the words of the app", () => {
+  const app = (file: string) => readFileSync(new URL(`../../../driver/${file}`, import.meta.url), "utf8")
+  assert.match(app("components/home/DriverMapHome.tsx"), />Details<\/Text>/)
+  assert.match(app("components/ejeep/EjeepSheet.tsx"), /<SectionTitle>Trips<\/SectionTitle>/)
+  const minutes = Number(/LATE_KEPT_MS = (\d+) \* MINUTE/.exec(app("lib/ejeep-home.ts"))![1])
+  const after = (ms: number) => isGivenUp(aTrip("11:30"), new Date(at("11:30:00").getTime() + ms))
+  assert.deepEqual([after(minutes * 60_000), after(minutes * 60_000 + 1)], [false, true])
 })
 
 test("bringing a trip back: the places too, or people must book again", () => {
   const shown = (...trips: EjeepDayRun[]) => text(restoreMessage(trips, NOW))
   assert.deepEqual(shown(cancelledTrip("11:30", 6, { comeBack: "same_places" })), [
     "6 people had booked. People get their places back. Everybody gets this message:",
-    '"The 11:30 AM e-jeep to Luna runs after all. Your place is still yours."',
+    '"The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours."',
   ])
   assert.deepEqual(shown(cancelledTrip("12:00", 1, { comeBack: "book_again" })), [
     "1 person had booked. People must book again. Everybody gets this message:",
     '"The 12:00 PM e-jeep to Pudtol runs again. Your old ticket does not count. Book again in the app."',
   ])
   assert.deepEqual(shown(cancelledTrip("12:00", 0, { comeBack: "book_again" })), ["Nobody had booked."])
+})
+
+test("somebody else has brought it back while the window was open: the window does not promise a message", () => {
+  const [back, other] = [bookedTrip("11:30", 6), bookedTrip("12:00", 1)]
+  assert.deepEqual(text(restoreMessage([back], NOW)), ["This trip runs already."])
+  assert.deepEqual(text(restoreMessage([back, other], NOW)), ["These trips run already."])
+  // One of them is still cancelled: the server says what it did not have to bring back.
+  assert.equal(text(restoreMessage([back, cancelledTrip("12:00", 1, { comeBack: "book_again" })], NOW)).length, 2)
 })
 
 test("bringing several trips back, also when only some of them keep their places", () => {
@@ -494,11 +548,11 @@ test("bringing several trips back, also when only some of them keep their places
   ]
   assert.deepEqual(text(restoreMessage(same, NOW)), [
     "8 people had booked. People get their places back. Everybody gets a message like this:",
-    '"The 11:30 AM e-jeep to Luna runs after all. Your place is still yours."',
+    '"The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours."',
   ])
   assert.deepEqual(text(restoreMessage([...same, cancelledTrip("16:00", 4, { comeBack: "book_again" })], NOW)), [
     "On 3 trips 8 people had booked. People get their places back. Everybody gets a message like this:",
-    '"The 11:30 AM e-jeep to Luna runs after all. Your place is still yours."',
+    '"The 11:30 AM e-jeep to Luna runs after all, but late. Your place is still yours."',
     "On 1 trip 4 people had booked. People must book again. Everybody gets this message:",
     '"The 4:00 PM e-jeep to Pudtol runs again. Your old ticket does not count. Book again in the app."',
   ])
@@ -531,8 +585,8 @@ test("the e-jeep can't go on: who still waits at a stop gets a message, until 2 
   assert.deepEqual(
     [1, 3].flatMap((waiting) => text(endMessage(roadTrip({ waiting }), "broken", at("13:04:00")))),
     [
-      "1 person was not marked as on board. The trip left more than 2 hours ago: only who booked in the last 2 hours gets a message.",
-      "3 people were not marked as on board. The trip left more than 2 hours ago: only who booked in the last 2 hours gets a message.",
+      "1 person was not marked as on board. The trip left more than 2 hours ago: only people who booked in the last 2 hours get a message.",
+      "3 people were not marked as on board. The trip left more than 2 hours ago: only people who booked in the last 2 hours get a message.",
     ],
   )
 })
@@ -561,30 +615,32 @@ test("the two ways to end a trip: 0, 1 and many people", () => {
   )
 })
 
-test("the e-jeep has arrived: who was not marked as on board hears nothing", () => {
-  const lines = (waiting: number, now = NOW) => text(arrivedMessage(roadTrip({ waiting }), now))
-  assert.deepEqual(
-    [0, 1, 3].flatMap((waiting) => lines(waiting)),
-    [
-      "1 person was not marked as on board and gets no message.",
-      "3 people were not marked as on board. They get no message.",
-    ],
-  )
-  // Nobody ended it for two hours. The server works out when it had arrived, and tells who has booked it since.
-  assert.deepEqual(
-    [0, 1, 3].flatMap((waiting) => lines(waiting, at("13:04:00"))),
-    [
-      "1 person was not marked as on board. Only who booked after the e-jeep had arrived gets a message.",
-      "3 people were not marked as on board. Only who booked after the e-jeep had arrived gets a message.",
-    ],
-  )
+test("the e-jeep has arrived: who was not marked as on board hears nothing, but who booked it afterwards", () => {
+  // It left at 11:04 AM and takes half an hour.
+  const lines = (time: string) => [0, 1, 3].flatMap((waiting) => text(arrivedMessage(roadTrip({ waiting }), at(time))))
+  assert.deepEqual(lines("11:34:00"), [
+    "1 person was not marked as on board and gets no message.",
+    "3 people were not marked as on board. They get no message.",
+  ])
+  assert.deepEqual(lines("11:34:01"), [
+    "1 person was not marked as on board. Only people who booked after the e-jeep had arrived get a message.",
+    "3 people were not marked as on board. Only people who booked after the e-jeep had arrived get a message.",
+  ])
+  assert.deepEqual(lines("13:03:59"), lines("11:34:01"))
+  // Two hours after booking nobody waits any more.
+  assert.deepEqual(lines("13:04:00"), [
+    "1 person was not marked as on board. Only people who booked after the e-jeep had arrived, and in the last 2 hours, get a message.",
+    "3 people were not marked as on board. Only people who booked after the e-jeep had arrived, and in the last 2 hours, get a message.",
+  ])
 })
 
-test("switching the e-jeep on: how many trips come back, of all days, in the server's number", () => {
+test("switching the e-jeep on: how many trips come back, of all days, and what people must do then", () => {
+  const rule =
+    "People who had booked get a message. When the e-jeep was off for more than 15 minutes, they must book again."
   assert.deepEqual([0, 1, 105].map(runAgainWords), [
     null,
-    "1 trip that the switch cancelled runs again. Who had booked gets a message.",
-    "105 trips that the switch cancelled run again. Who had booked gets a message.",
+    `1 trip that the switch cancelled runs again. ${rule}`,
+    `105 trips that the switch cancelled run again. ${rule}`,
   ])
 })
 
@@ -597,9 +653,33 @@ test("switching the e-jeep off: everybody who booked, of all days", () => {
   assert.deepEqual(text(switchOffMessage(coming, null, NOW)), [
     "27 people booked a trip that is still to come. Choose a reason, then you see the message here.",
   ])
-  assert.deepEqual(text(switchOffMessage({ trips: 0, people: 0, first: null }, "no_driver", NOW)), [
+  assert.deepEqual(text(switchOffMessage({ people: 0, tooLate: 0, first: null }, "no_driver", NOW)), [
     "Nobody has booked.",
   ])
+})
+
+test("switching the e-jeep off when a message would come too late for some: the window says so before the press", () => {
+  const { first } = anEjeepDay().coming
+  const shown = (people: number, tooLate: number, reason: EjeepCancelReason | null = "no_driver") =>
+    text(switchOffMessage({ people, tooLate, first: people > 0 ? first : null }, reason, NOW))
+  assert.deepEqual(shown(27, 2), [
+    "27 people booked a trip that is still to come. They get a message like this:",
+    '"The 11:30 AM e-jeep to Luna does not come. There is no driver. The e-jeep does not run for some time."',
+    "2 people booked a trip that should have left more than an hour ago. They get no message.",
+  ])
+  const one = shown(1, 1)
+  assert.deepEqual(
+    [one[0], one[2]],
+    [
+      "1 person booked a trip that is still to come. This person gets a message like this:",
+      "1 person booked a trip that should have left more than an hour ago. This person gets no message.",
+    ],
+  )
+  for (const reason of ["no_driver", null] as const) {
+    assert.deepEqual(shown(0, 32, reason), [
+      "32 people booked a trip that should have left more than an hour ago. They get no message.",
+    ])
+  }
 })
 
 // --- the box that stays after an action -------------------------------------------------------
@@ -618,10 +698,12 @@ test("one trip is cancelled: who hears it, who does not, and the driver", () => 
 test("the box counts with the numbers of the server's answer: 0, 1 and many", () => {
   const words = (over: Partial<ReturnType<typeof toldSix>>) =>
     cancelDone({ cancelled: [108], skipped: [], told: toldSix(over) }, todaysTrips(), NOW).text
-  assert.equal(words({ told: 6 }), "6 people had booked. All of them get the message on their phone.")
+  assert.equal(words({ told: 6 }), "6 people had booked. All 6 get the message on their phone.")
+  assert.equal(words({ people: 2, told: 2 }), "2 people had booked. Both get the message on their phone.")
   assert.equal(words({ people: 1, told: 1 }), "1 person had booked. This person gets the message on the phone.")
   assert.equal(words({ people: 1, told: 0 }), "1 person had booked. This person has no phone for messages.")
-  assert.equal(words({ told: 0 }), "6 people had booked. None of them has a phone for messages.")
+  assert.equal(words({ told: 0 }), "6 people had booked. All 6 have no phone for messages.")
+  assert.equal(words({ people: 2, told: 0 }), "2 people had booked. Both have no phone for messages.")
   assert.equal(
     words({ told: 1 }),
     "6 people had booked. 1 of them gets the message on the phone, 5 have no phone for messages.",
@@ -712,7 +794,7 @@ test("what the server skipped is named, and a box without any cancelled trip is 
   assert.equal(
     some.text,
     [
-      "6 people had booked. All of them get the message on their phone.",
+      "6 people had booked. All 6 get the message on their phone.",
       "The 11:30 AM trip had left already.",
       "The driver had cancelled the 12:00 PM trip already.",
       "The 11:00 AM trip was over already.",
@@ -805,7 +887,7 @@ test("the office ended a trip: it arrived, or it could not go on", () => {
   )
   assert.equal(
     booked.text,
-    "1 person rode. 2 people booked it after it had arrived. All of them get the message on their phone.",
+    "1 person rode. 2 people booked it after it had arrived. Both get the message on their phone.",
   )
 
   const early = endDone(
@@ -817,7 +899,8 @@ test("the office ended a trip: it arrived, or it could not go on", () => {
     [early.title, early.text, early.cancelNext],
     [
       "The 11:00 AM trip to Pudtol could not go on",
-      "14 people rode. 3 people still waited at a stop. All of them get the message on their phone.",
+      // Not "all of them", which can mean the 14 too.
+      "14 people rode. 3 people still waited at a stop. All 3 get the message on their phone.",
       true,
     ],
   )
@@ -893,7 +976,7 @@ test("the switch: how many trips, how many people", () => {
     [on.title, on.text],
     [
       "Passengers can book the e-jeep again",
-      "1 trip runs again. 6 people have their places back. All of them get the message on their phone.",
+      "1 trip runs again. 6 people have their places back. All 6 get the message on their phone.",
     ],
   )
   assert.equal(switchDone({ enabled: true, changed: true, trips: 0, keptPlaces: 0, told: NOBODY_TOLD }, NOW).text, "")
@@ -946,6 +1029,14 @@ test("the answer got lost, and the same is asked again: the first press had work
     ["Passengers can book the e-jeep again", "It worked the first time."],
   )
   assert.equal(turned(true, { phone: null }).driver, null)
+  // Who gets no message was called when it was switched off, and must be called again: which trips run again only the window knows.
+  const back = switchDone({ enabled: true, changed: false, trips: 0, keptPlaces: 0, told: NOBODY_TOLD }, NOW, {
+    ...driver,
+    toCall: [MARIA],
+  })
+  assert.deepEqual(back.toCall, [
+    { who: "Maria Cruz", phone: "09170001203", about: "11:30 AM to Luna, 1 person, stop: Capitol" },
+  ])
 
   const nestor = { name: NESTOR.name, phone: NESTOR.phone, onDuty: false, told: true }
   assert.deepEqual(driverDone({ changed: false, driver: nestor, before: null }, driver), {
@@ -979,7 +1070,7 @@ test("the answer got lost before it was saved: the next press does it, and the b
   )
   assert.deepEqual(
     [off.text, off.driver],
-    ["1 trip is cancelled. 6 people had booked. All of them get the message on their phone.", null],
+    ["1 trip is cancelled. 6 people had booked. All 6 get the message on their phone.", null],
   )
   const given = { changed: true, driver: { ...NESTOR, told: true }, before: { ...BENJIE, onDuty: true, told: true } }
   assert.deepEqual(driverDone(given, driver), driverDone(given))

@@ -24,12 +24,12 @@ const { EjeepProblemBox, EjeepDoneBox } = await import("./ejeep-boxes")
 const NOW = new Date(EJEEP_NOW)
 const NO_PHONE = { driver: { ...BENJIE, phone: null, onDutySince: null, problem: null } }
 
-function yellow(over: Partial<EjeepProblem> = {}, today: Partial<EjeepDayResponse> = {}) {
+function yellow(over: Partial<EjeepProblem> = {}, today: Partial<EjeepDayResponse> = {}, now = NOW) {
   const asked: EjeepRequest[] = []
   const box = EjeepProblemBox({
     problem: lateProblem(over),
     today: anEjeepDay(today),
-    now: NOW,
+    now,
     onAsk: (request) => void asked.push(request),
   })
   return {
@@ -70,6 +70,17 @@ test("the e-jeep is still on another trip: that explains why this one has not le
     yellow({}, { runs }).words[1]!,
     /^12 minutes late\. 6 people booked it\. The e-jeep is still on the 11:00 AM trip to Pudtol\. The e-jeep is near /,
   )
+})
+
+test("from 20 minutes on the first page of the driver's app shows the next trip: where this one stands now", () => {
+  const says = (time: string, over: Partial<EjeepProblem> = {}) =>
+    yellow(over, {}, new Date(`2026-12-31T${time}+08:00`)).words[1]!
+  assert.doesNotMatch(says("11:50:00"), /in the app/)
+  assert.match(
+    says("11:51:00"),
+    /^21 minutes late\. 6 people booked it\. The driver finds it in the app under Details, Trips\. The e-jeep was /,
+  )
+  assert.doesNotMatch(says("11:51:00", { kind: "nobody_may_drive" }), /in the app/)
 })
 
 test("without a number there is no button to call, and nobody looks for one", () => {

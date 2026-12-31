@@ -91,14 +91,18 @@ test("the e-jeep answers: what the office must know before it presses", () => {
   const answers = ejeepAnswers(["/loops"])
   const about = (what: RegExp) => answers.find(({ when }) => what.test(when))!.answer
   // Of the people without a booking the system knows nobody.
-  assert.match(about(/holiday/), /Everybody who booked gets a message\. .*not booked gets no message.*in another way too\.$/)
+  assert.match(about(/holiday/), /Everybody who booked gets a message\. .*not booked get no message.*in another way too\.$/)
   assert.match(about(/ill/), /own account/)
   assert.match(about(/after all/), /same places.*Later they must book again/)
 
   // The numbers are those of the server. Today can be booked too: the last day is one less away.
   const server = (file: string, line: RegExp) => Number(line.exec(source(`../../../api-server/src/lib/${file}`))?.[1])
   assert.deepEqual([server("fixed-loop-schedule.ts", /BOOKING_DAYS = (\d+)/) - 1, /from (\w+) days before/.exec(about(/holiday/))?.[1]], [6, "six"])
-  assert.equal(Number(/Within (\d+) minutes/.exec(about(/after all/))?.[1]), server("ejeep-cancel.ts", /SAME_PLACES_MS = (\d+) \* 60_000/))
+  const samePlaces = server("ejeep-cancel.ts", /SAME_PLACES_MS = (\d+) \* 60_000/)
+  assert.equal(Number(/Within (\d+) minutes/.exec(about(/after all/))?.[1]), samePlaces)
+  assert.equal(Number(/more than (\d+) minutes, people must book again\.$/.exec(about(/longer time/))?.[1]), samePlaces)
+  // "Who still waits ..." begins like a question.
+  for (const { answer } of answers) assert.doesNotMatch(answer, /(^|\. )Who /)
 })
 
 test("every word in quotation marks stands on the page E-jeep, in the menu or in an app, exactly like this", () => {

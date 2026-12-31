@@ -80,7 +80,7 @@ export function rideCannotGoOn(trip: TripTime, reason: EjeepCancelReason | null,
 
 export const rideRunsAfterAll = (trip: TripTime, now: Date): Message => ({
   title: "E-jeep trip runs after all",
-  body: `${ride(trip, now)} runs after all. Your place is still yours.`,
+  body: `${ride(trip, now)} runs after all${Date.parse(trip.departureAt) <= now.getTime() ? ", but late" : ""}. Your place is still yours.`,
 })
 
 export const rideRunsAgain = (trip: TripTime, now: Date): Message => ({

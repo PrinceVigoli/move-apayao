@@ -17,15 +17,27 @@ const booked = (people: number) => `${people} ${people === 1 ? "person" : "peopl
 /** "12 minutes", "2 hours 5 minutes", counted like every "... ago" of these pages. */
 const long = (minutes: number) => agoWords(minutes * 60).replace(/ ago$/, "")
 
+/** On the page of the e-jeep "trip" is enough. On the others it can be any ride. */
+type TripWord = "trip" | "e-jeep"
+
 /** "the 11:30 AM trip to Luna"; of an earlier day "... of Wed, Dec 30", of a coming one "... on Sat, Jan 2". */
-export function tripName(trip: { direction: string; departureAt: string; serviceDate: string }, now: Date): string {
+export function tripName(
+  trip: { direction: string; departureAt: string; serviceDate: string },
+  now: Date,
+  word: TripWord = "trip",
+): string {
   const today = manilaToday(now)
-  const name = `the ${clock(trip.departureAt)} trip to ${directionTown(trip.direction)}`
+  const name = `the ${clock(trip.departureAt)} ${word} to ${directionTown(trip.direction)}`
   if (trip.serviceDate === today) return name
   return `${name} ${trip.serviceDate < today ? "of" : "on"} ${shortDay(trip.departureAt)}`
 }
 
-export function problemWords(problem: EjeepProblem, now: Date): { title: string; detail: string } {
+/** `word` is for the only title that does not name the e-jeep by itself. */
+export function problemWords(
+  problem: EjeepProblem,
+  now: Date,
+  word: TripWord = "trip",
+): { title: string; detail: string } {
   const { people, more, startedAt } = problem
   const trip = tripName(problem, now)
   // Down to whole minutes, before the departure too: 18 minutes are left at 11:12:30, as the clock shows it.
@@ -33,9 +45,10 @@ export function problemWords(problem: EjeepProblem, now: Date): { title: string;
 
   switch (problem.kind) {
     case "not_left": {
+      const name = tripName(problem, now, word)
       const [title, one, many] = problem.atFirstStop
-        ? [`${capital(trip)} has not left`, "has not left", "have not left"]
-        : [`Nobody has started ${trip}`, "was not started", "were not started"]
+        ? [`${capital(name)} has not left`, "has not left", "have not left"]
+        : [`Nobody has started ${name}`, "was not started", "were not started"]
       return {
         title,
         detail: sentences(
@@ -46,7 +59,8 @@ export function problemWords(problem: EjeepProblem, now: Date): { title: string;
       }
     }
     case "not_on_duty": {
-      const leaves = late > 0 ? `should have left ${long(late)} ago` : late < 0 ? `leaves in ${long(-late)}` : "leaves now"
+      const leaves =
+        late > 0 ? `should have left ${long(late)} ago` : late < 0 ? `leaves in ${long(-late)}` : "leaves now"
       // Not how many more: the server counts only those of the next half hour here, and later ones can be booked too.
       return {
         title: "The e-jeep driver is not on duty",
