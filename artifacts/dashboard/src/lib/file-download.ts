@@ -20,7 +20,20 @@ export interface DownloadOptions {
   fetchFn?: typeof fetch
 }
 
+let onTheWay = 0
+/** True while somebody waits for a file. */
+export const isDownloading = () => onTheWay > 0
+
 export async function downloadFile(options: DownloadOptions): Promise<{ blob: Blob; filename: string }> {
+  onTheWay++
+  try {
+    return await fetchFile(options)
+  } finally {
+    onTheWay--
+  }
+}
+
+async function fetchFile(options: DownloadOptions): Promise<{ blob: Blob; filename: string }> {
   const { url, fallbackFilename, errorMessage, getToken } = options
   const doFetch = options.fetchFn ?? fetch
   let response: Response

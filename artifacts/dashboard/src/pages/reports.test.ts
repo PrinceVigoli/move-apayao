@@ -49,6 +49,24 @@ for (const [who, user, title] of [
   })
 }
 
+test("who chose another period keeps the page: else the next file would be for this month again", async (t) => {
+  const { Page, signedIn } = await around(t, PROVINCE)
+  const { DriverTripExport } = await import("../components/driver-trip-export")
+  const { FilterChips } = await import("../components/filter-chips")
+  for (const view of [await run(Page, signedIn), await run(() => DriverTripExport({ driverId: "d1" }), signedIn)]) {
+    const choose = async (period: string) => {
+      const chips = elementsIn(view.tree()).find(
+        ({ type, props }) => type === FilterChips && /period/i.test(String(props.label)),
+      )!
+      await act(async () => (chips.props.onValueChange as (period: string) => void)(period))
+      return elementsIn(view.tree()).some(({ props }) => props["data-keeps-page"])
+    }
+    assert.equal(await choose("last-month"), true)
+    assert.equal(await choose("this-month"), false)
+    await view.end()
+  }
+})
+
 test("a file that does not come: the small message says so, with the reason", async (t) => {
   t.mock.method(globalThis, "fetch", async (url: string) => {
     const { pathname } = new URL(url, "https://office.example")

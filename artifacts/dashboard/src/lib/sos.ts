@@ -291,6 +291,8 @@ export function sosBannerState(items: readonly SosLike[], serverTime: string, si
 
 /** After this time an SOS that somebody took may be forgotten. */
 const LONG_TAKEN_MS = 2 * 3_600_000
+export const isLongTaken = (sos: SosLike, serverTime: string): boolean =>
+  sos.status !== "open" && Date.parse(serverTime) - Date.parse(sos.acknowledgedAt ?? sos.createdAt) >= LONG_TAKEN_MS
 
 /**
  * Who takes care of what. An SOS that stays open for hours makes the same
@@ -301,9 +303,7 @@ const LONG_TAKEN_MS = 2 * 3_600_000
 function handlingLine(taken: readonly SosLike[], serverTime: string): SosBannerState["handling"] {
   const [first] = taken
   if (!first) return null
-  const long = taken.some(
-    (item) => Date.parse(serverTime) - Date.parse(item.acknowledgedAt ?? item.createdAt) >= LONG_TAKEN_MS,
-  )
+  const long = taken.some((item) => isLongTaken(item, serverTime))
   if (taken.length > 1) {
     const why = long ? " Until an SOS is closed, its driver can't send a new one." : ""
     return { text: `${taken.length} SOS are being taken care of.${why}`, path: SOS_LIST_PATH }

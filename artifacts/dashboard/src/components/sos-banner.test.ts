@@ -367,6 +367,7 @@ test("an SOS that ends before anybody took it does not vanish without a word", a
   items = []
   await seconds(10)
   assert.match(html(), />The SOS from Wilma Accad, CT-122, has ended\.<.*<a[^>]*href="\/sos\/7"[^>]*>Open</)
+  assert.match(html(), /data-keeps-page/, "a new version of the page would take this line away")
   assert.doesNotMatch(html(), /New SOS from/, "nobody is told that it is new")
 
   // On its own page the end stands in full, and a next SOS matters more.
@@ -381,6 +382,7 @@ test("an SOS that ends before anybody took it does not vanish without a word", a
   items = [takenSos({ id: 9 })]
   await seconds(10)
   assert.match(html(), /takes care of the SOS from Wilma Accad\./)
+  assert.doesNotMatch(html(), /data-keeps-page/, "this line comes from the server again")
   assert.doesNotMatch(html(), /has ended/)
   await seconds(600)
   assert.doesNotMatch(html(), /has ended/)

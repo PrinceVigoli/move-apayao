@@ -140,8 +140,11 @@ run the same `migrate` command again before `up -d`.
 Nobody has to load the dashboard again after an update. A page that is open takes
 the new version by itself when somebody opens another page in it, or comes back to
 it after a minute or more. It waits while somebody types, while a window is open and
-while an SOS is on the list. A page from before this was built (January 2027) needs
-it once by hand (F5).
+while there is an SOS (one that somebody took more than two hours ago no longer
+counts). In Firefox and Safari a page that somebody clicked keeps its version until
+it is opened again: there a new page makes no sound before the next click. So use
+Chrome or Edge on the computers that must ring for an SOS. A page from before this
+was built (January 2027) needs the new version once by hand (F5).
 
 After the update to release 2, open Office phone in the dashboard and type the
 MOVE office number. All numbers start empty, and without one the new driver apps

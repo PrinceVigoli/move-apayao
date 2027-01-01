@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import { versionIn } from "./new-version"
 
@@ -21,6 +22,26 @@ test("the version of the page is the names of its first two files", () => {
   assert.notEqual(versionIn(html("index-BEaVGy1Y", "index-BFCM7pv5")), now, "other program")
   assert.notEqual(versionIn(html("index-oWgfeos8", "index-BoMIH51n")), now, "only the colours are new")
   assert.notEqual(versionIn(html("index-o_gf-os8", "index-BFCM7pv5")), now, "every sign of a name counts")
+})
+
+test("the names are addresses that can be fetched, also when the page lies in a folder", () => {
+  const page = html("index-oWgfeos8", "index-BFCM7pv5")
+  assert.equal(versionIn(page), "/assets/index-oWgfeos8.js /assets/index-BFCM7pv5.css")
+  assert.equal(
+    versionIn(page.replaceAll("/assets/", "/admin/assets/")),
+    "/admin/assets/index-oWgfeos8.js /admin/assets/index-BFCM7pv5.css",
+  )
+  assert.equal(versionIn(page.replace(/<link rel="stylesheet" crossorigin.*/, "")), "/assets/index-oWgfeos8.js")
+})
+
+test("the first page waits for nobody else: when Google's letters don't come, it must still show an SOS and ring", () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8")
+  assert.doesNotMatch(read("../index.css"), /@import\s+(url\()?['"]?https?:/)
+  const styles = read("../../index.html").match(/<link[^>]*rel="stylesheet"[^>]*>/g) ?? []
+  assert.ok(styles.length)
+  for (const style of styles) assert.match(style, /media="print" onload="this\.media='all'"/)
+  const family = /--app-font-sans: '([^']+)'/.exec(read("../index.css"))![1]!
+  assert.match(styles.join(), new RegExp(`family=${family.replaceAll(" ", "\\+")}:`), "the letters that the page uses")
 })
 
 test("what the browser adds while the pages are opened is no new version", () => {

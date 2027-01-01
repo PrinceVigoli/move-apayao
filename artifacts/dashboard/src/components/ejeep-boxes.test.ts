@@ -190,6 +190,7 @@ test("what was done, who hears it, and whom to call: with the number and the sto
     ],
   )
   assert.match(box.props.className, /border-success/)
+  assert.ok("data-keeps-page" in box.props, "the people to call stand nowhere else")
   pressIn(box, "Close")
   assert.deepEqual(pressed, ["close"])
 })
