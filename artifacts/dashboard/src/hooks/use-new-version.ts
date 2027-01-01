@@ -6,10 +6,16 @@ import { isDownloading } from "@/lib/file-download"
 import { askNewestVersion, filesArrive, loadVersion, versionIn } from "@/lib/new-version"
 import { isSigningOut } from "@/lib/session"
 import { isLongTaken } from "@/lib/sos"
+import { hasTypedToClose } from "@/lib/sos-draft"
 import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 
 /** Who was away for so long does not mind that the page begins anew. */
 const AWAY_MS = 60_000
+/** Files that took longer wait for the next look: the page would begin anew while somebody reads it. */
+const SOON_MS = 10_000
+
+/** What is typed or chosen here serves only to look for something, or is gone anyway when its window is closed. */
+const TYPED_FOR_NOW = '[type="search"], [data-typed-for-now]'
 
 /** An open window, list to choose from or short message, and what says itself that it must not vanish. */
 const KEEPS_PAGE = [
@@ -34,7 +40,8 @@ function isBusy(client: QueryClient): boolean {
   const sos = client.getQueryData<AdminSosListResponse>(SOS_LIST_QUERY.queryKey)
   return (
     // One that was taken and then forgotten doesn't count: it would keep the old version in every office for days.
-    (sos?.items.some((one) => !isLongTaken(one, sos.serverTime)) ?? false) ||
+    // A list that this version can't read doesn't count either: the new one is the cure.
+    (sos?.items?.some((one) => !isLongTaken(one, sos.serverTime) || hasTypedToClose(one.id)) ?? false) ||
     wouldNotRing() ||
     client.isMutating() > 0 ||
     isDownloading() ||
@@ -55,8 +62,8 @@ function isBusy(client: QueryClient): boolean {
 export function useNewVersion(): void {
   const client = useQueryClient()
   const [path] = useLocation()
-  /** Something was typed or chosen on the page that is open now. */
-  const typed = useRef(false)
+  /** Until then the page that is open now stays, for what somebody typed or chose on it. */
+  const typedUntil = useRef(0)
   const look = useRef(() => {})
 
   useEffect(() => {
@@ -69,31 +76,35 @@ export function useNewVersion(): void {
     /** When somebody was here last. */
     let seenAt = 0
     const isHidden = () => document.visibilityState === "hidden"
-    const mustStay = () => isOver || typed.current || isBusy(client)
+    const mustStay = () => isOver || Date.now() < typedUntil.current || isBusy(client)
 
     /** False: it has to be tried again. */
     const bringNewest = async () => {
       const newest = await askNewestVersion()
       if (newest === null) return false
       if (newest === own || mustStay()) return true
-      if (!(await filesArrive(newest)) || isHidden()) return false
+      const askedAt = Date.now()
+      if (!(await filesArrive(newest)) || isHidden() || Date.now() - askedAt > SOON_MS) return false
       if (!mustStay()) loadVersion(newest)
       return true
     }
     const ask = () => {
       if (isAsking) return
       isAsking = true
-      void bringNewest().then((isDone) => {
-        isAsking = false
-        isMissed = !isDone
-      })
+      void bringNewest()
+        .catch(() => false)
+        .then((isDone) => {
+          isAsking = false
+          isMissed = !isDone
+        })
     }
     look.current = () => {
       seenAt = Date.now()
       ask()
     }
 
-    let awaySince = isHidden() ? Date.now() : null
+    // A page can also begin behind another program, without ever having been in front.
+    let awaySince = isHidden() || !document.hasFocus() ? Date.now() : null
     // The browser tells of the tab and of the window, one after the other.
     const onChange = ({ type }: Event) => {
       if (isHidden() || type === "blur") {
@@ -108,7 +119,10 @@ export function useNewVersion(): void {
     const onOnline = () => {
       if (isMissed && Math.abs(Date.now() - seenAt) < AWAY_MS) ask()
     }
-    const onType = () => void (typed.current = true)
+    const onType = ({ target }: Event) => {
+      const isForNow = (target as Element).closest(TYPED_FOR_NOW) !== null
+      typedUntil.current = Math.max(typedUntil.current, isForNow ? Date.now() + AWAY_MS : Infinity)
+    }
     document.addEventListener("visibilitychange", onChange)
     window.addEventListener("blur", onChange)
     window.addEventListener("focus", onChange)
@@ -128,7 +142,7 @@ export function useNewVersion(): void {
 
   // The first page too.
   useEffect(() => {
-    typed.current = false
+    typedUntil.current = 0
     look.current()
   }, [path])
 }

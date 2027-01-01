@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { versionIn } from "./new-version"
+import { filesArrive, versionIn } from "./new-version"
 
 /** The first page as the build makes it. */
 const html = (script: string, style: string, more = "") => `<!DOCTYPE html>
@@ -32,6 +32,25 @@ test("the names are addresses that can be fetched, also when the page lies in a 
     "/admin/assets/index-oWgfeos8.js /admin/assets/index-BFCM7pv5.css",
   )
   assert.equal(versionIn(page.replace(/<link rel="stylesheet" crossorigin.*/, "")), "/assets/index-oWgfeos8.js")
+})
+
+test("a program that a browser add-on or another server puts into the page is not its version", () => {
+  const page = html("index-oWgfeos8", "index-BFCM7pv5")
+  const strange = [
+    "chrome-extension://abcdefgh/assets/inject-12.js",
+    "//cdn.example/assets/index-1.js",
+    "https://cdn.example/assets/index-1.js",
+  ]
+  const first = strange.map((address) => `<script src="${address}"></script>`).join("")
+  assert.equal(versionIn(first), null)
+  assert.equal(versionIn(page.replace("<head>", `<head>${first}`)), versionIn(page))
+})
+
+test("files that do not come are no error: the page stays as it is", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("Failed to fetch")
+  })
+  assert.equal(await filesArrive("/assets/index-1.js /assets/index-1.css"), false)
 })
 
 test("the first page waits for nobody else: when Google's letters don't come, it must still show an SOS and ring", () => {

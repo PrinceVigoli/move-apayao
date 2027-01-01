@@ -139,7 +139,8 @@ run the same `migrate` command again before `up -d`.
 
 Nobody has to load the dashboard again after an update. A page that is open takes
 the new version by itself when somebody opens another page in it, or comes back to
-it after a minute or more. It waits while somebody types, while a window is open and
+it after a minute or more. Only a computer that shows the same page day and night,
+with a screen that never goes dark, needs F5 once after an update. It waits while somebody types, while a window is open and
 while there is an SOS (one that somebody took more than two hours ago no longer
 counts). In Firefox and Safari a page that somebody clicked keeps its version until
 it is opened again: there a new page makes no sound before the next click. So use

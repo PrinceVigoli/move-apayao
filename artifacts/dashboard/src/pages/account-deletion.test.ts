@@ -126,6 +126,8 @@ async function openPage(t: TestContext, address = "/account-deletion") {
     },
     look: (status: string) =>
       happens(() => ((all().find((el) => el.props.toolbar !== undefined)!.props.toolbar as { props: { onValueChange: (value: string) => void } }).props.onValueChange)(status)),
+    /** Something here must be read: a new version of the page would take it away. */
+    keepsPage: () => all().some((el) => el.props["data-keeps-page"]),
     /** What went wrong, in whose request it stands and which button is above it. */
     problems: () =>
       all().filter((el) => el.type === ErrorState).map((box) => {
@@ -173,11 +175,13 @@ test("a problem with one request never stands in the request of somebody else", 
   page.server.isAway = true
   await page.press("Mark as reviewing", "Joel Malana")
   assert.deepEqual(page.problems(), [["Joel Malana", "It is not sure that the request of Joel Malana was updated", NO_ANSWER, "Review permanent deletion", undefined]])
+  assert.equal(page.keepsPage(), true)
 
   // It works at the second try, and what is typed for Rosa stays.
   page.server.isAway = false
   await page.press("Mark as reviewing", "Joel Malana")
   assert.deepEqual([page.problems(), page.names()], [[], ["Rosa Cruz", "Joel Malana"]], "it is still open")
+  assert.equal(page.keepsPage(), false)
   assert.equal(page.message(), "Marked as reviewing: The request of Joel Malana stands under “Reviewing” now.")
   assert.match(page.text(), /This removes for good/, "her request is still open")
 })

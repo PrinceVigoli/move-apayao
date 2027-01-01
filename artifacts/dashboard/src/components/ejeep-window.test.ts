@@ -249,6 +249,11 @@ test("from the row of a trip: only this trip is chosen, and nothing else", async
   assert.equal(done?.title, "The 11:30 AM trip to Luna is cancelled")
 })
 
+test("what was chosen in a window that is closed again is gone: it does not keep an old version of the page", async () => {
+  await ask(fromRow())
+  assert.ok(framePart("data-typed-for-now"))
+})
+
 test("from the button above the list: two choices, and nothing is chosen", async () => {
   await ask(fromHeader())
   assert.deepEqual(radios().map(textOf), [

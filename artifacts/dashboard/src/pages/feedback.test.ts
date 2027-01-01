@@ -97,6 +97,8 @@ async function openPage(t: TestContext, address: string, rows: AppFeedback[], wa
     },
     menuSays: (count: number) => doing(() => inMenu(count, 1000)),
     isLoading: () => parts().some((el) => el.type === TableSkeletonRows),
+    /** Something here must be read: a new version of the page would take it away. */
+    keepsPage: () => parts().some((el) => el.props["data-keeps-page"]),
     numberIsAskedAgain: () => client.getQueryState(WAITS_QUERY.queryKey)!.isInvalidated,
   }
 }
@@ -105,7 +107,9 @@ test("a new status is saved, but the answer gets lost: the page says so and look
   const page = await openPage(t, "/feedback", [message(7)], 1)
   page.server.answer = async () => { throw new TypeError("Failed to fetch") }
   assert.equal(page.choice(7)!.value, "open")
+  assert.equal(page.keepsPage(), false)
   await page.change(7, "resolved")
+  assert.equal(page.keepsPage(), true)
   assert.equal(page.trouble(), "It is not sure that the status was changed: The server did not answer. Check your connection and try again.")
   assert.equal(page.choice(7)!.value, "resolved", "the list is read again and shows it")
   assert.equal(page.numberIsAskedAgain(), true, "and so is the number in the menu")

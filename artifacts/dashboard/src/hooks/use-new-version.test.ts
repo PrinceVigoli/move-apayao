@@ -20,13 +20,21 @@ const settle = () =>
   act(async () => {
     for (let round = 0; round < 8; round++) await new Promise<void>((done) => setImmediate(done))
   })
+/** A file of a version, as the server gives it. */
+const fileOf = (
+  url: string,
+  body: BodyInit = "the file",
+  type = url.endsWith(".css") ? "text/css" : "text/javascript",
+) => new Response(body, { headers: { "Content-Type": `${type}; charset=utf-8` } })
 const noInternet = () => Promise.reject(new TypeError("Failed to fetch"))
 /** An answer that never comes: it ends only when it is given up. */
 const never = (signal?: AbortSignal | null) =>
   new Promise<Response>((_, no) => signal?.addEventListener("abort", () => no(signal.reason)))
 
 /** Something that is on the page, and how: a window that fades out is "closed". */
-type Open = { role?: string; "data-swipe-direction"?: string; "data-state"?: string; "data-keeps-page"?: string }
+type Open = Partial<
+  Record<"role" | "type" | "data-swipe-direction" | "data-state" | "data-keeps-page" | "data-typed-for-now", string>
+>
 /** As a browser does it, for the kind of question that is asked here. */
 const fits = (open: Open, selector: string) =>
   selector.split(",").some((one) => {
@@ -45,7 +53,14 @@ const isBrowser = (what: { userAgentData?: object; userActivation?: { hasBeenAct
 /** An office page with version `own`; the server has `newest`. */
 async function open(
   t: TestContext,
-  { own = "old", newest = "new", path = "/drivers", memory = new Map<string, string>(), isHidden = false } = {},
+  {
+    own = "old",
+    newest = "new",
+    path = "/drivers",
+    memory = new Map<string, string>(),
+    isHidden = false,
+    isBehind = false,
+  } = {},
 ) {
   const seen = { loads: 0, asked: [] as unknown[], files: [] as unknown[] }
   const state = {
@@ -54,7 +69,7 @@ async function open(
     open: [] as Open[],
     answer: null as null | ((signal?: AbortSignal | null) => Promise<Response>),
     /** How a file of a version comes, when it is not simply there. */
-    file: null as null | ((signal?: AbortSignal | null) => Promise<Response>),
+    file: null as null | ((signal: AbortSignal | null | undefined, url: string) => Promise<Response>),
     signOut: () => Promise.resolve(Response.json({})),
   }
   t.mock.method(Date, "now", () => state.now)
@@ -62,7 +77,7 @@ async function open(
     if (url.includes("/auth/")) return state.signOut()
     if (url.startsWith("/assets/")) {
       seen.files.push([url, cache])
-      return state.file ? state.file(signal) : Promise.resolve(new Response("the file"))
+      return state.file ? state.file(signal, url) : Promise.resolve(fileOf(url))
     }
     seen.asked.push([url, cache])
     return state.answer ? state.answer(signal) : Promise.resolve(new Response(html(state.newest)))
@@ -70,6 +85,7 @@ async function open(
   isBrowser({ userAgentData: {} })
   Object.assign(page, {
     visibilityState: isHidden ? "hidden" : "visible",
+    hasFocus: () => !isBehind,
     head: { outerHTML: html(own) },
     querySelector: (selector: string) => state.open.find((one) => fits(one, selector)) ?? null,
   })
@@ -120,8 +136,13 @@ async function open(
       await act(async () => navigate(to))
       await settle()
     },
-    async type(kind = "input") {
-      await act(async () => void page.dispatchEvent(new Event(kind)))
+    /** Somebody types or chooses in `field`; without one it is a field of a form. */
+    async type(kind = "input", field: Open = { type: "text" }) {
+      const event = new Event(kind)
+      Object.defineProperty(event, "target", {
+        value: { closest: (where: string) => (fits(field, where) ? field : null) },
+      })
+      await act(async () => void page.dispatchEvent(event))
     },
     /** Another tab or another program is in front for so long. */
     async away(ms: number, how: "tab" | "program" = "tab") {
@@ -162,16 +183,42 @@ test("a new version is loaded only when its files are there: without them the pa
       stream.error(new TypeError("network error"))
     },
   })
-  const weak = [noInternet, async () => new Response("", { status: 404 }), async () => new Response(halfAFile)]
-  for (const [number, file] of weak.entries()) {
-    office.state.file = file
-    await office.go(`/drivers/${number}`)
-    assert.equal(office.seen.loads, 0)
+  const weak = {
+    "no internet": noInternet,
+    "not there": async () => new Response("", { status: 404, headers: { "Content-Type": "text/javascript" } }),
+    "breaks off in the middle": async (_: unknown, url: string) => fileOf(url, halfAFile),
+    "a filter on the way says that it is blocked": async (_: unknown, url: string) =>
+      fileOf(url, "<h1>This file was blocked</h1>", "text/html"),
   }
-  assert.equal(office.seen.asked.length, 4)
+  for (const [what, file] of Object.entries(weak)) {
+    office.state.file = file
+    await office.go(`/drivers/${what.length}`)
+    assert.equal(office.seen.loads, 0, what)
+  }
+  assert.equal(office.seen.asked.length, 5)
   office.state.file = null
   await office.away(5000)
   assert.equal(office.seen.loads, 1, "the next look at the page brings it, however short somebody was away")
+})
+
+test("files that took long are kept for the next look: the page does not begin anew under the eyes of somebody who reads", async (t) => {
+  for (const [seconds, loads] of [
+    [10, 1],
+    [11, 0],
+  ] as const) {
+    const office = await open(t, { own: "new" })
+    office.state.newest = "newer"
+    office.state.file = async (_, url) => {
+      if (url.endsWith(".js")) office.state.now += seconds * 1000
+      return fileOf(url)
+    }
+    await office.go("/rides")
+    assert.equal(office.seen.loads, loads, `${seconds} seconds`)
+    office.state.file = null
+    await office.away(3000)
+    assert.equal(office.seen.loads, 1, "they are in the browser's own store now")
+    await office.close()
+  }
 })
 
 test("files that don't come are given up after a minute, and asked for again later", async (t) => {
@@ -192,7 +239,7 @@ test("files that don't come are given up after a minute, and asked for again lat
 })
 
 test("what begins while the files are on their way counts as well", async (t) => {
-  for (const what of ["typing", "an SOS"]) {
+  for (const what of ["typing", "typing in a search field", "an SOS"]) {
     const office = await open(t, { own: "new" })
     office.state.newest = "newer"
     let arrive!: (file: Response) => void
@@ -200,8 +247,9 @@ test("what begins while the files are on their way counts as well", async (t) =>
     await office.go("/rides")
     office.state.file = null
     if (what === "typing") await office.type()
-    else office.sos({ status: "open" })
-    arrive(new Response("the file"))
+    else if (what === "an SOS") office.sos({ status: "open" })
+    else await office.type("input", { type: "search" })
+    arrive(fileOf("index.js"))
     await settle()
     assert.equal(office.seen.files.length, 2)
     assert.equal(office.seen.loads, 0, what)
@@ -249,6 +297,14 @@ test("a page that was opened behind another tab asks when somebody comes to it m
   const office = await open(t, { own: "new", isHidden: true })
   office.state.now += MINUTE
   await office.turn("visible")
+  await settle()
+  assert.equal(office.seen.asked.length, 2)
+})
+
+test("a page that began while another program was in front asks when somebody comes to it much later", async (t) => {
+  const office = await open(t, { own: "new", isBehind: true })
+  office.state.now += 72 * HOUR
+  tab.dispatchEvent(new Event("focus"))
   await settle()
   assert.equal(office.seen.asked.length, 2)
 })
@@ -312,6 +368,22 @@ test("a computer that wakes up has no internet for a moment: the new version com
   assert.equal(office.seen.loads, 1)
 })
 
+test("after a sleep the first question can get lost without a word: it is asked once more", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  office.state.answer = (signal) => {
+    office.state.answer = null
+    return never(signal)
+  }
+  await office.away(600 * MINUTE)
+  await office.online()
+  assert.equal(office.seen.loads, 0)
+  t.mock.timers.tick(10_000)
+  await settle()
+  assert.deepEqual([office.seen.loads, office.seen.asked.length], [1, 3])
+})
+
 test("the internet goes and comes while somebody reads: the page does not begin anew under their eyes", async (t) => {
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
@@ -338,7 +410,7 @@ test("at night the internet goes and comes: nothing is loaded while nobody is th
   await evening.go("/rides")
   evening.state.now += MINUTE / 2
   await evening.online()
-  assert.equal(evening.seen.asked.length, 3, "the last click of the day got no answer: asked again")
+  assert.equal(evening.seen.asked.length, 5, "the last click of the day got no answer, twice: asked again")
   evening.state.answer = null
   evening.state.now += MINUTE / 2
   await evening.online()
@@ -379,6 +451,25 @@ test("typing that begins before the answer is there counts as well", async (t) =
   answer(new Response(html("newer")))
   await settle()
   assert.equal(office.seen.loads, 0)
+})
+
+test("what is typed only to look for something keeps the page for a minute, not until another page is opened", async (t) => {
+  for (const field of [{ type: "search" }, { "data-typed-for-now": "true" }]) {
+    const office = await open(t, { own: "new" })
+    office.state.newest = "newer"
+    await office.type("input", field)
+    await office.away(MINUTE)
+    assert.equal(office.seen.loads, 1)
+    await office.close()
+
+    const form = await open(t, { own: "new" })
+    form.state.newest = "newer"
+    await form.type()
+    await form.type("change", field)
+    await form.away(600 * MINUTE)
+    assert.equal(form.seen.loads, 0, "what was typed in a form before still counts")
+    await form.close()
+  }
 })
 
 test("an open window or message stays; one that is just closing does not count", async (t) => {
@@ -442,6 +533,50 @@ test("an SOS that somebody takes care of keeps the page; one that was forgotten 
   assert.equal(office.seen.loads, 0, "beside it another one waits")
   office.sos({ status: "reviewing", takenAt: office.state.now - 2 * HOUR })
   await office.go("/rides")
+  assert.equal(office.seen.loads, 1)
+})
+
+test("words that somebody typed to close an SOS are only here: they stay until it is closed, however long ago it was taken", async (t) => {
+  const { NOTHING_TYPED, typedToClose } = await import("@/lib/sos-draft")
+  t.after(() => typedToClose.clear())
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  const longAgo = { status: "reviewing", takenAt: office.state.now - 72 * HOUR } as const
+  office.sos(longAgo)
+  for (const [path, draft] of Object.entries({
+    "/rides": { result: null, note: "A dog ran in front of the c-trike." },
+    "/reports": { result: "driver_safe", note: "" },
+  } as const)) {
+    typedToClose.set("admin-1 7", draft)
+    await office.go(path)
+    assert.equal(office.seen.loads, 0, path)
+  }
+  typedToClose.set("admin-1 7", NOTHING_TYPED)
+  typedToClose.set("admin-1 17", { result: "driver_safe", note: "" })
+  await office.go("/drivers")
+  assert.equal(office.seen.loads, 1, "these are for another SOS")
+})
+
+test("a list of SOS in a form that only a newer page can read does not keep the old page: the new one is the cure", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  office.client.setQueryData(SOS_LIST_QUERY.queryKey, { alarms: [] } as never)
+  await office.go("/rides")
+  assert.equal(office.seen.loads, 1)
+})
+
+test("an error on the way does not stop the next question", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  const { querySelector } = page as unknown as { querySelector: unknown }
+  Object.assign(page, {
+    querySelector() {
+      throw new Error("something went wrong")
+    },
+  })
+  await office.go("/rides")
+  Object.assign(page, { querySelector })
+  await office.go("/drivers")
   assert.equal(office.seen.loads, 1)
 })
 
@@ -574,17 +709,21 @@ test("when something on the way keeps giving the old page, it does not load itse
   assert.equal(again.seen.loads, 3, "a clock that is set back does not keep the old page for an hour")
 })
 
-test("a question that gets no answer is given up after ten seconds, and the next one is asked", async (t) => {
+test("a question that gets no answer is given up after ten seconds and asked once more; then the next look asks", async (t) => {
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
   office.state.answer = never
   t.mock.timers.enable({ apis: ["setTimeout"] })
   await office.go("/rides")
-  t.mock.timers.tick(10_000)
-  await settle()
+  for (const asked of [2, 3]) {
+    assert.equal(office.seen.asked.length, asked)
+    t.mock.timers.tick(10_000)
+    await settle()
+  }
+  assert.equal(office.seen.asked.length, 3, "not over and over")
   office.state.answer = null
   await office.go("/drivers")
-  assert.deepEqual([office.seen.loads, office.seen.asked.length], [1, 3])
+  assert.deepEqual([office.seen.loads, office.seen.asked.length], [1, 4])
 })
 
 test("a browser that keeps nothing: then it is not loaded, for nobody could stop it", async (t) => {
@@ -619,7 +758,7 @@ test("when the page is closed it asks no more, and a late answer does nothing", 
   await missed.close()
   await missed.online()
   await missed.away(10 * MINUTE, "program")
-  assert.equal(missed.seen.asked.length, 2)
+  assert.equal(missed.seen.asked.length, 3)
 })
 
 test("on the computer of a developer nothing is asked", async (t) => {

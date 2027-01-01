@@ -213,6 +213,10 @@ test("a past day is chosen in a date field, which passes on whole dates only", a
     )
   assert.deepEqual([input().props.value, input().props.max], ["2026-12-28", "2026-12-30"])
   assert.ok(input().props.min, "a year that is only half typed, like 0002, is no day")
+  assert.ok(
+    input().props["data-typed-for-now"],
+    "the day stands in the address: a new version of the page shows it again",
+  )
   await type("", true)
   assert.equal(input().props.value, "", "the field stays as it was typed")
   await type("0002-12-29", false)

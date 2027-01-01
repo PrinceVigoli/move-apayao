@@ -17,6 +17,7 @@ import { useReturnFocus } from "@/hooks/use-return-focus"
 import { useToast } from "@/hooks/use-toast"
 import { sosDetailPath, type SosAction, type SosCopy } from "@/lib/sos"
 import { anotherWaits, cachedSos, sendSosAction } from "@/lib/sos-send"
+import { NOTHING_TYPED, typedToClose, type SosDraft } from "@/lib/sos-draft"
 import { CLOSING_WORDS, callName } from "@/lib/sos-words"
 import { cn } from "@/lib/utils"
 
@@ -26,17 +27,6 @@ export interface SosActionRequest {
   /** The SOS in one line; shown when the driver's name is not known. */
   label: string
 }
-
-interface Draft {
-  result: SosClosingResult | null
-  note: string
-}
-const NOTHING_TYPED: Draft = { result: null, note: "" }
-/**
- * What each admin typed to close an SOS, until it is closed. The window itself
- * sends people away when another driver needs help.
- */
-const typed = new Map<string, Draft>()
 
 /** The server's limit. */
 const NOTE_MAX = 300
@@ -81,7 +71,7 @@ export function SosActionDialog({
     setShown({ request, driver: cachedSos(queryClient, request.id)?.driver.name ?? null })
     setProblem(null)
     setTaken(null)
-    setDraft(typed.get(mine(request.id)) ?? NOTHING_TYPED)
+    setDraft(typedToClose.get(mine(request.id)) ?? NOTHING_TYPED)
   }
 
   // The pressed button is gone: the keyboard goes on at the number.
@@ -113,7 +103,7 @@ export function SosActionDialog({
       else setTaken({ title: result.copy.title, phone: cachedSos(queryClient, id)?.driver.phone ?? null })
       return
     }
-    if (result.ok) typed.delete(mine(id))
+    if (result.ok) typedToClose.delete(mine(id))
     toast(result.copy)
     onClose()
   }
@@ -165,7 +155,7 @@ export function SosActionDialog({
             draft={draft}
             onDraft={(next) => {
               setDraft(next)
-              typed.set(mine(shown.request.id), next)
+              typedToClose.set(mine(shown.request.id), next)
             }}
             sending={sending}
             problem={problem}
@@ -262,8 +252,8 @@ export function SosActionView({
   anotherWaits: boolean
   /** No number is saved for this driver. */
   noPhone: boolean
-  draft: Draft
-  onDraft: (draft: Draft) => void
+  draft: SosDraft
+  onDraft: (draft: SosDraft) => void
   sending: boolean
   problem: Problem | null
   onSend: () => void
