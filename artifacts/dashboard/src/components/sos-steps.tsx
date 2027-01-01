@@ -82,6 +82,7 @@ const TownChoice = memo(function TownChoice({
         id={id}
         value={town}
         onChange={(event) => onTown(event.target.value as OfficePhoneArea)}
+        data-typed-for-now
         className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-9 sm:text-sm"
       >
         {Object.values(OfficePhoneArea).map((area) => (

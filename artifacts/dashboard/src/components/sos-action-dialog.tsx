@@ -71,7 +71,7 @@ export function SosActionDialog({
     setShown({ request, driver: cachedSos(queryClient, request.id)?.driver.name ?? null })
     setProblem(null)
     setTaken(null)
-    setDraft(typedToClose.get(mine(request.id)) ?? NOTHING_TYPED)
+    setDraft(typedToClose.get(mine(request.id))?.draft ?? NOTHING_TYPED)
   }
 
   // The pressed button is gone: the keyboard goes on at the number.
@@ -118,6 +118,8 @@ export function SosActionDialog({
     >
       <AlertDialogContent
         ref={windowRef}
+        // What is typed here counts by itself as long as it is not sent (lib/sos-draft.ts).
+        data-typed-for-now
         className="max-h-dvh overflow-y-auto"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -155,7 +157,7 @@ export function SosActionDialog({
             draft={draft}
             onDraft={(next) => {
               setDraft(next)
-              typedToClose.set(mine(shown.request.id), next)
+              typedToClose.set(mine(shown.request.id), { draft: next, at: Date.now() })
             }}
             sending={sending}
             problem={problem}

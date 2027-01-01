@@ -13,6 +13,8 @@ import { SOS_LIST_QUERY } from "@/lib/sos-list-query"
 const AWAY_MS = 60_000
 /** Files that took longer wait for the next look: the page would begin anew while somebody reads it. */
 const SOON_MS = 10_000
+/** A page that could not be opened (components/page-guard.tsx). There is nothing to read, and a new version is the cure. */
+const PAGE_LOST = "[data-page-lost]"
 
 /** What is typed or chosen here serves only to look for something, or is gone anyway when its window is closed. */
 const TYPED_FOR_NOW = '[type="search"], [data-typed-for-now]'
@@ -71,32 +73,44 @@ export function useNewVersion(): void {
     if (own === null) return
     let isAsking = false
     let isOver = false
-    /** It did not work, or nobody saw the page any more: then the next look at it counts, after however short a time. */
-    let isMissed = false
+    /**
+     * How the last question ended. After "lost" (no answer) and "late" (the files are there, but somebody reads now, or
+     * nobody sees the page any more) the next look at the page counts, after however short a time.
+     */
+    let ended: "done" | "late" | "lost" = "done"
+    /** The internet came back while a question was out. */
+    let isBackOnline = false
     /** When somebody was here last. */
     let seenAt = 0
     const isHidden = () => document.visibilityState === "hidden"
     const mustStay = () => isOver || Date.now() < typedUntil.current || isBusy(client)
 
-    /** False: it has to be tried again. */
     const bringNewest = async () => {
       const newest = await askNewestVersion()
-      if (newest === null) return false
-      if (newest === own || mustStay()) return true
+      if (newest === null) return "lost"
+      if (newest === own || mustStay()) return "done"
       const askedAt = Date.now()
-      if (!(await filesArrive(newest)) || isHidden() || Date.now() - askedAt > SOON_MS) return false
+      if (!(await filesArrive(newest))) return "lost"
+      const isLate = Date.now() - askedAt > SOON_MS && document.querySelector(PAGE_LOST) === null
+      if (isHidden() || isLate) return "late"
       if (!mustStay()) loadVersion(newest)
-      return true
+      return "done"
     }
     const ask = () => {
       if (isAsking) return
       isAsking = true
+      isBackOnline = false
       void bringNewest()
-        .catch(() => false)
-        .then((isDone) => {
+        .catch(() => "lost" as const)
+        .then((how) => {
           isAsking = false
-          isMissed = !isDone
+          ended = how
+          if (isBackOnline) askAgainOnline()
         })
+    }
+    // A computer that wakes up has no internet for a moment. Much later nobody may be there any more.
+    const askAgainOnline = () => {
+      if (ended === "lost" && Math.abs(Date.now() - seenAt) < AWAY_MS) ask()
     }
     look.current = () => {
       seenAt = Date.now()
@@ -113,11 +127,11 @@ export function useNewVersion(): void {
       }
       const isBack = awaySince !== null && Math.abs(Date.now() - awaySince) >= AWAY_MS
       awaySince = null
-      if (isBack || isMissed) look.current()
+      if (isBack || ended !== "done") look.current()
     }
-    // A computer that wakes up has no internet for a moment. Much later nobody may be there any more.
     const onOnline = () => {
-      if (isMissed && Math.abs(Date.now() - seenAt) < AWAY_MS) ask()
+      if (isAsking) isBackOnline = true
+      else askAgainOnline()
     }
     const onType = ({ target }: Event) => {
       const isForNow = (target as Element).closest(TYPED_FOR_NOW) !== null

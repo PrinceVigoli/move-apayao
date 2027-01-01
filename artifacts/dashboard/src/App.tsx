@@ -19,6 +19,8 @@ import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 import Help from '@/pages/help';
 import SosAlerts from '@/pages/sos-alerts';
 import SosDetail from '@/pages/sos-detail';
+// This one too: who signs out must be able to sign in again.
+import Login from '@/pages/login';
 
 const Overview = lazy(() => import('@/pages/index'));
 const TownOverview = lazy(() => import('@/pages/town-overview'));
@@ -49,7 +51,6 @@ const GisIntelligence = lazy(() => import('@/pages/gis-intelligence'));
 const DriverDetail = lazy(() => import('@/pages/driver-detail'));
 const NotFound = lazy(() => import('@/pages/not-found'));
 const NotAvailable = lazy(() => import('@/pages/not-available'));
-const Login = lazy(() => import('@/pages/login'));
 
 const queryClient = newQueryClient();
 
@@ -57,7 +58,8 @@ function ProtectedApp() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const [location, navigate] = useLocation();
 
-  useEffect(() => {
+  // Before anything is drawn: the opening screen must not flash after "Sign out".
+  useLayoutEffect(() => {
     if (!isLoading && !isAuthenticated) {
       // Keep an SOS deep link (e.g. from a push) across sign-in. Other pages
       // start from home, so the next account isn't dropped onto the last

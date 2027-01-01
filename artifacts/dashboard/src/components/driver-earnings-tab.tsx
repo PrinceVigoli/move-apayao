@@ -113,6 +113,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
                 <Input
                   id="earnings-from"
                   type="date"
+                  data-typed-for-now
                   value={from}
                   min={to && to <= today ? earliestCustomFrom(to) : undefined}
                   max={to && to <= today ? to : today}
@@ -124,6 +125,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
                 <Input
                   id="earnings-to"
                   type="date"
+                  data-typed-for-now
                   value={to}
                   max={today}
                   onChange={(e) => chooseTo(e.target.value)}

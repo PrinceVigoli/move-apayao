@@ -37,10 +37,22 @@ test("the opening screen stands in the first page itself, before the program and
 test("its sign is the one of the menu: a new logo must not forget it", () => {
   const shapes = (svg: string) => svg.replace(/^[^]*?<svg[^>]*>/, "").replace(/<\/svg>[^]*$/, "")
   const still = shapes(opening)
-    .replace(/<circle class="ride"[^]*?<\/circle>/g, "")
+    .replace(/<circle class="ride[^>]*\/>/g, "")
     .replace(/>\s+</g, "><")
     .trim()
   assert.equal(still, shapes(renderToStaticMarkup(createElement(MoveSign))).replace(/><\/(rect|path|circle)>/g, "/>"))
+})
+
+test("the dot rides on the road of the sign, and from the first moment: Chrome and Edge move a drawing itself only when every file has come", () => {
+  assert.doesNotMatch(opening, /<(animate|set)/i)
+  const road = /<path d="M236 700(L[^"]+)L788 730"/.exec(opening)?.[1]
+  assert.ok(road)
+  assert.ok(html.includes(`offset-path: path("M230 706${road}L794 744")`))
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{ #opening \.ride \{ display: none \} \}/)
+})
+
+test("with the contrast colours of Windows the name has the colour of the words: a drawing would keep its own on a dark ground", () => {
+  assert.match(html, /@media \(forced-colors: active\) \{ #opening \.name path \{ fill: CanvasText \} \}/)
 })
 
 /** The screen in the page of this test, and how often it went and came. */

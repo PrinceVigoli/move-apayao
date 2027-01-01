@@ -10,9 +10,12 @@ const settle = () => new Promise(setImmediate)
 
 /** What stands in the place of a page that was lost. It is not drawn: there is no browser here. */
 let box: ComponentProps<typeof ErrorState> | undefined
+let isMarked = false
 class Guard extends PageGuard {
   render() {
-    box = elementsIn(super.render()).find((el) => el.type === ErrorState)?.props
+    const parts = elementsIn(super.render())
+    box = parts.find((el) => el.type === ErrorState)?.props
+    isMarked = parts.some((el) => "data-page-lost" in el.props)
     return this.state.failed ? null : this.props.children
   }
 }
@@ -28,6 +31,7 @@ test("a page that can't be opened: the button loads everything again only when t
   const end = await mount(createElement(Guard, null, createElement(Suspense, { fallback: null }, lost())))
   await act(settle)
   assert.deepEqual([box?.title, box?.message], ["This page could not be opened", "Check your connection and try again."])
+  assert.ok(isMarked, "a new version of the page need not wait until nobody reads this")
   const tryAgain = () => act(async () => {
     void box!.onRetry!()
     await settle()
@@ -94,6 +98,7 @@ test("what stands beside the guard goes on when a page is lost, and another page
   const before = alarm
   await act(async () => (go("/drivers"), settle()))
   assert.equal(shows, "drivers")
+  assert.equal(isMarked, false)
   assert.ok(alarm > before, "the alarm is still there")
   await end()
 })

@@ -1,6 +1,7 @@
 import "../test-support/render"
 import { mount, page, tab } from "../test-support/mount"
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
 import test, { type TestContext } from "node:test"
 import { act, createElement } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -33,7 +34,16 @@ const never = (signal?: AbortSignal | null) =>
 
 /** Something that is on the page, and how: a window that fades out is "closed". */
 type Open = Partial<
-  Record<"role" | "type" | "data-swipe-direction" | "data-state" | "data-keeps-page" | "data-typed-for-now", string>
+  Record<
+    | "role"
+    | "type"
+    | "data-swipe-direction"
+    | "data-state"
+    | "data-keeps-page"
+    | "data-typed-for-now"
+    | "data-page-lost",
+    string
+  >
 >
 /** As a browser does it, for the kind of question that is asked here. */
 const fits = (open: Open, selector: string) =>
@@ -221,6 +231,18 @@ test("files that took long are kept for the next look: the page does not begin a
   }
 })
 
+test("a page that could not be opened says only that: nobody reads, so the new version comes as soon as its files are there", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  office.state.open = [{ "data-page-lost": "true" }]
+  office.state.file = async (_, url) => {
+    office.state.now += 7000
+    return fileOf(url)
+  }
+  await office.go("/fare-policy")
+  assert.equal(office.seen.loads, 1)
+})
+
 test("files that don't come are given up after a minute, and asked for again later", async (t) => {
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
@@ -368,6 +390,17 @@ test("a computer that wakes up has no internet for a moment: the new version com
   assert.equal(office.seen.loads, 1)
 })
 
+test("the internet goes while the files are on their way: they are fetched as soon as it is there again", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  office.state.file = noInternet
+  await office.away(HOUR)
+  office.state.file = null
+  office.state.now += 5000
+  await office.online()
+  assert.equal(office.seen.loads, 1)
+})
+
 test("after a sleep the first question can get lost without a word: it is asked once more", async (t) => {
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
@@ -384,12 +417,57 @@ test("after a sleep the first question can get lost without a word: it is asked 
   assert.deepEqual([office.seen.loads, office.seen.asked.length], [1, 3])
 })
 
+test("after a sleep the internet comes while a question that gets lost is still out: it is asked once more", async (t) => {
+  const office = await open(t, { own: "new" })
+  office.state.newest = "newer"
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  // The first ends at once, the second is never answered.
+  office.state.answer = () => {
+    office.state.answer = (signal) => {
+      office.state.answer = null
+      return never(signal)
+    }
+    return noInternet()
+  }
+  await office.away(600 * MINUTE)
+  await office.online()
+  assert.deepEqual([office.seen.loads, office.seen.asked.length], [0, 3])
+  t.mock.timers.tick(10_000)
+  await settle()
+  assert.deepEqual([office.seen.loads, office.seen.asked.length], [1, 4])
+})
+
+test("the internet that came during a question counts once, and only for a question that got lost", async (t) => {
+  const office = await open(t, { own: "new" })
+  let answer!: (page: Response) => void
+  office.state.answer = () => new Promise((resolve) => (answer = resolve))
+  await office.away(HOUR)
+  await office.online()
+  office.state.answer = noInternet
+  answer(new Response(html("new")))
+  await settle()
+  assert.equal(office.seen.asked.length, 2, "it got its answer")
+  await office.away(HOUR)
+  assert.equal(office.seen.asked.length, 4, "twice without an answer, and nobody said that the internet is back")
+})
+
 test("the internet goes and comes while somebody reads: the page does not begin anew under their eyes", async (t) => {
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
   office.state.now += 5000
   await office.online()
   assert.deepEqual([office.seen.asked.length, office.seen.loads], [1, 0], "nothing was missed")
+  office.state.file = async (_, url) => {
+    if (url.endsWith(".js")) office.state.now += 14_000
+    return fileOf(url)
+  }
+  await office.away(HOUR)
+  office.state.file = null
+  office.state.now += 16_000
+  await office.online()
+  assert.deepEqual([office.seen.asked.length, office.seen.loads], [2, 0], "the files came, only too late for now")
+  await office.away(3000)
+  assert.equal(office.seen.loads, 1, "the next look brings it")
 })
 
 test("at night the internet goes and comes: nothing is loaded while nobody is there", async (t) => {
@@ -536,25 +614,43 @@ test("an SOS that somebody takes care of keeps the page; one that was forgotten 
   assert.equal(office.seen.loads, 1)
 })
 
-test("words that somebody typed to close an SOS are only here: they stay until it is closed, however long ago it was taken", async (t) => {
-  const { NOTHING_TYPED, typedToClose } = await import("@/lib/sos-draft")
+test("words that somebody typed to close an SOS are only here: they keep the page over a long weekend, however long ago it was taken", async (t) => {
+  const { typedToClose } = await import("@/lib/sos-draft")
   t.after(() => typedToClose.clear())
   const office = await open(t, { own: "new" })
   office.state.newest = "newer"
-  const longAgo = { status: "reviewing", takenAt: office.state.now - 72 * HOUR } as const
-  office.sos(longAgo)
-  for (const [path, draft] of Object.entries({
-    "/rides": { result: null, note: "A dog ran in front of the c-trike." },
-    "/reports": { result: "driver_safe", note: "" },
-  } as const)) {
-    typedToClose.set("admin-1 7", draft)
-    await office.go(path)
-    assert.equal(office.seen.loads, 0, path)
-  }
-  typedToClose.set("admin-1 7", NOTHING_TYPED)
-  typedToClose.set("admin-1 17", { result: "driver_safe", note: "" })
+  office.sos({ status: "reviewing", takenAt: office.state.now - 72 * HOUR })
+  typedToClose.set("admin-1 7", {
+    draft: { result: null, note: "A dog ran in front of the c-trike." },
+    at: office.state.now,
+  })
+  await office.go("/rides")
+  office.state.now += 96 * HOUR - 1 // from Friday evening to Tuesday morning are 87 hours
+  await office.go("/reports")
+  assert.equal(office.seen.loads, 0)
+  office.state.now += 1
   await office.go("/drivers")
-  assert.equal(office.seen.loads, 1, "these are for another SOS")
+  assert.equal(office.seen.loads, 1, "four days without a letter: the words are forgotten like the SOS")
+})
+
+test("what is no loss does not keep the page for an SOS that was forgotten", async (t) => {
+  const { typedToClose } = await import("@/lib/sos-draft")
+  t.after(() => typedToClose.clear())
+  const note = "A dog ran in front of the c-trike."
+  for (const [what, key, draft, at] of [
+    ["a choice is one press", "admin-1 7", { result: "driver_safe", note: " " }, 0],
+    ["words for another SOS", "admin-1 17", { result: "driver_safe", note }, 0],
+    ["the clock was wrong when they were typed", "admin-1 7", { result: null, note }, 96 * HOUR],
+  ] as const) {
+    const office = await open(t, { own: "new" })
+    office.state.newest = "newer"
+    office.sos({ status: "reviewing", takenAt: office.state.now - 72 * HOUR })
+    typedToClose.clear()
+    typedToClose.set(key, { draft, at: office.state.now + at })
+    await office.go("/rides")
+    assert.equal(office.seen.loads, 1, what)
+    await office.close()
+  }
 })
 
 test("a list of SOS in a form that only a newer page can read does not keep the old page: the new one is the cure", async (t) => {
@@ -781,4 +877,25 @@ test("on the computer of a developer nothing is asked", async (t) => {
   await settle()
   await end()
   assert.equal(office.seen.asked.length, asked)
+})
+
+test("a field for a day that only chooses what to look at says so, or its page would never take a new version", () => {
+  const src = new URL("../", import.meta.url)
+  const pages = readdirSync(src, { recursive: true, encoding: "utf8" }).map((file) => file.replaceAll("\\", "/"))
+  const keeping = pages
+    .filter((file) => file.endsWith(".tsx"))
+    .flatMap((file) =>
+      (readFileSync(new URL(file, src), "utf8").match(/<input\b[^]*?\/>/gi) ?? [])
+        .filter((field) => field.includes('type="date"') && !field.includes("data-typed-for-now"))
+        .map(() => file),
+    )
+  // In these a day is part of a form or of a download.
+  assert.deepEqual(keeping.sort(), [
+    "components/driver-trip-export.tsx",
+    "components/driver-trip-export.tsx",
+    "pages/account-deletion.tsx",
+    "pages/environment.tsx",
+    "pages/reports.tsx",
+    "pages/reports.tsx",
+  ])
 })
