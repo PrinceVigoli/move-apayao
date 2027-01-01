@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
@@ -10,6 +10,7 @@ import { FullScreenLoading } from '@/components/query-state';
 import { useNewVersion } from '@/hooks/use-new-version';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { updateOpeningScreen } from '@/lib/opening-screen';
 import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 // These three are there from the start. The way from the alarm to the SOS, and
@@ -72,12 +73,9 @@ function ProtectedApp() {
     }
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
-  if (isLoading) {
-    return <FullScreenLoading label="Checking your session" />;
-  }
-
-  if (!isAuthenticated) {
-    return null;
+  // Without a session the effect above goes on to the sign-in page.
+  if (isLoading || !isAuthenticated) {
+    return <FullScreenLoading />;
   }
 
   // Do not mount provincial-admin pages even briefly for GIS-only developer
@@ -181,6 +179,9 @@ function NewVersion() {
 }
 
 function App() {
+  // Also when the page broke in its first moment, before anything could wait.
+  useLayoutEffect(updateOpeningScreen, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

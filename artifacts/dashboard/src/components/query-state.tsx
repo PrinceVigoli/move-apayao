@@ -2,6 +2,7 @@ import * as React from "react"
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react"
 import { timeWords } from "@/lib/dates"
 import { loadState, type LoadLike } from "@/lib/load-state"
+import { keepOpeningScreen } from "@/lib/opening-screen"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Skeleton } from "./ui/skeleton"
@@ -233,20 +234,8 @@ export function PageLoading() {
   )
 }
 
-/** Full-screen loading (session check, sign-in page code). */
-export function FullScreenLoading({ label = "Loading MOVE Apayao" }: { label?: string }) {
-  return (
-    <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background">
-      <div
-        className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-sm"
-        aria-hidden="true"
-      >
-        M
-      </div>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        <span>{label}…</span>
-      </div>
-    </div>
-  )
+/** The whole page waits (for the session, or for the code of the sign-in page): the opening screen of index.html stays. */
+export function FullScreenLoading() {
+  React.useLayoutEffect(keepOpeningScreen, [])
+  return null
 }

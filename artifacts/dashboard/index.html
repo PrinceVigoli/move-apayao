@@ -18,8 +18,50 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- The program waits for every style sheet, but not for one that is only for printing: without an answer from Google the page would stay white, and no SOS would ring. -->
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <style>
+      #opening { position: fixed; inset: 0; overflow: auto; display: grid; place-content: safe center; justify-items: center; padding: 16px 16px 12vh; background: hsl(40 20% 98%); color: hsl(153 10% 38%); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; text-align: center }
+      #opening p { margin: 0 }
+      #opening .sign { display: block; width: 92px; height: 92px; border-radius: 22%; box-shadow: 0 0 0 1px hsl(40 15% 88%), 0 10px 30px -12px hsl(153 46% 11% / .28) }
+      #opening .name { display: block; width: 169px; margin: 24px 0 5px }
+      #opening .words { position: relative }
+      #opening .soon { animation: opening-soon 0s 10s forwards }
+      #opening .late { position: absolute; top: 0; left: 50%; width: min(340px, 100vw - 32px); transform: translateX(-50%); visibility: hidden; animation: opening-late 0s 10s forwards }
+      #opening button { height: 44px; margin: 18px 0; padding: 0 22px; border: 0; border-radius: 9px; background: hsl(11 86% 46%); color: #fff; font: inherit; font-weight: 700; cursor: pointer }
+      #opening .small { font-size: 13px }
+      @keyframes opening-soon { to { visibility: hidden } }
+      @keyframes opening-late { to { visibility: visible } }
+      @media (prefers-reduced-motion: reduce) { #opening .ride { display: none } }
+    </style>
   </head>
   <body>
+    <!-- The opening screen: there before the program, and also when that never comes. src/lib/opening-screen.ts takes it away. -->
+    <div id="opening" role="status">
+      <svg class="sign" viewBox="70 92 880 880" aria-hidden="true">
+        <rect x="70" y="92" width="880" height="880" rx="193.6" fill="#F9F5F0"/>
+        <circle class="ride" cx="794" cy="744" r="99" fill="#FF5331" opacity="0"><animate attributeName="r" values="99;99;168" keyTimes="0;.62;1" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0;.38;0" keyTimes="0;.61;.63;1" dur="2.2s" repeatCount="indefinite"/></circle>
+        <path d="M236 700L290.85 336.28A48 48 0 0 1 380.37 320.31L510 556L639.52 320.5A48 48 0 0 1 729.05 336.52L788 730" fill="none" stroke="#075F36" stroke-width="150" stroke-linejoin="round"/>
+        <circle cx="230" cy="712" r="134" fill="#F9F5F0"/>
+        <circle cx="794" cy="742" r="134" fill="#F9F5F0"/>
+        <circle class="ride" cx="794" cy="744" r="99" fill="#FF5331" opacity="0"><animate attributeName="r" values="99;99;150" keyTimes="0;.62;1" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0;.45;0" keyTimes="0;.61;.63;1" dur="2.2s" repeatCount="indefinite"/></circle>
+        <path d="M132 706a98 98 0 0 1 196 0c0 35-14 57-28 75l-52 64a23 23 0 0 1-36 0l-52-64c-14-18-28-40-28-75Z" fill="#075F36"/>
+        <circle cx="230" cy="706" r="41" fill="#F9F5F0"/>
+        <circle cx="794" cy="744" r="99" fill="#FF5331"/>
+        <circle class="ride" r="41" fill="#F9F5F0"><animateMotion path="M230 706L290.85 336.28A48 48 0 0 1 380.37 320.31L510 556L639.52 320.5A48 48 0 0 1 729.05 336.52L794 744" calcMode="spline" keyPoints="0;0;1;1" keyTimes="0;.08;.62;1" keySplines="0 0 1 1;.45 0 .35 1;0 0 1 1" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;1;0;0" keyTimes="0;.66;.84;1" dur="2.2s" repeatCount="indefinite"/></circle>
+      </svg>
+      <!-- Drawn letters: real ones would change their form as soon as the page's own letters arrive. -->
+      <svg class="name" viewBox="0 0 3379 490" role="img" aria-label="MOVE Apayao" fill-rule="evenodd">
+        <path fill="hsl(153 46% 11%)" d="M632 386l24-2 15-2 22-5 17-6 18-8 17-10 14-10 15-13 11-12 13-17 10-17 8-17 6-16 5-21 2-15 2-22-2-22-2-15-5-21-6-17-8-17-9-15-12-16-13-14-15-13-14-10-16-9-17-8-17-6-20-5-23-3-19-1-19 1-23 3-20 5-12 4-22 10-16 9-14 10-15 13-13 14-12 16-9 15-8 17-6 17-5 21-2 15-1 22 1 22 2 15 5 21 6 16 9 19 9 15 13 17 11 12 15 13 14 10 17 10 18 8 17 6 17 4 19 3zM391 379l0-371-1-1-74 0-1 1-114 155-4 5-121-160-1-1-74 0 0 1 0 371 0 1 76 0 1-1 0-243 1 0 109 145 3 4 9 0 1-1 111-143 1 0 0 238 1 1 76 0zM1055 380l1-3 124-362 2-6 0-2-83 0-1 1-87 269 0 1-1 0-87-270-1-1-83 0 0 2 126 370 1 1zM1462 379l0-66-1-1-171 0-1-1 0-84 1 0 161 0 1-1 0-66-1-1-161 0-1-1 0-83 1 0 171 0 1-1 0-66-1-1-249 0 0 1 0 371 0 1 249 0zM657 313l-12 2-12 1-12-1-12-2-13-3-11-4-10-5-10-6-11-8-7-6-7-8-7-10-6-10-5-11-4-12-2-9-2-14-1-14 1-14 1-9 3-14 4-12 6-12 5-9 6-8 9-10 8-8 9-6 10-6 11-5 20-6 14-2 13-1 13 1 9 1 13 3 12 4 11 5 10 6 7 5 10 9 9 10 6 8 5 9 6 12 4 12 2 9 2 14 1 14-1 14-1 9-3 14-4 12-5 11-6 10-8 11-6 7-7 6-11 8-10 6-10 5-11 4z"/>
+        <path fill="hsl(11 80% 40%)" d="M1903 379l0 0-3-9-122-362-1-1-102 0-1 2-125 370 1 1 82 0 1-3 24-71 1-2 135 0 1 0 25 75zM1772 236l-92 0-1-1 47-142 46 142zM1927 480l74 0 1-1 0-119 0-1 4 3 10 7 12 6 11 4 11 3 13 2 17 2 10-1 21-3 15-4 10-4 12-6 11-7 8-6 12-11 11-13 7-10 7-13 5-11 5-16 3-14 2-24-1-16-3-18-3-12-7-17-4-8-9-14-7-9-13-14-8-6-13-9-18-9-14-5-9-2-21-3-12 0-14 1-14 2-10 3-12 5-11 6-8 6-11 10 0-1 0-26-1 0-69 0 0 0 0 372zM2489 380l1-1-1-187-2-14-4-14-6-12-9-13-6-7-9-7-12-8-10-5-11-4-14-4-13-2-12-1-22 0-14 2-14 3-13 4-11 5-11 6-13 9-14 14-7 9-6 11-4 10 1 1 58 28 1-1 6-11 7-9 9-8 5-3 12-5 8-2 10-1 10 1 9 2 7 3 7 4 6 7 3 5 2 6 1 6 1 9-1 1-79 13-25 6-14 5-11 5-11 7-9 7-7 8-6 9-3 6-4 11-2 12-1 10 1 12 2 11 4 11 5 9 6 8 10 9 6 4 11 6 15 5 9 2 13 2 25 0 19-3 11-3 8-3 13-7 10-7 9-8 1 1 0 24 0 1zM3051 380l1-1 0-179-1-13-3-15-3-9-6-12-6-9-8-9-7-6-13-9-10-5-12-5-15-4-22-3-25 0-14 2-13 3-13 4-12 5-11 6-10 7-8 7-8 8-8 11-5 9-3 7-2 4 1 1 59 28 4-8 6-9 10-10 9-6 10-4 9-2 10-1 10 1 8 2 7 2 8 6 5 5 4 7 2 6 1 14-1 1-2 0-77 13-25 6-14 5-10 5-10 6-10 8-8 9-5 7-4 8-4 12-2 14 0 7 0 11 3 12 4 11 4 7 5 7 10 10 7 5 11 6 15 5 9 2 13 2 25 0 20-3 10-3 8-3 15-8 7-5 10-8 1 0 0 24 1 1zM3243 385l16-2 14-3 13-4 12-5 16-9 11-8 10-8 9-10 8-10 9-14 6-12 4-11 4-14 2-12 1-10 0-20-2-17-3-13-5-15-5-11-5-8-9-13-7-9-13-12-8-6-14-9-9-5-18-7-15-4-12-2-11-1-20 0-18 2-13 3-12 4-12 5-13 7-12 8-12 10-8 8-11 14-6 9-7 14-4 10-5 18-2 14-1 16 1 14 2 15 2 9 6 18 5 10 9 15 6 8 12 13 8 7 14 10 8 5 17 8 9 3 15 4 13 2 10 1zM2601 487l11-3 10-4 10-5 10-7 9-8 8-9 7-9 8-13 6-12 6-14 116-296 0 0-79 0-1 0-64 173 0 1-1 0-64-174-1 0-78 0-1 0 107 272-5 12-7 12-9 12-3 2-5 3-9 3-14 2-9-1-18-3-6-1-1 0 0 60 1 1 9 4 9 2 13 2 21 0zM2082 317l-12 1-9-1-10-2-9-3-12-7-9-8-5-6-5-8-4-9-3-10-1-6-1-16 0-9 2-11 3-10 3-7 6-10 9-10 11-8 9-4 15-4 10-1 11 1 10 2 13 5 12 8 6 6 5 6 5 8 4 9 3 9 1 6 2 15-1 10-2 10-3 11-8 15-7 9-6 5-7 5-11 5zM3243 317l-11 1-10-1-10-2-8-3-6-3-9-6-6-6-5-6-5-8-4-9-3-10-1-6-1-17 0-8 2-11 3-10 3-7 5-8 6-8 12-10 9-5 9-3 9-2 10-1 10 1 10 2 9 3 7 4 7 5 8 8 4 5 5 8 5 13 3 14 1 12-1 11-1 8-4 13-3 7-4 8-7 8-7 6-7 5-6 3-8 3zM2322 315l-2-6 0-5 0-6 2-6 3-5 3-4 5-3 12-5 8-2 61-11 0 9-1 12-3 10-3 7-4 6-6 8-7 5-5 3-8 4-7 2-11 2-12 0-9-2-6-3-7-5zM2885 316l-2-6-1-6 1-7 1-4 2-4 4-5 7-5 10-4 9-2 56-10 4-1 1 1-1 16-1 6-2 7-3 7-5 8-5 6-6 5-6 4-8 4-7 2-11 2-12 0-9-2-5-2-5-3z"/>
+      </svg>
+      <div class="words">
+        <p class="soon">Opening the admin page…</p>
+        <div class="late">
+          <p>This takes longer than usual.<br>Check the internet of this computer.</p>
+          <button type="button" onclick="location.reload()">Try again</button>
+          <p class="small">This computer can't ring for an SOS until the page is open.</p>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
