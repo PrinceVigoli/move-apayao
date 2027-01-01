@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { PageGuard } from '@/components/page-guard';
 import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
+import { useNewVersion } from '@/hooks/use-new-version';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, loginPathFor, normalisePath } from '@/lib/admin-access';
 import { newQueryClient } from '@/lib/query-client';
@@ -173,12 +174,19 @@ function Router() {
   );
 }
 
+/** Beside the pages, not in them: when one breaks, a new version may be what repairs it. */
+function NewVersion() {
+  useNewVersion();
+  return null;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <NewVersion />
             <PageGuard>
               <Suspense fallback={<FullScreenLoading />}>
                 <Router />

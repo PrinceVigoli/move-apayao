@@ -137,6 +137,12 @@ The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.
 
+Nobody has to load the dashboard again after an update. A page that is open takes
+the new version by itself when somebody opens another page in it, or comes back to
+it after a minute or more. It waits while somebody types, while a window is open and
+while an SOS is on the list. A page from before this was built (January 2027) needs
+it once by hand (F5).
+
 After the update to release 2, open Office phone in the dashboard and type the
 MOVE office number. All numbers start empty, and without one the new driver apps
 show no "Call the office" button.

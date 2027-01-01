@@ -88,6 +88,8 @@ const userListeners = new Set<() => void>()
  * cannot mint a new session. See lib/sign-out.ts.
  */
 let signingOut = false
+/** The part of it until the server knows, or is given up. */
+let isTellingServer = false
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "")
 
@@ -323,7 +325,13 @@ export async function requestPasswordLink(email: string): Promise<string | null>
  */
 export function blockRefreshForSignOut() {
   signingOut = true
+  isTellingServer = true
   clearSession()
+}
+
+/** True until the server was told of a sign-out. A page that is loaded again before that cuts the message off. */
+export function isSigningOut(): boolean {
+  return isTellingServer
 }
 
 /** Waits for a refresh on its way, but not for long: somebody waits in front of the page. Then it is stopped. */
@@ -347,4 +355,5 @@ async function endSessionOnServer(): Promise<void> {
   blockRefreshForSignOut()
   await renewalEnds()
   await authPost("logout", {}).catch(() => {})
+  isTellingServer = false
 }
