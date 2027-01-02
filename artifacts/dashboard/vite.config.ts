@@ -2,6 +2,7 @@ import path from 'path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import { openingFirst } from './opening-first';
 
 // PORT and BASE_PATH are both optional.
 // Set BASE_PATH when the dashboard is served from a sub-path rather than a
@@ -14,7 +15,11 @@ if (Number.isNaN(port) || port <= 0) {
 
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    { name: 'opening-first', apply: 'build', transformIndexHtml: { order: 'post', handler: openingFirst } },
+  ],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'src'),

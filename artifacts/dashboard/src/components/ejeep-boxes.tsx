@@ -149,6 +149,7 @@ export function EjeepDoneBox({
       ref={boxRef}
       tabIndex={-1}
       role="group"
+      data-keeps-page
       aria-labelledby="ejeep-done-title"
       aria-describedby="ejeep-done-text"
       className={cn(

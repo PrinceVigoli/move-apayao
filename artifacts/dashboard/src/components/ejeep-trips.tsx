@@ -243,6 +243,7 @@ export function PastDay({
       <Input
         id="ejeep-past-day"
         type="date"
+        data-typed-for-now
         min="2020-01-01"
         max={last}
         value={typed}

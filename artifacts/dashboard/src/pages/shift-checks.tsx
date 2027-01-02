@@ -112,6 +112,7 @@ export default function ShiftChecksPage() {
           <Input
             id="shift-check-date"
             type="date"
+            data-typed-for-now
             className="w-full sm:w-44"
             value={pickedDate}
             max={today}

@@ -122,7 +122,7 @@ export default function Reports() {
         title="Period"
         description="Every file below is for this period."
       >
-        <div className="space-y-4">
+        <div className="space-y-4" data-keeps-page={preset !== "this-month" || undefined}>
           <FilterChips<RangePreset>
             label="Period of the files"
             value={preset}

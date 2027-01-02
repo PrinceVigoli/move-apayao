@@ -241,6 +241,11 @@ test("help: provincial and municipal admins, never a developer or anybody else, 
   assert.match(app, /^import Help from '@\/pages\/help';/m)
 })
 
+test("the sign-in page needs no file of its own: after an update that file would be gone, and nobody could sign in again", () => {
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8")
+  assert.match(app, /^import Login from '@\/pages\/login';/m)
+})
+
 test("allow matrix: provincial roles", () => {
   for (const path of PROVINCIAL_PATHS) {
     assert.equal(canOpenPath("admin", path), true, path)

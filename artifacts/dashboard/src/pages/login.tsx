@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useLayoutEffect, useState } from "react"
 import { useLocation, useSearch } from "wouter"
 import { AlertTriangle, Bell, Loader2 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { BrandMark } from "@/components/brand-mark"
 import { ForgotPassword } from "@/components/forgot-password"
+import { FullScreenLoading } from "@/components/query-state"
 
 export default function Login() {
   const [identifier, setIdentifier] = useState("")
@@ -18,10 +19,10 @@ export default function Login() {
   const [, navigate] = useLocation()
   // `?next=` keeps a deep link (e.g. an SOS) across sign-in; same-dashboard paths only.
   const search = useSearch()
-  const { signIn, isAuthenticated } = useAuth()
+  const { user, isLoading, signIn, isAuthenticated } = useAuth()
 
-  // Signed in here or in another tab: the pages open, and with them the alarm.
-  useEffect(() => {
+  // Signed in here or in another tab: the pages open, and with them the alarm. Before this page is drawn once more.
+  useLayoutEffect(() => {
     if (isAuthenticated) navigate(returnPathAfterLogin(search), { replace: true })
   }, [isAuthenticated, navigate, search])
 
@@ -40,6 +41,9 @@ export default function Login() {
     setIsSubmitting(false)
     setError(error)
   }
+
+  // Somebody was signed in the last time and is most likely still: the form would be taken away from under their hands.
+  if (isLoading && user) return <FullScreenLoading />
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sidebar via-sidebar to-primary/20 px-4 py-10">

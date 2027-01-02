@@ -361,7 +361,7 @@ export function SosBanner() {
           />
         )}
       </div>
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" data-keeps-page={endShown || undefined}>
         {ended && endShown && (
           <SosLine Icon={History} text={ended.text} path={ended.path} className="bg-surface-sunken" />
         )}

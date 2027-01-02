@@ -14,13 +14,13 @@ function canHelpToAskAgain(error: unknown): boolean {
 export async function askTwice<T>(
   question: (signal: AbortSignal) => Promise<T>,
   limitMs: number,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<T> {
   const ask = () => limited(question, limitMs, signal)
   try {
     return await ask()
   } catch (error) {
-    if (signal.aborted || !canHelpToAskAgain(error)) throw error
+    if (signal?.aborted || !canHelpToAskAgain(error)) throw error
     return ask()
   }
 }

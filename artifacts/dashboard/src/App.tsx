@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
@@ -7,8 +7,10 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { PageGuard } from '@/components/page-guard';
 import { Shell } from '@/components/shell';
 import { FullScreenLoading } from '@/components/query-state';
+import { useNewVersion } from '@/hooks/use-new-version';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { updateOpeningScreen } from '@/lib/opening-screen';
 import { newQueryClient } from '@/lib/query-client';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 // These three are there from the start. The way from the alarm to the SOS, and
@@ -17,6 +19,8 @@ import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 import Help from '@/pages/help';
 import SosAlerts from '@/pages/sos-alerts';
 import SosDetail from '@/pages/sos-detail';
+// This one too: who signs out must be able to sign in again.
+import Login from '@/pages/login';
 
 const Overview = lazy(() => import('@/pages/index'));
 const TownOverview = lazy(() => import('@/pages/town-overview'));
@@ -47,7 +51,6 @@ const GisIntelligence = lazy(() => import('@/pages/gis-intelligence'));
 const DriverDetail = lazy(() => import('@/pages/driver-detail'));
 const NotFound = lazy(() => import('@/pages/not-found'));
 const NotAvailable = lazy(() => import('@/pages/not-available'));
-const Login = lazy(() => import('@/pages/login'));
 
 const queryClient = newQueryClient();
 
@@ -55,7 +58,8 @@ function ProtectedApp() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const [location, navigate] = useLocation();
 
-  useEffect(() => {
+  // Before anything is drawn: the opening screen must not flash after "Sign out".
+  useLayoutEffect(() => {
     if (!isLoading && !isAuthenticated) {
       // Keep an SOS deep link (e.g. from a push) across sign-in. Other pages
       // start from home, so the next account isn't dropped onto the last
@@ -71,12 +75,9 @@ function ProtectedApp() {
     }
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
-  if (isLoading) {
-    return <FullScreenLoading label="Checking your session" />;
-  }
-
-  if (!isAuthenticated) {
-    return null;
+  // Without a session the effect above goes on to the sign-in page.
+  if (isLoading || !isAuthenticated) {
+    return <FullScreenLoading />;
   }
 
   // Do not mount provincial-admin pages even briefly for GIS-only developer
@@ -173,12 +174,22 @@ function Router() {
   );
 }
 
+/** Beside the pages, not in them: when one breaks, a new version may be what repairs it. */
+function NewVersion() {
+  useNewVersion();
+  return null;
+}
+
 function App() {
+  // Also when the page broke in its first moment, before anything could wait.
+  useLayoutEffect(updateOpeningScreen, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <NewVersion />
             <PageGuard>
               <Suspense fallback={<FullScreenLoading />}>
                 <Router />

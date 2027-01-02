@@ -137,6 +137,18 @@ The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.
 
+Nobody has to load the dashboard again after an update. A page that is open takes
+the new version by itself when somebody opens another page in it, or comes back to
+it after a minute or more. Only a computer that shows the same page day and night,
+with a screen that never goes dark, needs F5 once after an update. It waits while
+somebody types, while a window is open and while there is an SOS (one that somebody
+took more than two hours ago no longer counts, but words that somebody wrote to
+close it and did not send keep the page for four days). In Firefox and Safari a
+page that somebody clicked keeps its version until it is opened again: there a new
+page makes no sound before the next click. So use Chrome or Edge on the computers
+that must ring for an SOS. A page from before this was built (January 2027) needs
+the new version once by hand (F5).
+
 After the update to release 2, open Office phone in the dashboard and type the
 MOVE office number. All numbers start empty, and without one the new driver apps
 show no "Call the office" button.

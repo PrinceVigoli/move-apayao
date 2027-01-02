@@ -236,6 +236,19 @@ test("the window sends somebody to another SOS: the words are there after the wa
   assert.deepEqual(view().draft, { result: null, note: "" })
 })
 
+test("a new version of the page waits for words that nobody sent, not for the window that is gone", async (t) => {
+  const { typedToClose } = await import("../lib/sos-draft")
+  t.mock.method(Date, "now", () => 5000)
+  await ask(about(7, "resolve"))
+  await type("help_came", "The police came.")
+  assert.deepEqual(typedToClose.get(`${me.id} 7`), {
+    draft: { result: "help_came", note: "The police came." },
+    at: 5000,
+  })
+  const frame = elementsIn(dialog.tree()).find((el) => "data-typed-for-now" in el.props)
+  assert.ok(frame && elementsIn(frame).some((el) => el.type === SosActionView), "every field of it lies inside")
+})
+
 test("the SOS leaves the list while the question is open: the question still says whose it is", async () => {
   await ask(about(7, "resolve"))
   inList()

@@ -257,7 +257,7 @@ export default function AccountDeletion() {
           </div>
         }
       >
-        <div className="space-y-4">
+        <div className="space-y-4" data-keeps-page={problem ? true : undefined}>
           {isElsewhere && <ErrorState compact title={problem.title} message={whereToLook(problem)} />}
           {state !== "failed" && <NotUpToDate query={query} />}
           {state === "loading" ? (

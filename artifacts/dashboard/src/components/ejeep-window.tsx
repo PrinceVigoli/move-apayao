@@ -231,7 +231,7 @@ export function EjeepWindow({
           else document.getElementById("main-content")?.focus({ preventScroll: true })
         }}
       >
-        <div className="grid min-w-0 gap-4" {...guard}>
+        <div className="grid min-w-0 gap-4" data-typed-for-now {...guard}>
           {shown?.request.kind === "cancel" && <CancelWindow key={shown.n} request={shown.request} {...inside} />}
           {shown?.request.kind === "restore" && <RestoreWindow key={shown.n} request={shown.request} {...inside} />}
           {shown?.request.kind === "end" && <EndWindow key={shown.n} request={shown.request} {...inside} />}

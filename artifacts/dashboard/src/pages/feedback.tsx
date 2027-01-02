@@ -193,7 +193,7 @@ export default function Feedback() {
         }
       >
         {problem && (
-          <div className="border-b p-4">
+          <div className="border-b p-4" data-keeps-page>
             <ErrorState compact {...problem} />
           </div>
         )}

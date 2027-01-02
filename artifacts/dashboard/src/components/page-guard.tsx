@@ -45,7 +45,8 @@ export class PageGuard extends Component<{ children: ReactNode }, { failed: bool
   render(): ReactNode {
     if (!this.state.failed) return this.props.children
     return (
-      <div className="p-4">
+      // Nobody reads this page: hooks/use-new-version.ts brings a new version also when its files took long.
+      <div className="p-4" data-page-lost>
         <ErrorState
           title="This page could not be opened"
           message="Check your connection and try again."

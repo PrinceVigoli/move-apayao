@@ -77,7 +77,7 @@ export function DriverTripExport({ driverId }: { driverId: string }) {
       }
       description="The driver's trips by Manila day, up to 366 days. For C-trike drivers it also has the passengers' ratings. The driver's own file in the app does not have them."
     >
-      <div className="space-y-3">
+      <div className="space-y-3" data-keeps-page={period !== "this-month" || undefined}>
         <FilterChips<DriverExportPeriod>
           label="Export period"
           size="sm"

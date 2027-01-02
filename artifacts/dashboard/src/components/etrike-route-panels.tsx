@@ -426,7 +426,13 @@ export function EtrikeRouteWaits({ route }: { route: AdminEtrikeRoute }) {
     <div className="space-y-4">
       <div className="max-w-xs space-y-1.5">
         <Label htmlFor="etrike-waits-date">Day (Manila)</Label>
-        <Input id="etrike-waits-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input
+          id="etrike-waits-date"
+          type="date"
+          data-typed-for-now
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+        />
       </div>
 
       <NotUpToDate

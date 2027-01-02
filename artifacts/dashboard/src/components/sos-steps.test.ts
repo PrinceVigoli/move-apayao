@@ -137,6 +137,7 @@ test("the numbers of another town can be chosen", () => {
   const markup = html(steps({ town: "Pudtol" }))
   assert.match(markup, /<label[^>]*for="([^"]+)"[^>]*>Numbers for<\/label><select[^>]*id="\1"/)
   assert.match(markup, /<option value="Pudtol" selected="">Pudtol<\/option>/)
+  assert.match(markup, /<select[^>]* data-typed-for-now=/, "it only chooses what to look at: a new version of the page need not wait for it")
   assert.match(markup, /<option value="province">The province<\/option>/)
   assert.equal(markup.match(/<option/g)?.length, 8, "the province and its seven towns")
 })
